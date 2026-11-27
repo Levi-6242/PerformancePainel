@@ -5347,6 +5347,23 @@ _PV_SG_LOCKS: dict = {}
 PV_SG_RELER_S = 60
 
 
+def _pv_sg_leituras(sid, tipo, equip, dia):
+    """As leituras do dia de UM equipamento no supervisório (`tipo` inverter ou weather), guardadas e relidas só no que
+    chegou depois (`apos_ts`), no máximo a cada PV_SG_RELER_S. Erro de rede sobe. Chamar com o lock da usina."""
+    for k in [k for k in list(_PV_SG_REGS) if k[3] != dia]:
+        _PV_SG_REGS.pop(k, None)                           # o dia que virou não serve mais
+    k = (sid, tipo, str(equip), dia)
+    ent = _PV_SG_REGS.get(k)
+    if ent is None or time.time() - ent["lido"] >= PV_SG_RELER_S:
+        novos = _sg._paginas("/api/telemetria", {"usina": sid, "desde": dia, "ate": dia, "tipo": tipo,
+                                                 "equipamento": str(equip), "apos_ts": (ent or {}).get("ts")}, _sg.get)
+        regs = list((ent or {}).get("regs") or []) + [r for r in novos if str(r.get("equipamento")) == str(equip)]
+        ent = {"regs": regs, "lido": time.time(),
+               "ts": max((r.get("ts") for r in regs if isinstance(r.get("ts"), (int, float))), default=None)}
+        _PV_SG_REGS[k] = ent
+    return ent["regs"]
+
+
 def _pv_scada_dia(pid):
     """Os registros de hoje da usina da API PV pelo SCADA da Grid, no formato do day_inverter; None = a usina não está no
     SCADA, ou ele não respondeu ou não leu nada hoje (aí vale a API PV, a reserva)."""
@@ -5356,28 +5373,40 @@ def _pv_scada_dia(pid):
         return None
     if not cfg or not _sg.configurado():
         return None
-    dia = _sg.hoje()
-    por = {}
+    dia, por = _sg.hoje(), {}
     with _PV_SG_LOCKS.setdefault(cfg["scada"], threading.Lock()):
-        for k in [k for k in list(_PV_SG_REGS) if k[2] != dia]:
-            _PV_SG_REGS.pop(k, None)                       # o dia que virou não serve mais
         for eq in cfg["equip"]:
-            k = (cfg["scada"], eq, dia)
-            ent = _PV_SG_REGS.get(k)
-            if ent is None or time.time() - ent["lido"] >= PV_SG_RELER_S:
-                try:
-                    novos = _sg._paginas("/api/telemetria", {"usina": cfg["scada"], "desde": dia, "ate": dia,
-                                                             "tipo": "inverter", "equipamento": eq,
-                                                             "apos_ts": (ent or {}).get("ts")}, _sg.get)
-                except Exception as e:                     # noqa: BLE001 — o SCADA fora: a API PV, a reserva
-                    print(f"[2C/SCADA] {cfg['scada']} {eq}: {type(e).__name__}: {str(e)[:160]}")
-                    return None
-                regs = list((ent or {}).get("regs") or []) + [r for r in novos if str(r.get("equipamento")) == eq]
-                ent = {"regs": regs, "lido": time.time(),
-                       "ts": max((r.get("ts") for r in regs if isinstance(r.get("ts"), (int, float))), default=None)}
-                _PV_SG_REGS[k] = ent
-            por[eq] = ent["regs"]
+            try:
+                por[eq] = _pv_sg_leituras(cfg["scada"], "inverter", eq, dia)
+            except Exception as e:                         # noqa: BLE001 — o SCADA fora: a API PV, a reserva
+                print(f"[2C/SCADA] {cfg['scada']} {eq}: {type(e).__name__}: {str(e)[:160]}")
+                return None
     return _pvsg.registros(por, cfg, _sg.strings_de, _sg.COM_OK) or None
+
+
+def _pv_scada_meteo(pid):
+    """Os registros de hoje da estação da usina pelo SCADA da Grid, no formato do day_meteo (Levi, 27/11/2026: "ETM de
+    Araputanga: liga a partir de hoje, os dados antes de hoje pegamos do API PV"); None = sem estação no SCADA, ou ele
+    não respondeu ou não leu nada hoje."""
+    try:
+        cfg = _pvsg.ETM.get(int(pid))
+    except (TypeError, ValueError):
+        return None
+    if not cfg or not _sg.configurado():
+        return None
+    with _PV_SG_LOCKS.setdefault(cfg["scada"], threading.Lock()):
+        try:
+            regs = _pv_sg_leituras(cfg["scada"], "weather", cfg["estacao"], _sg.hoje())
+        except Exception as e:                             # noqa: BLE001
+            print(f"[ETM/SCADA] {cfg['scada']} {cfg['estacao']}: {type(e).__name__}: {str(e)[:160]}")
+            return None
+    return _pvsg.registros_meteo(regs, _sg.COM_OK) or None
+
+
+def _pv_meteo_do_dia(pid, token, timeout):
+    """Os registros do day_meteo de hoje: a estação pelo SCADA da Grid primeiro (a Araputanga), a API PV de reserva."""
+    return _pv_scada_meteo(pid) or _http().post(f"{BASE_URL}/day_meteo", headers={"x-access-token": token},
+                                                json={"id": pid}, timeout=timeout).json()
 
 
 def _pv_dia_do_inversor(pid, token, timeout):
@@ -7525,9 +7554,7 @@ def fetch_etm_plant(token: str, plant: dict) -> dict:
         "sem_dados": True, "ultima_leitura": None,
     }
     try:
-        recs = _http().post(f"{BASE_URL}/day_meteo",
-                             headers={"x-access-token": token},
-                             json={"id": pid}, timeout=30).json()
+        recs = _pv_meteo_do_dia(pid, token, 30)
     except Exception:
         return base
     if not recs:
@@ -7611,9 +7638,7 @@ def api_etm_export():
     except Exception:
         nome = str(plant_id)
     try:
-        all_recs = _http().post(f"{BASE_URL}/day_meteo",
-                                  headers={"x-access-token": token},
-                                  json={"id": plant_id}, timeout=30).json() or []
+        all_recs = _pv_meteo_do_dia(plant_id, token, 30) or []
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     if not all_recs:
@@ -7658,9 +7683,7 @@ def api_etm_chart():
         return jsonify({"labels": [], "poa": [], "ghi": [], "poari": [], "sem_historico": True})
     token = _pv_token_for(plant_id)   # id é global na API PV; a conta certa é quem enxerga a usina
     try:
-        recs = _http().post(f"{BASE_URL}/day_meteo",
-                             headers={"x-access-token": token},
-                             json={"id": plant_id}, timeout=30).json() or []
+        recs = _pv_meteo_do_dia(plant_id, token, 30) or []
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     recs.sort(key=lambda x: x.get("tsleitura_new", ""))
@@ -7853,9 +7876,7 @@ def _analisa_etm_plant(token: str, plant: dict) -> dict:
             "spark": {"labels": [], "poa": [], "ghi": []},
             "ultima_leitura": None, "sem_dados": True}
     try:
-        recs = _http().post(f"{BASE_URL}/day_meteo",
-                             headers={"x-access-token": token},
-                             json={"id": pid}, timeout=30).json() or []
+        recs = _pv_meteo_do_dia(pid, token, 30) or []
     except Exception:
         return base
     if not recs:
@@ -25500,8 +25521,7 @@ def _pv_pr_compute(raw: dict, token: str) -> dict:
     pid = raw["plant_id"]
     ipoa = None
     try:
-        meteo = _http().post(f"{BASE_URL}/day_meteo", headers={"x-access-token": token},
-                              json={"id": pid}, timeout=30).json() or []
+        meteo = _pv_meteo_do_dia(pid, token, 30) or []
         if not (isinstance(meteo, list) and all(isinstance(r, dict) for r in meteo)):
             raise ValueError(f"day_meteo devolveu {str(meteo)[:120]}")    # o dict de erro da API PV
         ipoa = _ipoa_from_meteo(meteo)

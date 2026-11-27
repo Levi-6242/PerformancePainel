@@ -2350,6 +2350,10 @@ duas (138 ativas de 138). **A Araputanga FICA na API PV**: o supervisório manda
 strings esperadas (~24 por inversor); pelo SCADA a linha dava 176 de 236, um déficit falso de 60 (`ARAPUTANGA_FORA`,
 para quando a Automação trouxer as outras entradas). Teste: `tests/test_2c_pelo_scada_26_11.py`.
 
+**A ETM da Araputanga pelo SCADA (27/11/2026, Levi: "liga a partir de hoje, os dados antes de hoje pegamos do API PV"):** `pv_scada.ETM` (a `etm-01` da `araputanga`) + `_pv_scada_meteo` / `_pv_meteo_do_dia`: as cinco chamadas do `day_meteo` (a ETM da tabela, o gráfico do dia, a exportação, a pré-análise e o PR do dia) leem a estação do supervisório no formato do day_meteo (IrPOA, IrGHI, IrPOA_RI em W/m², TempMod, TempAmb, chuTotal), com a API PV de reserva. O day_meteo só entrega HOJE: os dias antes seguem pelos caminhos de sempre. Os inversores da Araputanga seguem na API PV.
+
+**A 2C no COS (27/11/2026):** o Monitoramento do COS tem as seis da 2C (Tupi Paulista 1 e 2, Sete Lagoas 2, Araputanga 1, "Ipixuna 2C", "União 1"), todas lendo; a Morada Nova (Alves Lima) e o Tucano (SEMP) NÃO estão lá. A Sala casa o COS pelo nome; a "Ipixuna 2C" e a "União 1" (os 12 inversores) casam pelo código do cadastro (`COS_APELIDO` no sala_controle.html: 2C-IPX100 → Ipixuna do Pará, 2C-UNI100 → União 1 e 2).
+
 **A 2C no SCADA da Grid (o levantamento de 26/11/2026):** o scadaGridco tem a `araputanga` (10 inversores, 20
 strings, a ETM `etm-01` desde 26/11 10:17 e 59 trackers) e a `ipixuna_do_para` ("Ipixuna do para 2C": 20 inversores, 28
 strings, 122 trackers, sem ETM). De-para **fechado pelo valor** (a energia do dia de cada equipamento contra o kWh da aba

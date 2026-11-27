@@ -96,3 +96,45 @@ def test_o_scada_sem_leitura_nenhuma_hoje_vai_a_api_pv(scada):
     pedidos, leituras = scada
     leituras.clear()
     assert app._pv_scada_dia(18771915) is None
+
+
+# ── a ETM da Araputanga pelo SCADA a partir de hoje (27/11/2026, Levi: "liga a partir de hoje, os dados antes de hoje
+# pegamos do API PV") ────────────────────────────────────────────────────────────────────────────────────────────────
+def _met(hora, poa, ghi, falha=192):
+    return {"equipamento": "etm-01", "data_hora": f"2026-11-27 {hora}:00", "ts": 1795750000 + int(hora[:2]) * 3600,
+            "communication_fault": falha, "pontos": {"irradiance_poa": poa, "irradiance_ghi": ghi, "module_temperature": 41.0,
+                                                    "air_temperature": 30.2, "accumulated_rain": 0.0}}
+
+
+def test_a_estacao_vira_registros_do_day_meteo():
+    r, = P.registros_meteo([_met("12:00", 1001.5, 950.2), _met("12:00", 1001.5, 950.2), _met("12:01", None, None, falha=28)],
+                           SG.COM_OK)
+    assert r["tsleitura_new"] == "2026-11-27 12:00:00"
+    assert json.loads(r["conteudojson"]) == {"IrPOA": 1001.5, "IrGHI": 950.2, "TempMod": 41.0, "TempAmb": 30.2, "chuTotal": 0.0}
+    assert P.ETM == {18771898: {"scada": "araputanga", "estacao": "etm-01"}}
+
+
+def test_o_dia_da_estacao_vem_do_scada_e_a_api_pv_e_a_reserva(scada, monkeypatch):
+    pedidos, leituras = scada
+    leituras["etm-01"] = [_met("12:00", 1001.5, 950.2)]
+    chamadas = []
+
+    class _R:
+        def json(self):
+            return [{"tsleitura_new": "2026-11-27 12:00:00", "conteudojson": "{\"IrPOA\": 999}"}]
+    monkeypatch.setattr(app, "_http", lambda: type("H", (), {"post": lambda s, *a, **k: chamadas.append(k) or _R()})())
+    recs = app._pv_meteo_do_dia(18771898, "T", 30)
+    assert json.loads(recs[0]["conteudojson"])["IrPOA"] == 1001.5 and not chamadas
+    assert pedidos[-1]["tipo"] == "weather" and pedidos[-1]["equipamento"] == "etm-01"
+    app._pv_meteo_do_dia(18771901, "T", 30)                   # Sete Lagoas: sem estação no SCADA, a API PV
+    assert len(chamadas) == 1
+    leituras["erro"] = True
+    monkeypatch.setattr(app, "_PV_SG_REGS", {})
+    recs = app._pv_meteo_do_dia(18771898, "T", 30)            # o SCADA fora: a API PV
+    assert json.loads(recs[0]["conteudojson"])["IrPOA"] == 999 and len(chamadas) == 2
+
+
+def test_a_sala_casa_a_ipixuna_e_a_uniao_do_cos_pelo_codigo():
+    html = open(app.os.path.join(app._AQUI, "templates", "sala_controle.html"), encoding="utf-8").read()
+    assert 'const COS_APELIDO = {"2C-IPX100": "Ipixuna do Pará", "2C-UNI100": "União 1 e 2"};' in html
+    assert ".concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : [])" in html

@@ -1021,7 +1021,10 @@ function lerCosInv() { if (COSI && !COSI.erro && Date.now() - COSI_EM < 30000) r
   return lerCosInv.p || (lerCosInv.p = (async () => { try { COSI = await nexusPega("/t/performance/sala-de-controle/cos/inversores"); } catch (e) { COSI = {erro: String(e && e.message || e)}; }
     finally { COSI_EM = Date.now(); lerCosInv.p = null; if (SEL.u && ABA === "cf") redesenhar(); } })()); }
 // a usina do COS e as do Tempo real que casam com ela pelo nome (sem acento; "X 1 e 2" cobre a X 1 e a X 2; a sub-usina entra no nome)
-const nomesDoCos = x => { const b = normN(x.nome), cs = normN(x.nome + " " + (x.sub_usina || "")), m = b.match(/^(.*\D)\s*(\d+|i{1,3})\s+e\s+(\d+|i{1,3})$/); return [b, cs].concat(m ? [m[1].trim() + " " + m[2], m[1].trim() + " " + m[3]] : []); };
+// O COS escreve diferente do tempo real (27/11/2026, a 2C): "Ipixuna 2C" é a Ipixuna do Pará e "União 1" (os 12 inversores)
+// é a União 1 e 2. Casa pelo código do cadastro que o COS manda; o resto segue pelo nome.
+const COS_APELIDO = {"2C-IPX100": "Ipixuna do Pará", "2C-UNI100": "União 1 e 2"};
+const nomesDoCos = x => { const b = normN(x.nome), cs = normN(x.nome + " " + (x.sub_usina || "")), m = b.match(/^(.*\D)\s*(\d+|i{1,3})\s+e\s+(\d+|i{1,3})$/); return [b, cs].concat(m ? [m[1].trim() + " " + m[2], m[1].trim() + " " + m[3]] : []).concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : []); };
 // Uma usina do Tempo real pode ser VÁRIAS no COS, uma por logger (16/11/2026, a Guatambu da API PV: no Monitoramento são
 // a "Guatambú 1" a "Guatambú 4", e a Sala dizia "o COS também não tem esta usina"). Quando nenhuma usina do Tempo real
 // tem o nome inteiro do COS, vale o nome sem o número do fim. Com o nome inteiro presente (a "Ipixuna 1"), nunca.

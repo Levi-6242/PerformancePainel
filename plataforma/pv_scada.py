@@ -76,3 +76,35 @@ def registros(regs_por_equip: dict, cfg: dict, strings_de, com_ok) -> list:
             vistos.add(ts)
             out.append({"idefinversor": dev, "tsleitura_new": ts, "conteudojson": json.dumps(cj)})
     return out
+
+
+# A ETM pelo SCADA (27/11/2026, Levi: "ETM de Araputanga: liga a partir de hoje, os dados antes de hoje pegamos do API
+# PV"): a estação do supervisório no lugar do `day_meteo` (que só entrega o dia de hoje), com a API PV de reserva. A
+# Araputanga tem a `etm-01` (POA, GHI, temperatura do módulo e do ar, chuva) desde 26/11/2026 às 10:17; os inversores dela
+# seguem na API PV (ver ARAPUTANGA_FORA). Os dias antes de hoje continuam nos caminhos de sempre.
+ETM = {
+    18771898: {"scada": "araputanga", "estacao": "etm-01"},                           # Araputanga
+}
+
+# a chave do day_meteo ← o ponto da estação no supervisório
+_CAMPOS_ETM = (("IrPOA", "irradiance_poa"), ("IrGHI", "irradiance_ghi"), ("IrPOA_RI", "irradiance_poa_rear"),
+               ("TempMod", "module_temperature"), ("TempAmb", "air_temperature"), ("chuTotal", "accumulated_rain"))
+
+
+def registros_meteo(regs: list, com_ok) -> list:
+    """Os registros do `day_meteo` a partir das leituras da estação: {"tsleitura_new", "conteudojson"} com IrPOA, IrGHI,
+    IrPOA_RI (W/m², instantâneos, como os da API PV), TempMod, TempAmb e chuTotal. Leitura ruim do gateway é lacuna."""
+    out, vistos = [], set()
+    for r in regs or []:
+        if r.get("communication_fault") not in (None, com_ok):
+            continue
+        ts = str(r.get("data_hora") or "")[:19]
+        if len(ts) < 19 or ts in vistos:
+            continue
+        p = r.get("pontos") or r.get("measurements") or {}
+        cj = {chave: _num(p.get(campo)) for chave, campo in _CAMPOS_ETM if _num(p.get(campo)) is not None}
+        if not cj:
+            continue
+        vistos.add(ts)
+        out.append({"tsleitura_new": ts, "conteudojson": json.dumps(cj)})
+    return out
