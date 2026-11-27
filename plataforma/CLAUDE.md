@@ -2537,6 +2537,35 @@ com a hora real e `api_fora`/`erro`; a tela já trata leitura velha (mais de 2 h
 RESPONDEU sem tracker segue fora, e a mantida não entra no livro de ocorrências (só leitura nova abre ou fecha). Teste:
 `tests/test_trackers_api_pv_fora.py`.
 
+## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
+
+Levi, com a Sete Lagoas (2C) dizendo "43 trackers novos ... parou em 27/11": "provavelmente era início do dia, que estava
+tudo parado, e aí vocês contaram como ocorrência. Tem que contar desde do período solar [...] quando começou a se
+movimentar até o final"; "revisão em todas as fontes, para que na falha do mês o dado seja confiável". Medido: o pacote
+das falhas das 13:05 tinha 28 episódios da Sete Lagoas abertos às 06:00 (o início inventado da classe "parado" sem
+evento), "maioria da frota parada", e o gráfico das 14:30 mostrava 4. Duas causas, as duas corrigidas nos motores
+comuns (valem para API PV, 2C, SunOp/Axis e Banco, no registro, nos cards, no gráfico e nas falhas):
+- **A régua via o batente da 2C como "fora de faixa".** O "travado_glitch" da v2 contava |ângulo| > 55° como fora de faixa,
+  e a 2C para em ±55,7°: com a frota no batente da manhã (06:33–07:40) e a curva em degraus, a frota inteira virava
+  parado. O limite agora é 1° acima do batente da usina (`trk_regua_v2._lim_fora_de_faixa`: a mediana do p95 de |ângulo|
+  dos trackers, entre 55° e 60°); o salto de verdade (90°, 180°) segue parado.
+- **Nada esperava a frota começar.** `_trk_inicio_rastreio`: o fim do 1º platô da mediana da frota que começa antes das
+  09:00 (30 min ou mais dentro de 2°; a última célula dele), quando ela se afasta 5° ou mais. Hoje, até 60 min depois
+  dele (e até 11:00 sem ele), não se julga: o registro guarda a usina como não classificada (`classes` None) e as falhas
+  atravessam o dia; só segue parado quem já estava parado ontem (a regra do dia anterior). O despertar do detector de
+  eventos é ele (o "algum tracker variou 5°" pegava a ida ao batente às 06:00), e o episódio sem evento das falhas
+  começa nele (`inicio_rastreio` no registro), não às 06:00. A régua em si segue na janela 06–18: cortá-la no início do
+  rastreio mudava a amplitude robusta com poucos pontos (Boa Esperança do Sul, 28/09: um pico de −38° tirava do parado
+  um tracker travado em 0°).
+- **O mês refeito:** `REGUA_VER` ganhou "|rastreio1", e o backfill da hora refaz, devagar, os dias da régua anterior em
+  todas as fontes (o dia de régua antiga conta como não classificado em `_trk_ev_dia_classes`).
+- **Os parâmetros dos status (para conferir com o Levi):** parado = amplitude robusta (p02–p98) < 10° no dia, ou congelou
+  90 min ou mais fora do batente e não retomou 25°, ou glitch (75% de leituras repetidas e 20% fora de faixa), ou sem
+  comunicação promovido; severo = congelado numa faixa de 2° por 30 min ou mais, a 13° ou mais da frota (15° no batente);
+  médio = 8° a 15° (Thopen 15,5°) de desvio por 30 min ou mais, só em 07:30–10:00 e 14:30–17:00 (`MEDIO_JANELAS`; os
+  comentários antigos dizem 10:30 e 17:30); leve = congelado 15–29 min, ou desvio sustentado até 12°.
+Prova: `tests/test_trackers_inicio_rastreio_27_11.py`.
+
 ## Trackers: curva curta não é parado, e o dia anterior (28–29/09/2026)
 
 **Piso de cobertura** (`_trk_curva_curta` + `_trk_piso_cobertura`, na SAÍDA dos dois dispatchers, curso e perdas, nas

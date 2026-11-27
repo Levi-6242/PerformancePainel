@@ -164,8 +164,9 @@ def _hhmm(mn):
 
 
 # ----------------------------------------------------------------- passo 2: triviais
-def _trivial(serie_dia):
-    """Casos triviais 24h. Retorna (classe,motivo,travado_em) ou None."""
+def _trivial(serie_dia, lim_oor=55.0):
+    """Casos triviais 24h. Retorna (classe,motivo,travado_em) ou None. `lim_oor` = o "fora de faixa" do glitch, acima
+    do batente da usina (`_lim_fora_de_faixa`, 27/11/2026)."""
     ys = [y for _, y in serie_dia]
     if not ys:
         return ("parado", "comunicacao_morta", None)
@@ -178,7 +179,7 @@ def _trivial(serie_dia):
         return ("parado", "cronico_travado", round(_mediana(ys), 2))
     # teleport / glitch: fica travado (flat) a maior parte do dia, teleporta p/
     # valores fora de faixa. amp robusta enorme MAS nao rastreia.
-    if _frac_flat(serie_dia) >= FLAT_PARADO and _frac_oor(serie_dia) >= OOR_PARADO:
+    if _frac_flat(serie_dia) >= FLAT_PARADO and _frac_oor(serie_dia, lim_oor) >= OOR_PARADO:
         return ("parado", "travado_glitch", round(_mediana(ys), 2))
     return None
 
@@ -279,16 +280,30 @@ def _piso_leve(sds, n_frota):
 
 
 # ----------------------------------------------------------------- motor principal
+def _lim_fora_de_faixa(serie_dia):
+    """O "fora de faixa" do glitch: 1° acima do batente da usina (a mediana do p95 de |ângulo| de cada tracker), entre 55°
+    e 60° (27/11/2026). A 2C para em ±55,7°: com o limite fixo de 55°, o platô da manhã e o batente da tarde contavam
+    como fora de faixa e, com a curva em degraus (leituras repetidas), a frota inteira da Sete Lagoas virava
+    "travado_glitch". O glitch de verdade (o salto para 90°, 180°) segue fora."""
+    p95 = []
+    for s in serie_dia.values():
+        ys = sorted(abs(y) for _, y in s)
+        if ys:
+            p95.append(ys[int(0.95 * (len(ys) - 1))])
+    return min(60.0, max(55.0, _mediana(p95) + 1.0)) if p95 else 55.0
+
+
 def _trk_regua_v2(grafico, alvo=None):
     serie_dia = {tid: _serie_dia(pts) for tid, pts in grafico.items()}
     serie_jan = {tid: _serie_janela(serie_dia[tid], JAN_INI, JAN_FIM) for tid in grafico}
 
     resultado = {}
     parados = {}
+    lim_oor = _lim_fora_de_faixa(serie_dia)
 
     # --- Passo 2: triviais (24h) ANTES da mediana ---
     for tid in grafico:
-        r = _trivial(serie_dia[tid])
+        r = _trivial(serie_dia[tid], lim_oor)
         if r is not None:
             classe, motivo, tv = r
             parados[tid] = r

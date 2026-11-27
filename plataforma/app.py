@@ -11508,7 +11508,7 @@ def _sunop_eventos_calc(inst, date_iso):
                 _trk_eventos.setdefault(date_iso, {})[str(p)] = {
                     "nome": un, "ts": time.time(),
                     "cobertura": res.get("cobertura", 0), "eventos": res["eventos"],
-                    "classes": res.get("classes"), "regua": REGUA_VER,
+                    "classes": res.get("classes"), "regua": REGUA_VER, "inicio_rastreio": res.get("inicio_rastreio"),
                     "sem_comunicacao": res.get("sem_comunicacao"),        # classificação da curva FRESCA (Perdas → Ocorrências lê daqui)
                     "fonte": "axis" if inst == "axis" else "sunop"}       # o store é de todas as fontes (ver _TRK_EV_PATH)
         rws = [{"data_iso": date_iso, "data": f"{dd[2]}/{dd[1]}", "usina": un, "tracker": ev["tracker"],
@@ -13746,7 +13746,9 @@ MEDIO_DEV_MAX_THOPEN = 15.5
 # backfill forçado REPROCESSA os dias gravados com a régua antiga. Sem isto o resume ("já tem classes →
 # pula") tornava toda mudança de régua INÓCUA no histórico — e o reprocessamento diria "concluído"
 # tendo feito nada, que é a mesma classe de falha silenciosa que caçamos o dia todo.
-REGUA_VER = f"v2|med{MEDIO_DEV_MAX}|jan{MEDIO_JANELAS}|th{MEDIO_DEV_MAX_THOPEN}"
+# "|rastreio1" (27/11/2026): o tracker julgado só a partir do início do rastreio da frota e o "fora de faixa" pelo batente da
+# usina; a versão nova faz o backfill da hora refazer o mês (o dia da régua anterior conta como não classificado)
+REGUA_VER = f"v2|med{MEDIO_DEV_MAX}|jan{MEDIO_JANELAS}|th{MEDIO_DEV_MAX_THOPEN}|rastreio1"
 
 
 def _medio_dev_max(usina=None):
@@ -13814,6 +13816,92 @@ def _trk_medio_curva(g, jini=6 * 60, jfim=18 * 60, dev_max=MEDIO_DEV_MAX):
         if win is not None:
             out[n] = win
     return out
+
+
+# ── O INÍCIO DO RASTREIO DA FROTA (27/11/2026) ─────────────────────────────────────────────────────────────────────
+# Levi, 27/11/2026, com a Sete Lagoas (2C) dizendo "43 trackers novos ... parou em 27/11": "provavelmente era início do
+# dia, que estava tudo parado, e aí vocês contaram como ocorrência. Tem que contar desde do período solar [...] quando
+# começou a se movimentar até o final". De manhã a frota vai ao batente (a 2C: −26° → −55,7° entre 06:00 e 06:33) e
+# espera ali até começar a seguir o sol (~07:45); nesse platô a régua via todo tracker "parado" (o "travado_glitch"
+# contava o −55,7° como fora de faixa), e o pacote das falhas das 13:05 tinha 28 episódios abertos às 06:00 (o início
+# inventado da classe sem evento), com o gráfico das 14:30 mostrando 4. O INÍCIO DO RASTREIO da frota é o fim do 1º
+# platô da mediana da frota que começa antes das 09:00 (30 min ou mais dentro de 2°; a última célula dele), quando ela
+# se afasta dele 5° ou mais. Ele decide (1) QUANDO se julga: hoje, até 60 min depois dele (e até 11:00 sem ele), não se
+# julga, e a usina fica "não classificada" (as falhas atravessam o dia; quem já estava parado ontem segue parado); e
+# (2) onde começa a ocorrência: o evento do detector e o episódio sem evento das falhas não começam antes dele. A régua
+# em si segue julgando a janela 06–18 (cortá-la no início do rastreio mudava a amplitude robusta com poucos pontos: na
+# Boa Esperança do Sul, 28/09, um pico de −38° tirava do "parado" um tracker travado em 0°). Sem o platô (a frota já
+# rastreava às 06:00), nada muda; a frota que não sai dele o dia todo é parada coletiva: julga como antes.
+TRK_RASTREIO_PASSO = 10              # min — a grade da mediana da frota
+TRK_RASTREIO_PLATO_MIN = 30          # min — o platô da manhã dura pelo menos isto
+TRK_RASTREIO_PLATO_TOL = 2.0         # ° — a mediana da frota varia no máximo isto no platô
+TRK_RASTREIO_SAIDA = 5.0             # ° — a frota saiu do platô quando a mediana se afasta isto
+TRK_RASTREIO_PLATO_ATE = 9 * 60      # o platô da manhã começa antes das 09:00
+TRK_RASTREIO_MIN_JULGA = 60          # min — hoje, só se julga 60 min depois de a frota começar a rastrear
+TRK_RASTREIO_ESPERA_ATE = 11 * 60    # hoje, sem a frota sair do platô até 11:00, a frota está parada: julga
+
+
+def _trk_inicio_rastreio(g, jini=6 * 60, jfim=18 * 60, agora=None):
+    """(estado, minuto do dia) do início do rastreio da frota na curva {tracker: [{x,y}]}: ("rastreia", w);
+    ("sem_plato", None) = a frota não tem platô de manhã (já rastreava); ("parada", None) = não saiu do platô o dia todo;
+    ("aguarda", w|None) = hoje, ainda não se julga. `agora` (minutos do dia) força o "hoje" (os testes)."""
+    passo = TRK_RASTREIO_PASSO
+    n = (jfim - jini) // passo + 1
+    grades, dias = [], set()
+    for pts in (g or {}).values():
+        gr = [None] * n
+        for p in pts or ():
+            mn, y = _trk_mins(p.get("x")), p.get("y")
+            if mn is None or not isinstance(y, (int, float)) or not jini <= mn <= jfim:
+                continue
+            gr[(mn - jini) // passo] = float(y)
+            x = str(p.get("x") or "")
+            if len(x) >= 10:
+                dias.add(x[:10])
+        grades.append(gr)
+    if not grades:
+        return ("sem_plato", None)
+    minimo = max(3, int(0.3 * len(grades)))
+    celulas = []
+    for i in range(n):
+        vals = sorted(gr[i] for gr in grades if gr[i] is not None)
+        if len(vals) >= minimo:
+            celulas.append((jini + i * passo, vals[len(vals) // 2]))
+    if agora is None:
+        agora_dt = datetime.now()
+        agora = agora_dt.hour * 60 + agora_dt.minute if agora_dt.strftime("%Y-%m-%d") in dias else None
+    plato = None
+    for a in range(len(celulas)):
+        if celulas[a][0] >= TRK_RASTREIO_PLATO_ATE:
+            break
+        lo = hi = celulas[a][1]
+        b = a
+        while b + 1 < len(celulas):
+            v = celulas[b + 1][1]
+            if max(hi, v) - min(lo, v) > TRK_RASTREIO_PLATO_TOL:
+                break
+            lo, hi, b = min(lo, v), max(hi, v), b + 1
+        if celulas[b][0] - celulas[a][0] >= TRK_RASTREIO_PLATO_MIN:
+            plato = (b, (lo + hi) / 2)
+            break
+    if plato is None:
+        return ("sem_plato", None)
+    b, ref = plato
+    saiu = any(abs(celulas[k][1] - ref) >= TRK_RASTREIO_SAIDA for k in range(b + 1, len(celulas)))
+    if not saiu:
+        return ("aguarda", None) if agora is not None and agora < TRK_RASTREIO_ESPERA_ATE else ("parada", None)
+    w = celulas[b][0]                           # a última célula do platô: a frota sai dele dentro dela
+    if agora is not None and agora - w < TRK_RASTREIO_MIN_JULGA:
+        return ("aguarda", w)
+    return ("rastreia", w)
+
+
+def _trk_jini_rastreio(g, jini=6 * 60, jfim=18 * 60):
+    """O começo da janela de julgamento (`_trk_inicio_rastreio`): None = ainda não se julga."""
+    est, w = _trk_inicio_rastreio(g, jini, jfim)
+    if est == "aguarda":
+        return None
+    return max(jini, w) if est == "rastreia" else jini
 
 
 def _trk_janela_curva(g: dict, jini: int, jfim: int) -> dict:
@@ -13965,7 +14053,13 @@ def _trk_classifica_curso(g, jini=6 * 60, jfim=18 * 60, usina=None, manter=None,
     senão overview e detalhe divergem (invariante 'overview == detalhe == disponibilidade').
     Curva curta não dá "parado" (`_trk_piso_cobertura`, 28/09/2026) — nas duas réguas, antes da promoção do
     sem comunicação. `semcom` (19/11/2026) = o `_trk_semcom_set(g, jini, jfim)` que o chamador JÁ calculou: quem também
-    precisa do conjunto para rotular (o `_trk_status_from_curva`, o `_pv_trk_refina_curva`) calculava duas vezes."""
+    precisa do conjunto para rotular (o `_trk_status_from_curva`, o `_pv_trk_refina_curva`) calculava duas vezes.
+    Hoje, antes do início do rastreio da frota (`_trk_jini_rastreio`, 27/11/2026), não se julga: só segue parado quem já
+    estava parado ontem."""
+    j0 = _trk_jini_rastreio(g, jini, jfim)
+    if j0 is None:              # antes do rastreio, só segue parado quem já estava parado (a regra do dia anterior)
+        return _trk_promove_semcom(g or {}, {t: ("parado" if t in (manter or ()) else "normal") for t in (g or {})},
+                                   jini, jfim, semcom)
     if TRK_REGUA_V2 and jini == 6 * 60 and jfim == 18 * 60:
         try:
             # JANELA APLICADA EM 22/09/2026. A assinatura promete 06–18 h e a legacy cumpre (recebe
@@ -14132,7 +14226,16 @@ def _trk_classifica_curso_perdas(g, jini=6 * 60, jfim=18 * 60, usina=None, mante
     fim_min}} — status parado|severo|leve|normal (MESMO vocabulário da classe da v2). Pega a ocorrência
     mais longa p/ o intervalo. Qualquer erro cai p/ legacy.
     `usina` calibra o teto do MÉDIO por cliente (Thopen = 15,5°; resto = 10°) — ver _medio_dev_max.
-    O MESMO piso de cobertura do _trk_classifica_curso (`_trk_piso_cobertura`), senão a disponibilidade diverge."""
+    O MESMO piso de cobertura do _trk_classifica_curso (`_trk_piso_cobertura`), senão a disponibilidade diverge.
+    Hoje, antes do início do rastreio da frota (`_trk_jini_rastreio`, 27/11/2026), None (ou só quem já estava parado): a usina
+    não foi classificada, e as falhas atravessam o dia em vez de abrir episódio às 06:00."""
+    j0 = _trk_jini_rastreio(g, jini, jfim)
+    if j0 is None:
+        # antes do rastreio só se sabe de quem já estava parado (a regra do dia anterior: sem ela, o tracker travado havia
+        # dias "voltava" toda manhã); sem nenhum, a usina fica não classificada
+        ma = [t for t in (g or {}) if t in (manter or ())]
+        return {t: {"status": ("parado" if t in ma else "normal"), "dur_min": None, "ini_min": None, "fim_min": None}
+                for t in (g or {})} if ma else None
     _dmax = _medio_dev_max(usina)
     if TRK_REGUA_V2 and jini == 6 * 60 and jfim == 18 * 60:
         try:
@@ -15255,6 +15358,11 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None):
                 break
     if wake_i >= ncells:
         wake_i = 0     # ninguém se moveu (dia todo parado / sem dado) — não restringe
+    # o despertar é o INÍCIO DO RASTREIO DA FROTA (27/11/2026, `_trk_inicio_rastreio`): o "algum tracker variou 5°" pegava
+    # a ida da frota ao batente às 06:00 (a 2C: −26° → −55,7°), e o platô ali virava parada
+    _est_r, _w_r = _trk_inicio_rastreio(g, TRK_EV_WIN_INI, TRK_EV_WIN_FIM)
+    if _est_r == "rastreia":
+        wake_i = max(wake_i, min(ncells - 1, (_w_r - TRK_EV_WIN_INI) // TRK_EV_STEP))
 
     W, eventos = TRK_EV_LOOKBACK, []
     for name, gr in grids.items():
@@ -15323,6 +15431,8 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None):
                                 "desvio": _dev_pico(start, fim_i, plat)})
             i = (ret + 1) if ret is not None else (last_in + 1)
     eventos.sort(key=lambda e: (_trk_min_x(e["parada"]) or 0, _pv_trk_num(e["tracker"])))
+    if _est_r == "aguarda":
+        eventos = []      # hoje, a frota ainda não rastreia há 60 min: nada se julga (27/11/2026)
 
     # ── DISPONIBILIDADE POR TEMPO (janela 06:00–18:00) ───────────────────────────
     # Indisponível = tempo PARADO (ocorrências) + tempo FORA DO ALVO (desvio/atraso: longe da
@@ -15366,9 +15476,11 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None):
     # Guarda só o que NÃO é normal (o store é um JSON único — 67 usinas × 60 trackers × 21 dias infla à toa).
     # {} = classificado, nada anormal (≠ None = não classificado / falhou) — a diferença é o que dá a cobertura.
     try:
-        classes = {t: c for t, c in (_trk_classifica_curso_perdas(g, usina=nome,
-                                                                  manter=_trk_parados_antes(idusina, data_br)) or {}).items()
-                   if (c or {}).get("status") not in (None, "normal")}
+        _cls = _trk_classifica_curso_perdas(g, usina=nome, manter=_trk_parados_antes(idusina, data_br))
+        # None = ainda não se julga (hoje, antes do início do rastreio da frota): "não classificada", nunca {} — o {}
+        # diz "classificada, nada anormal" e as falhas fechariam os episódios abertos de ontem (27/11/2026)
+        classes = None if _cls is None else {t: c for t, c in _cls.items()
+                                             if (c or {}).get("status") not in (None, "normal")}
     except Exception as e:
         print(f"[trk_ev] classificação falhou ({idusina} {data_br}): {e}")
         classes = None
@@ -15394,6 +15506,7 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None):
     return {"cobertura": round(cob_usina, 2), "eventos": eventos,
             "disponibilidade": disponibilidade, "disp_tempo": disp_tempo,
             "classes": classes,   # classes: {} = ok/limpo, None = falhou
+            "inicio_rastreio": (f"{_w_r // 60:02d}:{_w_r % 60:02d}" if _est_r == "rastreia" else None),
             "sem_comunicacao": sorted(_trk_semcom_set(g))}
 
 
@@ -15464,7 +15577,7 @@ def _trk_ev_backfill(ini_iso, fim_iso, force=False):
                         "nome": pnome, "ts": time.time(),
                         "cobertura": res["cobertura"], "eventos": res["eventos"],
                         "disponibilidade": res.get("disponibilidade"),
-                        "classes": res.get("classes"), "regua": REGUA_VER,
+                        "classes": res.get("classes"), "regua": REGUA_VER, "inicio_rastreio": res.get("inicio_rastreio"),
                         "sem_comunicacao": res.get("sem_comunicacao"),   # classificação da curva fresca (Perdas LÊ daqui)
                         "fonte": "pv"}                                    # ver _TRK_EV_PATH
             except Exception:
@@ -24900,7 +25013,7 @@ def _owen_eventos_calc(date_iso):
                 _trk_eventos.setdefault(date_iso, {})[str(code)] = {
                     "nome": un, "ts": time.time(),
                     "cobertura": res.get("cobertura", 0), "eventos": res["eventos"],
-                    "classes": res.get("classes"), "regua": REGUA_VER,
+                    "classes": res.get("classes"), "regua": REGUA_VER, "inicio_rastreio": res.get("inicio_rastreio"),
                     "sem_comunicacao": res.get("sem_comunicacao"),        # classificação da curva FRESCA (Perdas → Ocorrências lê daqui)
                     "fonte": "owen"}                                      # ver _TRK_EV_PATH
         if res.get("disponibilidade") is not None:
@@ -25388,7 +25501,7 @@ def _pg_eventos_calc(date_iso, ov_rows=None):
                 _trk_eventos.setdefault(date_iso, {})[str(pid)] = {
                     "nome": un, "ts": time.time(),
                     "cobertura": res.get("cobertura", 0), "eventos": res["eventos"],
-                    "classes": res.get("classes"), "regua": REGUA_VER,
+                    "classes": res.get("classes"), "regua": REGUA_VER, "inicio_rastreio": res.get("inicio_rastreio"),
                     "sem_comunicacao": res.get("sem_comunicacao"),        # classificação da curva FRESCA (Perdas → Ocorrências lê daqui)
                     "fonte": "pg"}                                        # ver _TRK_EV_PATH
         rws = [{"data_iso": date_iso, "data": f"{dd[2]}/{dd[1]}", "usina": un,

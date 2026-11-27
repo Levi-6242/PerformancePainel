@@ -1574,8 +1574,12 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             if not parado:
                 continue
             if not evs:
-                # classe "parado" sem evento no dia (amplitude baixa, sem onset achado): o dia inteiro conta parado
-                evs = [{"parada": _fmt(JAN_INI), "retorno": None, "desvio": None}]
+                # classe "parado" sem evento no dia (amplitude baixa, sem onset achado): conta parado desde o início do
+                # rastreio da frota, que o registro guarda (27/11/2026: a Sete Lagoas abria às 06:00, com a frota ainda
+                # no batente da manhã); registro de antes, sem ele: 06:00, como era
+                _ir = _hm(((trk_store.get(dia) or {}).get(pid) or {}).get("inicio_rastreio") or "")
+                evs = [{"parada": _fmt(max(JAN_INI, _ir) if _ir is not None else JAN_INI), "retorno": None,
+                        "desvio": None}]
             evs = [e for e in evs if _hm(e.get("parada")) is not None]
             for i_ev, ev in enumerate(evs):
                 a = _hm(ev.get("parada"))
