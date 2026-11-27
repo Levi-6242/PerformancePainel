@@ -25,6 +25,23 @@ import hashlib
 import json
 
 LIVRO, ABA, NOME_LIVRO = "nexus_estrutura_usina", "aba_equipamentos", "Nexus · estrutura das usinas"
+# A FONTE ÚNICA (27/11/2026; Levi: "NÃO PODE EXISTIR ABA ANTIGA, TUDO TEM QUE SER NOVO E INTERLIGAR"). O Nexus publica,
+# no mesmo livro, a visão TOTAL: o mesmo formato, de TODAS as usinas com estrutura nele, marcadas ou não, sem comparação
+# com a aba. Com ela inteira, o cadastro daqui sai SÓ dela (`so_nexus_df`) e a aba Equipamentos nem é aberta; vazia,
+# curta ou ilegível sem cópia, vale o caminho de antes (a aba com as marcadas por cima). `ESTRUTURA_FONTE=aba` volta ao
+# de antes numa máquina.
+ABA_TOTAL = "aba_equipamentos_total"
+TOTAL_MIN_LINHAS = 1500          # a visão total de 27/11/2026 tem 2.662 linhas de 141 usinas; menos que isto é leitura ruim
+# A grafia que só a aba sabia, copiada dela UMA vez em 27/11/2026 (a aba deixa de ser lida): a API PV escreve a chave
+# da Assis Skid 1 com espaço DUPLO, e o Fracttal escreve assim quatro nomes; o Nexus grava com espaço único (ver
+# `herda_grafia`). Sem isto, a Assis Skid 1 perdia as esperadas no tempo real e as quatro saíam do índice do Fracttal.
+GRAFIAS_FIXAS = {"Assis Chateaubriand Skid 1 (79)": "Assis Chateaubriand  Skid 1 (79)"}
+FRACTTAL_FIXO = {("Belo Jardim (588)", "Thopen - Belo Jardim 1 - PE"): "Thopen - Belo Jardim  1 - PE",
+                 ("MTS200", "Athon - Matões 2 - MA"): "Athon - Matões  2 - MA",
+                 ("TIM100", "Athon - Timon 1 - MA"): "Athon -  Timon 1 - MA",
+                 ("TIM200", "Athon - Timon 2 - MA"): "Athon -  Timon 2 - MA"}
+# as colunas que a aba tinha e a visão não traz (o leitor que pede uma delas recebe vazio, como nas linhas da visão)
+COLUNAS_SO_DA_ABA = ("Observações",)
 CAB = ("Cliente", "Usina", "Usina Supervisório", "Usina Fractall", "Equipamento", "Equipamento Supervisório",
        "Equipamento Parente", "Chave", "Chave 2", "Potência (kWp)", "N de Inversores", "String Box", "Full O&M",
        "Strings Ativas", "usina_id", "supervisorio_id", "cabine_id", "inversor_id", "Código Fracttal")
@@ -155,6 +172,14 @@ def sobrepor_df(df, visao):
     novo = pd.DataFrame(herda_grafia(visao, grafias_da_aba(registros), grafias_fracttal(registros)), columns=list(CAB))
     out = pd.concat([df[fica], novo], ignore_index=True, sort=False)
     return out, len(fica) - sum(fica)
+
+
+def so_nexus_df(total):
+    """O cadastro só pelo Nexus: a visão total como DataFrame, com a grafia fixa da chave e do Fracttal (`GRAFIAS_FIXAS`,
+    `FRACTTAL_FIXO`) e as colunas que só a aba tinha, vazias. Não abre a aba."""
+    import pandas as pd
+    linhas = herda_grafia(list(total or ()), GRAFIAS_FIXAS, FRACTTAL_FIXO)
+    return pd.DataFrame(linhas, columns=list(CAB) + list(COLUNAS_SO_DA_ABA))
 
 
 def resumo(visao) -> dict:

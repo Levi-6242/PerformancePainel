@@ -46,10 +46,42 @@ def _sim(v) -> bool:
 # dicionario por nome de coluna, e o gemeo nao usa o codigo — a coluna a mais passa sem mudar nada (teste em
 # tests/test_ingest_cadastro.py). Se um dia o gemeo precisar do ativo do Fracttal, e dela que ele sai.
 NEXUS_LIVRO, NEXUS_ABA = "nexus_estrutura_usina", "aba_equipamentos"
+# A FONTE UNICA (27/11/2026; Levi: "NAO PODE EXISTIR ABA ANTIGA, TUDO TEM QUE SER NOVO E INTERLIGAR"): o Nexus publica a
+# visao TOTAL (todas as usinas, marcadas ou nao, sem comparar com a aba). Com ela inteira, o cadastro sai SO dela e a aba
+# Equipamentos nem e lida; curta ou ilegivel, o caminho de antes. `ESTRUTURA_FONTE=aba` volta ao de antes. A mesma regra
+# da plataforma (`plataforma/estrutura_nexus.py`): mudou la, muda aqui.
+NEXUS_ABA_TOTAL = "aba_equipamentos_total"
+TOTAL_MIN_LINHAS = 1500            # a de 27/11/2026 tem 2.662 linhas de 141 usinas
+# a grafia que so a aba sabia, copiada dela uma vez em 27/11/2026 (a API PV e o Fracttal escrevem com espaco duplo)
+GRAFIAS_FIXAS = {"Assis Chateaubriand Skid 1 (79)": "Assis Chateaubriand  Skid 1 (79)"}
+FRACTTAL_FIXO = {("Belo Jardim (588)", "Thopen - Belo Jardim 1 - PE"): "Thopen - Belo Jardim  1 - PE",
+                 ("MTS200", "Athon - Matões 2 - MA"): "Athon - Matões  2 - MA",
+                 ("TIM100", "Athon - Timon 1 - MA"): "Athon -  Timon 1 - MA",
+                 ("TIM200", "Athon - Timon 2 - MA"): "Athon -  Timon 2 - MA"}
 
 
 def _usa_nexus() -> bool:
     return os.environ.get("ESTRUTURA_NEXUS", "1") != "0"
+
+
+def _so_nexus_ligado() -> bool:
+    return _usa_nexus() and os.environ.get("ESTRUTURA_FONTE", "nexus").strip().lower() == "nexus"
+
+
+def so_nexus(total: list[dict]) -> list[dict]:
+    """O cadastro so pelo Nexus: as linhas da visao total com a grafia fixa da chave e do Fracttal."""
+    out = []
+    for x in total or ():
+        y = dict(x)
+        for col in ("Usina Supervisório", "Usina"):
+            g = GRAFIAS_FIXAS.get(" ".join(str(y.get(col) or "").split()))
+            if g is not None:
+                y[col] = g
+        fr = FRACTTAL_FIXO.get((_chave_efetiva(x), " ".join(str(y.get("Usina Fractall") or "").split())))
+        if fr is not None:
+            y["Usina Fractall"] = fr
+        out.append(y)
+    return out
 
 
 def _chave_efetiva(ln: dict) -> str:
@@ -269,16 +301,16 @@ class IngestorCadastro:
         lst = lst if isinstance(lst, list) else lst.get("items") or []
         return {str(s["sheet_name"]).strip().lower(): s for s in lst if s.get("workbook_key") == "bd_performance"}
 
-    def _visao_nexus(self) -> list[dict]:
-        """A visao do Nexus (as chaves no lugar da aba), ou [] (desligado, livro que nao existe, leitura que falha: a aba
-        inteira, como antes)."""
+    def _visao_nexus(self, aba: str = NEXUS_ABA) -> list[dict]:
+        """A visao do Nexus (as chaves no lugar da aba; com `NEXUS_ABA_TOTAL`, todas as usinas), ou [] (desligado, livro
+        que nao existe, leitura que falha: a aba inteira, como antes)."""
         if not _usa_nexus():
             return []
         try:
             lst = _get(self.http, self.cfg.bd_api_base, self.cfg.bd_api_token, "/api/sheets")
             lst = lst if isinstance(lst, list) else lst.get("items") or []
             s = next((s for s in lst if s.get("workbook_key") == NEXUS_LIVRO
-                      and str(s.get("sheet_name")).strip() == NEXUS_ABA), None)
+                      and str(s.get("sheet_name")).strip() == aba), None)
             if not s:
                 return []
             return linhas_da_aba(self.http, self.cfg.bd_api_base, self.cfg.bd_api_token, s["id"], int(s.get("header_row") or 0))
@@ -319,9 +351,14 @@ class IngestorCadastro:
         if not force and versao and versao == _db.ler_estado(self.conn, "cadastro.updated_at"):
             return {"mudou": False}
         sheets = self._sheets()
-        eq = sheets["equipamentos"]
-        linhas = linhas_da_aba(self.http, self.cfg.bd_api_base, self.cfg.bd_api_token, eq["id"], int(eq.get("header_row") or 0))
-        linhas = sobrepor_nexus(linhas, self._visao_nexus())      # as chaves no lugar da aba vêm do Nexus (13/10/2026)
+        total = self._visao_nexus(NEXUS_ABA_TOTAL) if _so_nexus_ligado() else []
+        if len(total) >= TOTAL_MIN_LINHAS:
+            linhas = so_nexus(total)                              # so o Nexus, sem ler a aba (27/11/2026)
+        else:
+            eq = sheets["equipamentos"]
+            linhas = linhas_da_aba(self.http, self.cfg.bd_api_base, self.cfg.bd_api_token, eq["id"],
+                                   int(eq.get("header_row") or 0))
+            linhas = sobrepor_nexus(linhas, self._visao_nexus())  # as chaves no lugar da aba vêm do Nexus (13/10/2026)
         usinas, invs = separar_equipamentos(linhas, self._piloto_amplo())
         # cada gravacao insiste no lock: as fontes escrevem no mesmo arquivo (12/09/2026: 'database is locked' no aplicar_trackers
         # enquanto a fonte plat gravava 17 mil angulos — a passada inteira do cadastro foi perdida)

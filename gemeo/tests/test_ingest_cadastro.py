@@ -229,3 +229,17 @@ def test_o_nome_do_fracttal_herda_a_grafia_da_aba_belo_jardim():
     assert [x["Usina Fractall"] for x in cadastro.sobrepor_nexus(aba, visao)] == [bj]
     us, _ = cadastro.separar_equipamentos(cadastro.sobrepor_nexus(aba, visao), piloto=("Belo Jardim (588)",))
     assert us["Belo Jardim (588)"]["fracttal"] == bj
+
+
+def test_so_nexus_leva_a_grafia_fixa_da_chave_e_do_fracttal_27_11():
+    """A fonte unica (27/11/2026): sem a aba, a grafia que so ela sabia vai fixa (a Assis Skid 1 de espaco duplo, a
+    Belo Jardim no Fracttal); o resto como o Nexus escreve."""
+    total = [{"Usina": "Assis Chateaubriand", "Usina Supervisório": "Assis Chateaubriand Skid 1 (79)",
+              "Equipamento": "Inversor 1.1"},
+             {"Usina": "Belo Jardim", "Usina Supervisório": "Belo Jardim (588)", "Equipamento": "Inversor 1.1",
+              "Usina Fractall": "Thopen - Belo Jardim 1 - PE"},
+             {"Usina": "Itajá", "Usina Supervisório": "Itaja 1 (551)", "Equipamento": "Inversor 1.1"}]
+    out = cadastro.so_nexus(total)
+    assert [x["Usina Supervisório"] for x in out] == ["Assis Chateaubriand  Skid 1 (79)", "Belo Jardim (588)",
+                                                      "Itaja 1 (551)"]
+    assert out[1]["Usina Fractall"] == "Thopen - Belo Jardim  1 - PE"

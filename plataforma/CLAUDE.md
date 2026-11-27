@@ -1123,6 +1123,23 @@ fazia parecer que a API PV não tinha o nome (Levi: "como assim sem nome na font
 
 ## Estrutura do Nexus no lugar da aba Equipamentos (13/10/2026)
 
+**Desde 27/11/2026, SÓ o Nexus: a aba Equipamentos não é mais lida** (Levi: "NÃO PODE EXISTIR ABA ANTIGA, TUDO TEM QUE
+SER NOVO E INTERLIGAR"; "Resolva"). O Nexus publica no mesmo livro a **visão total** (`aba_equipamentos_total`): o mesmo
+formato, de TODAS as usinas com estrutura nele, marcadas ou não, sem comparar com a aba. Com ela inteira (pelo menos
+`estrutura_nexus.TOTAL_MIN_LINHAS` = 1.500 linhas; a de 27/11 tem 2.662 de 141 usinas), o `_equipamentos_df` devolve
+`estrutura_nexus.so_nexus_df(total)` e a aba nem é aberta; os quatro leitores abaixo saem dela. Vazia, curta ou ilegível
+sem cópia (o leitor é outro `cobertura.Decisoes`, `estrutura_nexus_total.json` do cache), vale o caminho de antes (a aba
+com as marcadas por cima). `ESTRUTURA_FONTE=aba` volta ao de antes numa máquina; `/api/estrutura-nexus` e o
+`_EN_ESTADO["fonte"]` dizem qual valeu. A grafia que só a aba sabia vai fixa no código (`GRAFIAS_FIXAS`: a Assis Skid 1
+de espaço duplo, como a API PV manda; `FRACTTAL_FIXO`: Belo Jardim, Matões 2, Timon 1 e 2 como o Fracttal escreve),
+copiada da aba uma vez. Antes da virada o Nexus migrou para ele o que só a aba tinha (`nexus/cadastro/CLAUDE.md`, "A
+migração única da aba"). **Prova, valor a valor** (o cadastro carregado pelos dois caminhos com o banco real,
+`r158_cadastro_antigo_x_novo.py`): nenhuma chave com inversor some (Aruanã (56) → Aruanã e Segredo 1.2 a 1.5 (643) →
+(889) a (892) trocam de nome para o que a API PV manda; União → UNI, pelo `PV_ALIAS_CODIGO`); mudam só os valores que o
+Nexus tem diferentes da aba (Ipixuna 2: 164 → 177 strings, o 2.13 com 13; Indaiatuba 1: 216 → 212; Rodrigues 2.1 e 2.3:
+57 → 68 e 27 → 34, com o kWp da regra pela potência contratual). Prova: `tests/test_cadastro_so_nexus_27_11.py`.
+O que segue abaixo é o caminho de antes (a reserva).
+
 Levi, com a tela Base > Equipamentos das usinas pronta no Nexus: "pode fazer todas as fases! vamos pra cima!". O Nexus
 publica a visão `nexus_estrutura_usina · aba_equipamentos` (o formato da aba Equipamentos, com os IDs do Nexus no fim) das
 chaves que o Levi marcou "no lugar da aba". Aqui (`estrutura_nexus.py`), **toda leitura da aba** passa por

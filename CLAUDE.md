@@ -65,6 +65,11 @@ chaves por ela, pela mesma regra: a plataforma (`plataforma/estrutura_nexus.py`)
 cadastro.py`), o coletor (`load_name_mapping`, desligado por padrão) e as Ligações do Nexus. Mudou a regra ou o formato
 num, muda nos outros no mesmo trabalho. Detalhe em `plataforma/CLAUDE.md` e em `nexus/cadastro/CLAUDE.md` (Nexus).
 
+**Desde 27/11/2026 a aba Equipamentos deixou de ser lida** (Levi: "NÃO PODE EXISTIR ABA ANTIGA"): o Nexus publica também a
+visão TOTAL (`nexus_estrutura_usina · aba_equipamentos_total`, todas as usinas, sem marca nem comparação), e a plataforma
+(`estrutura_nexus.so_nexus_df`) e o gêmeo (`cadastro.so_nexus`) leem só ela; a aba fica de reserva para quando a total
+falta. O coletor (desligado por padrão) e as Ligações do Nexus ainda leem a aba com as marcadas por cima.
+
 Desde o Modo de-para (21/10/2026, Nexus 6454293 + plataforma d21dc35): a visão ganhou a coluna **"Código Fracttal"** no
 fim, e o `sobrepor` da plataforma, do gêmeo e do Nexus faz a linha da visão **herdar a grafia da aba** (a chave e a Usina
 Fractall) quando só os espaços diferem — a "Assis Chateaubriand  Skid 1 (79)", de espaço duplo, sumia dos leitores. O

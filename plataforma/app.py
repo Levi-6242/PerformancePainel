@@ -1486,7 +1486,10 @@ def api_estrutura_nexus():
     """O que o cadastro desta máquina leu da estrutura do Nexus (as chaves no lugar da aba Equipamentos): ligado ou não,
     as chaves (inversores e strings de cada uma), quantas linhas da aba saíram e quando o cadastro foi carregado."""
     leitor = _EN_ESTADO["leitor"]
-    return jsonify({"ligado": ESTRUTURA_NEXUS, "livro": f"{_en.LIVRO} · {_en.ABA}", "chaves": _EN_ESTADO["chaves"],
+    # a fonte que valeu na última carga (27/11/2026): "nexus" = só a visão total, sem a aba; "aba" = a aba com as marcadas
+    return jsonify({"ligado": ESTRUTURA_NEXUS, "fonte": _EN_ESTADO.get("fonte"), "fonte_pedida": ESTRUTURA_FONTE,
+                    "livro": f"{_en.LIVRO} · {_en.ABA_TOTAL if _EN_ESTADO.get('fonte') == 'nexus' else _en.ABA}",
+                    "chaves": _EN_ESTADO["chaves"],
                     "linhas_da_aba_trocadas": _EN_ESTADO["trocadas"], "cadastro_carregado_em": _EN_ESTADO["carregado_em"],
                     "visao_mudou_desde_a_carga": bool(ESTRUTURA_NEXUS and _EN_ESTADO["marca_lida"] != _EN_ESTADO["carregada"]),
                     "livro_lido_em": getattr(leitor, "lido_em", None), "erro": getattr(leitor, "erro", None)})
@@ -2858,7 +2861,11 @@ def _aplica_alias_api_cadastro():
 # no 1º uso: o cobertura e o bd_api só são importados mais abaixo, e o load_equipamentos roda no import.
 import estrutura_nexus as _en  # noqa: E402
 ESTRUTURA_NEXUS = os.environ.get("ESTRUTURA_NEXUS", "1") != "0"
-_EN_ESTADO = {"leitor": None, "marca_lida": None, "carregada": None, "chaves": {}, "trocadas": 0, "carregado_em": None}
+# A FONTE ÚNICA (27/11/2026; Levi: "NÃO PODE EXISTIR ABA ANTIGA, TUDO TEM QUE SER NOVO E INTERLIGAR"): com a visão TOTAL
+# do Nexus inteira, o cadastro sai SÓ dela e a aba Equipamentos nem é aberta (`_equipamentos_df`). "aba" = o de antes
+ESTRUTURA_FONTE = os.environ.get("ESTRUTURA_FONTE", "nexus").strip().lower()
+_EN_ESTADO = {"leitor": None, "leitor_total": None, "marca_lida": None, "carregada": None, "chaves": {}, "trocadas": 0,
+              "carregado_em": None, "fonte": "aba"}
 
 
 def _en_leitor():
@@ -2868,6 +2875,29 @@ def _en_leitor():
         _EN_ESTADO["leitor"] = cobertura.Decisoes(bd_api.API_BASE, lambda: "", _p_cache("estrutura_nexus.json"), ttl=60,
                                                   livro=_en.LIVRO, aba=_en.ABA, cab=_en.CAB, nome_livro=_en.NOME_LIVRO)
     return _EN_ESTADO["leitor"]
+
+
+def _en_leitor_total():
+    if _EN_ESTADO["leitor_total"] is None:
+        import bd_api
+        import cobertura
+        _EN_ESTADO["leitor_total"] = cobertura.Decisoes(bd_api.API_BASE, lambda: "", _p_cache("estrutura_nexus_total.json"),
+                                                        ttl=60, livro=_en.LIVRO, aba=_en.ABA_TOTAL, cab=_en.CAB,
+                                                        nome_livro=_en.NOME_LIVRO)
+    return _EN_ESTADO["leitor_total"]
+
+
+def _en_total() -> list:
+    """As linhas da visão TOTAL do Nexus, ou [] (desligado, `ESTRUTURA_FONTE=aba`, sem a aba no livro, curta ou ilegível
+    sem cópia: aí vale o caminho de antes)."""
+    if not ESTRUTURA_NEXUS or ESTRUTURA_FONTE != "nexus":
+        return []
+    try:
+        t = _en.linhas(_en_leitor_total().linhas())
+    except Exception as e:                                       # noqa: BLE001 — a visão nunca derruba o cadastro
+        print(f"[estrutura-nexus] a visão total falhou ({e}); vale a aba")
+        return []
+    return t if len(t) >= _en.TOTAL_MIN_LINHAS else []
 
 
 def _en_visao() -> list:
@@ -2882,8 +2912,8 @@ def _en_visao() -> list:
 
 
 def _en_mudou() -> bool:
-    """A visão do Nexus mudou desde a última carga do cadastro?"""
-    return ESTRUTURA_NEXUS and _en.marca(_en_visao()) != _EN_ESTADO["carregada"]
+    """A visão do Nexus mudou desde a última carga do cadastro? (a total, quando é ela que vale)"""
+    return ESTRUTURA_NEXUS and _en.marca(_en_total() or _en_visao()) != _EN_ESTADO["carregada"]
 
 
 def _aba_equipamentos_df():
@@ -2894,15 +2924,21 @@ def _aba_equipamentos_df():
 
 
 def _equipamentos_df(registrar: bool = False):
-    """A aba Equipamentos com as chaves que o Nexus pôs no lugar dela trocadas. `registrar` (só o load_equipamentos)
-    guarda o que foi trocado, para o diagnóstico e para saber quando a visão mudou."""
+    """O cadastro das usinas: SÓ o Nexus (a visão total) quando ela está inteira, sem abrir a aba (27/11/2026); senão a
+    aba Equipamentos com as chaves que o Nexus pôs no lugar dela trocadas. `registrar` (só o load_equipamentos) guarda o
+    que entrou, para o diagnóstico e para saber quando a visão mudou."""
+    total = _en_total()
+    if total:
+        if registrar:
+            _EN_ESTADO.update(marca_lida=_en.marca(total), chaves=_en.resumo(total), trocadas=0, fonte="nexus")
+        return _en.so_nexus_df(total)
     df = _aba_equipamentos_df()
     visao = _en_visao()
     trocadas = 0
     if visao:
         df, trocadas = _en.sobrepor_df(df, visao)
     if registrar:
-        _EN_ESTADO.update(marca_lida=_en.marca(visao), chaves=_en.resumo(visao), trocadas=trocadas)
+        _EN_ESTADO.update(marca_lida=_en.marca(visao), chaves=_en.resumo(visao), trocadas=trocadas, fonte="aba")
     return df
 
 
