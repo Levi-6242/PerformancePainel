@@ -422,6 +422,10 @@ Tempo real passa a ser a moldura da porta única (seção abaixo). A chave `X-Ne
 
 ## Porta única com o Nexus: passe, perfis e modo Nexus (09/10/2026)
 
+**A rolagem das páginas que abrem nas abas das Chaves das fontes do Nexus** (/tokens e /admin/tempo-real) é a
+do Nexus desde 28/11/2026 (Levi: "Em chave das fontes o scroll não está no formato nexus"): fina, #243154 sobre
+transparente, como a da Sala de controle. Página nova que abre numa moldura do Nexus leva a mesma regra no `<style>`.
+
 Levi, 09/10/2026: "a partir de segunda quero o Nexus como link principal; o Nexus será o centro de tudo, precisamos trazer
 o tempo real de performance painel para o Nexus". Desenho aprovado: "uma porta, dois motores"
 (`docs/superpowers/specs/2026-10-09-performance-no-nexus-design.md`, no repositório do Nexus). O Nexus é a porta (menu,
