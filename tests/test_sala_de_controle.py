@@ -834,7 +834,7 @@ def test_as_ocorrencias_juntam_o_que_caiu_em_dez_minutos_do_primeiro():
     import shutil
     import subprocess
     html = _html()
-    assert 'const temOc = doScadaGrid(u) || SKEY[u.g] === "pg"' in html                                             # só SCADA da Grid e banco
+    assert 'const temOc = true, ocs = ocorrenciasDe(u);' in html                    # todas as fontes desde 30/11/2026
     assert 'p.set("frase", "verificacao de tracker parado")' in html and "MARC.clear(); o.invs.forEach(n => MARC.add(n)); abrirCriarOS(); return; }" in html
     assert 'data-ocos="s"' in html and 'data-ocos="t"' in html and "grafOc(o)" in html
     if not shutil.which("node"):

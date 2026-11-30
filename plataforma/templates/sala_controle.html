@@ -427,6 +427,10 @@
   .oc.ab{border-left-color:var(--critico)}.oc.on{background:rgba(163,217,0,.07)}.oc:not(.cab):hover{background:rgba(148,163,184,.07)}
   .oc>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.oc b{font-weight:600}
   .ocx{padding:6px 12px 12px;border-left:3px solid transparent}
+  /* o aviso da OS de string embaixo da ocorrência (30/11/2026) */
+  .ocn{padding:0 12px 8px 143px;border-left:3px solid transparent;font-size:12px;color:var(--fraco);line-height:1.45}
+  .ocn b{font-weight:600}.ocn .r{color:var(--critico)}.ocn .a{color:var(--alerta)}.ocn .v{color:var(--ok)}
+  @media(max-width:760px){.ocn{padding-left:12px}}
   .gi{margin:2px 0 10px;padding:10px 12px;border-radius:10px;background:var(--fundo)}.gi p{margin:0;color:var(--mudo);font-size:12.5px}
   .lado .f .ug{display:flex;align-items:baseline;gap:6px;padding:8px 8px 3px;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--verde)}
   .lado .f .ug small{color:var(--fraco);text-transform:none;letter-spacing:0;font-size:10.5px}
@@ -627,6 +631,50 @@ function ocorrenciasDe(u) {
   return gs.map(g => { const ss = g.ev.filter(e => e.tipo === "s"), ts = g.ev.filter(e => e.tipo === "t"), invs = [...new Set(ss.map(e => e.inv))].sort(natural);
     const fins = g.ev.map(e => e.fim).filter(Boolean).sort();
     return {k: g.t + "|" + (ss[0] ? ss[0].inv + ss[0].s : ts[0].id), t: g.t, dia: g.t.slice(0, 10), comHora: g.t.length > 10, ss, ts, invs, aberta: g.ev.some(e => e.aberta), fim: g.ev.every(e => e.fim) ? fins[fins.length - 1] : "", kwh: g.ev.reduce((a, e) => a + e.kwh, 0), antes: g.ev.some(e => e.antes)}; }).reverse();
+}
+// O AVISO DA OS DE STRING (Levi, 30/11/2026: "citou 5 [strings] e só uma segue parada. Aí tem que ter algum disclaimer ali
+// na sala de controle, na parte de ocorrências"). Para cada inversor da ocorrência, as OS de recomposição de string do mês
+// (o `strings_os` do pacote: a OS por inversor, com as strings que a TAREFA daquele inversor cita) contra as strings dele
+// que seguem sem corrente agora: a OS que cobre, a que cita string que já voltou, a parada que nenhuma OS cita e a OS
+// concluída com a string ainda parada. "Em verificação" no Fracttal já vem como concluída. O inversor do Fracttal com
+// dois níveis casa com o de um nível da fonte pelo último número (Aparecida 3: o "Inversor 1.3" do Fracttal é o
+// "Inversor 3" da plataforma).
+const ocNum = s => String(s).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
+const ocLst = (l, um, varios) => l.length === 1 ? um.replace("#", l[0]) : varios.replace("#", l.join(", "));
+const ocNumInv = s => { const m = /(\d+(?:\.\d+)?)\s*$/.exec(String(s || "")); return m ? m[1] : ""; };
+function osDoInversor(u, n) {
+  const direto = D.osMes[u.u + "|" + n] || [];
+  if (direto.length) return direto;
+  const ni = ocNumInv(n);
+  if (!ni || ni.includes(".")) return [];
+  return Object.entries(D.osMes).filter(([k]) => k.startsWith(u.u + "|") && ocNumInv(k.slice(u.u.length + 1)).split(".").pop() === ni
+    && ocNumInv(k.slice(u.u.length + 1)).includes(".")).flatMap(([, l]) => l);
+}
+function avisoOs(u, o) {
+  if (!o.ss.length) return "";
+  const out = [];
+  o.invs.forEach(n => {
+    const paradas = new Set((D.eps[u.u + "|" + n] || []).filter(e => e.aberta).map(e => ocNum(e.s)));
+    const nomeI = n.replace("Inversor ", "Inv. ");
+    const oss = osDoInversor(u, n).filter(x => !/^cancel/i.test(x.status || ""));
+    if (!oss.length) { if (o.aberta) out.push(`<b>${esc(nomeI)}</b>: nenhuma OS de recomposição de string no mês.`); return; }
+    const citadas = new Set();
+    oss.forEach(x => {
+      const cit = [...new Set((String(x.strings || "").match(/\d{1,2}/g) || []).map(ocNum))];
+      cit.forEach(c => citadas.add(c));
+      const conc = /^conclu/i.test(x.status || ""), seguem = cit.filter(c => paradas.has(c)), voltaram = cit.filter(c => !paradas.has(c));
+      const os_ = `<b>OS ${esc(x.os)}</b> (${esc(String(x.status || "").toLowerCase())})`;
+      if (conc && seguem.length) out.push(`<span class="r">${os_}: concluída, mas ${ocLst(seguem, "a string # segue", "as strings # seguem")} sem corrente.</span>`);
+      else if (conc) out.push(`<span class="v">${os_}: concluída${cit.length ? " e " + ocLst(cit, "a string # voltou", "as strings # voltaram") : ""}.</span>`);
+      else if (!cit.length) out.push(`<span class="a">${os_}: em aberto, sem as strings no texto da OS.</span>`);
+      else if (!voltaram.length) out.push(`<span class="v">${os_}: cobre ${ocLst(cit, "a string #", "as strings #")}, ainda sem corrente.</span>`);
+      else if (seguem.length) out.push(`<span class="a">${os_}: cita ${ocLst(cit, "a string #", "as strings #")}; ${ocLst(voltaram, "a # já voltou", "as # já voltaram")} e ${ocLst(seguem, "a # segue", "as # seguem")} sem corrente.</span>`);
+      else out.push(`<span class="a">${os_}: cita ${ocLst(cit, "a string #", "as strings #")}, que já ${cit.length === 1 ? "voltou" : "voltaram"}: confira se a OS pode ser fechada.</span>`);
+    });
+    const soltas = [...paradas].filter(c => !citadas.has(c)).sort((a, b) => a - b);
+    if (soltas.length && o.aberta) out.push(`<span class="a"><b>${esc(nomeI)}</b>: ${ocLst(soltas, "a string # está parada", "as strings # estão paradas")} sem estar em nenhuma OS.</span>`);
+  });
+  return out.length ? `<div class="ocn">${out.join(" · ")}</div>` : "";
 }
 // a OS dos trackers de uma ocorrência: a mesma página do OS Creator, com a frase dos trackers e um ativo por tracker
 function osDosTrackers(u, ids, obs, origem) { const p = new URLSearchParams();
@@ -2094,7 +2142,10 @@ function detalhe(u, bx) {
   if (!dr && !FALHOU[u.u]) lerUsina(u);
   const est = (i, s) => { const k = u.u + "|" + i.n + "|" + s[0]; return k in TRANCA ? (TRANCA[k] ? "trancada" : (s[2] === "trancada" ? "ativa" : s[2])) : s[2]; };
   const ruins = i => i.s.filter(s => ["sem_corrente", "baixa_perf"].includes(est(i, s))).length;
-  const temOc = doScadaGrid(u) || SKEY[u.g] === "pg", ocs = temOc ? ocorrenciasDe(u) : [];
+  // as Ocorrências em TODAS as fontes (Levi, 30/11/2026: "eu quero essa parte de ocorrências em todas as fontes de dados
+  // [...] estava só para quem era do SCADA Grid [...] para a gente ter esse acompanhamento total. Tanto de tracker quanto
+  // de string"). A lista sai do pacote de falhas (todas as fontes); o gráfico só lê a curva no clique na ocorrência
+  const temOc = true, ocs = ocorrenciasDe(u);
   if (ABA === "oc" && !temOc) ABA = "str";
   // O PULSO SEGUE ATÉ O PROBLEMA (Levi, 17/11/2026: "se for tracker ou ETM pulsa a parte de trackers ou ETM até eu clicar e
   // ser levado para o problema"). A aba que guarda a novidade pulsa enquanto não é a aberta: Strings e Trackers pelas
@@ -2348,7 +2399,7 @@ function detalhe(u, bx) {
           <span><b>${quando(o)}</b>${o.antes ? ' <small style="color:var(--fraco)">ou antes</small>' : ""}</span><span title="${esc(equip(o))}">${esc(equip(o))}</span><span>${esc(oque(o))}</span>
           <span>${o.aberta ? '<span class="tag c">em aberto</span>' : o.fim ? "voltou " + dm(o.fim.slice(0, 10)) + (o.fim.length > 10 ? " " + o.fim.slice(11, 16) : "") : "encerrada"}</span><span style="text-align:right">${o.kwh ? nf(o.kwh) + " kWh" : Z}</span>
           <span>${PODE ? (o.ss.length ? `<button class="btnl" data-ocos="s" data-k="${esc(o.k)}">Criar OS${o.ts.length ? " (strings)" : ""}</button>` : "") + (o.ts.length ? ` <button class="btnl" data-ocos="t" data-k="${esc(o.k)}">Criar OS${o.ss.length ? " (trackers)" : ""}</button>` : "") : ""}</span></div>` +
-          (on ? `<div class="ocx">${grafOc(o)}</div>` : ""); }).join("") + "</div>" + (lista.length > 80 ? `<div class="mais">Mostrando as 80 mais recentes de ${lista.length}.</div>` : "");
+          avisoOs(u, o) + (on ? `<div class="ocx">${grafOc(o)}</div>` : ""); }).join("") + "</div>" + (lista.length > 80 ? `<div class="mais">Mostrando as 80 mais recentes de ${lista.length}.</div>` : "");
   } else if (ABA === "cf") {
     const c = D.conf.usinas[u.u], dv = divergeCos(u);
     h += `<div class="painel" style="border-left:3px solid ${dv ? "var(--alerta)" : "var(--ok)"}"><h3>As fontes desta usina, lado a lado</h3><p>${dv ? "<b>Não batem:</b> " + esc(dv) + "." : "Nenhuma divergência agora entre a fonte desta usina e a segunda leitura."} A tela confere sozinha a cada 5 min e põe o aviso ao lado da usina.</p></div>`;

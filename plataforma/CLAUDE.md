@@ -3228,6 +3228,15 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     mostra string trancada** (a da leitura e a que acabou de ser trancada na tela, na hora); a Potência ganhou
     **Corrente das strings** (`correnteStrings`: um gráfico por inversor, um embaixo do outro, com a curva da aba
     Strings); e os **trackers de vários dias ficam lado a lado**, cada gráfico com o dia.
+  - **Ocorrências em todas as fontes e o aviso da OS de string (30/11/2026; Levi: "eu quero essa parte de ocorrências
+    em todas as fontes de dados [...] Tanto de tracker quanto de string"; "citou 5 [strings] e só uma segue parada. Aí
+    tem que ter algum disclaimer").** A aba Ocorrências era só SCADA da Grid e Banco (`temOc`); agora vale para toda
+    usina (a lista sai do pacote de falhas, de todas as fontes; o gráfico lê a curva só no clique). Embaixo de cada
+    ocorrência de string, `avisoOs`: as OS de recomposição do mês do inversor (`D.osMes`, o `strings_os` do pacote, com
+    as strings que a TAREFA daquele inversor cita) contra as strings dele paradas agora: cobre; cita string que já
+    voltou; string parada fora de toda OS; concluída com a string ainda parada (vermelho); sem OS no mês. O inversor de
+    dois níveis do Fracttal casa com o de um nível pelo último número (Aparecida 3: "1.3" = "3"). "Em verificação" no
+    Fracttal já chega como concluída (`FRAC_WO_STATUS` 2 e 3). Prova: `tests/test_ocorrencias_todas_fontes_30_11.py`.
   - **Nova tentativa sozinha (17/11):** a leitura da usina que falha tenta mais uma vez, 1,5 s depois, antes de
     mostrar o erro (a Athon "recusa e depois carrega"; não reproduzido em quatro usinas medidas: 1,7 s e 0,3 s). Na
     API PV não há nova tentativa (a falha lá é o teto de espera da fonte).
