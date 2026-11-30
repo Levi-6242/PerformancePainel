@@ -3010,7 +3010,15 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
        por chave; as trancadas da usina entram na chave). A tela segue pedindo a USINA INTEIRA de uma vez: por inversor são
        2 a 8 s a CADA clique, e a usina inteira são 13 s uma vez, com todo inversor na hora depois (testado e desfeito na
        mesma noite). A 1ª leitura continua no tempo do banco; o que falta medir é a consulta (32 extrações do JSON por
-       linha da `raw_inverter`);
+       linha da `raw_inverter`). **O pedido que passou do tempo vai de novo UMA vez (30/11/2026)**: na Aparecida 3
+       (plant_id 8), às 16:47, a tela mostrou "Não consegui ler a curva: signal is aborted without reason" (o texto do
+       navegador para os 90 s do `pega`). A consulta medida daqui de fora leva 1,3 s (planejamento até 4 s a frio: são
+       356 chunks na hypertable), no servidor 3 a 5 s no normal e 39,9 s às 17:27 (`tempos.consulta_s`); naquela hora
+       passou dos 90 s. O servidor terminava e guardava a cópia, mas a tela guardava o erro e não pedia mais. Agora o
+       `pega` diz "a fonte não respondeu em N s" (com `demorou`), e o `pedirCurva` repete o pedido do banco uma vez (120 s):
+       o 2º pega a cópia ou espera a leitura no ar. Só no banco (fonte nossa); a API PV segue com um pedido. Prova:
+       `tests/test_sala_curva_demorada_30_11.py` (roda o JS no node). A lentidão do servidor em si é intermitente e não
+       tem causa achada: o banco estava ocioso nas amostras das 17:29;
     2. **API PV com logger no COS:** a curva vem do histórico gravado no COS (`curvaCos`, rota do Nexus
        `/t/performance/sala-de-controle/cos/entradas?inv=<logger>:<modbus>&dia=`). A ligação do inversor é a do Conferir
        fontes (`paresCos`: pelo nome; senão pela ordem, e aí só quando o inversor tem a mesma quantidade de strings dos

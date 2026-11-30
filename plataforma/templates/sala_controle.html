@@ -574,13 +574,28 @@ const EPE = {pv:"/api/etm/analise",pg:"/api/pg/etm/analise",sunop:"/api/sunop/et
 const ehApiPv = (sk, pid) => sk === "pv" || sk === "semp" || sk === "alveslima" || sk === "2capi" || (sk === "owen" && /^\d+$/.test(String(pid)));
 const isoDe = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 // espera limitada: a fonte que não responde não deixa a tela girando para sempre (a lição de 01/09/2026 no Monitoramento)
+// O tempo esgotado sai em português e marcado (`demorou`): a Aparecida 3 mostrou "signal is aborted without reason", o
+// texto do navegador, no lugar da curva (Levi, 30/11/2026: "qual o erro aqui?").
 async function pega(url, ms) {
   const c = new AbortController(), tm = setTimeout(() => c.abort(), ms || 30000);
   try { const r = await fetch(url, {credentials: "same-origin", headers: {Accept: "application/json"}, signal: c.signal});
     if (r.status === 401 || r.redirected && /\/login/.test(r.url)) { location.href = "/login?next=" + encodeURIComponent(location.pathname); throw new Error("sessão encerrada"); }
     if (!r.ok) { const j = await r.json().catch(() => null); throw new Error((j && (j.motivo || j.erro || j.error)) || "a rota respondeu " + r.status); }
     return await r.json(); }
+  catch (e) { if (!c.signal.aborted) throw e;
+    const t = new Error("a fonte não respondeu em " + Math.max(1, Math.round((ms || 30000) / 1000)) + " s"); t.demorou = true; throw t; }
   finally { clearTimeout(tm); }
+}
+// O pedido da curva por string de um inversor. Nas fontes do SCADA da Grid e na SunOp, um por vez e com uma nova tentativa
+// 1,5 s depois da falha (a "Corrente das strings" voltava 502 com todos juntos, Levi, 17/11/2026). No BANCO da Thopen, o
+// pedido que passou do tempo vai de novo UMA vez (30/11/2026): a Aparecida 3 levou 39,9 s no servidor às 17:27 (o
+// normal é 3 a 5 s; daqui de fora a consulta leva 1,3 s) e às 16:47 passou dos 90 s; o servidor termina a leitura e
+// guarda a cópia, e a tela guardava o erro para sempre. O 2º pedido pega a cópia ou espera a leitura que está no ar. Só
+// no banco: é fonte nossa, sem custo; a API PV segue com um pedido só.
+function pedirCurva(sk, url) {
+  if (EM_FILA.includes(sk)) return pega(url, 90000).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => pega(url, 90000)));
+  if (sk === "pg") return pega(url, 90000).catch(e => e && e.demorou ? pega(url, 120000) : Promise.reject(e));
+  return pega(url, 90000);
 }
 const CLI = {"2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia": "salenergia", "Axis": "axis", "Athon": "athon", "Renogrid": "renogrid", "RenoGrid": "renogrid", "Apolo": "apolo", "Greenyellow": "greenyellow", "GreenYellow": "greenyellow"};
 // o pacote de falhas do mês (Strings e trackers) vira o que a visão geral precisa: por dia, a idade de cada parada, a perda
@@ -1379,10 +1394,8 @@ async function lerCurva(u, invNome, dia) {
   else if (["sunop", "axis", "greenyellow", "salenergia", "apolo", "solaredge"].includes(sk)) url = "/api/" + sk + "/curva/" + encodeURIComponent(pid) + "?inv=" + encodeURIComponent(iv.id) + "&data=" + dia;
   try {
     if (!url) throw new Error("esta fonte não tem curva por string");
-    // Um pedido por vez nas fontes do SCADA da Grid (a API da Automação atende um por vez) e na SunOp: a "Corrente das
-    // strings" pedia a curva de todos os inversores JUNTOS e voltava 502 (Levi, 17/11/2026). Em fila, com uma nova
-    // tentativa 1,5 s depois da falha.
-    const pedir = () => EM_FILA.includes(sk) ? pega(url, 90000).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => pega(url, 90000))) : pega(url, 90000);
+    // Um pedido por vez nas fontes do SCADA da Grid (a API da Automação atende um por vez) e na SunOp (ver `pedirCurva`).
+    const pedir = () => pedirCurva(sk, url);
     const d = await (CURVAP[url] || (CURVAP[url] = (EM_FILA.includes(sk) ? (FILA_CURVA = FILA_CURVA.then(pedir, pedir)) : pedir()).finally(() => { delete CURVAP[url]; }))), lista = d.inversores || [];
     const guarda = (x, nome) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = [(c.x || []).slice(), (c.y || []).map(v => v == null ? null : +v)]; });
       D.curvas[u.u + "|" + nome + "|" + dia] = {s, e: Object.fromEntries((x.strings || []).map(z => [z.nome, [z.energia, z.pct, z.ativa, !!z.sub]])), un: x.unidade || d.unidade || "A"}; };
