@@ -149,6 +149,18 @@ Cada entrega sobe fora do período solar, em lote (a regra do deploy), com a pro
   das 06 às 18 h), marcada "estimativa".
 - O mês a mês do PR é o do BD (`/api/g/mensal`); o PR do topo é o do Gerencial.
 
+## O gêmeo dentro da Análise (30/11/2026)
+
+Levi: "o gêmeo digital, seria uma extensão da análise das usinas, e deixaria de ficar ter uma tela só para ele". Desenho
+aprovado sobre a Santarém 2 (`docs/mockups/analise-da-usina/analise-das-usinas-gemeo.html`, local):
+- **Para onde foi a energia** ganha a linha "Pelo gêmeo digital": o que faltou do que o sol pedia no mês, por causa
+  (inversor parado, trackers, strings, clipping, sem causa), nos dias que o gêmeo tem.
+- **PR e inversores** ganha a coluna "Perda pelo gêmeo" (parado + strings + trackers, em MWh, com a causa maior).
+- **No dia**: o inversor parado vira uma faixa no alto da curva, e o sensor aparece numa linha só quando falha.
+- Saem: a tela própria do gêmeo dos menus (NOC, Entrada, Monitoramento, Nexus), a Frota, o Δ/EPI, as visões de 7/30
+  dias, as assinaturas e o "O gêmeo sugere no mês" (as sugestões ficam no dia).
+- Usina sem gêmeo: nada aparece. A expansão do gêmeo às usinas do SCADA Grid é a próxima etapa (as com POA primeiro).
+
 ## Velocidade (26/11/2026)
 
 Medido no servidor: o diagnóstico refeito leva de 1,5 a 7 s; a 1ª abertura com as cópias frias chegou a 46,6 s (Santarém

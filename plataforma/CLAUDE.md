@@ -2878,6 +2878,26 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   sensor ruim (fora de 0 a 150%) some, e os dias do fim do mês que o BD ainda não fechou (geração 0, sem POA) saem.
 - `GET /api/analise/gemeo?usina=&dia=`: a curva do gêmeo (medido × o que o sol pedia) e as sugestões do dia, pelo serviço
   do gêmeo com a senha do servidor (o `/gemeo/` direto não está na lista do gestor; esta rota está, sob `/api/analise`).
+  Desde 30/11/2026 leva também `paradas` (as janelas de inversor parado do gêmeo: quantos de quantos e quais, a faixa
+  vermelha no alto da curva) e `sensor` (`analise_usinas.sensor_do_dia`: a ação `sensor_em_falha`, o sensor congelado ou
+  o rendimento impossível, numa frase; vazio = sensor bom), e a ação `sensor_em_falha` sai das sugestões e vira essa linha.
+- **O gêmeo DENTRO da Análise (30/11/2026)**, Levi: "o gêmeo digital, seria uma extensão da análise das usinas, e
+  deixaria de ficar ter uma tela só para ele" e "enxugar [...] uma coisa mais direta e minimalista" (desenho aprovado na
+  Santarém 2, `docs/mockups/analise-da-usina/analise-das-usinas-gemeo.html`, local, com dado de cliente):
+  - `GET /api/analise/usina/gemeo?usina=&mes=`: o gêmeo no MÊS da Análise, a soma dos dias dele no mês
+    (`analise_usinas.gemeo_do_mes`: esperado, medido, parado, trackers, strings, clipping, sem causa e, por inversor,
+    parado/strings/trackers/sem causa, em MWh). Não usa o `periodo=mes` do gêmeo (janela de 30 dias que não bate com o
+    mês): pede cada dia (`periodo=dia`, 4 de cada vez) por `_au_gemeo_dia`, com cópia (passado 6 h, hoje 10 min), a MESMA
+    que a faixa do dia usa. O serviço do gêmeo não mudou (no servidor ele só reinicia à mão: `gemeo/deploy/linux`);
+  - na tela: a linha "Pelo gêmeo digital" embaixo da cascata (`lenteGemeo`: o que faltou do que o sol pedia, por causa,
+    com os dias que o gêmeo tem no mês), a coluna "Perda pelo gêmeo" na tabela dos inversores (parado + strings +
+    trackers; o sem causa fica na linha de cima) e, na faixa do dia, o inversor parado na curva e o sensor quando falha.
+    Usina sem gêmeo: nada aparece (nem a coluna), sem bloco vazio;
+  - a tela do gêmeo saiu dos MENUS (o botão "Gêmeo digital" do Raio-X do NOC, o link da Entrada e o item do
+    Monitoramento; no Nexus, a tela fica `dentro_de` a Análise). As APIs `/gemeo/api/*` e o proxy ficam: o NOC e o
+    Diagnóstico v2 ainda as leem, e o endereço `/gemeo/` segue abrindo para quem tem o link;
+  - prova: `tests/test_analise_gemeo_30_11.py` (a soma, o sensor, as duas rotas com o gêmeo dublado, a tela e o `node
+    --check` dos scripts dela).
 - `POST /api/analise/observacao {usina, inversor, texto}`: a observação do inversor, para a equipe (`analise_obs` no
   estado; texto vazio apaga; log em `logs/analise_usinas.log`); o gestor só lê.
 - O PDF da usina é o molde do Criador de relatório (capa com o selo, ofensores, recurso solar, inversores em barras na

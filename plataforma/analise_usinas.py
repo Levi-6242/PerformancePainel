@@ -524,3 +524,63 @@ def teto_das_quedas(ocorr, dias, pot_mwp) -> list:
                 o["perda"] = round(o["perda"] * f)
                 o["limitada"] = True
     return ocorr
+
+
+# ── o gêmeo digital dentro da Análise (30/11/2026) ───────────────────────────────────────────────────────────────────
+# Levi: "o gêmeo digital, seria uma extensão da análise das usinas, e deixaria de ficar ter uma tela só para ele" e
+# "enxugar [...] uma coisa mais direta e minimalista". Desenho aprovado: a linha "Pelo gêmeo digital" embaixo da cascata
+# (o que faltou do que o sol pedia, por causa), a coluna "Perda pelo gêmeo" na tabela dos inversores e, no dia, o
+# inversor parado na curva e o sensor quando falha. A conta do mês é a soma dos DIAS do gêmeo dentro do mês da Análise
+# (o `periodo=mes` dele é uma janela de 30 dias que não bate com o mês), pelo mesmo `periodo=dia` da faixa do dia.
+GEMEO_PARCELAS = ("inv_parado", "tracker", "string", "clipping", "residuo")
+_GEMEO_INV = ("inv_parado", "string", "tracker", "residuo")
+
+
+def gemeo_do_mes(dias) -> dict:
+    """{n_dias, de, ate, esp, med, par, trk, str, clip, res (MWh), inversores: {nome: {par, str, trk, res}}} da soma das
+    cascatas diárias do gêmeo. `dias` = [(AAAA-MM-DD, resposta do /gemeo/api/usina/<id>?periodo=dia ou None)]; o dia sem
+    a cascata (o gêmeo não modelou, ou não respondeu) fica fora da conta e da contagem: os números são dos dias que ele
+    tem, e a tela diz quantos."""
+    tot = dict.fromkeys(("e_esperado", "e_medido") + GEMEO_PARCELAS, 0.0)
+    inv: dict = {}
+    com = []
+    for dia, g in dias or []:
+        c = (g or {}).get("cascata")
+        if not c:
+            continue
+        com.append(dia)
+        for k in tot:
+            tot[k] += float(c.get(k) or 0)
+        for i in (g or {}).get("inversores") or []:
+            nome = " ".join(str(i.get("nome") or "").split())
+            if not nome:
+                continue
+            d = inv.setdefault(nome, dict.fromkeys(_GEMEO_INV, 0.0))
+            for k in _GEMEO_INV:
+                d[k] += float(i.get(k) or 0)
+
+    def mwh(v):
+        return round(v / 1000.0, 3)
+    return {"n_dias": len(com), "de": min(com) if com else None, "ate": max(com) if com else None,
+            "esp": mwh(tot["e_esperado"]), "med": mwh(tot["e_medido"]), "par": mwh(tot["inv_parado"]),
+            "trk": mwh(tot["tracker"]), "str": mwh(tot["string"]), "clip": mwh(tot["clipping"]), "res": mwh(tot["residuo"]),
+            "inversores": {n: {"par": mwh(v["inv_parado"]), "str": mwh(v["string"]), "trk": mwh(v["tracker"]),
+                               "res": mwh(v["residuo"])} for n, v in sorted(inv.items())}}
+
+
+def sensor_do_dia(g: dict) -> str:
+    """A linha do sensor no dia (só quando ele falha): o que torna "o que o sol pedia" não confiável. Vazio = sensor bom.
+    Pela ação `sensor_em_falha` do gêmeo (a razão POA/GHI fora da faixa: "razão POA/GHI fora da faixa das 00:00 às
+    00:00. A POA medida é a ENTRADA do modelo..." vira "razão POA/GHI fora da faixa"), pelo sensor congelado e pelo
+    rendimento impossível (o sensor lê baixo)."""
+    g = g or {}
+    for a in g.get("acoes") or []:
+        if a.get("tipo") == "sensor_em_falha":
+            p = str(a.get("porque") or "").split(". ")[0].split(" das ")[0].strip(" .")
+            return p or "o sensor da estação falhou"
+    s = g.get("sensor") or {}
+    if s.get("congelado"):
+        return "sensor de irradiância congelado"
+    if s.get("sensor_baixo"):
+        return "o sensor lê abaixo do sol que a usina recebeu (rendimento impossível)"
+    return ""

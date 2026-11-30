@@ -32545,7 +32545,7 @@ def api_analise_gemeo():
     if not gid:
         return jsonify({"dia": dia, "sem_gemeo": True, "motivo": "a usina não está no gêmeo digital"})
     try:
-        g = _au_gemeo_get(f"api/usina/{gid}", periodo="dia", dia=dia)
+        g = _au_gemeo_dia(gid, dia)
     except Exception as e:                                       # noqa: BLE001
         return jsonify({"dia": dia, "sem_gemeo": True, "motivo": f"o gêmeo não respondeu ({type(e).__name__})"})
     curva = [[c.get("hora"), c.get("esperado_kw"), c.get("medido_kw")] for c in g.get("curva") or []
@@ -32553,9 +32553,69 @@ def api_analise_gemeo():
     acoes = [{"a": a.get("acao"), "eq": a.get("equipamento"), "kwh": a.get("kwh"), "p": a.get("porque"), "tipo": a.get("tipo")}
              for a in g.get("acoes") or [] if a.get("tipo") != "sensor_em_falha"]
     cas = g.get("cascata") or {}
-    return jsonify({"dia": dia, "curva": curva, "acoes": acoes,
+    # o gêmeo dentro da Análise (30/11/2026): o inversor parado na curva (as janelas do gêmeo: quantos de quantos e
+    # quais) e o sensor numa linha, só quando falha (a ação sensor_em_falha saiu das sugestões e vira esta linha)
+    paradas = [{"ini": p.get("hora_ini"), "fim": p.get("hora_fim"), "n": p.get("n"), "de": p.get("de"),
+                "eq": p.get("equipamentos") or [], "kwh": p.get("kwh")} for p in g.get("paradas") or [] if p.get("hora_ini")]
+    return jsonify({"dia": dia, "curva": curva, "acoes": acoes, "paradas": paradas, "sensor": _au.sensor_do_dia(g),
                     "esperado_kwh": cas.get("e_esperado"), "medido_kwh": cas.get("e_medido"),
                     "modelo": (g.get("cabecalho") or {}).get("modelo_versao")})
+
+
+_AU_GEMEO_DIAS: dict = {}                                        # (id do gêmeo, AAAA-MM-DD) -> (ts, resposta)
+_AU_GEMEO_DIAS_TRAVA = threading.Lock()
+
+
+def _au_gemeo_dia(gid, dia: str) -> dict:
+    """Um dia do gêmeo (periodo=dia), com cópia: o dia que já passou, 6 h (o gêmeo só refaz o passado na recalibração);
+    o de hoje, 10 min (o ciclo dele é de 15). A faixa do dia e a conta do mês leem por aqui."""
+    hoje = datetime.now(_BRT).strftime("%Y-%m-%d")
+    ttl = 600 if dia >= hoje else 6 * 3600
+    ent = _AU_GEMEO_DIAS.get((gid, dia))
+    if ent and time.time() - ent[0] < ttl:
+        return ent[1]
+    g = _au_gemeo_get(f"api/usina/{gid}", periodo="dia", dia=dia) or {}
+    with _AU_GEMEO_DIAS_TRAVA:
+        _AU_GEMEO_DIAS[(gid, dia)] = (time.time(), g)
+        if len(_AU_GEMEO_DIAS) > 3000:                           # ~100 usinas × 30 dias; o mais velho sai
+            for k in sorted(_AU_GEMEO_DIAS, key=lambda k: _AU_GEMEO_DIAS[k][0])[:500]:
+                _AU_GEMEO_DIAS.pop(k, None)
+    return g
+
+
+@app.route("/api/analise/usina/gemeo")
+def api_analise_usina_gemeo():
+    """O gêmeo no mês da usina (?usina=&mes=AAAA-MM) para "Pelo gêmeo digital" (embaixo da cascata) e a coluna "Perda
+    pelo gêmeo" (30/11/2026): a soma dos dias do gêmeo no mês (`analise_usinas.gemeo_do_mes`), até hoje no mês corrente.
+    À parte do diagnóstico, como a energia: na 1ª vez são uns 30 dias pedidos ao gêmeo (4 de cada vez); depois, cópia."""
+    usina = " ".join(str(flask_request.args.get("usina") or "").split())
+    mes = (flask_request.args.get("mes") or datetime.now(_BRT).strftime("%Y-%m")).strip()
+    if not usina or not _au.mes_valido(mes):
+        return jsonify({"erro": "usina e mes (AAAA-MM)"}), 400
+    gid = _au_gemeo_id(usina)
+    if not gid:
+        return jsonify({"mes": mes, "sem_gemeo": True, "motivo": "a usina não está no gêmeo digital"})
+    from datetime import date as _data
+    a, m = int(mes[:4]), int(mes[5:7])
+    hoje = datetime.now(_BRT).date()
+    dias = [_data(a, m, d).isoformat() for d in range(1, calendar.monthrange(a, m)[1] + 1) if _data(a, m, d) <= hoje]
+    if not dias:
+        return jsonify({"mes": mes, "sem_gemeo": True, "motivo": "o mês ainda não começou"})
+
+    def um(d):
+        try:
+            return d, _au_gemeo_dia(gid, d)
+        except Exception as e:                                   # noqa: BLE001 — o dia que falha fica fora da conta
+            print(f"[analise] gêmeo {gid} {d}: {type(e).__name__}: {e}")
+            return d, None
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        lidos = list(ex.map(um, dias))
+    r = _au.gemeo_do_mes(lidos)
+    if not r["n_dias"]:
+        falhou = sum(1 for _d, g in lidos if g is None)
+        return jsonify({"mes": mes, "sem_gemeo": True, "motivo": "o gêmeo não respondeu" if falhou == len(lidos)
+                        else "o gêmeo não modelou esta usina neste mês"})
+    return jsonify(dict(r, mes=mes, usina=usina, dias_no_mes=len(dias)))
 
 
 @app.route("/api/analise/observacao", methods=["POST"])

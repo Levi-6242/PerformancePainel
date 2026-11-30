@@ -296,6 +296,17 @@
   #tip .l span:first-child{color:var(--mudo)}
   #tip .d{color:var(--mudo);font-size:11.5px;margin:-1px 0 5px}
   #tip hr{border:0;border-top:1px solid var(--linha2);margin:6px 0}
+  /* o gêmeo dentro da Análise (30/11/2026): a linha embaixo da cascata, a coluna dos inversores e o sensor do dia */
+  .gem-lente{margin-top:14px;padding-top:12px;border-top:1px solid var(--linha)}
+  .gem-cab{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:13px}
+  .gem-cab b{font-weight:600}
+  .gem-cab span{color:var(--mudo)}
+  .gem-barra{display:flex;height:14px;border-radius:4px;overflow:hidden;margin:8px 0 6px;background:var(--linha)}
+  .gem-barra i{display:block;height:100%}
+  .gem-aviso{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:18px;color:var(--alerta);margin:0 0 6px}
+  .gem-aviso::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--alerta);margin-top:5px}
+  .gem-inv{white-space:nowrap}
+  .gem-inv em{font-style:normal;color:var(--mudo);font-size:11.5px;margin-left:4px}
   /* PR e inversores */
   .pr-g{display:grid;grid-template-columns:270px minmax(0,1fr);gap:22px;align-items:start}
   .pr-lado{display:flex;flex-direction:column;gap:14px}
@@ -738,6 +749,7 @@ const dataBR = iso => iso ? String(iso).slice(8, 10) + "/" + String(iso).slice(5
 const dd2 = d => String(d).padStart(2, "0");
 
 let VIEW = "geral", U = null, UERR = "", ULENDO = false, UE = null, UEERR = "", UM = null, UMLENDO = false;
+let UG = null;                 // o gêmeo no mês (/api/analise/usina/gemeo): {sem_gemeo} sem ele; null enquanto lê
 let DIA = null, MODO_DIA = "mes", PONTE = "mes", PR_MM = false, INV_ABERTO = null, ACH = null, ACH_REC = false, OBS_ED = null;
 let CMP = [], CMP_D = [], CMP_G = "pot", CMP_GEO = null;
 const SER = {ger: true, pr: true, poa: true};
@@ -761,7 +773,7 @@ async function lerJson(url) {
   return j;
 }
 async function lerUsina(nome, mes, empurra = true) {
-  VIEW = "usina"; U = null; UERR = ""; ULENDO = true; UE = null; UEERR = ""; UM = null; DIA = null; MODO_DIA = "mes"; PONTE = "mes"; PR_MM = false;
+  VIEW = "usina"; U = null; UERR = ""; ULENDO = true; UE = null; UEERR = ""; UM = null; UG = null; DIA = null; MODO_DIA = "mes"; PONTE = "mes"; PR_MM = false;
   INV_ABERTO = null; ACH = null; OBS_ED = null; CMP = []; CMP_D = []; AVISO = "";
   for (const k of Object.keys(CURVAS)) delete CURVAS[k];
   for (const k of Object.keys(GEMEO)) delete GEMEO[k];
@@ -776,13 +788,20 @@ async function lerUsina(nome, mes, empurra = true) {
     CMP_D = DIA ? [DIA] : [];
   } catch (e) { UERR = String(e && e.message || e); }
   ULENDO = false; tudo();
-  if (U) lerEnergia();
+  if (U) { lerEnergia(); lerGemeoMes(); }
 }
 async function lerEnergia() {
   try { UE = await lerJson(`/api/analise/usina/energia?usina=${encodeURIComponent(U.usina)}&mes=${encodeURIComponent(U.mes)}`); }
   catch (e) { UEERR = String(e && e.message || e); }
   tudo();
 }
+// o gêmeo no mês (30/11/2026): à parte, como a energia; sem o gêmeo (ou com erro) nada aparece, sem bloco vazio
+async function lerGemeoMes() {
+  try { UG = await lerJson(`/api/analise/usina/gemeo?usina=${encodeURIComponent(U.usina)}&mes=${encodeURIComponent(U.mes)}`); }
+  catch (e) { UG = {sem_gemeo: true, motivo: String(e && e.message || e)}; }
+  tudo();
+}
+const gemOk = () => !!(UG && !UG.sem_gemeo && UG.n_dias);
 async function lerMeses() {
   if (UM || UMLENDO) return;
   UMLENDO = true; tudo();
@@ -905,10 +924,26 @@ function ponte() {
       <div class="it" style="border-color:var(--severo)"><div class="r">Expurgos</div><div class="v num">${n1(exp)} MWh</div><div class="e">${sol < 0 ? `sol abaixo ${n1(-sol)} · ` : ""}queda de rede ${n1(c.perda_rede)} · pelas ocorrências do COS ${n1(pq)}</div></div>
       <div class="it" style="border-color:var(--critico)"><div class="r">Operação</div><div class="v num">${n1(op)} MWh</div><div class="e">equipamento ${n1(c.perda_equip)} · trackers ${n1(c.perda_trk)} · inversor parado pelas ocorrências ${n1(pi)}</div></div>
       <div class="it" style="border-color:var(--neutro)"><div class="r">Não explicado</div><div class="v num" style="${c.nao_explicado < 0 ? "color:var(--critico)" : ""}">${n1(c.nao_explicado)} MWh</div>
-        <div class="e">${c.nao_explicado < 0 ? "negativo: a conta estourou" : "o que a conta não atribui"}</div></div></div>`;
-  return `<section class="bloco" id="ponte">${cab}<div class="ponte-g"><div class="rola"><svg viewBox="0 0 ${W} ${Hh}" width="100%" style="min-width:640px" role="img" aria-label="Do P50 ao gerado">${s}</svg></div>${barraSeNao(c)}</div>${lado}
+        <div class="e">${c.nao_explicado < 0 ? "negativo: a conta estourou" : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
+  return `<section class="bloco" id="ponte">${cab}<div class="ponte-g"><div class="rola"><svg viewBox="0 0 ${W} ${Hh}" width="100%" style="min-width:640px" role="img" aria-label="Do P50 ao gerado">${s}</svg></div>${barraSeNao(c)}</div>${lado}${lenteGemeo()}
      ${c.nao_explicado < 0 ? `<div class="alerta-l">Neste mês a conta estourou: a cascata pôs mais perda em equipamento do que a usina perdeu (conta cada hora de OS como a usina inteira parada). Corrigir antes de usar como nota.</div>` : ""}
      <div class="sub" style="margin-top:6px;color:var(--mudo)">A cascata tem a régua dela (PR ${pc(c.pr_real)}); os números do topo são os do Gerencial.</div></section>`;
+}
+/* Pelo gêmeo digital (30/11/2026, Levi: "o gêmeo digital, seria uma extensão da análise das usinas"; desenho aprovado
+   na Santarém 2): o que faltou do que o sol pedia no mês, por causa, na régua do gêmeo (esperado − medido = parado +
+   trackers + strings + clipping + sem causa). Os dias são os que o gêmeo tem no mês, e a linha diz quantos. */
+function lenteGemeo() {
+  if (!gemOk()) return "";
+  const G = UG, P = [["par", "Inversor parado", "var(--critico)"], ["trk", "Trackers", "var(--alerta)"], ["str", "Strings", "var(--severo)"],
+                     ["clip", "Clipping", "var(--info)"], ["res", "Sem causa", "var(--neutro)"]];
+  const tot = P.reduce((a, [k]) => a + Math.max(0, G[k] || 0), 0);
+  const barra = tot > 0 ? P.filter(([k]) => G[k] > 0).map(([k, r, c]) => `<i style="width:${G[k] / tot * 100}%;background:${c}" title="${r}: ${n1(G[k])} MWh"></i>`).join("") : "";
+  const leg = P.map(([k, r, c]) => `<span><i style="background:${c}"></i>${r} <b class="num" style="color:var(--tinta);font-weight:600">${n1(G[k] || 0)}</b></span>`).join("");
+  const dd = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : "";
+  return `<div class="gem-lente"><div class="gem-cab"><b>Pelo gêmeo digital</b>
+      <span>faltaram <b class="num" style="color:var(--tinta)">${n1(G.esp - G.med)} MWh</b> do que o sol pedia (${n1(G.esp)} esperado, ${n1(G.med)} medido)${G.n_dias < G.dias_no_mes ? `, nos ${G.n_dias} dias que o gêmeo tem (${dd(G.de)} a ${dd(G.ate)})` : `, ${dd(G.de)} a ${dd(G.ate)}`}</span></div>
+    ${barra ? `<div class="gem-barra" role="img" aria-label="Perda pelo gêmeo, por causa">${barra}</div>` : ""}
+    <div class="legenda">${leg}<span>MWh</span></div></div>`;
 }
 /* A barra "se não tivesse" (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido
    feito se não tivesse tido problema de sol, se não tivesse tido queda"; o não explicado "com uma linha vermelha [...] com
@@ -1092,8 +1127,14 @@ function curvaGemeo(d) {
   if (med.length) s += `<polygon points="${x(hh(med[0]))},${y(0)} ${pts(2)} ${x(hh(med[med.length - 1]))},${y(0)}" fill="color-mix(in srgb,var(--c-ger) 35%,transparent)" stroke="var(--c-ger)" stroke-width="1.4"/>`;
   s += `<polyline points="${pts(1)}" fill="none" stroke="var(--tinta)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
   s += `<text x="${l - 5}" y="${t + 9}" text-anchor="end" font-size="10.5" fill="var(--fraco)">${n1(max / 1000, 1)}</text><text x="${l - 5}" y="${Hc - b}" text-anchor="end" font-size="10.5" fill="var(--fraco)">0</text>`;
-  return `<svg viewBox="0 0 ${W} ${Hc}" width="100%" role="img" aria-label="Curva do dia">${s}</svg>
-    <div class="legenda"><span><i style="background:var(--c-ger)"></i>medido (MW)</span><span><i style="border-top:1.5px dashed var(--tinta);height:0;border-radius:0"></i>o que o sol pedia</span><span><i style="background:color-mix(in srgb,var(--severo) 45%,transparent)"></i>janela da queda</span>${g.esperado_kwh ? `<span>o sol pedia ${n1(g.esperado_kwh / 1000, 1)} MWh; mediu ${n1((g.medido_kwh || 0) / 1000, 1)}</span>` : ""}</div>`;
+  // o inversor parado (30/11/2026): cada janela do gêmeo vira uma faixa no alto, com quantos de quantos e quais
+  const hm = v => +String(v).slice(0, 2) + String(v).slice(3, 5) / 60, par = (g.paradas || []).filter(p => p.ini && p.fim);
+  par.forEach(p => { const xa = x(Math.max(5.5, hm(p.ini))), xz = x(Math.min(18.5, hm(p.fim)));
+    s += `<rect x="${xa}" y="${t}" width="${Math.max(3, xz - xa)}" height="16" fill="color-mix(in srgb,var(--critico) 30%,transparent)"><title>${p.n} de ${p.de} inversores parados das ${esc(p.ini)} às ${esc(p.fim)}: ${esc((p.eq || []).join(", "))}</title></rect>`; });
+  if (par.length) { const p = par.reduce((a, b2) => (b2.n > a.n ? b2 : a), par[0]);
+    s += `<text x="${Math.max(l + 6, Math.min(W - 330, x(Math.max(5.5, hm(p.ini))) + 6))}" y="${t + 12}" font-size="11" fill="var(--critico)" font-weight="600">${p.n} de ${p.de} inversores parado${p.n > 1 ? "s" : ""}${par.length > 1 ? ` (a maior de ${par.length} janelas)` : ` das ${esc(p.ini)} às ${esc(p.fim)}`}: ${esc((p.eq || []).slice(0, 4).join(", "))}${(p.eq || []).length > 4 ? "…" : ""}</text>`; }
+  return `${g.sensor ? `<p class="gem-aviso">Sensor da estação com problema neste dia (${esc(g.sensor)}): o que o sol pedia não é confiável.</p>` : ""}<svg viewBox="0 0 ${W} ${Hc}" width="100%" role="img" aria-label="Curva do dia">${s}</svg>
+    <div class="legenda"><span><i style="background:var(--c-ger)"></i>medido (MW)</span><span><i style="border-top:1.5px dashed var(--tinta);height:0;border-radius:0"></i>o que o sol pedia</span><span><i style="background:color-mix(in srgb,var(--severo) 45%,transparent)"></i>janela da queda</span>${(g.paradas || []).length ? `<span><i style="background:color-mix(in srgb,var(--critico) 30%,transparent)"></i>inversor parado</span>` : ""}${g.esperado_kwh ? `<span>o sol pedia ${n1(g.esperado_kwh / 1000, 1)} MWh; mediu ${n1((g.medido_kwh || 0) / 1000, 1)}</span>` : ""}</div>`;
 }
 // a OS que já cobre a sugestão do gêmeo (a mesma regra dos ofensores): o desligamento pela ocorrência do COS aberta, a
 // string pela OS de string do inversor (o que os ofensores já leram) e o tracker pelo chamado da usina
@@ -1248,8 +1289,16 @@ function prMesAMes() {
   return `<div style="margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--linha)"><div class="rola"><svg viewBox="0 0 ${W} ${top + hB + 24}" width="100%" style="min-width:700px" role="img" aria-label="PR por mês">${s}</svg></div>
     <div class="legenda"><span><i style="background:var(--ok)"></i>PR do mês (a cor pela meta)</span><span><i style="border-top:2px dashed var(--tinta);height:0;border-radius:0"></i>meta</span><span>o PR do BD; o do topo é o do Gerencial</span></div></div>`;
 }
+// a perda do inversor pelo gêmeo no mês (parado + strings + trackers; o "sem causa" fica na linha de cima), pelo nome
+function gemInv(n) {
+  if (!gemOk()) return null;
+  const k = Object.keys(UG.inversores || {}).find(x => nrm(x) === nrm(n));
+  if (!k) return null;
+  const v = UG.inversores[k], c = [["parado", v.par], ["strings", v.str], ["trackers", v.trk]].sort((a, b) => b[1] - a[1]);
+  return {tot: v.par + v.str + v.trk, causa: c[0][0], v};
+}
 function tabelaInversores() {
-  const l = [...U.invs].sort((a, b) => (a.pr ?? 9) - (b.pr ?? 9)), alvo = U.alvo ?? (l.find(v => v.alvo != null) || {}).alvo;
+  const l = [...U.invs].sort((a, b) => (a.pr ?? 9) - (b.pr ?? 9)), alvo = U.alvo ?? (l.find(v => v.alvo != null) || {}).alvo, comG = gemOk();
   const corC = c => c == null ? "var(--linha2)" : c < .05 ? "var(--critico)" : c < .93 ? "var(--severo)" : c < .97 ? "color-mix(in srgb,var(--alerta) 70%,transparent)" : "color-mix(in srgb,var(--ok) 32%,transparent)";
   const nomeAnt = MESES[mesN() === 1 ? 12 : mesN() - 1];
   const rows = l.map(v => {
@@ -1265,10 +1314,11 @@ function tabelaInversores() {
       <td><span class="dias">${(v.cel || []).map(([dia, c]) => `<i style="background:${corC(c)}" title="${dd2(dia)}/${dd2(mesN())} · ${c == null ? "sem dado" : n1(c * 100, 0) + "% dos outros inversores"}"></i>`).join("")}</span></td>
       <td class="num" style="${v.disp != null && v.disp < 98 ? "color:var(--critico)" : ""}">${v.disp == null ? "—" : n1(v.disp) + "%"}</td>
       <td class="num">${v.os.length ? v.os.join(", ") : "—"}</td>
+      ${comG ? (gi => `<td class="num gem-inv" title="${gi ? `Pelo gêmeo no mês: parado ${n1(gi.v.par)} · strings ${n1(gi.v.str)} · trackers ${n1(gi.v.trk)} · sem causa ${n1(gi.v.res)} MWh` : "O gêmeo não tem este inversor"}">${gi && gi.tot >= .05 ? `<b style="color:var(--critico);font-weight:600">${n1(gi.tot)}</b><em>${gi.causa}</em>` : `<span style="color:var(--mudo)">—</span>`}</td>`)(gemInv(v.n)) : ""}
       <td class="obs" data-obs="${esc(v.n)}" title="${PODE ? "Clique para escrever (vale para a equipe)" : ""}${ob ? ` · ${esc(v.obs.quem)} em ${esc(v.obs.ts)}` : ""}">${OBS_ED === v.n ? `<input class="obs-in" data-obsin="${esc(v.n)}" value="${esc(ob || "")}" placeholder="Escreva e dê Enter" autocomplete="off" maxlength="300">` : ob ? esc(ob) : PODE ? `<span class="obs-add">+ observação</span>` : "—"}</td></tr>
-      ${aberto ? `<tr class="det"><td colspan="8"><div>${det}</div></td></tr>` : ""}`;
+      ${aberto ? `<tr class="det"><td colspan="${comG ? 9 : 8}"><div>${det}</div></td></tr>` : ""}`;
   }).join("");
-  return `<div class="rola"><table class="iv"><thead><tr><th class="esq">Inversor</th><th>PR${alvo ? ` · <span style="text-transform:none">traço = alvo ${pc(alvo)}</span>` : ""}</th><th>× alvo</th><th>${esc(nomeAnt[0].toUpperCase() + nomeAnt.slice(1))}</th><th>Dia a dia × os outros</th><th>Disp.</th><th>OS</th><th class="esq">Observação</th></tr></thead><tbody>${rows}</tbody></table></div>
+  return `<div class="rola"><table class="iv"><thead><tr><th class="esq">Inversor</th><th>PR${alvo ? ` · <span style="text-transform:none">traço = alvo ${pc(alvo)}</span>` : ""}</th><th>× alvo</th><th>${esc(nomeAnt[0].toUpperCase() + nomeAnt.slice(1))}</th><th>Dia a dia × os outros</th><th>Disp.</th><th>OS</th>${comG ? `<th title="O que o gêmeo separa deste inversor no mês: parado, strings e trackers, em MWh">Perda pelo gêmeo</th>` : ""}<th class="esq">Observação</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="legenda" style="margin-top:8px"><span>Dia a dia × os outros:</span><span><i style="background:color-mix(in srgb,var(--ok) 32%,transparent)"></i>junto dos outros</span><span><i style="background:color-mix(in srgb,var(--alerta) 70%,transparent)"></i>3 a 7% abaixo</span><span><i style="background:var(--severo)"></i>mais de 7% abaixo</span><span><i style="background:var(--critico)"></i>parado</span><span>clique na linha para o detalhe</span></div>`;
 }
 function fontes() {
