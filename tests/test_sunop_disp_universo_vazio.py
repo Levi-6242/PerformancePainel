@@ -39,7 +39,7 @@ def test_proxima_chamada_recalcula_quando_a_meta_chega(monkeypatch):
 
     chamou = {"n": 0}
 
-    def _falso_um(pid, nome, data_br, curve=None):
+    def _falso_um(pid, nome, data_br, curve=None, todos=None):   # todos = o catálogo da SunOp (30/11/2026)
         chamou["n"] += 1
         return {"eventos": [], "disponibilidade": 97.5, "cobertura": 1.0, "classes": {}}
 

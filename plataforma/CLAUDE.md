@@ -2537,6 +2537,23 @@ com a hora real e `api_fora`/`erro`; a tela já trata leitura velha (mais de 2 h
 RESPONDEU sem tracker segue fora, e a mantida não entra no livro de ocorrências (só leitura nova abre ou fecha). Teste:
 `tests/test_trackers_api_pv_fora.py`.
 
+## Trackers: o tracker mudo é sem comunicação e não some (30/11/2026)
+
+Levi, com o print da Sala: "a usina tem 119 trackers porém só está mostrando 59". Jacundá 1 (JCD100, Athon pela
+SunOp): desde 28/11/2026, 60 dos 119 trackers (1 a 36 e 61 a 84, cinco blocos de 12, cara de NCU) não mandam a
+posição (POSAT) — nem o acervo do gêmeo nem a SunOp têm ponto; até 27/11 os 119 liam. O catálogo seguia com os 119, a
+curva vinha com 59: o `/chart` pulava quem não tinha ponto (o gráfico dizia "59 de 59"), a lista do tempo real dava
+"normal" para os 60 (o alvo deles é a mediana da usina, não leitura) e o registro do dia não os via. Regra nova, na
+régua única: `_trk_mudos(g, ids)` = tracker da lista da fonte SEM ponto no dia enquanto a frota leu → sem comunicação
+(não é parado nem normal; a regra do TRK44 do scadaGridco, 04/08, agora em todas as fontes). Entra em
+`_trk_status_from_curva` (cards e gráfico das 4 fontes), no `sem_comunicacao` do registro (`_trk_eventos_do_dia`, com
+`todos=` o catálogo na SunOp; nas fontes que devolvem a chave vazia, a própria curva basta) — sem isso o tracker que
+emudecia PARADO fechava o episódio nas falhas como "voltou (hora não registrada)" — e o `/chart` da SunOp lista o mudo
+sem pontos. A usina inteira muda (MTS100, 52 de 52 sem leitura) NÃO entra: é a usina sem comunicação, com o traço dela.
+Na Sala, o chip do mudo é roxo ("sem leitura no dia") e o cabeçalho diz "N sem leitura no dia". O registro de 28 e
+29/11 não foi reprocessado (sem episódio aberto no Jacundá; o REGUA_VER não mudou). Conferido nas 9 usinas da SunOp em
+27 e 30/11: só o Jacundá tem mudos. Teste: `tests/test_trackers_mudos_30_11.py`.
+
 ## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
 
 Levi, com a Sete Lagoas (2C) dizendo "43 trackers novos ... parou em 27/11": "provavelmente era início do dia, que estava

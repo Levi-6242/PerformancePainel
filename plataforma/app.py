@@ -11342,10 +11342,9 @@ def api_sunop_trackers_chart(plant_name):
 
     trackers = []
     for n in sorted(trk.keys(), key=_num):
-        s = posat.get(n, [])
-        if not s:
-            continue
-        s = _down(s)
+        # o tracker do catálogo SEM ponto no dia entra sem curva: a régua o marca sem comunicação (`_trk_mudos`) e o
+        # chip aparece. Até 30/11/2026 ele sumia: o Jacundá 1 mostrava "59 de 59" com 119 trackers na usina
+        s = _down(posat.get(n) or [])
         trackers.append({"id": n.replace("TRK_", "Tracker "),
                          "x": [t for t, _ in s], "y": [round(v, 2) for _, v in s]})
     # alvo de referência = série do 1º tracker que tiver POSAL
@@ -11498,7 +11497,9 @@ def _sunop_eventos_calc(inst, date_iso):
     def _um(p):
         un = USINA_DISPLAY.get(p, p)
         try:
-            res = _trk_eventos_do_dia(p, p, data_br, curve=_sunop_curve_for(p, data_br, inst))
+            res = _trk_eventos_do_dia(p, p, data_br, curve=_sunop_curve_for(p, data_br, inst),
+                                      todos=[n.replace("TRK_", "Tracker ")
+                                             for n in ((_si(inst)["meta"].get(p) or {}).get("trackers") or {})])
         except Exception:
             return un, p, None, []
         # PERSISTE os eventos no histórico global (mesmo store do PV, pid=plant_name, tracker="Tracker N")
@@ -14452,6 +14453,20 @@ def _trk_marca_mov_recente(lst, g):
             t["_mov_rec"], t["_mov_frota"] = round(movs[n], 2), round(frota, 2)
 
 
+def _trk_mudos(g, ids) -> set:
+    """Os trackers MUDOS do dia: os de `ids` (a lista da fonte: o catálogo da SunOp, a tabela do supervisório) sem
+    UM ponto na curva `g` enquanto a frota leu. Jacundá 1 (JCD100, SunOp), desde 28/11/2026: 60 dos 119 trackers (1 a
+    36 e 61 a 84, cinco blocos de 12) pararam de mandar a posição; o catálogo seguia com os 119 e a curva vinha com 59.
+    A lista dizia "normal" para os 60 e o gráfico mostrava "59 de 59" (Levi, 30/11/2026: "a usina tem 119 trackers
+    porém só está mostrando 59"). Sem leitura nenhuma não é normal nem parado: é sem comunicação (a regra do TRK44 do
+    scadaGridco, 04/08, agora em todas as fontes). A usina inteira muda (MTS100) não entra: essa é a usina sem
+    comunicação, que já tem o traço dela."""
+    g = g or {}
+    if not any(g.values()):
+        return set()
+    return {str(i) for i in (ids or ()) if not g.get(i)}
+
+
 def _trk_status_from_curva(lst, g, manter=None):
     """Aplica a régua FREEZE-BASED (`_trk_classifica_curso`, Levi 10/07) à lista de trackers de UMA usina,
     dado o grafico g = {tracker:[{x,y}]}. Sobrescreve t['status'] (parado/severo/medio/leve/normal) e devolve
@@ -14462,11 +14477,12 @@ def _trk_status_from_curva(lst, g, manter=None):
     cls = _trk_classifica_curso(g or {}, usina=_lst_usina(lst), manter=manter, semcom=sc)
     _trk_marca_mov_recente(lst, g)                   # prova de movimento p/ a exoneração "em cima do alvo"
     _M = {"desvio_severo": "severo", "desvio_leve": "leve", "desvio_medio": "medio"}
+    mudos = _trk_mudos(g, [t.get("id") for t in lst])   # sem ponto no dia com a frota lendo: sem comunicação (Jacundá 1)
     for t in lst:
         c = cls.get(t.get("id"))
         if c:
             t["status"] = _M.get(c, c)
-        t["sem_comunicacao"] = t.get("id") in sc
+        t["sem_comunicacao"] = t.get("id") in sc or str(t.get("id")) in mudos
     _trk_exonera_onalvo(lst)                          # falso-parado EM CIMA DO ALVO → normal (vale p/ todas as fontes)
     par = sev = med = lev = 0
     for t in lst:
@@ -15281,11 +15297,14 @@ def _trk_parado_desde_hist(pid, tracker, parado_agora=False):
     return desde
 
 
-def _trk_eventos_do_dia(idusina, nome, data_br, curve=None):
+def _trk_eventos_do_dia(idusina, nome, data_br, curve=None, todos=None):
     """Eventos travou→voltou dos trackers de UMA usina num dia (data_br = DD/MM/YYYY).
     Retorna {cobertura, eventos:[{tracker, parada 'HH:MM', retorno 'HH:MM'|None, dur_min, desvio}]}
     (desvio = pico de afastamento do alvo/mediana da frota, em graus, durante o episódio).
-    curve = {tracker: [{x,y}]} pronto (outras fontes); se None, busca a curva da API PV (trackerschart)."""
+    curve = {tracker: [{x,y}]} pronto (outras fontes); se None, busca a curva da API PV (trackerschart).
+    todos = os trackers que a fonte lista (o catálogo da SunOp): quem não tem ponto no dia, com a frota lendo, vai para o
+    `sem_comunicacao` do registro (`_trk_mudos`) — sem isto o tracker que emudeceu PARADO fechava o episódio como
+    "voltou (hora não registrada)" nas falhas, e não voltou."""
     g = curve if curve is not None else _pv_trk_grafico(idusina, data_br, fetch=True)
     if not g:
         return {"cobertura": 0.0, "eventos": []}
@@ -15512,7 +15531,7 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None):
             "disponibilidade": disponibilidade, "disp_tempo": disp_tempo,
             "classes": classes,   # classes: {} = ok/limpo, None = falhou
             "inicio_rastreio": (f"{_w_r // 60:02d}:{_w_r % 60:02d}" if _est_r == "rastreia" else None),
-            "sem_comunicacao": sorted(_trk_semcom_set(g))}
+            "sem_comunicacao": sorted(_trk_semcom_set(g) | _trk_mudos(g, list(todos or []) + list(g)))}
 
 
 def _trk_ev_dias(ini_iso, fim_iso):
