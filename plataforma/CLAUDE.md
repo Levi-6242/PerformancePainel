@@ -3842,6 +3842,11 @@ Mockup com o dado real de outubro aprovado no mesmo dia. O que mudou em
   automático; desvincular na tela grava a decisão e ele não volta. Sem leitura boa do livro, não grava.
   `FALHAS_VINCULO_AUTO=0` desliga. O chip diz "auto" e o Excel "20180 (auto)". Medido a seco em novembro: 38 vínculos,
   18 usinas, 23 OS. Prova: `tests/test_vinculo_automatico_30_11.py`.
+- **A busca do inversor de um nível (30/11/2026; Levi: "faz a busca de OS do Fracttal casar o inversor 1.x").** A
+  Aparecida 3 é "Inversor 2/3/8" na plataforma e APR300-INVR1.2/1.3/1.8 no Fracttal; a busca pedia APR300-INVR2, que não
+  existe. Agora, sem o ativo direto, ela tenta o "1.N" (`_falhas_os_um_nivel`, também no código de dois clientes, depois
+  das tentativas diretas) e a reserva do índice casa o mesmo "1.N"; sem nenhum, o motivo diz as duas tentativas. Prova:
+  `tests/test_busca_os_inversor_um_nivel_30_11.py`.
 - **Vincular OS na tela (1.5 e 1.7):** o vínculo gravado aparece SEM clique (chips "OS n" → `/os/os/folio/n`, lidos no
   `carrega()` de `GET /api/painel/falhas/vinculos` — o livro do Nexus, não o Fracttal). A leitura NÃO segura a 1ª pintura:
   a tela desenha com as tiradas (o arquivo local, como antes) e os vínculos entram num 2º desenho quando chegam, com teto

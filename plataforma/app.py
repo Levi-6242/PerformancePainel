@@ -31934,18 +31934,35 @@ def _falhas_os_alvo_inversor(usina, inversor):
             "dois": len(donos) > 1}, None
 
 
+def _falhas_os_um_nivel(alvo):
+    """O código do ativo com "1." na frente para o inversor de UM nível da fonte ("APR300-INVR2" → "APR300-INVR1.2"), ou
+    None (30/11/2026, Levi: "faz a busca de OS do Fracttal casar o inversor 1.x"). Caso: a Aparecida 3 tem na plataforma
+    "Inversor 2", "Inversor 3" e "Inversor 8", e no Fracttal APR300-INVR1.2, 1.3 e 1.8; a busca pedia APR300-INVR2, que
+    não existe, e as 29 strings paradas dos inversores 2 e 8 ficavam sem OS para vincular."""
+    n = str(alvo.get("n") or "")
+    return f"{alvo['cb']}-INVR1.{n}" if n.isdigit() else None
+
+
 def _falhas_os_ativo_inversor(alvo, falhas):
     """O ativo do Fracttal do inversor → (ativo {id, desc, code} | None, motivo | None). O Fracttal que não respondeu vai
-    para `falhas` (quem chama responde 502, ou a reserva do índice)."""
+    para `falhas` (quem chama responde 502, ou a reserva do índice). O inversor de um nível que não existe no Fracttal com
+    o número dele é procurado como "1.N" (`_falhas_os_um_nivel`)."""
     if not alvo["dois"]:
         ativo = _frac_ativo(alvo["code"], falhas)
-        return ativo, None if ativo else f"o ativo {alvo['code']} não existe no Fracttal (nem com o prefixo do cliente)"
+        c1 = _falhas_os_um_nivel(alvo) if not ativo and not falhas else None
+        if c1:
+            ativo = _frac_ativo(c1, falhas)
+        return ativo, None if ativo else (f"o ativo {alvo['code']} não existe no Fracttal (nem com o prefixo do cliente"
+                                          + (f", nem como {c1}" if c1 else "") + ")")
     # Código de DOIS clientes (IPX100: "IPX100" é a Ipixuna da Thopen e "2CIPX100" a do Pará da 2C; no Fracttal,
     # IPX100-INVR1.1 e 2C-IPX100-INVR1.1): o ativo com o prefixo do cliente primeiro, como a api_tickets_str_os, e nunca o
     # do outro cliente — a regra da strings_os (falhas_job: "na dúvida, sem usina"). O _frac_ativo tentaria o código sem
     # prefixo (o da Thopen) e o prefixo da aba de usinas, que pode ser o da 2C.
     code = alvo["code"]
     tentativas = [code, f"THPN-{code}"] if alvo["pref"] == "THPN" else [f"{alvo['pref']}-{code}"]
+    c1 = _falhas_os_um_nivel(alvo)
+    if c1:                                                   # o inversor de um nível também como "1.N", depois do direto
+        tentativas += [c1, f"THPN-{c1}"] if alvo["pref"] == "THPN" else [f"{alvo['pref']}-{c1}"]
     for c in tentativas:
         ativo = _frac_ativo_exato(c, falhas)
         if ativo or falhas:
@@ -31967,8 +31984,10 @@ def _falhas_os_reserva(alvo, desde):
         return None
     por, code = {}, None
     n_cad = _disp_mod.inv_do_fracttal(alvo["code"], alvo["n"])   # o índice guarda o nº do cadastro (Barretos 2.n)
+    # o inversor de um nível da fonte também casa com o "1.N" do índice (a Aparecida 3, `_falhas_os_um_nivel`)
+    n_um = f"1.{alvo['n']}" if str(alvo.get("n") or "").isdigit() else None
     for o in idx:
-        if o.get("cb") != alvo["cb"] or str(o.get("inv") or "") != n_cad:
+        if o.get("cb") != alvo["cb"] or str(o.get("inv") or "") not in {n_cad, n_um}:
             continue
         if alvo["dois"] and (str(o.get("prefixo") or "").upper() or "THPN") != alvo["pref"]:
             continue                                         # código de dois clientes: só a OS do cliente desta usina
