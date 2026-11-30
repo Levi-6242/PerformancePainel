@@ -10,14 +10,22 @@ piloto = ["MRO100", "MAB100", "MTS100", "CPP100",
           "BOA ESPERANCA DO SUL 1", "BOA ESPERANCA DO SUL 2", "CAXAMBU", "GOYTACAZES 1", "APARECIDA 3", "ARACOIABA DA SERRA 1", "ARACOIABA DA SERRA 2", "IBATE 1", "IBATE 2", "PIRACICABA I", "SALTO PIRAPORA III", "SANTA BARBARA I", "SAO BENTO V", "SANTAREM 1", "SANTAREM 2", "APARECIDA DO TABOADO 1", "APARECIDA DO TABOADO 2", "SANTO INACIO XII",
           # 11/09: as tres da 2C que a API PV Operation enxerga pela conta oem@ (Levi: "comece com as usinas da 2C que estao na
           # API PV"). Codigo = "Usina Supervisório" do cadastro. Ipixuna do Para fica de fora (so existe no e-mail).
-          "Araputanga", "Sete Lagoas", "Tupi Paulista"]
+          "Araputanga", "Sete Lagoas", "Tupi Paulista",
+          # 30/11: a primeira do SCADA da Grid (Levi: "ok, começa com Irecê 2 e CPP100, com o aviso"). Codigo = "Usina" e
+          # "Usina Supervisório" dos inversores na estrutura do Nexus ("Irece 2"). A CPP100 ja esta acima (scada_ref).
+          "Irece 2"]
 # fonte e fuso de cada usina do piloto (o cadastro traz kWp, cliente e inversores depois). Todas na SunOp/gridco, UTC-3 sem
 # horario de verao. lat/lon vem da Info Geral quando o cadastro ler essa aba (pendencia B1/B3).
 [usinas.detalhe]
 MRO100 = { fonte = "sunop", tz = "America/Belem", nome = "MRO100" }
 MAB100 = { fonte = "sunop", tz = "America/Belem", nome = "MAB100" }
 MTS100 = { fonte = "sunop", tz = "America/Belem", nome = "MTS100" }
-CPP100 = { fonte = "sunop", tz = "America/Belem", nome = "CPP100" }
+# CPP100 HIBRIDA desde 30/11/2026: os INVERSORES vem do SCADA da Grid pela plataforma (fonte `scada`, `scada_ref` = a
+# chave dela no supervisorio); a estacao (ESTM) e os trackers seguem pela SunOp, que deixa de pedir os inversores e as
+# strings dela. O de-para equipamento -> "Inversor X.Y" -> INV_N e o da plataforma (scadagridco.FONTES["athonscada"], pelo
+# valor, 14 de 14 em 23-24/11, igual a ordem da SunOp): a rota manda o INV_N e o historico segue nos mesmos equipamentos.
+# As correntes de string NAO vem do SCADA (a rota so leva a potencia): a parcela de strings da CPP100 sai do gemeo.
+CPP100 = { fonte = "sunop", tz = "America/Belem", nome = "CPP100", scada_ref = "cpp_100" }
 "BOA ESPERANCA DO SUL 1" = { fonte = "pg", fonte_ref = "21", tz = "America/Sao_Paulo", nome = "(289) Boa Esperança do Sul 1" }
 "BOA ESPERANCA DO SUL 2" = { fonte = "pg", fonte_ref = "32", tz = "America/Sao_Paulo", nome = "(290) Boa Esperança do Sul 2" }
 "CAXAMBU" = { fonte = "pg", fonte_ref = "23", tz = "America/Sao_Paulo", nome = "(292) Caxambu" }
@@ -98,6 +106,30 @@ nome = "Tupi Paulista"
 "367523" = "Inversor 2.8"
 "367524" = "Inversor 2.9"
 "367525" = "Inversor 2.10"
+# SCADA da Grid pela Plataforma de Performance (30/11/2026): fonte_ref = a chave da usina no supervisorio (a mesma do
+# GEMEO_SG em plataforma/app.py). A plataforma guarda o que ja le (inversores de 30 em 30 min, estacao de 15 em 15) e o
+# gemeo le de la por /api/gemeo/scada/<fonte_ref> com o GEMEO_SENHA: nenhum pedido ao supervisorio sai do gemeo (a regra
+# da Automacao e uma chamada por vez). `inversores` = nome do equipamento no supervisorio -> inversor do cadastro: ordem
+# natural, fechada POR VALOR em 01, 05 e 09/10/2026 (10 de 10); o supervisorio renomeou "N" para "inversor-NN" em 05/11.
+# Irece/BA: America/Bahia (UTC-3, sem horario de verao). Temperatura: pela doc de 11/11 a estacao da GreenYellow manda
+# POA, GHI, POA traseira e chuva; sem a do modulo (nem a do ar) o esperado usa 25 graus e a Analise avisa. Se a estacao
+# passar a mandar, a plataforma grava e o aviso some sozinho (sai do catalogo, `tem_temperatura`).
+[usinas.detalhe."Irece 2"]
+fonte = "scada"
+fonte_ref = "irece_2"
+tz = "America/Bahia"
+nome = "Irece 2"
+[usinas.detalhe."Irece 2".inversores]
+"inversor-01" = "Inversor 1.1"
+"inversor-02" = "Inversor 1.2"
+"inversor-03" = "Inversor 1.3"
+"inversor-04" = "Inversor 1.4"
+"inversor-05" = "Inversor 1.5"
+"inversor-06" = "Inversor 1.6"
+"inversor-07" = "Inversor 1.7"
+"inversor-08" = "Inversor 1.8"
+"inversor-09" = "Inversor 1.9"
+"inversor-10" = "Inversor 1.10"
 [ritmo_min]
 pg = 15
 sunop_fino = 15
@@ -105,6 +137,7 @@ sunop_lento = 60
 cadastro = 30
 apipv = 15          # API PV Operation: day_inverter/day_meteo a cada 15 min (1 leitura/min na fonte)
 plat = 15           # trackers das mesmas tres pela PV Plataforma (token PV_PLAT_TOKEN_OEM, 7 dias)
+scada = 15          # SCADA da Grid pela plataforma (30/11/2026): ela grava de 30 em 30 min; ler a cada 15 pega cada volta
 modelar = 15
 [sunop]
 teto_dia = 600

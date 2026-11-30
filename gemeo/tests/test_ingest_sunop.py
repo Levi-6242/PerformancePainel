@@ -272,3 +272,41 @@ def test_reconciliacao_que_volta_vazia_fica_para_a_proxima(conn, mro):
     ing.ciclo(agora=dt.datetime(2026, 9, 29, 11, 15, tzinfo=UTC))      # voltou vazia
     ing.ciclo(agora=dt.datetime(2026, 9, 29, 12, 16, tzinfo=UTC))      # tenta de novo: 24 h
     assert [p["start_time"] for p in http.pedidos] == ["2026-09-28T08:15:00", "2026-09-28T09:15:00"]
+
+
+# ── a usina com os inversores pelo SCADA da Grid (30/11/2026, Levi: "começa com Irecê 2 e CPP100") ──────────────────
+class _HttpComPathnames(HttpGravador):
+    def post(self, url, params=None, json=None, **k):
+        self.pathnames = getattr(self, "pathnames", []) + list(json["pathnames"])
+        return super().post(url, params=params, json=json, **k)
+
+
+def _com_scada_ref(cfg):
+    return type("C2", (type(cfg),), {"usinas_detalhe": {"MRO100": {"fonte": "sunop", "scada_ref": "mro_100"}}})()
+
+
+def test_usina_com_scada_ref_nao_pede_inversor_nem_string_a_sunop(conn, mro):
+    """A cota da SunOp e da plataforma tambem: na CPP100 os inversores vem do SCADA da Grid (fonte `scada`) e a SunOp
+    fica so com a estacao (fino) e os trackers (lento). Sem o `scada_ref`, tudo como antes."""
+    u, cfg, _ = mro
+    c2 = _com_scada_ref(cfg)
+    assert sorted(sunop.IngestorSunOp(c2, conn, [u], grupo="fino")._pathnames(u)) == ["MRO100.ESTM.POA.IRAD"]
+    assert sorted(sunop.IngestorSunOp(c2, conn, [u], grupo="lento")._pathnames(u)) == ["MRO100.TRK_1.MEDIDAS.POSAT"]
+    assert sorted(sunop.IngestorSunOp(cfg, conn, [u], grupo="fino")._pathnames(u)) == ["MRO100.ESTM.POA.IRAD", "MRO100.INV_1.MEDIDAS.P"]
+    assert sorted(sunop.IngestorSunOp(cfg, conn, [u], grupo="lento")._pathnames(u)) == ["MRO100.INV_1.MEDIDAS.STR.I_PV1",
+                                                                                        "MRO100.TRK_1.MEDIDAS.POSAT"]
+
+
+def test_com_scada_ref_o_fino_busca_desde_a_marca_da_estacao(conn, mro):
+    """O inversor gravado pelo SCADA da Grid (13:20Z) nao pode empurrar a marca da estacao (11:00Z): com a SunOp fora umas
+    horas, o buraco da ESTM nao voltaria mais (a regra de 29/09, agora por usina)."""
+    u, cfg, eq = mro
+    _grava(conn, eq, "inversor", "p_ac", dt.datetime(2026, 9, 28, 13, 20, tzinfo=UTC))
+    _grava(conn, eq, "estacao", "poa", dt.datetime(2026, 9, 28, 11, 0, tzinfo=UTC))
+    agora = dt.datetime(2026, 9, 28, 13, 40, tzinfo=UTC)
+    http = _HttpComPathnames()
+    ing = sunop.IngestorSunOp(_com_scada_ref(cfg), conn, [u], grupo="fino", http=http)
+    ing._reconciliado_em = tempo.dia_local(agora, u.tz)
+    ing.ciclo(agora=agora)
+    assert http.pedidos[0]["start_time"] == "2026-09-28T07:30:00"                   # 11:00Z - 30 min, em Belem
+    assert set(http.pathnames) == {"MRO100.ESTM.POA.IRAD"}

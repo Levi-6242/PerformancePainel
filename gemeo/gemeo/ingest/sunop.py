@@ -119,15 +119,26 @@ class IngestorSunOp(Ingestor):
         self.conn.commit()
 
     # ── busca ─────────────────────────────────────────────────────────────────
+    def _tipos(self, usina: UsinaRef) -> set[str]:
+        """Os tipos que este grupo pede a SunOp NESTA usina. A usina com `scada_ref` no config (a CPP100, 30/11/2026, Levi:
+        "começa com Irecê 2 e CPP100") tem os inversores pelo SCADA da Grid (fonte `scada`): a SunOp deixa de pedir os
+        inversores e as strings dela — 14 x 3 medidas e ~250 correntes a menos por lote, na cota que e da plataforma
+        tambem — e fica so com a estacao (fino) e os trackers (lento)."""
+        tipos = set(GRUPOS[self.grupo])
+        if (getattr(self.cfg, "usinas_detalhe", {}) or {}).get(usina.codigo, {}).get("scada_ref"):
+            tipos -= {"inversor", "string"}
+        return tipos
+
     def _pathnames(self, usina: UsinaRef) -> dict[str, tuple[int, str]]:
-        """pathname -> (equipamento_id, medida) para o grupo deste ingestor."""
+        """pathname -> (equipamento_id, medida) para o grupo deste ingestor (so os tipos de `_tipos`)."""
         with self.conn.cursor() as cur:
             cur.execute("SELECT tipo, codigo_fonte, id FROM equipamento WHERE usina_id=%s AND ativo", (usina.id,))
             ids = {(t, c): i for t, c, i in cur.fetchall()}
+        tipos = self._tipos(usina)
         out = {}
         for it in self.metadata(usina):
             p = str(it.get("pathname") or ""); c = classificar(p)
-            if c and c[0] in GRUPOS[self.grupo] and (c[0], c[1]) in ids:
+            if c and c[0] in tipos and (c[0], c[1]) in ids:
                 out[p] = (ids[(c[0], c[1])], c[2])
         return out
 
@@ -182,8 +193,11 @@ class IngestorSunOp(Ingestor):
         gravados pela metade e, depois de um reinicio, a manha nao voltava mais (28/09: acervo comeca 08:45 de Belem).
 
         Grupo que nunca gravou nada fica com a marca da usina, e nao com None: None e "primeiro ciclo, 3 dias", e a
-        janela e comum a todas as usinas — uma usina com o grupo mudo faria as quatro pedirem 3 dias a cada hora."""
-        return (self._db.marca_dagua(self.conn, usina.id, tipos=tuple(sorted(GRUPOS[self.grupo])))
+        janela e comum a todas as usinas — uma usina com o grupo mudo faria as quatro pedirem 3 dias a cada hora.
+
+        Os tipos sao os que este grupo PEDE nesta usina (`_tipos`): na CPP100 os inversores vem do SCADA da Grid
+        (30/11/2026), e a marca deles empurraria a da estacao — com a SunOp fora umas horas, o buraco da ESTM nao voltava."""
+        return (self._db.marca_dagua(self.conn, usina.id, tipos=tuple(sorted(self._tipos(usina))))
                 or self._db.marca_dagua(self.conn, usina.id))
 
     def ciclo(self, agora: dt.datetime | None = None, reconciliar: bool = False) -> list[int]:

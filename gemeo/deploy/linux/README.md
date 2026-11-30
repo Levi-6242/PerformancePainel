@@ -113,6 +113,24 @@ sudo systemctl restart gemeo-app gemeo-ingest
 
 O ideal é pôr essa linha no mesmo gancho que hoje reinicia a plataforma.
 
+**Pull com migração nova** (a de 30/11/2026, `0005_fonte_scada.sql`, que traz a Irecê 2 e a CPP100 pelo SCADA da
+Grid): a migração vai ANTES de reiniciar. Ela recria a tabela `usina` (leva segundos; o banco fica preso enquanto isso),
+então pare a coleta e o modelar antes:
+
+```bash
+sudo systemctl stop gemeo-ingest gemeo-modelar.timer gemeo-modelar
+cd /srv/PerformancePainel/gemeo
+sudo -u gridco env $(grep -v '^#' /etc/gridco/gemeo/servico.env | xargs) /srv/venvs/gemeo/bin/python -m gemeo.cli migrate
+#   espere "aplicada 0005_fonte_scada.sql"
+sudo systemctl restart gemeo-app
+sudo systemctl start gemeo-ingest gemeo-modelar.timer
+journalctl -u gemeo-ingest -n 50 --no-pager      # aparece a fonte "scada"; nada de "rode `python -m gemeo.cli migrate`"
+```
+
+A fonte `scada` lê da PLATAFORMA (`PLATAFORMA_URL`, padrão `http://127.0.0.1:5050`, com o `GEMEO_SENHA`): a plataforma
+precisa estar com o código de 30/11 (a rota `/api/gemeo/scada/`) — o mesmo `git pull` — e o worker dela grava os
+arquivos de 30 em 30 min, das 07h às 18:30. Antes das 07h a fonte não pergunta (não é falha).
+
 ## Se não subir
 
 - `SegredoAusente: faltam em .../gemeo.env: ...` — preencha a chave citada (item 2).

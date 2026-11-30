@@ -806,11 +806,31 @@ def usina_periodo(conn, usina_id: int, agora: dt.datetime, dias: int) -> dict | 
             "trackers": _top("tracker", "tracker"), "strings": _top("string", "string"), "sensor": sensor}
 
 
-def catalogo(conn) -> list[dict]:
+TEMPERATURA_DIAS = 7
+
+
+def tem_temperatura(conn, usina_id: int, desde: dt.datetime) -> bool:
+    """A estacao da usina mandou temperatura do modulo ou do ar desde `desde`? Sem nenhuma das duas o esperado usa 25 graus
+    fixos (`esperado.temp_celula`) e sai alto ao meio-dia — a Analise da plataforma avisa (30/11/2026, Levi: "começa com
+    Irecê 2 e CPP100, com o aviso"; a Irecê 2 vem do SCADA da Grid, e a estacao da GreenYellow, pela doc de 11/11, manda
+    POA, GHI, POA traseira e chuva). Quem decide e o dado gravado, nao a fonte: se a estacao passar a mandar, o aviso some.
+    Uma busca pela PK (equipamento, medida, ts) por estacao e medida, LIMIT 1: o catalogo e lido de hora em hora."""
+    for (eid,) in _q(conn, "SELECT id FROM equipamento WHERE usina_id=%s AND tipo='estacao' AND ativo", (usina_id,)):
+        for medida in ("temp_modulo", "temp_ar"):
+            if _q(conn, "SELECT 1 FROM leitura WHERE equipamento_id=%s AND medida=%s AND ts >= %s LIMIT 1", (eid, medida, desde)):
+                return True
+    return False
+
+
+def catalogo(conn, agora: dt.datetime | None = None) -> list[dict]:
     """Quem esta no gemeo e como a plataforma o encontra: (fonte, fonte_ref) e a chave — 'pg' + plant_id do PostgreSQL,
-    'sunop' + nome da planta na SunOp. E o que o Raio-X do /painel usa para saber se a usina tem gemeo (06/09/2026)."""
+    'sunop' + nome da planta na SunOp, 'scada' + a chave no SCADA da Grid. E o que o Raio-X do /painel usa para saber se a
+    usina tem gemeo (06/09/2026). `tem_temperatura` (30/11/2026): a estacao mandou temperatura nos ultimos
+    TEMPERATURA_DIAS dias (ver `tem_temperatura`)."""
+    desde = (agora or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=TEMPERATURA_DIAS)
     return [{"id": u["id"], "codigo": u["codigo"], "nome": u["nome"], "fonte": u["fonte"], "fonte_ref": u["fonte_ref"], "cliente": u["cliente"],
-             "kwp": u["kwp"], "n_equip": u["n_equip"], "modelo_versao": u["modelo_versao"], "calibrado": u["calibrado"]} for u in _usinas(conn)]
+             "kwp": u["kwp"], "n_equip": u["n_equip"], "modelo_versao": u["modelo_versao"], "calibrado": u["calibrado"],
+             "tem_temperatura": tem_temperatura(conn, u["id"], desde)} for u in _usinas(conn)]
 
 
 def saude(conn, cfg, agora: dt.datetime) -> dict:

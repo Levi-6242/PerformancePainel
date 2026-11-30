@@ -8,7 +8,7 @@ servidor, ao repositório e ao `SECRETS_DIR` (condição do piloto, spec §10).
 
 | Tarefa | O que faz | Ritmo | Se cair |
 |---|---|---|---|
-| `Gemeo Ingest` | um laço por fonte (PostgreSQL `powerplants`, API SunOp, API PV Operation pela conta oem@ — Araputanga, Sete Lagoas e Tupi Paulista da 2C —, API BD_Performance) → `leitura` + `ingest_run` | contínuo | o agendador reinicia em 1 min |
+| `Gemeo Ingest` | um laço por fonte (PostgreSQL `powerplants`, API SunOp, API PV Operation pela conta oem@ — Araputanga, Sete Lagoas e Tupi Paulista da 2C —, o SCADA da Grid pela plataforma — Irecê 2 e os inversores da CPP100, desde 30/11/2026 —, API BD_Performance) → `leitura` + `ingest_run` | contínuo | o agendador reinicia em 1 min |
 | `Gemeo Modelar` | gate → esperado → decomposição → eventos → cascata dos últimos 3 dias; grava `esperado`, `cascata_dia`, `perda_dia`, `evento` | a cada 15 min, encerra | a próxima execução refaz tudo (idempotente) |
 | `Gemeo App` | telas Frota/Usina, API e `/healthz` em `127.0.0.1:5075/gemeo` | contínuo | reinicia em 1 min; a plataforma mostra "fora do ar" (503) enquanto isso |
 
@@ -162,3 +162,18 @@ corrida da SunOp nem da API PV depois das 15:01Z. Para achar quem segura: `inges
 `?mode=ro`) mostra quem parou de gravar; `pg_stat_activity` do usuário da `POWERPLANTS_DSN` mostra a consulta pendurada.
 Reiniciar o `gemeo.cli ingest` solta o arquivo na hora. A regra para fonte nova: tudo o que vem da fonte chega antes do
 primeiro INSERT; o SQLite grava numa transação curta sob `db.com_retentativa_de_lock`, e a retentativa não volta à fonte.
+
+## Fonte `scada` (SCADA da Grid pela plataforma, 30/11/2026)
+
+A Irecê 2 (inteira) e os inversores da CPP100 vêm da Plataforma de Performance, que guarda o que o worker dela já lê do
+supervisório (`/api/gemeo/scada/<chave>`, com o `GEMEO_SENHA`). O gêmeo nunca pergunta ao supervisório.
+- `scada: falha` com "recusou o segredo" — `GEMEO_SENHA` diferente nos dois lados (o disjuntor segura 90 s).
+- "fora do GEMEO_SG da plataforma" (404) — a usina está no `config.toml` e não no `GEMEO_SG` do `plataforma/app.py`.
+- "fonte devolveu vazio" de dia — a plataforma não gravou: o worker dela parado, a usina sem leitura na tabela da
+  GreenYellow (a varredura só pergunta quem leu), o supervisório fora ou sem token, ou `ATHON_SCADA=0` (a CPP100). Os
+  arquivos ficam em `plataforma/gemeo_sg/<chave>/<dia>.json` (ou sob `GRIDCO_DADOS_DIR`).
+- "N inversor(es) da plataforma sem par no gêmeo" — o de-para do `config.toml` (Irecê 2) não tem o nome que a plataforma
+  mandou; na CPP100, o INV_N que a SunOp criou não existe.
+- Antes das 07h e depois das 19h a fonte não pergunta nem registra (a plataforma grava de 07h a 18:30): não é falha.
+- A CPP100 não tem mais strings no gêmeo (a SunOp parou de pedi-las e a rota só leva a potência): a parcela de strings dela
+  some da cascata e o que era dela cai em "sem causa".

@@ -1,8 +1,9 @@
 # gemeo/gemeo/ingest/runner.py
-"""`gemeo ingest`: um processo, um laço por fonte em threads (pg, sunop fino/lento, apipv, cadastro), cada um com
+"""`gemeo ingest`: um processo, um laço por fonte em threads (pg, sunop fino/lento, apipv, plat, scada, cadastro), cada um com
 seu ritmo e seu disjuntor. Exceção da fonte nunca mata a thread — vira ingest_run e o laco segue."""
 from __future__ import annotations
 import datetime as dt
+import sqlite3
 import threading
 import time
 import traceback
@@ -25,8 +26,14 @@ def garantir_usinas(conn, cfg) -> int:
     with conn.cursor() as cur:
         for cod in cfg.usinas_piloto:
             det = getattr(cfg, "usinas_detalhe", {}).get(cod, {})
-            cur.execute("INSERT INTO usina (codigo, nome, fonte, fonte_ref, tz) VALUES (%s,%s,%s,%s,%s) ON CONFLICT (codigo) DO NOTHING",
-                        (cod, det.get("nome", cod), det.get("fonte", "sunop"), det.get("fonte_ref", cod), det.get("tz", "America/Belem")))
+            try:
+                cur.execute("INSERT INTO usina (codigo, nome, fonte, fonte_ref, tz) VALUES (%s,%s,%s,%s,%s) ON CONFLICT (codigo) DO NOTHING",
+                            (cod, det.get("nome", cod), det.get("fonte", "sunop"), det.get("fonte_ref", cod), det.get("tz", "America/Belem")))
+            except sqlite3.IntegrityError as e:
+                # Fonte nova antes da migracao (30/11/2026: a `scada` pede a 0005): o CHECK recusa SO esta usina, e as
+                # outras seguem. Deixar subir derrubava a coleta inteira, em laco, ate alguem rodar o migrate.
+                print(f"[piloto] {cod}: {e} — rode `python -m gemeo.cli migrate` (fonte '{det.get('fonte')}')", flush=True)
+                continue
             n += max(0, cur.rowcount)
     conn.commit()
     return n
@@ -48,9 +55,13 @@ def montar(cfg, conn_gemeo, conn_fonte, usinas: list[UsinaRef]) -> list[tuple[st
     from gemeo.ingest.cadastro import IngestorCadastro
     from gemeo.ingest.pg import IngestorPG
     from gemeo.ingest.plat import IngestorPlatTrackers
+    from gemeo.ingest.scada import IngestorScada, scada_ref
     from gemeo.ingest.sunop import IngestorSunOp
     pg = [u for u in usinas if u.fonte == "pg"]; su = [u for u in usinas if u.fonte in ("sunop", "axis")]
     ap = [u for u in usinas if u.fonte == "apipv"]
+    # SCADA da Grid pela plataforma (30/11/2026): a usina `scada` (Irece 2) e a hibrida com `scada_ref` no config (CPP100,
+    # que segue tambem na lista da SunOp, pela estacao e pelos trackers)
+    sc = [u for u in usinas if scada_ref(cfg, u)]
     itens: list[tuple[str, object, int]] = []
     if pg:
         itens.append(("pg", IngestorPG(cfg, conn_gemeo, pg, conn_fonte), int(cfg.ritmo_min["pg"])))
@@ -65,6 +76,12 @@ def montar(cfg, conn_gemeo, conn_fonte, usinas: list[UsinaRef]) -> list[tuple[st
             itens.append(("plat", IngestorPlatTrackers(cfg, conn_gemeo, ap), int(cfg.ritmo_min.get("plat", 15))))
         else:
             print("[plat] sem GEMEO_SENHA/PLATAFORMA_URL: trackers das usinas da API PV ficam de fora")
+    if sc:
+        if (getattr(cfg, "senha_app", "") or "").strip() and (getattr(cfg, "plataforma_url", "") or "").strip():
+            itens.append(("scada", IngestorScada(cfg, conn_gemeo, sc), int(cfg.ritmo_min.get("scada", 15))))
+        else:
+            print("[scada] sem GEMEO_SENHA/PLATAFORMA_URL: " + ", ".join(u.codigo for u in sc)
+                  + " ficam sem os inversores do SCADA da Grid")
     itens.append(("cadastro", IngestorCadastro(cfg, conn_gemeo), int(cfg.ritmo_min["cadastro"])))
     return itens
 

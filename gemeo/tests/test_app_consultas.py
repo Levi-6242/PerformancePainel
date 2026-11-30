@@ -223,6 +223,24 @@ def test_catalogo_diz_como_a_plataforma_acha_a_usina(conn, mro100_modelada):
     assert m["codigo"] == "MRO100" and m["fonte"] == "sunop" and m["fonte_ref"] and "n_equip" in m
 
 
+def test_catalogo_diz_se_a_estacao_tem_temperatura(conn, mro100_modelada):
+    """30/11/2026 (Levi: "começa com Irecê 2 e CPP100, com o aviso"): sem temperatura do modulo nem do ar o esperado usa
+    25 graus e sai alto ao meio-dia; a Analise da plataforma avisa pelo `tem_temperatura` do catalogo. A janela e de 7 dias:
+    a temperatura de agosto nao vale para dezembro."""
+    usina, ids = mro100_modelada
+    em = lambda agora: next(u for u in c.catalogo(conn, agora=agora) if u["id"] == usina.id)["tem_temperatura"]  # noqa: E731
+    assert em(dt.datetime(2026, 9, 1, 3, tzinfo=UTC)) is True
+    assert em(dt.datetime(2026, 12, 1, 3, tzinfo=UTC)) is False
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM leitura WHERE equipamento_id=%s AND medida='temp_modulo'", (ids["estacao"],))
+    conn.commit()
+    assert em(dt.datetime(2026, 9, 1, 3, tzinfo=UTC)) is True                      # so a do ar: o modelo estima a celula
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM leitura WHERE equipamento_id=%s AND medida='temp_ar'", (ids["estacao"],))
+    conn.commit()
+    assert em(dt.datetime(2026, 9, 1, 3, tzinfo=UTC)) is False
+
+
 def test_o_bloco_de_clima_chega_na_tela_porque_a_consulta_traz_lat_lon(conn, mro100_modelada):
     """17/09/2026 — bug meu: `clima_do_dia` recebia lat/lon de `_usinas`, que NAO os seleciona.
 
