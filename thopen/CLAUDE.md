@@ -199,6 +199,12 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   o inversor 3 da Nova Londrina 2, que tem falha de comunicação aberta, e a perda da Thopen segue esse zero; o contador do
   supervisório mostra que ele gerou. Na Santana do Ipanema, o texto usa a numeração da PV (1 a 24), porque o catálogo vai
   de 1.1 a 12.2.
+  **Exceção de novembro/2026: os furtos de cabos (30/11/2026**, o dono: "cadê as informações dos furtos? tá muito
+  genérico"). Na Aparecida 3 (16 a 30/11) e na Guaratinguetá 5 (25 a 30/11) os furtos estão na Ronda COS como falha de
+  string, que o Nexus deixa fora do comentário (só entra a aberta que para a geração), e as abertas que entram vêm com o
+  texto fixo "Inversor X desligado desde ..., em atendimento pelo COS". `COMPLEMENTOS` leva as strings furtadas por
+  inversor, pelas notas da equipe de campo; `TROCAS` troca a linha fixa da aberta pela que diz o que houve (só a linha
+  IGUAL, em `operacao_mes.resposta`, antes do complemento). O caminho de dezembro em diante é o Nexus.
 - **Outubro/2026 por exceção (06/11/2026**, Levi, com a planilha "disponibilidades outubro.xlsx": "pegue a
   disponibilidade dessas UFVs e coloque como disponibilidade de outubro segundo a lista, será uma exceção para
   outubro!"): Rondonópolis, Aruanã, Lyon (as Sol Maior GD I a V), AP. do Taboado, Areia Branca (Pacaembu 1.1 e 1.2),

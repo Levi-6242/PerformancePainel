@@ -1005,6 +1005,15 @@ def resposta(dados, nome, ano, mes, hoje, trips=None, bd=None, pot_kwp=None, dis
         # 26/11/2026: o dia de outubro abaixo de 100% que ficou sem comentário leva o texto escrito pela PV Operation
         # (Fernando, Thopen: "coloca um comentário [...] só pra não deixar em branco"); qualquer comentário do dia vence
         osd = {**manual, **{d: v for d, v in osd.items() if v}}
+    troca = comentarios_pv.trocas(nome, ano, mes)
+    if troca and osd is not None:
+        # 30/11/2026 (furtos de novembro): a linha fixa do Nexus para a aberta ("Inversor 1.2 desligado desde ..., em
+        # atendimento pelo COS") dá lugar à que diz o que houve; só a linha IGUAL é trocada
+        osd = dict(osd)
+        for d, pares in troca.items():
+            if osd.get(d):
+                de_para = dict(pares)
+                osd[d] = [de_para.get(x, x) for x in osd[d]]
     extra = comentarios_pv.complementos(nome, ano, mes)
     if extra and osd is not None:
         # 26/11/2026 (conferência comentário × disponibilidade): no dia em que o comentário não explica a perda, o texto
