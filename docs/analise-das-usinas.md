@@ -159,7 +159,11 @@ aprovado sobre a Santarém 2 (`docs/mockups/analise-da-usina/analise-das-usinas-
 - **No dia**: o inversor parado vira uma faixa no alto da curva, e o sensor aparece numa linha só quando falha.
 - Saem: a tela própria do gêmeo dos menus (NOC, Entrada, Monitoramento, Nexus), a Frota, o Δ/EPI, as visões de 7/30
   dias, as assinaturas e o "O gêmeo sugere no mês" (as sugestões ficam no dia).
-- Usina sem gêmeo: nada aparece. A expansão do gêmeo às usinas do SCADA Grid é a próxima etapa (as com POA primeiro).
+- Usina sem gêmeo: nada aparece. A expansão do gêmeo às usinas do SCADA Grid começou em 30/11/2026 (Levi: "ok, começa
+  com Irecê 2 e CPP100, com o aviso"): a Irecê 2 inteira e os inversores da CPP100, que a plataforma guarda do que o
+  worker já lê (`plataforma/CLAUDE.md`, "O gêmeo digital pelo SCADA da Grid").
+- **O aviso**: estação sem temperatura do módulo nem do ar (a Irecê 2) faz o gêmeo usar 25 °C, e o que o sol pedia sai
+  alto ao meio-dia. A "Pelo gêmeo digital" diz isso numa linha apagada (`sem_temperatura`, do catálogo do gêmeo).
 
 ## Velocidade (26/11/2026)
 

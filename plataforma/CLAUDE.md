@@ -1947,6 +1947,37 @@ de utilizar".
 - Prova: `tests/test_athon_scadagridco_25_11.py` (a linha e o drill sem pedir a SunOp, o de-para fora da ordem, a curva
   sem a trancada, e a reserva quando o supervisório cai, fica sem leitura boa, o de-para não cobre ou o `ATHON_SCADA=0`).
 
+## O gêmeo digital pelo SCADA da Grid (30/11/2026)
+
+Levi, 30/11/2026: "ok, começa com Irecê 2 e CPP100, com o aviso". O gêmeo (`gemeo/`, serviço à parte) **não fala com o
+supervisório**: a regra da Automação é uma chamada por vez, no servidor que também opera as usinas. A plataforma GUARDA o
+que o worker JÁ lê e o gêmeo lê dela, como os trackers da 2C (`/api/gemeo/trackers`).
+- **O que grava** (só o worker: `_gemeo_sg_grava` recusa com `_MODO_WEB`): `_p_dado("gemeo_sg")/<pid>/<AAAA-MM-DD>.json`
+  (no PC e no servidor sem `GRIDCO_DADOS_DIR`, `plataforma/gemeo_sg/`, fora do git), só das usinas de `GEMEO_SG`
+  (`{"irece_2": "greenyellow", "cpp_100": "athonscada"}`), 60 dias (`GEMEO_SG_DIAS`, poda a cada gravação). Os
+  inversores saem da varredura das falhas (`_falhas_sg_varre`, 30 em 30 min, 07h a 18:30 e uma depois), pela curva que ela
+  ACABOU de ler (`CurvasDoDia.guardada`: sem pedido, nem com a cópia vencida); a estação, da ETM (`_sg_etm_build`, 15 em
+  15 min; a de mais leituras). `p_ac` em kW e POA/GHI em W/m², média de 5 min carimbada no começo do balde; cada inversor
+  leva o nome no supervisório (`scada`, hoje "inversor-NN" na Irecê 2) e, na Athon, o INV_N da SunOp pelo EQUIP_NAMES
+  (`sunop`). Os inversores entram um a um (o que falhou numa volta fica com a curva da anterior).
+- **A CPP100 (Athon)**: não está no `_SG_CACHE`, e a varredura pede a curva dos 14 inversores aos pedaços
+  (`_gemeo_sg_athon`: 14 pedidos incrementais por volta, a 1ª do dia traz o dia inteiro), só porque está no `GEMEO_SG`.
+  `ATHON_SCADA=0` ou o supervisório sem token: nada. As outras da Athon não são perguntadas. No gêmeo ela é HÍBRIDA: os
+  inversores vêm daqui; a estação e os trackers seguem pela SunOp, que deixou de pedir os inversores e as strings dela.
+- **Temperatura**: o `weather` do supervisório pode mandar `module_temperature` e `air_temperature` (a etm-01 da
+  Araputanga manda; `ambient_temperature` também é lido); `scadagridco.serie_estacao` as leva e o arquivo as guarda quando
+  vierem. A GreenYellow, pela doc de 11/11, manda POA, GHI, POA traseira e chuva.
+- `GET /api/gemeo/scada/<pid>?ini=&fim=` (AAAA-MM-DD, até 60 dias; padrão hoje): fora do portão da sessão (`/api/gemeo/`)
+  e com o portão do gêmeo (`X-Gemeo-Senha` = `GEMEO_SENHA`, 401 sem ele; 404 fora do `GEMEO_SG`). Lê SÓ o disco.
+  `{"inversores": {"Inversor 1.1": [[ts, kW]]}, "codigos": {nome: {"scada", "sunop"}}, "estacao": {"poa", "ghi",
+  "temp_modulo", "temp_ar"}, "dias", "atualizado", "fuso"}`; carimbo com o fuso escrito (`GEMEO_SG_FUSO`, "-03:00", o de
+  `scadagridco.TZ`) — a rota dos trackers manda um "Z" falso (`gemeo/gemeo/ingest/plat.py`), aqui não.
+- **Usina nova no gêmeo pelo SCADA**: entra no `GEMEO_SG` (aqui) E no `gemeo/config.toml` (piloto, `[usinas.detalhe]`
+  com `fonte = "scada"` e o de-para, ou `scada_ref` na usina de outra fonte). A Análise avisa sem temperatura (`sem_temperatura`).
+- Prova: `tests/test_gemeo_scada_30_11.py` (a varredura sem pedido a mais, a Athon só pela CPP100 e aos pedaços, a estação
+  com as temperaturas, o web que não grava, a poda, a rota com o segredo e o fuso); o lado do gêmeo em
+  `gemeo/tests/test_ingest_scada.py`.
+
 ## GreenYellow, Sal Energia e Apolo pelo scadaGridco (06/10/2026; Apolo 29/10/2026)
 
 Levi: "OS para tempo real e histórico das UFVs da Green Yellow", "separe green yellow e sal energia", tempo real "igual
@@ -2896,8 +2927,13 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   - a tela do gêmeo saiu dos MENUS (o botão "Gêmeo digital" do Raio-X do NOC, o link da Entrada e o item do
     Monitoramento; no Nexus, a tela fica `dentro_de` a Análise). As APIs `/gemeo/api/*` e o proxy ficam: o NOC e o
     Diagnóstico v2 ainda as leem, e o endereço `/gemeo/` segue abrindo para quem tem o link;
-  - prova: `tests/test_analise_gemeo_30_11.py` (a soma, o sensor, as duas rotas com o gêmeo dublado, a tela e o `node
-    --check` dos scripts dela).
+  - **o aviso da temperatura** (30/11/2026, Levi: "começa com Irecê 2 e CPP100, com o aviso"): a rota do mês leva
+    `sem_temperatura` quando o catálogo do gêmeo diz `tem_temperatura: false` (a estação não mandou temperatura do módulo
+    nem do ar em 7 dias: o esperado usa 25 °C e sai alto ao meio-dia); a "Pelo gêmeo digital" ganha uma linha apagada
+    ("Sem temperatura do módulo nesta usina: o que o sol pedia pode sair até uns 10% alto ao meio-dia."). Gêmeo sem a
+    chave (antigo): nada se afirma. A Irecê 2 (SCADA da Grid, seção "O gêmeo digital pelo SCADA da Grid") é o 1º caso;
+  - prova: `tests/test_analise_gemeo_30_11.py` (a soma, o sensor, as duas rotas com o gêmeo dublado, a tela, o aviso da
+    temperatura e o `node --check` dos scripts dela).
 - `POST /api/analise/observacao {usina, inversor, texto}`: a observação do inversor, para a equipe (`analise_obs` no
   estado; texto vazio apaga; log em `logs/analise_usinas.log`); o gestor só lê.
 - O PDF da usina é o molde do Criador de relatório (capa com o selo, ofensores, recurso solar, inversores em barras na

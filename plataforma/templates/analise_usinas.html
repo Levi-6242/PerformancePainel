@@ -305,6 +305,7 @@
   .gem-barra i{display:block;height:100%}
   .gem-aviso{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:18px;color:var(--alerta);margin:0 0 6px}
   .gem-aviso::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--alerta);margin-top:5px}
+  .gem-nota{font-size:12px;line-height:17px;color:var(--mudo);margin:4px 0 0}
   .gem-inv{white-space:nowrap}
   .gem-inv em{font-style:normal;color:var(--mudo);font-size:11.5px;margin-left:4px}
   /* PR e inversores */
@@ -931,7 +932,9 @@ function ponte() {
 }
 /* Pelo gêmeo digital (30/11/2026, Levi: "o gêmeo digital, seria uma extensão da análise das usinas"; desenho aprovado
    na Santarém 2): o que faltou do que o sol pedia no mês, por causa, na régua do gêmeo (esperado − medido = parado +
-   trackers + strings + clipping + sem causa). Os dias são os que o gêmeo tem no mês, e a linha diz quantos. */
+   trackers + strings + clipping + sem causa). Os dias são os que o gêmeo tem no mês, e a linha diz quantos. Sem
+   temperatura na estação (`sem_temperatura`, 30/11/2026, Levi: "começa com Irecê 2 e CPP100, com o aviso"), uma linha
+   apagada diz que o esperado pode sair alto. */
 function lenteGemeo() {
   if (!gemOk()) return "";
   const G = UG, P = [["par", "Inversor parado", "var(--critico)"], ["trk", "Trackers", "var(--alerta)"], ["str", "Strings", "var(--severo)"],
@@ -943,7 +946,8 @@ function lenteGemeo() {
   return `<div class="gem-lente"><div class="gem-cab"><b>Pelo gêmeo digital</b>
       <span>faltaram <b class="num" style="color:var(--tinta)">${n1(G.esp - G.med)} MWh</b> do que o sol pedia (${n1(G.esp)} esperado, ${n1(G.med)} medido)${G.n_dias < G.dias_no_mes ? `, nos ${G.n_dias} dias que o gêmeo tem (${dd(G.de)} a ${dd(G.ate)})` : `, ${dd(G.de)} a ${dd(G.ate)}`}</span></div>
     ${barra ? `<div class="gem-barra" role="img" aria-label="Perda pelo gêmeo, por causa">${barra}</div>` : ""}
-    <div class="legenda">${leg}<span>MWh</span></div></div>`;
+    <div class="legenda">${leg}<span>MWh</span></div>
+    ${G.sem_temperatura ? `<div class="gem-nota">Sem temperatura do módulo nesta usina: o que o sol pedia pode sair até uns 10% alto ao meio-dia.</div>` : ""}</div>`;
 }
 /* A barra "se não tivesse" (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido
    feito se não tivesse tido problema de sol, se não tivesse tido queda"; o não explicado "com uma linha vermelha [...] com

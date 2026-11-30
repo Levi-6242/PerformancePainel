@@ -129,6 +129,8 @@ falhas_vinculos.json
 falhas_vinculos.json.tmp
 sg_usinas_descobertas.json
 sg_usinas_descobertas.json.tmp
+# o que o worker guarda do SCADA da Grid para o gêmeo digital (30/11/2026): gemeo_sg/<pid>/<dia>.json
+gemeo_sg/
 ger_publicado.json
 ger_publicado.json.tmp
 ger_publicado_dia.json

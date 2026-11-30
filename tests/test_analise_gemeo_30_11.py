@@ -123,3 +123,21 @@ def test_o_javascript_da_tela_tem_sintaxe_valida(tmp_path):
         f.write_text(re.sub(r"\{%.*?%\}", "", b, flags=re.S), encoding="utf-8")
         r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         assert r.returncode == 0, (n, r.stderr[:800])
+
+
+# ── o aviso da temperatura (30/11/2026, Levi: "começa com Irecê 2 e CPP100, com o aviso") ────────────────────────────
+@pytest.mark.parametrize("cat, aviso", [({"id": 7, "fonte": "scada", "tem_temperatura": False}, True),
+                                        ({"id": 7, "fonte": "sunop", "tem_temperatura": True}, False),
+                                        ({"id": 7, "fonte": "pg"}, False)])     # gêmeo antigo, sem a chave: nada se afirma
+def test_o_mes_diz_quando_a_usina_nao_tem_temperatura(gem, monkeypatch, cat, aviso):
+    """Sem temperatura do módulo nem do ar na estação, o gêmeo usa 25 °C fixos e o que o sol pedia sai alto ao meio-dia.
+    Quem sabe é o catálogo do gêmeo (`tem_temperatura`), não a fonte: o supervisório pode mandar a temperatura."""
+    monkeypatch.setattr(app, "_au_gemeo_id", lambda u, completo=False: (dict(cat) if completo else 7) if u == "Usina A" else None)
+    j = gem.get("/api/analise/usina/gemeo?usina=Usina A&mes=2026-10").get_json()
+    assert j["n_dias"] == 30 and j["sem_temperatura"] is aviso
+
+
+def test_a_tela_avisa_sem_temperatura_numa_linha_apagada():
+    h = _tela()
+    assert "G.sem_temperatura ?" in h and ".gem-nota{" in h
+    assert ("Sem temperatura do módulo nesta usina: o que o sol pedia pode sair até uns 10% alto ao meio-dia." in h)

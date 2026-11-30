@@ -167,6 +167,8 @@ ARQUIVOS_DE_ESTADO = (
     "_DPF_FOTO_PATH", "_DPF_REGISTRO_PATH", "_DPF_CLIENTES_PATH", "_DPF_ARVORES_PATH", "_DPF_DE_PARA_PATH",
     # a última lista boa de usinas da recoleta da API PV (18/11/2026)
     "_RECOLETA_PLANTAS_PATH",
+    # a PASTA dos arquivos do gêmeo pelo SCADA da Grid (30/11/2026): <pid>/<dia>.json
+    "GEMEO_SG_DIR",
     # gravados direto em plataforma/
     "_TOKENS_RT_PATH", "_ENTRADA_TRK_ULTIMO", "_SUNOP_PLANTS_ARQ", "_TUNNEL_URL_FILE",
 )

@@ -641,9 +641,16 @@ def _hora_do_registro(r):
 
 
 def serie_estacao(registros) -> dict:
-    """{"serie": [(hora, poa, ghi)], "poari": [(hora, poa traseira)], "chuva": bool}: a série no formato do diagnóstico
-    da ETM das outras fontes (`_diagnostico_etm`). `chuva` = o pluviômetro mandou algum número no dia."""
-    out = {"serie": [], "poari": [], "chuva": False}
+    """{"serie": [(hora, poa, ghi)], "poari": [(hora, poa traseira)], "chuva": bool, "temp_modulo": [(hora, °C)],
+    "temp_ar": [(hora, °C)]}: a série no formato do diagnóstico da ETM das outras fontes (`_diagnostico_etm`). `chuva` =
+    o pluviômetro mandou algum número no dia.
+
+    As temperaturas entraram para o gêmeo digital (30/11/2026, Levi: "começa com Irecê 2 e CPP100, com o aviso"): sem a
+    do módulo o esperado dele usa 25 °C fixos e sai alto ao meio-dia. O `weather` do supervisório pode mandar
+    `module_temperature` e a do ar (`air_temperature`; a lista da Sala de controle chama `ambient_temperature`): a etm-01
+    da Araputanga manda as duas desde 26/11/2026; a GreenYellow, pela doc de 11/11, só POA, GHI, POA traseira e chuva.
+    Vem o que a estação mandar; sem o ponto, a lista fica vazia (nulo não é zero)."""
+    out = {"serie": [], "poari": [], "chuva": False, "temp_modulo": [], "temp_ar": []}
     for r in sorted(registros, key=lambda r: r.get("ts") or 0):
         if r.get("communication_fault") not in (None, COM_OK):
             continue                                     # leitura ruim do gateway: lacuna, não zero
@@ -656,6 +663,13 @@ def serie_estacao(registros) -> dict:
             continue
         out["serie"].append((h, poa, ghi))
         out["poari"].append((h, _num(p.get("irradiance_poa_rear"))))
+        tm = _num(p.get("module_temperature"))
+        ta = _num(p.get("air_temperature"))
+        ta = _num(p.get("ambient_temperature")) if ta is None else ta
+        if tm is not None:
+            out["temp_modulo"].append((h, tm))
+        if ta is not None:
+            out["temp_ar"].append((h, ta))
         if _num(p.get("accumulated_rain")) is not None or _num(p.get("hourly_accumulated_rain")) is not None:
             out["chuva"] = True
     return out
@@ -725,3 +739,10 @@ class CurvasDoDia:
             for kk in [kk for kk, v in self._d.items() if kk[3] != hoje() and agora - v["ts"] > self.TTL_PASSADO]:
                 self._d.pop(kk, None)
         return cur
+
+    def guardada(self, fonte, pid, equip, dia):
+        """A curva que JÁ está guardada, sem ir à rede (None se não há). Quem só persiste o que a varredura acabou de
+        ler (o gêmeo digital, 30/11/2026) não pode gerar pedido ao supervisório, nem com a cópia vencida."""
+        with self._lock:
+            ent = self._d.get((fonte, str(pid), str(equip), dia))
+        return ent["curva"] if ent else None

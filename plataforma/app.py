@@ -17445,6 +17445,8 @@ def _sg_etm_build(fonte: str) -> dict:
         ests = por_scada[sid]
         if ests == []:
             continue                                             # sem estação na API: fora da aba
+        if ests and cfg["id"] in GEMEO_SG:
+            _gemeo_sg_estacao(fonte, cfg, ests)                  # o gêmeo pelo SCADA da Grid (30/11/2026): o que já veio
         base = {"usina": cfg["usina"], "plant_id": cfg["id"], "flags": [], "severidade": 3,
                 "spark": {"labels": [], "poa": [], "ghi": []}, "ultima_leitura": None, "sem_dados": True}
         melhor = None
@@ -24012,6 +24014,188 @@ def api_gemeo_trackers_chart(ref):
     return api_owen_trackers_chart(cod)
 
 
+# ── O gêmeo digital pelo SCADA da Grid (30/11/2026) ───────────────────────────────────────────────────────────────────
+# Levi, 30/11/2026: "ok, começa com Irecê 2 e CPP100, com o aviso". O gêmeo (gemeo/, serviço à parte) não fala com o
+# supervisório: a regra da Automação é UMA chamada por vez no servidor que também opera as usinas, e um segundo cliente
+# pedindo a mesma telemetria dobraria a carga. Então a plataforma GUARDA o que as varreduras do worker JÁ leem — a
+# potência de cada inversor (`_falhas_sg_varre`, de 30 em 30 min, 07h a 18:30 e uma depois) e a estação (`_sg_etm_build`,
+# de 15 em 15 min) — num arquivo por usina e dia, e o gêmeo lê esse arquivo por `/api/gemeo/scada/<pid>`. O processo web
+# só lê o disco: nenhum pedido ao supervisório sai daqui por causa do gêmeo.
+# - Irecê 2 (GreenYellow): inversores e estação pelo SCADA da Grid (no gêmeo, fonte `scada`).
+# - CPP100 (Athon): HÍBRIDA. Só os inversores vêm daqui; a estação (ESTM) e os trackers seguem pela SunOp no gêmeo, que
+#   deixa de pedir à SunOp os inversores e as strings dela (a cota é a mesma da plataforma). A Athon não está no
+#   `_SG_CACHE`: `_gemeo_sg_athon` pede a curva dos 14 inversores aos pedaços (apos_ts), na mesma volta da varredura —
+#   14 pedidos incrementais a cada 30 min, só porque ela está aqui.
+# Potência em kW e irradiância em W/m², de 5 em 5 min (a média do balde, carimbada no começo dele; o gêmeo trabalha em
+# 15 min). Carimbo com o fuso explícito (`GEMEO_SG_FUSO`): a rota dos trackers da 2C manda um "Z" falso (gemeo/gemeo/
+# ingest/plat.py), e aqui não se repete. Guardado `GEMEO_SG_DIAS` (o gêmeo lê os últimos 3 dias no 1º ciclo e reconcilia
+# 24 h por dia; o supervisório guarda 45).
+GEMEO_SG = {"irece_2": "greenyellow", "cpp_100": ATHON_SG_FONTE}     # usina no supervisório → fonte da plataforma
+GEMEO_SG_DIR = _p_dado("gemeo_sg")                                   # <pid>/<AAAA-MM-DD>.json
+GEMEO_SG_DIAS = 60
+GEMEO_SG_PASSO_MIN = 5
+GEMEO_SG_FUSO = datetime(2000, 1, 1, tzinfo=_sg.TZ).isoformat()[-6:]   # "-03:00": `data_hora` é a hora das usinas
+_gemeo_sg_trava = threading.Lock()                                   # a varredura e a ETM gravam o MESMO arquivo
+_RX_GEMEO_SG_ARQ = re.compile(r"^(\d{4}-\d{2}-\d{2})\.json$")
+
+
+def _gemeo_sg_media(pontos, passo=GEMEO_SG_PASSO_MIN) -> list:
+    """[(HH:MM ou datetime, valor)] → [["HH:MM", média]] de `passo` em `passo` min, carimbado no começo do balde. Nulo
+    fica fora (nulo não é zero); balde sem ponto não existe."""
+    baldes = {}
+    for t, v in pontos or ():
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            continue
+        hhmm = t.strftime("%H:%M") if hasattr(t, "strftime") else str(t or "")[:5]
+        try:
+            h, m = int(hhmm[:2]), int(hhmm[3:5])
+        except ValueError:
+            continue
+        b = baldes.setdefault(f"{h:02d}:{m - m % passo:02d}", [0.0, 0])
+        b[0] += float(v)
+        b[1] += 1
+    return [[k, round(s / n, 3)] for k, (s, n) in sorted(baldes.items())]
+
+
+def _gemeo_sg_grava(pid, dia, fonte, usina, inversores=None, estacao=None) -> bool:
+    """Junta no arquivo do dia o que veio e poda o que passou de GEMEO_SG_DIAS. Os inversores entram UM A UM (o que
+    falhou nesta volta fica com a curva da volta anterior); a estação entra inteira (vem o dia todo a cada montagem).
+    Só o worker grava (o web só lê, pela rota): `_sg_etm_build` também roda no web na 1ª carga ou no Atualizar."""
+    if _MODO_WEB or not (inversores or estacao):
+        return False
+    pasta = os.path.join(GEMEO_SG_DIR, str(pid))
+    arq = os.path.join(pasta, f"{dia}.json")
+    em = datetime.now(_sg.TZ).isoformat(timespec="seconds")
+    try:
+        with _gemeo_sg_trava:
+            os.makedirs(pasta, exist_ok=True)
+            try:
+                with open(arq, encoding="utf-8") as f:
+                    d = json.load(f) or {}
+            except (OSError, ValueError):
+                d = {}
+            d.update(pid=str(pid), dia=dia, fonte=fonte, usina=usina, passo_min=GEMEO_SG_PASSO_MIN)
+            if inversores:
+                d.setdefault("inversores", {}).update(inversores)
+                d["inversores_em"] = em
+            if estacao:
+                d["estacao"], d["estacao_em"] = estacao, em
+            tmp = arq + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+            _replace_atomico(tmp, arq)
+            limite = (datetime.strptime(_sg.hoje(), "%Y-%m-%d") - timedelta(days=GEMEO_SG_DIAS)).strftime("%Y-%m-%d")
+            for nome in os.listdir(pasta):
+                m = _RX_GEMEO_SG_ARQ.match(nome)
+                if m and m.group(1) < limite:
+                    os.remove(os.path.join(pasta, nome))
+        return True
+    except OSError as e:                                     # disco: o gêmeo fica sem a volta, a varredura segue
+        print(f"[gemeo] {pid} {dia}: arquivo do SCADA da Grid não gravado ({e})")
+        return False
+
+
+def _gemeo_sg_inversor(fonte, cfg, equip, nome, dia):
+    """{"scada", "sunop", "p_ac"} de um inversor, da curva que a varredura ACABOU de ler (`guardada`: sem pedido). `scada`
+    = o nome do equipamento no supervisório hoje; `sunop` = o INV_N da Athon pelo EQUIP_NAMES (o código que o gêmeo já
+    tinha dela pela SunOp, para o histórico seguir no mesmo equipamento)."""
+    c = _sg_curvas.guardada(fonte, cfg["id"], equip, dia) or {}
+    pts = _gemeo_sg_media(c.get("pot"))
+    if not pts:
+        return None
+    sunop = None
+    if fonte == ATHON_SG_FONTE:
+        sunop = next((inv for inv, n in (EQUIP_NAMES.get(cfg["usina"]) or {}).items() if n == nome), None)
+    return {"scada": _sg.equip_no_supervisorio(fonte, cfg["id"], equip), "sunop": sunop, "p_ac": pts}
+
+
+def _gemeo_sg_estacao(fonte, cfg, ests) -> bool:
+    """A estação da usina no arquivo do dia: a de mais leituras (a mesma escolha do gráfico do dia). Nunca derruba a ETM."""
+    try:
+        melhor = max((e for e in ests or [] if e.get("serie")), key=lambda e: len(e["serie"]), default=None)
+        if melhor is None:
+            return False
+        dia = melhor["serie"][0][0].strftime("%Y-%m-%d")      # o dia da série, não o do relógio (a virada da meia-noite)
+        bloco = {"nome": melhor.get("estacao"),
+                 "poa": _gemeo_sg_media([(h, p) for h, p, _g in melhor["serie"]]),
+                 "ghi": _gemeo_sg_media([(h, g) for h, _p, g in melhor["serie"]]),
+                 "temp_modulo": _gemeo_sg_media(melhor.get("temp_modulo")),
+                 "temp_ar": _gemeo_sg_media(melhor.get("temp_ar"))}
+        return _gemeo_sg_grava(cfg["id"], dia, fonte, cfg["usina"], estacao=bloco)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[gemeo] estação de {cfg.get('id')}: {type(e).__name__}: {e}")
+        return False
+
+
+def _gemeo_sg_athon(dia) -> int:
+    """WORKER, na volta do `_falhas_sg_varre`: a curva de hoje dos inversores das usinas da Athon do gêmeo (a CPP100),
+    aos pedaços (`_sg_curvas`: só a 1ª do dia traz o dia inteiro). `ATHON_SCADA=0` ou o supervisório sem token: nada."""
+    n = 0
+    for pid, fonte in GEMEO_SG.items():
+        if fonte != ATHON_SG_FONTE:
+            continue
+        cfg = _sg.usina_cfg(fonte, pid)
+        if not cfg or not _athon_sg_cfg(cfg["usina"]):
+            continue
+        gem = {}
+        for equip in _sg_equips(fonte, cfg):
+            nome = _sg.nome_inversor(cfg, equip) or f"INV {equip}"
+            try:
+                _sg_curvas.curva(fonte, pid, equip, dia)
+            except Exception as e:                           # noqa: BLE001 — um inversor não derruba os outros
+                print(f"[gemeo] scadaGridco {pid}/{equip}: {type(e).__name__}: {e}")
+                continue
+            x = _gemeo_sg_inversor(fonte, cfg, equip, nome, dia)
+            if x:
+                gem[nome] = x
+        if gem and _gemeo_sg_grava(pid, dia, fonte, cfg["usina"], inversores=gem):
+            n += 1
+    return n
+
+
+def _gemeo_sg_ler(pid, ini, fim) -> dict:
+    """Os arquivos de [ini, fim] (AAAA-MM-DD) no formato da rota. Só disco."""
+    out = {"pid": pid, "fonte": GEMEO_SG.get(pid), "usina": None, "passo_min": GEMEO_SG_PASSO_MIN, "fuso": GEMEO_SG_FUSO,
+           "inversores": {}, "codigos": {}, "estacao": {m: [] for m in ("poa", "ghi", "temp_modulo", "temp_ar")},
+           "dias": [], "atualizado": {}}
+    d, ate = datetime.strptime(ini, "%Y-%m-%d").date(), datetime.strptime(fim, "%Y-%m-%d").date()
+    while d <= ate:
+        dia, d = d.isoformat(), d + timedelta(days=1)
+        try:
+            with open(os.path.join(GEMEO_SG_DIR, pid, f"{dia}.json"), encoding="utf-8") as f:
+                x = json.load(f) or {}
+        except (OSError, ValueError):
+            continue
+        out["dias"].append(dia)
+        out["usina"] = x.get("usina") or out["usina"]
+        out["atualizado"][dia] = {"inversores": x.get("inversores_em"), "estacao": x.get("estacao_em")}
+        for nome, iv in (x.get("inversores") or {}).items():
+            out["inversores"].setdefault(nome, []).extend([f"{dia}T{h}:00{GEMEO_SG_FUSO}", v] for h, v in iv.get("p_ac") or [])
+            out["codigos"][nome] = {"scada": iv.get("scada"), "sunop": iv.get("sunop")}
+        for m, serie in out["estacao"].items():
+            serie.extend([f"{dia}T{h}:00{GEMEO_SG_FUSO}", v] for h, v in (x.get("estacao") or {}).get(m) or [])
+    return out
+
+
+@app.route("/api/gemeo/scada/<pid>")
+def api_gemeo_scada(pid):
+    """A potência dos inversores e a estação da usina, de `ini` a `fim` (AAAA-MM-DD; padrão: hoje), para o gêmeo (ver o
+    bloco acima). Mesmo portão da rota dos trackers da 2C (`X-Gemeo-Senha`). Lê só o disco."""
+    if not _gemeo_autorizado():
+        return jsonify({"error": "não autenticado"}), 401
+    if pid not in GEMEO_SG:
+        return jsonify({"error": "usina fora do gêmeo pelo SCADA da Grid", "pid": pid}), 404
+    ini = (flask_request.args.get("ini") or _sg.hoje()).strip()
+    fim = (flask_request.args.get("fim") or ini).strip()
+    try:
+        d0, d1 = datetime.strptime(ini, "%Y-%m-%d"), datetime.strptime(fim, "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"error": "ini e fim em AAAA-MM-DD"}), 400
+    if d1 < d0 or (d1 - d0).days > GEMEO_SG_DIAS:
+        return jsonify({"error": f"fim antes de ini, ou mais de {GEMEO_SG_DIAS} dias"}), 400
+    return jsonify(_gemeo_sg_ler(pid, ini, fim))
+
+
 def _2c_linhas_api(api_rows):
     """As linhas da 2C no Tempo Real: só as da API PV (conta oem@), marcadas `sub_fonte="api"`.
 
@@ -29968,7 +30152,7 @@ def _falhas_sg_varre(agora=None):
             r = linhas.get(cfg["id"])
             if not r or r.get("sem_dados"):
                 continue
-            curvas, ids = {}, {}
+            curvas, ids, gem = {}, {}, {}
             for equip in _sg_equips(fonte, cfg):
                 try:
                     iv = _sg_curva_inversor(fonte, cfg, equip, dia)
@@ -29978,10 +30162,20 @@ def _falhas_sg_varre(agora=None):
                 if iv["curva"]:
                     curvas[iv["nome"]] = {k: list(zip(c["x"], c["y"])) for k, c in iv["curva"].items()}
                     ids[iv["nome"]] = str(equip)
+                if cfg["id"] in GEMEO_SG:                # o gêmeo pelo SCADA da Grid (30/11/2026): a potência já lida
+                    x = _gemeo_sg_inversor(fonte, cfg, equip, iv["nome"], dia)
+                    if x:
+                        gem[iv["nome"]] = x
+            if gem:
+                _gemeo_sg_grava(cfg["id"], dia, fonte, cfg["usina"], inversores=gem)
             if curvas:
                 n += 1
                 _falhas_registra(fonte, dia, cfg["id"], _macro_usina_nome(cfg["usina"]) or cfg["usina"], curvas,
                                  ids=ids)
+    try:
+        _gemeo_sg_athon(dia)                             # a CPP100 (Athon) do gêmeo: não está em _SG_CACHE
+    except Exception as e:                               # noqa: BLE001 — o gêmeo não derruba a varredura das falhas
+        print(f"[gemeo] scadaGridco da Athon: {type(e).__name__}: {e}")
     return n
 
 
@@ -32615,7 +32809,13 @@ def api_analise_usina_gemeo():
         falhou = sum(1 for _d, g in lidos if g is None)
         return jsonify({"mes": mes, "sem_gemeo": True, "motivo": "o gêmeo não respondeu" if falhou == len(lidos)
                         else "o gêmeo não modelou esta usina neste mês"})
-    return jsonify(dict(r, mes=mes, usina=usina, dias_no_mes=len(dias)))
+    # O aviso da temperatura (30/11/2026, Levi: "começa com Irecê 2 e CPP100, com o aviso"): sem temperatura do módulo nem
+    # do ar na estação, o gêmeo calcula com 25 °C fixos e o que o sol pedia sai alto ao meio-dia (o módulo passa dos 55 °C;
+    # ~0,35 %/°C dá uns 10 %). Quem sabe é o catálogo do gêmeo (`tem_temperatura`, a estação dos últimos 7 dias); sem a
+    # chave (gêmeo antigo), nada se afirma.
+    cat = _au_gemeo_id(usina, completo=True)
+    sem_temp = isinstance(cat, dict) and cat.get("tem_temperatura") is False
+    return jsonify(dict(r, mes=mes, usina=usina, dias_no_mes=len(dias), sem_temperatura=sem_temp))
 
 
 @app.route("/api/analise/observacao", methods=["POST"])
