@@ -95,3 +95,34 @@ def test_com_o_bd_tambem_so_no_dia_sem_comentario(_card):
     dia = {p["dia"]: p for p in r["por_dia"]}
     assert dia["14/10"]["os"] == ["Inversor 1.1 parado das 10:00 às 10:10."]
     assert dia["15/10"]["os"] == ["Comentário da equipe no BD"]
+
+
+def test_a_linha_fixa_da_aberta_da_lugar_a_que_diz_o_que_houve_e_o_complemento_vem_depois(_card, monkeypatch):
+    fixa = "Inversor 1.2 desligado desde 15/10 às 06:00, em atendimento pelo COS."
+    monkeypatch.setattr(operacao_mes, "os_por_dia", lambda *a, **k: {D15: ["Relato do COS.", fixa],
+                                                                      D16: ["Inversor 1.2 desligado (outro texto)."]})
+    monkeypatch.setattr(comentarios_pv, "_TROCAS_POR_USINA", {"usina a": {
+        D15: [(fixa, "Inversor 1.2 desligado por furto das strings (OS 1).")],
+        D16: [(fixa, "não entra: a linha do dia não é a fixa")]}})
+    monkeypatch.setattr(comentarios_pv, "_COMPL_POR_USINA", {"usina a": {D15: ["Furto também no 1.3."]}})
+    r = operacao_mes.resposta(_card, "Usina A", 2026, 10, dt.date(2026, 11, 26))
+    dia = {p["dia"]: p for p in r["por_dia"]}
+    assert dia["15/10"]["os"] == ["Relato do COS.", "Inversor 1.2 desligado por furto das strings (OS 1).",
+                                  "Furto também no 1.3."]
+    assert dia["16/10"]["os"] == ["Inversor 1.2 desligado (outro texto)."]
+
+
+def test_os_furtos_de_novembro_na_aparecida_3_e_na_guaratingueta_5():
+    nov = dt.date(2026, 11, 1)
+    apr = comentarios_pv.complementos("Aparecida III", 2026, 11)
+    assert apr == comentarios_pv.complementos("Aparecida 3", 2026, 11)          # o nome da tela e o canônico
+    assert {d.day for d in apr} == set(range(16, 31))
+    assert {d.day for d in comentarios_pv.complementos("Guaratinguetá V", 2026, 11)} == set(range(25, 31))
+    assert comentarios_pv.complementos("Guaratinguetá 5", 2026, 11) == comentarios_pv.complementos("Guaratinguetá V", 2026, 11)
+    for ls in list(apr.values()) + list(comentarios_pv.complementos("Guaratinguetá V", 2026, 11).values()):
+        assert all("furto" in x.lower() and "OS " in x for x in ls)
+    tr = comentarios_pv.trocas("Aparecida III", 2026, 11)
+    assert {d.day for d in tr} == set(range(19, 31))
+    assert all(a.endswith("em atendimento pelo COS.") and "OS " in b for ps in tr.values() for a, b in ps)
+    assert comentarios_pv.trocas("Aparecida 3", 2026, 10) == {} and comentarios_pv.complementos("Aparecida 3", 2026, 10) == {}
+    assert nov not in apr

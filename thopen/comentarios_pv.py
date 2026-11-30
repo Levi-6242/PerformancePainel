@@ -136,10 +136,59 @@ COMPLEMENTOS = {
 }
 
 
+# ── Furtos de cabos de novembro/2026 (30/11/2026) ─────────────────────────────────────────────────────────────────────
+# O dono, ao ver a Aparecida III no dashboard: "cadê as informações dos furtos? tá muito genérico". Os furtos estão na Ronda
+# COS, mas como falha de string (OS 19693, 19765, 19955 na Aparecida 3; OS 20470 na Guaratinguetá 5), e a aberta de string
+# fica fora do comentário do Nexus (nível 1, 25/11/2026); as duas abertas que entram (OS 19974 e 20035) vêm com o texto
+# fixo "Inversor X desligado desde ..., em atendimento pelo COS". Cada texto daqui é o que as notas da equipe de campo
+# dizem na Ronda COS (as strings furtadas por inversor), lidas em 30/11/2026. Inversor 1.N = o "Inversor N" da plataforma.
+def _n(dia):
+    return dt.date(2026, 11, dia)
+
+
+_APR_16_17 = ("os inversores 1.4, 1.5 e 1.8 sem nenhuma string, o 1.7 sem 9 strings e o 1.3 sem uma string "
+              "(OS 19693 e 19765)")
+_APR_DEPOIS = ("Continuação: furto de cabos de strings de 16 a 20/11 nos outros inversores (OS 19693, 19765 e 19955): "
+               "os inversores 1.1, 1.4, 1.5, 1.6 e 1.8 ficaram sem nenhuma string, o 1.7 perdeu 9 strings e o 1.3, uma "
+               "string.")
+_GTA = "12 strings furtadas no inversor 1.3, 16 no 1.4 e 1 no 1.5"
+COMPLEMENTOS.update({
+    ("Aparecida 3", _n(16)): ["Furto de cabos de strings nos inversores 1.5 e 1.7, com as strings zeradas desde 14:53 "
+                              "(OS 19693)."],
+    ("Aparecida 3", _n(17)): ["Novo furto de cabos de strings, identificado às 13:13 (OS 19765): os inversores 1.4, 1.5 e "
+                              "1.8 ficaram sem nenhuma string (25 no 1.4 e 24 no 1.5 e no 1.8), o 1.7 perdeu 9 strings e o "
+                              "1.3, uma string."],
+    ("Aparecida 3", _n(18)): [f"Continuação: furto de cabos de strings de 16 e 17/11, em atendimento pelo COS: {_APR_16_17}."],
+    ("Aparecida 3", _n(19)): ["Novo furto de cabos de strings, identificado às 08:26 (OS 19955): o inversor 1.1 ficou sem "
+                              "nenhuma das 24 strings e o 1.6 perdeu 10 strings. Seguem em atendimento os furtos de 16 e "
+                              f"17/11: {_APR_16_17}."],
+    ("Aparecida 3", _n(20)): ["Novo furto no inversor 1.6, que ficou sem nenhuma das 24 strings (OS 19955). Seguem em "
+                              "atendimento os furtos de 16 a 19/11: os inversores 1.1, 1.4, 1.5 e 1.8 sem nenhuma string, o "
+                              "1.7 sem 9 strings e o 1.3 sem uma string (OS 19693, 19765 e 19955)."],
+    **{("Aparecida 3", _n(d)): [_APR_DEPOIS] for d in range(21, 31)},
+    ("Guaratinguetá V", _n(25)): [f"Furto de cabos de strings constatado em campo (OS 20470): {_GTA}."],
+    **{("Guaratinguetá V", _n(d)): [f"Continuação: furto de cabos de strings de 25/11 (OS 20470), em atendimento pelo "
+                                    f"COS: {_GTA}."] for d in range(26, 31)},
+})
+
+# A linha fixa do Nexus para a aberta, trocada pela que diz o que houve (só quando ela vem IGUAL; se o texto do Nexus mudar
+# ou a ocorrência for normalizada com relato, fica o que vier)
+_APR_1_2 = "Inversor 1.2 desligado desde 20/11 às 06:00 por furto de todas as 24 strings, em atendimento pelo COS (OS 20035)."
+TROCAS = {
+    ("Aparecida 3", _n(19)): [("Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
+                               "Inversor 1.7 não voltou a operar no religamento da usina, às 08:26, sem alarme no "
+                               "supervisório; em atendimento pelo COS (OS 19974).")],
+    ("Aparecida 3", _n(20)): [("Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.", _APR_1_2)],
+    **{("Aparecida 3", _n(d)): [("Continuação: Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.",
+                                 "Continuação: " + _APR_1_2)] for d in range(21, 31)},
+}
+
+
 def _chave(nome):
     s = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode()
     s = " ".join(s.lower().split())
-    return {"santo antonio do platina": "santo antonio da platina"}.get(s, s)   # os dois nomes do 5080
+    return {"santo antonio do platina": "santo antonio da platina",   # os dois nomes do 5080
+            "aparecida iii": "aparecida 3", "guaratingueta 5": "guaratingueta v"}.get(s, s)
 
 
 _POR_USINA = {}
@@ -160,3 +209,13 @@ def por_dia(nome, ano, mes):
 def complementos(nome, ano, mes):
     """{dia: [linhas]} que vão DEPOIS do comentário do dia (o do COS fica inteiro); {} sem texto."""
     return {d: list(v) for d, v in (_COMPL_POR_USINA.get(_chave(nome)) or {}).items() if (d.year, d.month) == (ano, mes)}
+
+
+_TROCAS_POR_USINA = {}
+for (_u, _dia), _pares in TROCAS.items():
+    _TROCAS_POR_USINA.setdefault(_chave(_u), {})[_dia] = list(_pares)
+
+
+def trocas(nome, ano, mes):
+    """{dia: [(linha do Nexus, linha nova)]} da usina no mês; {} sem troca."""
+    return {d: list(v) for d, v in (_TROCAS_POR_USINA.get(_chave(nome)) or {}).items() if (d.year, d.month) == (ano, mes)}
