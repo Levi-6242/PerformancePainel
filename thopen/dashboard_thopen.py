@@ -1498,11 +1498,46 @@ def _disp_gerencial(usina, ano, mes):
     return (sum(dsp.values()) / len(dsp)) / 100.0 if dsp else None
 
 
-def _pelo_bd(usina, ano, mes):
+def _pelo_bd(usina, ano, mes, novo=None):
     """A usina que a Ronda COS não cobre segue os comentários do BD_Thopen de 10/2026 em diante (Levi, 30/10/2026).
-    De 11/2026 em diante as de `disp_comentarios.SEGUEM_O_COS` saem do BD e seguem o COS (25/11/2026)."""
+    No modelo novo as de `disp_comentarios.SEGUEM_O_COS` saem do BD e seguem o COS (25/11/2026; o corte, `_pelo_corte`)."""
     return (usina in disp_comentarios.USINAS and _so_os_fracttal(ano, mes)
-            and not disp_comentarios.segue_o_cos(usina, ano, mes))
+            and not disp_comentarios.segue_o_cos(usina, ano, mes, novo))
+
+
+def _tem_conta_nova(usina, ano, mes, dia):
+    """A plataforma tem a conta da usina do `dia` em diante (a disponibilidade_dia)? Sem ela o modelo novo não tem número."""
+    dados = _op_dados()
+    if not dados:
+        return False
+    return any(d.day >= dia for d in (operacao_mes.disp_por_dia(dados, usina, ano, mes, **_da_parte(usina)) or {}))
+
+
+def _modelo_do_mes(usina, ano, mes):
+    """(dia do corte, novo): o dia em que o mês passa do modelo antigo ao novo, ou None quando o mês fica num modelo só, e
+    o `novo` desse modelo único. Sem a conta nova nos dias do novo (a plataforma ainda não calcula a usina), o mês do
+    corte fica inteiro no antigo (30/11/2026, a AP. do Taboado até entrar na aba Equipamentos do BD_Performance)."""
+    c = disp_comentarios.corte_cos(usina, ano, mes)
+    if c is None or c == 1:
+        return None, None
+    if not _tem_conta_nova(usina, ano, mes, c):
+        return None, False
+    return c, None
+
+
+def _junta_no_corte(c, antigo, novo):
+    """Até a véspera do dia `c` o antigo, do dia `c` em diante o novo ({data: ...})."""
+    return {**{d: v for d, v in (antigo or {}).items() if d.day < c},
+            **{d: v for d, v in (novo or {}).items() if d.day >= c}}
+
+
+def _pelo_corte(usina, ano, mes, f):
+    """f(novo) → {data: ...} de um modelo. No mês do corte (30/11/2026, Levi: "do dia 1 ao 20 segue o modelo antigo, do
+    dia 21 para frente é o modelo novo") junta os dois pelo dia; fora dele, o modelo do mês."""
+    c, novo = _modelo_do_mes(usina, ano, mes)
+    if c is None:
+        return f(novo)
+    return _junta_no_corte(c, f(False), f(True))
 
 
 def _estrutura_bd(usina):
@@ -1564,7 +1599,11 @@ def _disp_dias(usina, ano, mes):
     exc = _disp_excecao(usina, ano, mes)
     if exc:
         return exc
-    if _pelo_bd(usina, ano, mes):
+    return _pelo_corte(usina, ano, mes, lambda novo: _disp_dias_modelo(usina, ano, mes, novo)) or None
+
+
+def _disp_dias_modelo(usina, ano, mes, novo=None):
+    if _pelo_bd(usina, ano, mes, novo):
         return _disp_bd(usina, ano, mes)[0] or None
     dados = _op_dados()
     if not dados:
@@ -1619,8 +1658,12 @@ def _disp_fechamento(usina, ano, mes):
 def _disp_grid(usina, ano, mes):
     """{data: disp %} pela conta da Grid (16/11/2026, a coluna "Disponibilidade Grid" da janela): a de `_disp_dias` sem o
     mês fechado e sem a exceção — os comentários do BD (as usinas fora da Ronda COS), as ocorrências do COS de 07h30 a
-    17h30 ou o Disp do Histórico Carteira."""
-    if _pelo_bd(usina, ano, mes):
+    17h30 ou o Disp do Histórico Carteira. No mês do corte, os dois modelos juntos pelo dia (`_pelo_corte`)."""
+    return _pelo_corte(usina, ano, mes, lambda novo: _disp_grid_modelo(usina, ano, mes, novo)) or {}
+
+
+def _disp_grid_modelo(usina, ano, mes, novo=None):
+    if _pelo_bd(usina, ano, mes, novo):
         return _disp_bd(usina, ano, mes)[0] or {}
     dados = _op_dados()
     if not dados:
@@ -2122,11 +2165,29 @@ def api_operacao():
         r["motivo"] = "desligado"
         return jsonify(r)
     dados = _op_dados()
-    pelo_bd = _pelo_bd(usina, ano, mes)
+    # o mês do corte (30/11/2026, Levi: "do dia 1 ao 20 segue o modelo antigo, do dia 21 para frente é o modelo novo"):
+    # o card dos dois modelos, junto pelo dia (`_junta_cards`)
+    c, novo = _modelo_do_mes(usina, ano, mes)
+    if c is None:
+        r, buscando = _card_modelo(usina, ano, mes, hoje, dados, novo)
+    else:
+        (ra, ba), (rn, bn) = (_card_modelo(usina, ano, mes, hoje, dados, False),
+                              _card_modelo(usina, ano, mes, hoje, dados, True))
+        r, buscando = _junta_cards(ra, rn, c, usina, ano, mes), ba or bn
+    r["trip_pendente"] = bool(buscando and r["disponivel"])
+    r["apuracao"] = disp_fechamento.situacao(ano, mes)       # "em apuração até 10/12" ou "fechado em 13/11"
+    # rodada 4: que canais do Teams recebem a contestação — item sem canal configurado não aparece na tela
+    r["contestar"] = _canais_da_contestacao() if r["disponivel"] else None
+    return jsonify(r)
+
+
+def _card_modelo(usina, ano, mes, hoje, dados, novo=None):
+    """(resposta do card, buscando o trip) num modelo: `novo` None = o do mês; False/True = o antigo/o novo no mês do corte."""
+    pelo_bd = _pelo_bd(usina, ano, mes, novo)
     # a usina assistida (09/11/2026) tem o comentário do BD_Thopen mesmo quando o número é o das OS; de 11/2026 em diante
     # as de SEGUEM_O_COS levam o relato do COS, como as outras (25/11/2026)
     assistida = (usina in disp_comentarios.ASSISTIDAS and _so_os_fracttal(ano, mes)
-                 and not disp_comentarios.segue_o_cos(usina, ano, mes))
+                 and not disp_comentarios.segue_o_cos(usina, ano, mes, novo))
     bd = _disp_bd(usina, ano, mes) if (pelo_bd or assistida) else None
     # a usina sem conta pelas OS puxa tudo do Histórico Carteira: o número e o comentário (12/11/2026). O COMENTÁRIO vem
     # sempre do BD_Thopen, também no mês com a planilha da Thopen ou fechado (25/11/2026, Levi: "Caroá e Piancó. Tá lendo
@@ -2151,15 +2212,32 @@ def api_operacao():
     # o mês com a planilha da Thopen (a exceção) mostra também a conta da Grid (16/11/2026)
     planilha = _so_os_fracttal(ano, mes) and disp_excecao.por_dia(usina, ano, mes) is not None
     r = operacao_mes.resposta(dados, usina, ano, mes, hoje, trips, bd=bd, disp=disp,
-                              grid=_disp_grid(usina, ano, mes) if planilha else None,
+                              grid=_disp_grid_modelo(usina, ano, mes, novo) if planilha else None,
                               com_bd=_com_bd_mes(usina, ano, mes) if planilha else None, grid_bd=pelo_bd,
-                              cos_no_bd=bd is not None and disp_comentarios.cos_no_comentario(usina, ano, mes),
+                              cos_no_bd=bd is not None and disp_comentarios.cos_no_comentario(usina, ano, mes, novo),
                               **_da_parte(usina))
-    r["trip_pendente"] = bool(buscando and r["disponivel"])
-    r["apuracao"] = disp_fechamento.situacao(ano, mes)       # "em apuração até 10/12" ou "fechado em 13/11"
-    # rodada 4: que canais do Teams recebem a contestação — item sem canal configurado não aparece na tela
-    r["contestar"] = _canais_da_contestacao() if r["disponivel"] else None
-    return jsonify(r)
+    return r, buscando
+
+
+def _junta_cards(ra, rn, c, usina, ano, mes):
+    """O card do mês do corte: os dias até a véspera de `c` do modelo antigo, os de `c` em diante do novo, e a
+    disponibilidade do mês pela mesma junção (`_disp_dias`), a média dos dias. O dia do antigo com comentário da equipe
+    aparece também a 100% (`fonte_disp` do BD), como aparecia antes do corte."""
+    def dia(p):
+        try:
+            return int(str(p.get("dia") or "").split("/")[0])
+        except ValueError:
+            return 0
+    r = dict(rn)
+    r["por_dia"] = ([p for p in ra.get("por_dia") or [] if dia(p) < c]
+                    + [p for p in rn.get("por_dia") or [] if dia(p) >= c])
+    r["avisos"] = list(dict.fromkeys(list(ra.get("avisos") or []) + list(rn.get("avisos") or [])))
+    r["disponivel"] = bool(ra.get("disponivel") or rn.get("disponivel"))
+    dd = _disp_dias(usina, ano, mes) or {}
+    r["disponibilidade"] = round(sum(dd.values()) / len(dd), 2) if dd else rn.get("disponibilidade")
+    if ra.get("fonte_disp") == "bd_comentarios":
+        r["fonte_disp"] = "bd_comentarios"
+    return r
 
 
 def _usina_ano_mes():
@@ -2207,8 +2285,17 @@ def _pvop_invalidar():
 
 def _cos_do_mes(usina, ano, mes, dados):
     """({data: [linhas]} do que formou a conta da Grid no dia, {data: [linhas]} das paradas fora do período solar): as
-    frases das OS com o relato do COS por cima (o mesmo do card), ou o comentário do BD na usina que a Grid conta pelo BD."""
-    if _pelo_bd(usina, ano, mes):
+    frases das OS com o relato do COS por cima (o mesmo do card), ou o comentário do BD na usina que a Grid conta pelo BD.
+    No mês do corte, os dois modelos juntos pelo dia."""
+    c, novo = _modelo_do_mes(usina, ano, mes)
+    if c is None:
+        return _cos_do_mes_modelo(usina, ano, mes, dados, novo)
+    (a1, a2), (n1, n2) = _cos_do_mes_modelo(usina, ano, mes, dados, False), _cos_do_mes_modelo(usina, ano, mes, dados, True)
+    return _junta_no_corte(c, a1, n1), _junta_no_corte(c, a2, n2)
+
+
+def _cos_do_mes_modelo(usina, ano, mes, dados, novo=None):
+    if _pelo_bd(usina, ano, mes, novo):
         return dict(_disp_bd(usina, ano, mes)[1] or {}), {}
     if not dados:
         return {}, {}

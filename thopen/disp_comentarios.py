@@ -41,8 +41,15 @@ ASSISTIDAS = USINAS | frozenset({"Aruanã", "Lyon", "Sapopema", "Segredo"})
 # em 13/11). Rondonópolis e AP. do Taboado seguem no BD: a plataforma ainda não tem a disponibilidade_dia delas (sem ela
 # o card cairia no Histórico Carteira); entram aqui quando tiverem. As duas listas de cima não mudam: outubro depende delas
 SEGUEM_O_COS = frozenset({"Areia Branca", "Monte Aprazível", "Nova Iguaçu", "Lyon", "Aruanã", "Cambé", "Sapopema",
-                          "Segredo"})
+                          "Segredo", "AP. do Taboado"})
 COS_DESDE = (2026, 11)
+# O CORTE NO DIA 21 (30/11/2026, Levi: "como a gente combinou: do dia 1 ao 20 segue o modelo antigo, do dia 21 para frente
+# é o modelo novo"; a assistida entrou na Ronda COS em 21/11). No mês do corte o dashboard calcula os dois modelos e junta
+# pelo dia (`dashboard_thopen._pelo_corte`); dali em diante, o mês inteiro no novo. A AP. do Taboado (no Fracttal,
+# Aparecida do Taboado 3; o cliente segue vendo AP. do Taboado) entrou na lista no mesmo dia: o inversor 1.3 está parado
+# desde 19/10 na Ronda COS, e o BD_Thopen dava 100%. Enquanto a plataforma não tiver a conta dela (a usina fora da aba
+# Equipamentos do BD_Performance), ela fica no modelo antigo: número pela metade não vai para a tela
+COS_DIA = 21
 # OUTUBRO, SÓ NO COMENTÁRIO (25/11/2026, Willian, COS: "Segredo e Cambé, nós podemos fazer isso, certo?" e "Sim, faça
 # agora"). O Levi conferiu o dashboard às 14:30 de 25/11: 16 dias de outubro de Segredo e Cambé abaixo de 100% sem
 # comentário, porque nas assistidas "o comentário do dashboard vem do BD_Thopen, e o BD não tem esses dias". O COS
@@ -57,18 +64,30 @@ COS_NO_COMENTARIO_DESDE = (2026, 10)
 SOL_INI_H, SOL_FIM_H = 7.5, 17.5
 
 
-def segue_o_cos(usina, ano, mes):
-    """A usina de SEGUEM_O_COS, de COS_DESDE em diante: sai do BD_Thopen (número e comentário) e segue o relato do COS
-    e a disponibilidade da plataforma. Antes disso, e fora da lista, False (vale o que já valia)."""
-    return usina in SEGUEM_O_COS and (ano, mes) >= COS_DESDE
+def corte_cos(usina, ano, mes):
+    """O dia do mês em que a usina passa ao modelo novo (o relato do COS e a disponibilidade da plataforma): None = o mês
+    inteiro no antigo, 1 = o mês inteiro no novo, COS_DIA no mês de COS_DESDE."""
+    if usina not in SEGUEM_O_COS or (ano, mes) < COS_DESDE:
+        return None
+    return COS_DIA if (ano, mes) == COS_DESDE else 1
 
 
-def cos_no_comentario(usina, ano, mes):
+def segue_o_cos(usina, ano, mes, novo=None):
+    """A usina de SEGUEM_O_COS no modelo novo: sai do BD_Thopen (número e comentário) e segue o relato do COS e a
+    disponibilidade da plataforma. `novo`, no mês do corte: qual dos dois modelos (o dashboard calcula os dois e junta pelo
+    dia); sem ele, só o mês inteiro no novo. Fora da lista e antes de COS_DESDE, False (vale o que já valia)."""
+    c = corte_cos(usina, ano, mes)
+    if c is None:
+        return False
+    return bool(novo) if novo is not None else c == 1
+
+
+def cos_no_comentario(usina, ano, mes, novo=None):
     """A assistida que ainda puxa o comentário do BD_Thopen (outubro, ou Rondonópolis e AP. do Taboado depois): o relato
     do COS vence o do BD no dia em que existe; o dia sem relato fica com o do BD (25/11/2026). Fora das ASSISTIDAS, antes
     de COS_NO_COMENTARIO_DESDE e na que já segue o COS inteiro (`segue_o_cos`), False."""
     return (usina in ASSISTIDAS and (ano, mes) >= COS_NO_COMENTARIO_DESDE
-            and not segue_o_cos(usina, ano, mes))
+            and not segue_o_cos(usina, ano, mes, novo))
 
 
 def _na_hora(d, h):

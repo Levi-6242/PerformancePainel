@@ -113,16 +113,20 @@ def test_antes_de_outubro_a_assistida_segue_como_era(dash):
     assert chamou["bd"] is None
 
 
-# ── de 11/2026 em diante a assistida e a Cambé, Sapopema e Segredo seguem o COS (25/11/2026) ──────────────────────────
-NOV = dt.date(2026, 11, 4)
+# ── o corte no dia 21 (30/11/2026, Levi: "do dia 1 ao 20 segue o modelo antigo, do dia 21 para frente é o modelo novo") ─
+# Em 11/2026 a assistida e a Cambé, Sapopema e Segredo (e a AP. do Taboado) seguem o BD até o dia 20 e o COS do 21 em
+# diante; de 12/2026 em diante, o COS o mês inteiro (25/11/2026 era o mês inteiro de novembro)
+NOV, NOV25 = dt.date(2026, 11, 4), dt.date(2026, 11, 25)
 
 
-def test_a_lista_que_segue_o_cos_vale_de_novembro_em_diante():
+def test_o_corte_e_no_dia_21_de_novembro():
     dc = disp_comentarios
-    assert dc.segue_o_cos("Areia Branca", 2026, 11) and dc.segue_o_cos("Cambé", 2027, 1)
-    assert not dc.segue_o_cos("Areia Branca", 2026, 10)          # outubro fica como estava
-    # sem a disponibilidade_dia da plataforma: seguem no BD
-    assert not dc.segue_o_cos("Rondonópolis", 2026, 11) and not dc.segue_o_cos("AP. do Taboado", 2026, 11)
+    assert dc.corte_cos("Areia Branca", 2026, 11) == 21 and dc.corte_cos("AP. do Taboado", 2026, 11) == 21
+    assert dc.corte_cos("Cambé", 2027, 1) == 1 and dc.segue_o_cos("Cambé", 2027, 1)
+    assert dc.corte_cos("Areia Branca", 2026, 10) is None and not dc.segue_o_cos("Areia Branca", 2026, 10)
+    # no mês do corte nenhum modelo vale o mês inteiro; com o `novo`, o modelo pedido
+    assert not dc.segue_o_cos("Areia Branca", 2026, 11) and dc.segue_o_cos("Areia Branca", 2026, 11, novo=True)
+    assert dc.corte_cos("Rondonópolis", 2026, 11) is None      # sem a disponibilidade_dia da plataforma: segue no BD
     # um nome com a grafia errada nunca casaria com a usina e ficaria no BD calado: todos têm de ser da lista de sempre
     assert dc.SEGUEM_O_COS <= dc.ASSISTIDAS
 
@@ -131,30 +135,51 @@ def test_a_lista_que_segue_o_cos_vale_de_novembro_em_diante():
 def _sem_fechamento(dash, monkeypatch):
     d, chamou = dash
     monkeypatch.setattr(d, "_disp_fechamento", lambda *a: None)
-    monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {NOV: 55.0})
+    monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {NOV: 55.0, NOV25: 60.0})
+    monkeypatch.setattr(d, "_disp_bd", lambda u, a, m: ({NOV: 10.0, NOV25: 20.0}, {NOV: ["linha do BD"]}))
     return d, chamou
 
 
-@pytest.mark.parametrize("usina", ["Areia Branca", "Cambé"])
-def test_em_novembro_a_que_seguia_o_bd_segue_o_cos_no_numero_e_no_comentario(_sem_fechamento, usina):
-    d, chamou = _sem_fechamento
-    assert not d._pelo_bd(usina, 2026, 11) and d._pelo_bd(usina, 2026, 10)
-    assert d._disp_dias(usina, 2026, 11) == {NOV: 55.0}          # o número da plataforma, não o do BD (10%)
-    d.app.test_client().get("/api/t/operacao?usina=%s&ano=2026&mes=11" % usina)
-    assert chamou["bd"] is None and chamou["trips"] == {"1": "27"}
+@pytest.mark.parametrize("usina", ["Areia Branca", "Cambé", "AP. do Taboado"])
+def test_em_novembro_ate_o_dia_20_o_bd_e_do_21_em_diante_a_plataforma(_sem_fechamento, usina):
+    d, _ = _sem_fechamento
+    assert d._disp_dias(usina, 2026, 11) == {NOV: 10.0, NOV25: 60.0}
+    assert d._disp_grid(usina, 2026, 11) == {NOV: 10.0, NOV25: 60.0}
 
 
-def test_em_novembro_a_assistida_pelas_os_leva_o_relato_do_cos(_sem_fechamento):
-    d, chamou = _sem_fechamento
-    d.app.test_client().get("/api/t/operacao?usina=Aruanã&ano=2026&mes=11")
-    assert chamou["bd"] is None and chamou["disp"] is None and chamou["trips"] == {"1": "27"}
+def test_sem_a_conta_da_plataforma_do_dia_21_em_diante_o_mes_fica_no_bd(_sem_fechamento, monkeypatch):
+    d, _ = _sem_fechamento
+    monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {NOV: 55.0})
+    # a AP. do Taboado até entrar na aba Equipamentos do BD_Performance: número pela metade não vai para a tela
+    assert d._disp_dias("AP. do Taboado", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
+
+
+def test_o_card_de_novembro_junta_os_dois_modelos_pelo_dia(_sem_fechamento, monkeypatch):
+    d, _ = _sem_fechamento
+    chamadas = []
+
+    def resposta(dados, usina, ano, mes, hoje, trips=None, bd=None, disp=None, **k):
+        chamadas.append(bd)
+        num = disp if disp is not None else (bd[0] if bd else {NOV: 55.0, NOV25: 60.0})
+        com = "linha do BD" if bd else "relato do COS"
+        return {"disponivel": True, "avisos": [], "fonte_disp": "bd_comentarios" if bd else "os",
+                "disponibilidade": 0.0,
+                "por_dia": [{"dia": x.strftime("%d/%m"), "disp": v, "os": [com]} for x, v in sorted(num.items())]}
+    monkeypatch.setattr(d.operacao_mes, "resposta", resposta)
+    j = d.app.test_client().get("/api/t/operacao?usina=Areia Branca&ano=2026&mes=11").get_json()
+    assert len(chamadas) == 2                                  # os dois modelos
+    dia = {p["dia"]: p for p in j["por_dia"]}
+    assert dia["04/11"] == {"dia": "04/11", "disp": 10.0, "os": ["linha do BD"]}
+    assert dia["25/11"] == {"dia": "25/11", "disp": 60.0, "os": ["relato do COS"]}
+    assert j["disponibilidade"] == 35.0                         # a média dos dias juntos (10 e 60)
+    assert j["fonte_disp"] == "bd_comentarios"                  # o dia do BD com comentário segue aparecendo a 100%
 
 
 def test_em_novembro_rondonopolis_segue_no_bd(_sem_fechamento):
     d, chamou = _sem_fechamento
-    assert d._disp_dias("Rondonópolis", 2026, 11) == {D1: 10.0}
+    assert d._disp_dias("Rondonópolis", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
     d.app.test_client().get("/api/t/operacao?usina=Rondonópolis&ano=2026&mes=11")
-    assert chamou["bd"][1] == {D1: ["linha do BD"]} and chamou["trips"] == {}
+    assert chamou["bd"][1] == {NOV: ["linha do BD"]} and chamou["trips"] == {}
 
 
 NODE = shutil.which("node")
@@ -362,8 +387,10 @@ def test_a_regra_do_cos_no_comentario_vale_nas_assistidas_de_outubro_em_diante()
     dc = disp_comentarios
     assert dc.cos_no_comentario("Segredo", 2026, 10) and dc.cos_no_comentario("Cambé", 2026, 10)
     assert dc.cos_no_comentario("Sapopema", 2026, 10) and dc.cos_no_comentario("Lyon", 2026, 10)
-    # de novembro em diante a que segue o COS inteiro já não passa pelo BD; Rondonópolis e AP. do Taboado ainda passam
-    assert not dc.cos_no_comentario("Cambé", 2026, 11) and dc.cos_no_comentario("Rondonópolis", 2026, 11)
+    # no modelo novo (do dia 21/11 em diante; o mês inteiro de 12/2026) a que segue o COS já não passa pelo BD;
+    # Rondonópolis ainda passa
+    assert dc.cos_no_comentario("Cambé", 2026, 11) and not dc.cos_no_comentario("Cambé", 2026, 11, novo=True)
+    assert not dc.cos_no_comentario("Cambé", 2026, 12) and dc.cos_no_comentario("Rondonópolis", 2026, 11)
     assert not dc.cos_no_comentario("Segredo", 2026, 9)          # antes de outubro, como era
     assert not dc.cos_no_comentario("Altair", 2026, 10)          # fora das assistidas: nunca passou pelo BD
 
