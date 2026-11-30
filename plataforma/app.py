@@ -12714,6 +12714,11 @@ def _tk_str_cod_bruto_da_linha(nome) -> str:
         cod = USINA_COD.get(_usina_key(nm)) if nm else None
         if re.search(r"[A-Za-z]{3}\d{3}", str(cod or "")):
             return str(cod).strip()
+    # sem código na Info Geral: o do Registro mestre do Nexus pelo nome (a Nova Iguaçu, 30/11/2026: THPN-NVI100)
+    for nm in (s, _macro_usina_nome(s) or ""):
+        b = _nexus_codigos()["por_nome"].get(_dpf._nome_chave(nm)) if nm else None
+        if b:
+            return b
     return ""
 
 
@@ -28946,6 +28951,53 @@ def _frac_ativo_exato(code, falhas=None):
     return ativo
 
 
+# ── O CÓDIGO E O PREFIXO DO CLIENTE PELO NEXUS (30/11/2026) ─────────────────────────────────────────────────────────
+# Levi, 30/11/2026: "arruma os códigos que não chegam à usina [...] deixe essas ligações o mais clara possíveis". O
+# Fracttal escreve o ativo com o prefixo do CLIENTE (APOL-GVT200-INVR1.5, THPN-CMB100-INVR1.19, RNGD-CLD200,
+# ULTG-IBI200), e a plataforma só sabia o da planilha de Tickets ou chutava THPN: a busca de OS da Gravatá II (Apolo)
+# pedia GVT200-INVR1.5 e THPN-GVT200-INVR1.5, e dizia "não existe". O Registro mestre do Nexus guarda o código COM o
+# prefixo (THPN-APR300, RNGD-CLD200, 2C-IPX100), e a foto dos ativos do Fracttal tem a raiz de quem o Registro ainda não
+# tem (APOL-GVT200). Daqui sai o prefixo de cada base, e o código da usina que a Info Geral não tem (a Nova Iguaçu: a
+# linha sem código; o Registro tem THPN-NVI100). Leitura em fundo, sem esperar o banco; guardada 60 s.
+_NEXUS_COD = {"ts": 0.0, "prefixos": {}, "por_nome": {}}
+
+
+def _nexus_codigos():
+    """{"prefixos": {base: [prefixo, ...]}, "por_nome": {nome_chave: base}} do Registro mestre e da foto do Fracttal."""
+    if time.time() - _NEXUS_COD["ts"] < 60 or os.environ.get("PYTEST_CURRENT_TEST"):
+        return _NEXUS_COD                                    # nos testes, só o que o teste puser (sem banco)
+    prefixos, por_nome = collections.defaultdict(list), {}
+    try:
+        reg, _c, _l = _dpf_livro("usinas").linhas()
+        for d in _dpf.registro(reg or []):
+            c = str(d.get("codigo") or "").upper()
+            b = _dpf.codigo_base(c)
+            m = re.match(r"^([A-Z0-9]+)-", c)
+            if b and m and m.group(1) not in prefixos[b]:
+                prefixos[b].append(m.group(1))
+            if b and d.get("nome"):
+                por_nome[_dpf._nome_chave(d["nome"])] = b
+    except Exception as e:                                       # noqa: BLE001 — sem o Registro, vale o de antes
+        print(f"[nexus-codigos] Registro mestre fora ({type(e).__name__}): vale a Info Geral e os Tickets")
+    try:
+        foto, _c, _l = _dpf_foto()
+        for cod in (getattr(foto, "por_codigo", None) or {}):
+            m = re.fullmatch(r"([A-Z0-9]+)-([A-Z]{3}\d{3})", str(cod).upper())
+            if m and m.group(1) not in prefixos[m.group(2)]:
+                prefixos[m.group(2)].append(m.group(1))
+    except Exception as e:                                       # noqa: BLE001
+        print(f"[nexus-codigos] foto do Fracttal fora ({type(e).__name__})")
+    _NEXUS_COD.update(ts=time.time(), prefixos=dict(prefixos), por_nome=por_nome)
+    return _NEXUS_COD
+
+
+def _prefixo_unico_nexus(base):
+    """O prefixo do cliente da base pelo Nexus quando ele é UM só (a base de dois clientes, IPX100 da Thopen e da 2C,
+    nunca ganha prefixo daqui: o do outro cliente acharia o ativo errado)."""
+    p = _nexus_codigos()["prefixos"].get(str(base or "").upper()) or []
+    return p[0] if len(p) == 1 else None
+
+
 def _frac_ativo(code, falhas=None):
     """Resolve um code Fracttal → {id, desc, code} (cacheado). None se não existir — ou se o Fracttal não respondeu, e
     aí o motivo vai para `falhas` (quem passa a lista fica sabendo; os outros seguem como antes).
@@ -28960,7 +29012,9 @@ def _frac_ativo(code, falhas=None):
     ativo = _frac_ativo_exato(code, f)
     m = re.match(r"([A-Z]{3}\d{3})-", str(code or ""))
     if ativo is None and m and not f:
-        for pref in dict.fromkeys(p for p in (USINA_PREFIXO_FRAC.get(m.group(1)), "THPN") if p):
+        # o prefixo da planilha de Tickets, o do Registro mestre do Nexus (APOL na Gravatá II, 30/11/2026) e o da Thopen
+        for pref in dict.fromkeys(p for p in (USINA_PREFIXO_FRAC.get(m.group(1)), _prefixo_unico_nexus(m.group(1)),
+                                              "THPN") if p):
             ativo = _frac_ativo_exato(f"{pref}-{code}", f)
             if ativo:
                 _frac_code_cache[code] = {"ts": time.time(), "ativo": ativo}
@@ -31926,12 +31980,15 @@ def _falhas_os_alvo_inversor(usina, inversor):
     cb = _falhas_os_base(bruto)
     if not cb:
         return None, f"a usina {usina} não tem Código Fractal na aba Info Geral do BD_Performance"
-    code = _frac_inv_code(cb, inversor)             # cb já é o código: o _frac_codebase o devolve sem ir ao índice
+    # o código GRAVADO no Nexus para este inversor (o Modo de-para) vence, pelo nome da usina da linha (30/11/2026: o
+    # `_frac_inv_code(cb, ...)` o procurava com o código no lugar do nome e nunca o achava)
+    code = _frac_cod_gravado(usina, inversor) or _frac_inv_code(cb, inversor)
     if not code:
         return None, f"o inversor \"{inversor}\" não tem número para montar o código do ativo ({cb}-INVR…)"
     donos = {_falhas_os_prefixo(c) or "THPN" for c in set(USINA_COD.values()) if _falhas_os_base(c) == cb}
-    return {"cb": cb, "n": code.split("-INVR", 1)[1], "code": code, "pref": _falhas_os_prefixo(bruto) or "THPN",
-            "dois": len(donos) > 1}, None
+    # o cliente: o prefixo colado ao código da Info Geral ("2C"), senão o do Nexus quando é um só (APOL), senão a Thopen
+    return {"cb": cb, "n": code.split("-INVR", 1)[1], "code": code,
+            "pref": _falhas_os_prefixo(bruto) or _prefixo_unico_nexus(cb) or "THPN", "dois": len(donos) > 1}, None
 
 
 def _falhas_os_um_nivel(alvo):

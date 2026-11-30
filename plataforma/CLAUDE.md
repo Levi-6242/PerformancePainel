@@ -3847,6 +3847,24 @@ Mockup com o dado real de outubro aprovado no mesmo dia. O que mudou em
   existe. Agora, sem o ativo direto, ela tenta o "1.N" (`_falhas_os_um_nivel`, também no código de dois clientes, depois
   das tentativas diretas) e a reserva do índice casa o mesmo "1.N"; sem nenhum, o motivo diz as duas tentativas. Prova:
   `tests/test_busca_os_inversor_um_nivel_30_11.py`.
+- **As ligações usina ↔ código ↔ Fracttal ↔ plant_id (30/11/2026; Levi: "arruma os códigos que não chegam à usina
+  [...] deixe essas ligações o mais clara possíveis").** Três quebras, medidas em novembro:
+  (1) As OS de string do mês (`falhas_job`, `strings_os`) casavam a usina pelo código CRU da Info Geral, que escreve a
+  parte ("ADT100-1") enquanto a OS traz a base ("ADT100-INVR1.10"): agora a base entra depois do código cru (o
+  "2CIPX100" da 2C segue separado) e o número do inversor escolhe a parte; a linha que junta as plantas ("Boa Esperança
+  do Sul 1 e 2") perde para as partes, que têm o plant_id. (2) O plant_id exigia o nome exato do inversor: o "1.N" do
+  Fracttal também procura o "Inversor N" da fonte (Aparecida 3), e a usina com UM plant_id em todas as fontes lidas
+  usa ele (Cambé, TIM100); o rótulo do inversor da linha segue o da OS (a chave publicada não muda). Medido nas 51 OS de
+  novembro (`r182`): usina 49 → 51, plant_id 32 → 41, nenhuma trocada por engano. (3) O prefixo do cliente do ativo no
+  Fracttal (APOL-GVT200-INVR1.5, RNGD-CLD200, ULTG-IBI200) vinha só da planilha de Tickets ou era THPN: agora também
+  do Registro mestre do Nexus (`codigo` com o prefixo) e da foto dos ativos (`_nexus_codigos`, guardado 60 s), só
+  quando a base é de UM cliente (`_prefixo_unico_nexus`; COR100, IPX100 e PCN100 são de dois e ficam de fora); a usina
+  sem código na Info Geral usa o do Registro (Nova Iguaçu → NVI100); e a busca de OS usa primeiro o código GRAVADO no
+  Nexus para o inversor (o Modo de-para), pelo nome da usina. Prova: `tests/test_ligacoes_codigo_usina_30_11.py`.
+  Falta no DADO do Nexus (para o Levi): o código das Apolo no Registro (APOL-GVT200, APOL-IRM200, APOL-RDP100 e a
+  Ibipeba), as ligações "Plataforma · plant_id" da Colíder 1 e 2 (SolarEdge 4425864 e 4486122), da Gravatá II, da
+  Ibirapuã 2 e da Nova Iguaçu; a Caroá fora do Registro; a numeração dos inversores da Fernandópolis no Fracttal
+  (FRN100-INVR2.7 não existe); as OS 17531/17532 da Colíder 2 com o evento em abril e agosto não entram em mês nenhum.
 - **Vincular OS na tela (1.5 e 1.7):** o vínculo gravado aparece SEM clique (chips "OS n" → `/os/os/folio/n`, lidos no
   `carrega()` de `GET /api/painel/falhas/vinculos` — o livro do Nexus, não o Fracttal). A leitura NÃO segura a 1ª pintura:
   a tela desenha com as tiradas (o arquivo local, como antes) e os vínculos entram num 2º desenho quando chegam, com teto

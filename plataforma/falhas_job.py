@@ -1200,18 +1200,34 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                   for usinas_v in (fontes_v or {}).values() for pid_v, ent_v in (usinas_v or {}).items()}
         vistas |= {canon(us_) for lst_ in dias_2c.values() for _u, us_, _r in lst_}
         us_cod, ig_cod = defaultdict(set), defaultdict(set)
+        # a BASE do código (30/11/2026): a Info Geral escreve a parte ("ADT100-1", "BES100-1") e a OS do Fracttal só a
+        # base ("ADT100-INVR1.10"): pelo código cru, as OS 18629 e 19892 da Aparecida do Taboado ficavam sem usina, e a
+        # 18934 da Boa Esperança caía na linha "1 e 2" da Info Geral (sem plant_id). A base entra DEPOIS do código cru
+        # (o "2CIPX100" da 2C segue separado do "IPX100" da Thopen) e o número do inversor escolhe a parte (INV_NUM)
+        us_base, ig_base = defaultdict(set), defaultdict(set)
+
+        def base_de(c_):
+            m_ = re.search(r"[A-Z]{3}\d{3}", str(c_ or "").upper())
+            return m_.group() if m_ else ""
         for u_ in vistas:
             if cod_de(u_):
                 us_cod[cod_de(u_)].add(u_)
+                us_base[base_de(cod_de(u_))].add(u_)
         for ig_ in (getattr(app, "INFO_GERAL", None) or {}).values():
             if ig_.get("usina") and cod_de(ig_["usina"]):
                 ig_cod[cod_de(ig_["usina"])].add(canon(ig_["usina"]))
+                ig_base[base_de(cod_de(ig_["usina"]))].add(canon(ig_["usina"]))
         INV_NUM = defaultdict(set)              # nrm(usina) → {"1.3", ...}: o cadastro e o que a régua leu
         for (usn_, eqs_) in CAD_INV_DISP:
             m_ = re.search(r"\d+\.\d+", eqs_)
             if m_:
                 INV_NUM[usn_].add(m_.group())
         PIDS_INV = defaultdict(set)             # (nrm(usina), nrm(inversor do cadastro)) → {plant_id}
+        PIDS_USINA = defaultdict(set)           # nrm(usina) → {plant_id}: o que a usina tem em qualquer fonte lida
+        for fontes_v in list(mortas_curva.values()) + list(str_store.values()):
+            for usinas_v in (fontes_v or {}).values():
+                for pid_v, ent_v in (usinas_v or {}).items():
+                    PIDS_USINA[nrm(canon(ent_v.get("usina") or pid_v))].add(str(pid_v))
         for (f_, p_, ni_), c_ in curva_inv.items():
             PIDS_INV[(nrm(canon(c_["usina"])), ni_)].add(str(p_))
             m_ = re.search(r"\d+\.\d+", str(c_["inv"]))
@@ -1252,6 +1268,13 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 cands = us_cod.get(c_) or ig_cod.get(c_) or set()
                 if cands:
                     break
+            partes = (us_base.get(cb) or ig_base.get(cb) or set()) if cb else set()
+            if not cands:
+                cands = partes                  # o código com a parte na Info Geral ("ADT100-1"): pela base
+            elif any(re.search(r"\d\s+e\s+\d", u) for u in cands) and partes - cands:
+                # a linha que junta as plantas ("Boa Esperança do Sul 1 e 2", BES100) perde para as partes (BES100-1 e
+                # -2), que têm o plant_id: o número do inversor escolhe a parte logo abaixo
+                cands = partes - {u for u in cands if re.search(r"\d\s+e\s+\d", u)} or cands
             cands = sorted(cands)
             alvo = PREFIXO_CLIENTE.get(pre)
             if alvo:
@@ -1274,6 +1297,14 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             usina, inv_n = usina_da_os(o), (str(o["inv"]) if o.get("inv") else None)
             inv_d = (inv_cadastro(usina, inv_nome(inv_n)) if usina else inv_nome(inv_n)) if inv_n else None
             pids = set(PIDS_INV.get((nrm(usina), nrm(inv_d)), ())) if (usina and inv_d) else set()
+            if usina and inv_n and not pids and re.fullmatch(r"1\.\d+", inv_n):
+                # o inversor de UM nível da fonte ("Inversor 5" na Aparecida 3) é o "1.5" do Fracttal (30/11/2026): o
+                # plant_id sai pelo nome da fonte; o rótulo da linha segue o da OS (a chave publicada não muda)
+                pids = set(PIDS_INV.get((nrm(usina), nrm(inv_cadastro(usina, inv_nome(inv_n.split(".")[1])))), ()))
+            if usina and not pids and len(PIDS_USINA.get(nrm(usina), ())) == 1:
+                # a usina com UM plant_id em todas as fontes lidas é ele (a Cambé, 30/11/2026: sem curva por string no
+                # mês, a OS 20260 ficava sem plant_id); a de mais de um segue sem (na dúvida, sem)
+                pids = set(PIDS_USINA[nrm(usina)])
             qtd, strs, origem = None, [], "sem_quantidade"
             if o.get("qtd_texto") is not None:
                 qtd, origem = int(o["qtd_texto"]), "texto"
