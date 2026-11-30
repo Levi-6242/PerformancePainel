@@ -3832,6 +3832,16 @@ Mockup com o dado real de outubro aprovado no mesmo dia. O que mudou em
   leitura; no pacote do worker novo eram 272 das 1.612 paradas de 2+ dias com menos linhas que o cabeçalho, agora 0. A aba
   "Dia a dia" do Excel segue os mesmos dias (fecha com a coluna Dias). Pacote sem `dias` (setembro): os dias do
   `trackers_dia` ("parado neste dia", os outros "sem leitura") e a frase "Detalhe por hora a partir de outubro".
+- **O vínculo automático (30/11/2026; Levi: "faz o vínculo automático OS × ocorrência").** Depois de cada publicação do
+  mês corrente, o worker grava no livro `nexus_falhas` os vínculos que faltam com `origem: "auto"` (`_fv_auto` →
+  `falhas_vinculos.automaticos`): a OS de recomposição de string do `strings_os` (as strings que a TAREFA do inversor
+  cita) liga à ocorrência de string do mesmo inversor (o de um nível da fonte casa com o "1.N" do Fracttal: Aparecida 3)
+  quando cita a string, o evento não é de mais de 7 dias antes do início (a OS de antes não resolve esta: Mandaguaçu
+  9915), a ocorrência que já voltou só liga a OS com evento até o dia da volta (Tanabi 1.14) e a OS não está cancelada.
+  A decisão da pessoa vence: ocorrência × OS com qualquer decisão, ou ocorrência já vinculada à mão, não ganha o
+  automático; desvincular na tela grava a decisão e ele não volta. Sem leitura boa do livro, não grava.
+  `FALHAS_VINCULO_AUTO=0` desliga. O chip diz "auto" e o Excel "20180 (auto)". Medido a seco em novembro: 38 vínculos,
+  18 usinas, 23 OS. Prova: `tests/test_vinculo_automatico_30_11.py`.
 - **Vincular OS na tela (1.5 e 1.7):** o vínculo gravado aparece SEM clique (chips "OS n" → `/os/os/folio/n`, lidos no
   `carrega()` de `GET /api/painel/falhas/vinculos` — o livro do Nexus, não o Fracttal). A leitura NÃO segura a 1ª pintura:
   a tela desenha com as tiradas (o arquivo local, como antes) e os vínculos entram num 2º desenho quando chegam, com teto

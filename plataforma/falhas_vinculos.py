@@ -40,7 +40,9 @@ TIPOS = ("strings", "trackers")
 DECISOES = ("vincular", "desvincular")
 # "forcado" (22/10/2026, Levi: "ao vincular OS e não achar nada, pode ter um 'forçar vínculo' eu digito a OS e fica
 # registrado uma OS, mesmo que não seja daquele ativo específico"): o número digitado à mão, sem vir da busca no ativo
-ORIGENS = ("tela", "forcado")
+# "auto" (30/11/2026, Levi: "faz o vínculo automático OS × ocorrência"): o vínculo que a plataforma grava sozinha quando a
+# OS de recomposição de string cita a string parada no mesmo inversor (`automaticos`)
+ORIGENS = ("tela", "forcado", "auto")
 # As fontes do pacote da aba (falhas_job): as das strings e as dos trackers — a mesma lista do rótulo do workbook
 # (falhas_publicar.FONTE_ROT), conferida no teste. Fonte fora dela é linha que nenhuma ocorrência da tela tem.
 FONTES = ("pv", "pvsb", "pg", "sunop", "axis", "owen", "solaredge", "greenyellow", "salenergia", "apolo")
@@ -167,3 +169,95 @@ def vigentes(linhas) -> list:
     return [{"tipo": k[0], "fonte": k[1], "plant_id": k[2], "equipamento": k[3], "dia_inicio": k[4], "os": k[5],
              "decidida_em": quando, "origem": origem}
             for k, (dec, quando, origem) in sorted(estado.items()) if dec == "vincular"]
+
+
+# ── O VÍNCULO AUTOMÁTICO (30/11/2026) ──────────────────────────────────────────────────────────────────────────────────
+# Levi, 30/11/2026: "faz o vínculo automático OS × ocorrência". No cruzamento de novembro, 13 OS abertas citavam
+# exatamente as strings paradas do inversor (Guatambu 4.1 a 4.5 com a 20493, Tanabi 1.14 com a 20180...) e nenhuma
+# aparecia ligada na tela: o vínculo só existia à mão. Agora, a cada montagem do mês, a OS de recomposição de string do
+# `strings_os` do pacote (uma linha por OS × inversor, com as strings que a TAREFA daquele inversor cita) liga à
+# ocorrência quando: (1) é a mesma usina (o plant_id da OS ou, sem ele, o nome) e o mesmo inversor (o inversor de dois
+# níveis do Fracttal, "1.3", casa com o de um nível da fonte, "3": a Aparecida 3); (2) a OS cita a string da ocorrência;
+# (3) o evento da OS não é de mais de DIAS_ANTES_OS antes do início da parada (a Mandaguaçu 4.4 de outubro só tinha a
+# 9915, de 23/07: a OS de antes não é a que resolve esta); (4) a ocorrência que já voltou só liga à OS cujo evento é
+# até o dia em que ela voltou (a Tanabi 1.14 caiu e voltou em 09, 10 e 12/11; a 20180 é de 20/11 e não é delas); (5) a OS
+# não está cancelada. A decisão da pessoa vence: a
+# ocorrência × OS que já tem qualquer decisão (vincular ou desvincular, de qualquer origem) não ganha o automático, e a
+# ocorrência que alguém já vinculou à mão também não. A concluída entra: é ela que diz "concluída e a string segue
+# parada" (o backlog).
+DIAS_ANTES_OS = 7
+
+
+def _num_inv(s) -> str:
+    """O número do inversor no fim do nome: "Inversor 1.15" → "1.15", "INVERSOR03" → "03" → "3"."""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*$", _txt(s))
+    return ".".join(str(int(p)) for p in m.group(1).split(".")) if m else ""
+
+
+def mesmo_inversor(da_fonte, do_fracttal) -> bool:
+    """O inversor da ocorrência (o nome da fonte) é o da OS (o do Fracttal)? Mesmo número; ou a fonte com UM nível e o
+    Fracttal com "1." na frente (a Aparecida 3: "Inversor 3" na plataforma, "Inversor 1.3" no Fracttal)."""
+    a, b = _num_inv(da_fonte), _num_inv(do_fracttal)
+    if not a or not b:
+        return False
+    return a == b or ("." not in a and b.split(".") == ["1", a])
+
+
+def _num_str(s):
+    m = re.search(r"(\d+)\s*$", _txt(s))
+    return int(m.group(1)) if m else None
+
+
+def automaticos(episodios, strings_os, linhas, quando: str | None = None) -> list:
+    """As decisões "vincular" de origem "auto" que faltam no livro (`linhas`, como o banco devolve), na ordem do CAB.
+    `episodios` = o `strings.episodios` do pacote do mês; `strings_os` = o `strings_os` dele."""
+    decididas, com_mao = set(), set()
+    for lin in linhas or []:
+        d = _como_dict(lin)
+        try:
+            k = (_txt(d.get("tipo")), _txt(d.get("fonte")), _txt(d.get("plant_id")), _txt(d.get("equipamento")),
+                 dia_de_data_id(d.get("data_id_inicio")), _os(d.get("os")))
+        except ValueError:
+            continue
+        decididas.add(k)
+        if _txt(d.get("origem")) in ("tela", "forcado") and _txt(d.get("decisao")) == "vincular":
+            com_mao.add(k[:5])
+    oss = []
+    for o in strings_os or []:
+        if _txt(o.get("status")).lower().startswith("cancel"):
+            continue
+        try:
+            n_os, ev = _os(o.get("os")), _dia(o.get("data_evento"))
+        except ValueError:
+            continue
+        cit = {int(x) for x in re.findall(r"\d{1,2}", _txt(o.get("strings")))}
+        if cit:
+            oss.append((n_os, ev, cit, _txt(o.get("plant_id")), _txt(o.get("usina")), o.get("inversor")))
+    quando = quando or agora_utc()
+    out, vistos = [], set()
+    for e in episodios or []:
+        f, pid, inv = _txt(e.get("fonte")), _txt(e.get("plant_id")), _txt(e.get("inversor"))
+        if f not in FONTES:
+            continue
+        try:
+            d0 = _dia(e.get("d0") or e.get("inicio"))
+        except ValueError:
+            continue
+        ns = _num_str(e.get("string"))
+        fim = _txt(e.get("fim"))[:10]
+        limite = (datetime.strptime(d0, "%Y-%m-%d") - timedelta(days=DIAS_ANTES_OS)).strftime("%Y-%m-%d")
+        for n_os, ev, cit, o_pid, o_usina, o_inv in oss:
+            if (o_pid and o_pid != pid) or (not o_pid and o_usina != _txt(e.get("usina"))):
+                continue
+            if ns not in cit or ev < limite or (fim and ev > fim) or not mesmo_inversor(inv, o_inv):
+                continue
+            k = ("strings", f, pid, inv, d0, n_os)
+            if k in decididas or k[:5] in com_mao or k in vistos:
+                continue
+            try:
+                lin = linha("strings", f, pid, inv, d0, n_os, "vincular", origem="auto", quando=quando)
+            except ValueError:
+                continue
+            vistos.add(k)
+            out.append(lin)
+    return out

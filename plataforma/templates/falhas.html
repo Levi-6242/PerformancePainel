@@ -1171,7 +1171,7 @@
       // a pergunta é um grupo com o próprio texto como nome: o foco cai no "Cancelar" e o leitor de tela lê a pergunta junto
       return conf === +v.os
         ? `<span class="os-conf" role="group" aria-label="Desvincular a OS ${n} desta linha?">Desvincular a OS ${n} desta linha?<br><button class="btn mini" data-os="desv-sim" data-n="${n}">Desvincular</button><button class="btn mini fantasma" data-os="desv-nao">Cancelar</button></span>`
-        : `<span class="os-chip${v.origem === 'forcado' ? ' forcado' : ''}"${v.origem === 'forcado' ? ' title="Vínculo forçado: a OS foi digitada à mão e pode não ser deste ativo"' : ''}>${f ? `<a href="${hrefOS(f)}" target="_blank" rel="noopener" title="Abrir a OS ${f} no OS Creator (nova aba)">OS ${f}</a>` : `<span class="sem-link">OS ${n}</span>`}${v.origem === 'forcado' ? '<small>à mão</small>' : ''}${SO_LEITURA ? '' : `<button data-os="desv" data-n="${n}" title="Desvincular a OS ${n} desta linha" aria-label="Desvincular a OS ${n}"><i class="ph ph-x"></i></button>`}</span>`;
+        : `<span class="os-chip${v.origem === 'forcado' ? ' forcado' : v.origem === 'auto' ? ' auto' : ''}"${v.origem === 'forcado' ? ' title="Vínculo forçado: a OS foi digitada à mão e pode não ser deste ativo"' : v.origem === 'auto' ? ' title="Vínculo automático: a OS de recomposição cita esta string neste inversor. Desvincule se não for a que resolve"' : ''}>${f ? `<a href="${hrefOS(f)}" target="_blank" rel="noopener" title="Abrir a OS ${f} no OS Creator (nova aba)">OS ${f}</a>` : `<span class="sem-link">OS ${n}</span>`}${v.origem === 'forcado' ? '<small>à mão</small>' : v.origem === 'auto' ? '<small>auto</small>' : ''}${SO_LEITURA ? '' : `<button data-os="desv" data-n="${n}" title="Desvincular a OS ${n} desta linha" aria-label="Desvincular a OS ${n}"><i class="ph ph-x"></i></button>`}</span>`;
     }).join('');
     const alvo = S.aba === 'trk' ? 'as OS deste tracker' : 'as OS de recomposição de string deste inversor';
     const btn = SO_LEITURA ? '' : `<button class="btn mini" data-os="vincular" aria-expanded="${S.os === id}" title="Buscar no Fracttal ${alvo} (só busca quando você clica)"><i class="ph ph-link"></i>${S.os === id ? 'Fechar a busca' : 'Vincular OS'}</button>`;
@@ -1342,7 +1342,7 @@
     return [S.aba === 'trk' ? 'trackers' : 'strings', D.mes || '', limpo(S.cli), limpo(S.usina)].filter(Boolean).join('_');
   }
   function planilha(rows) {
-    const T = (titulo, tipo) => ({titulo, tipo}), os = r => vinculosDa(r).map(v => v.os + (v.origem === 'forcado' ? ' (à mão)' : '')).join(', ');
+    const T = (titulo, tipo) => ({titulo, tipo}), os = r => vinculosDa(r).map(v => v.os + (v.origem === 'forcado' ? ' (à mão)' : v.origem === 'auto' ? ' (auto)' : '')).join(', ');
     if (S.aba === 'trk') {
       const abas = [{nome: 'Paradas', colunas: [T('Cliente', 'texto'), T('Usina', 'texto'), T('Fonte', 'texto'), T('Tracker', 'texto'), T('Inversor', 'texto'),
           T('Parou', 'datahora'), T('Voltou', 'data'), T('Hora da volta', 'texto'), T('Situação', 'texto'), T('Duração (h)', 'numero'), T('Dias', 'inteiro'),

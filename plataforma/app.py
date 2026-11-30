@@ -31369,6 +31369,11 @@ def _falhas_recalcular():
             _falhas_anexa_travas(pacote, idx, pv_dev)
         _falhas_ciclo_marca(passo=f"publicando {mes}")
         _falhas_publicar(mes, pacote, meses)
+        if mes == hoje.strftime("%Y-%m"):
+            try:
+                _fv_auto(pacote)
+            except Exception as e:                        # noqa: BLE001 — o vínculo automático fica para a próxima volta
+                print(f"[falhas] vínculo automático (fica para a próxima volta): {type(e).__name__}: {e}")
         print(f"[falhas] {mes} publicado: {len(pacote['strings']['episodios'])} episódios de string, "
               f"{len(pacote['trackers']['rows'])} de tracker ({time.time()-t0:.0f}s)")
     try:
@@ -32152,6 +32157,25 @@ def _fv_log(texto):
             f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {_quem_na_sessao()}  {texto}\n")
     except Exception as e:                                      # noqa: BLE001 — o log nunca derruba a gravação
         print(f"[falhas] log dos vínculos: {e}")
+
+
+FV_AUTO = os.environ.get("FALHAS_VINCULO_AUTO", "1") != "0"
+
+
+def _fv_auto(pacote) -> int:
+    """O vínculo automático OS × ocorrência de string (`falhas_vinculos.automaticos`, 30/11/2026), depois de cada
+    publicação do mês corrente: grava no livro do Nexus só o que falta (origem "auto"). Sem uma leitura boa do livro não
+    grava (sem saber o que já está lá, repetiria); `FALHAS_VINCULO_AUTO=0` desliga numa máquina. → quantos gravou."""
+    if not FV_AUTO:
+        return 0
+    linhas = _FV_DECISOES.linhas()
+    if linhas is None:
+        return 0
+    novas = _fv.automaticos((pacote.get("strings") or {}).get("episodios") or [], pacote.get("strings_os") or [], linhas)
+    if novas:
+        _FV_DECISOES.acrescentar(novas)
+        print(f"[falhas] vínculo automático: {len(novas)} OS ligadas às ocorrências de string")
+    return len(novas)
 
 
 def _fv_vigentes() -> dict:
