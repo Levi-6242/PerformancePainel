@@ -244,3 +244,12 @@ def test_a_ponte_le_o_de_para_e_nao_grava(cli, monkeypatch):
     r = cli.post("/api/admin/de-para/decidir", json={"fonte": "2capi", "id": "1", "usina_supervisorio": ""},
                  headers={"X-Nexus-Leitura": CHAVE})
     assert r.status_code == 403
+
+
+def test_a_cascata_da_analise_passa_so_pelo_caminho_exato():
+    # a Visão do gestor do Nexus (01/12/2026) detalha o "Ofensor não mapeado" pela cascata da Análise da usina, no
+    # clique, pela ponte: só a leitura exata (o resto do Painel NOC segue fora) e sem os parâmetros que disparam trabalho
+    assert ln.permitido("GET", "/api/cascata", ["usina", "ano", "mes"])
+    assert not ln.permitido("GET", "/api/cascata/x")
+    assert not ln.permitido("GET", "/api/cascata", ["usina", "force"])
+    assert not ln.permitido("POST", "/api/cascata")

@@ -1111,6 +1111,7 @@ fazia parecer que a API PV não tinha o nome (Levi: "como assim sem nome na font
   aba Equipamentos; nome que não vira coluna fica de fora, com aviso.
 - **Fica no código, de propósito**: os apelidos por nome (`PV_NOME_API_ALIAS`/`PV_ALIAS_CODIGO`: Sete Lagoa e União), que
   o resto do código usa com o nome da API — trocar por ponte mudaria o nome interno dessas usinas. A tela os mostra.
+- **O Nexus lê a cascata da Análise da usina pela ponte (01/12/2026)**: a Visão do gestor do Nexus (Usinas 360°) detalha o "Ofensor não mapeado" no clique com `GET /api/cascata?usina=&ano=&mes=` pela chave `X-Nexus-Leitura` (`leitura_nexus._GET_EXATO`, só o caminho exato; o resto do Painel NOC segue fora da ponte, `force`/`run` seguem negados e o pedido do Nexus não abre a API PV). Sem isto a ponte levava 403 e o Nexus dizia "a Análise da usina não respondeu agora (a plataforma respondeu 403)". Prova: `tests/test_leitura_nexus.py::test_a_cascata_da_analise_passa_so_pelo_caminho_exato`.
 - **O Nexus lê o De-para pela ponte (13/11/2026)**: Levi, "o equipamentos das usinas tem que ser junto do de para de
   equipamentos, pois um complementa o outro". O Nexus mostra o De-para numa aba de Base → Equipamentos das usinas, e
   lê `/api/admin/de-para` e `/api/admin/de-para/usina` pela chave `X-Nexus-Leitura` (`leitura_nexus._GET_EXATO`).

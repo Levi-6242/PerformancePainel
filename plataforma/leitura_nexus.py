@@ -38,7 +38,10 @@ _GET = tuple(f"/api/{f}" for f in FONTES_API) + (
 # "o equipamentos das usinas tem que ser junto do de para de equipamentos, pois um complementa o outro"): o diagnóstico e
 # a usina aberta, SÓ leitura. O resto da administração do de-para (o Modo de-para do Tempo real: fracttal, registro,
 # cadastro) segue fora da ponte; o /decidir é POST; no /usina vale a trava da API PV acima (nada abre a API PV na hora)
-_GET_EXATO = frozenset({"/api/admin/de-para", "/api/admin/de-para/usina"})
+# e a cascata da Análise da usina (01/12/2026): a Visão do gestor do Nexus detalha o "Ofensor não mapeado" por ela, no
+# clique, pela ponte (a mesma leitura que o gestor da porta única já faz; os parâmetros que disparam trabalho seguem
+# negados acima, e o pedido do Nexus não abre a API PV)
+_GET_EXATO = frozenset({"/api/admin/de-para", "/api/admin/de-para/usina", "/api/cascata"})
 
 # POSTs que só consultam (corpo com a lista de usinas): contagem de OS, de-para do Fracttal, OS da ETM
 # ESPELHADA no Nexus (`nexus/performance/ponte.py`): mudou aqui, muda lá; divergência falha fechada (403 da plataforma).
