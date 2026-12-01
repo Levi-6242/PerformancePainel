@@ -126,3 +126,25 @@ def test_os_furtos_de_novembro_na_aparecida_3_e_na_guaratingueta_5():
     assert all(a.endswith("em atendimento pelo COS.") and "OS " in b for ps in tr.values() for a, b in ps)
     assert comentarios_pv.trocas("Aparecida 3", 2026, 10) == {} and comentarios_pv.complementos("Aparecida 3", 2026, 10) == {}
     assert nov not in apr
+
+
+def test_santo_anastacio_e_leitura_da_pv():
+    """01/12/2026: a PV zerava o 1.1 e o 1.3 de Santo Anastácio, mas o contador do supervisório mostra que geraram (o logger
+    da usina estava instável). Outubro e novembro levam o texto da leitura; nos dias com relato do COS (os cadastros
+    errados de outubro), ele fica sozinho."""
+    out = comentarios_pv.por_dia("Santo Anastacio", 2026, 10)
+    assert all(any("leitura da PV" in x for x in out[dt.date(2026, 10, d)]) for d in (3, 9, 15))
+    assert not any("parado" in x for ls in out.values() for x in ls)
+    sub = comentarios_pv.substituicoes("Santo Anastácio", 2026, 10)
+    assert {d.day for d in sub} == {19, 20, 21, 24, 26, 28, 31}
+    assert len(comentarios_pv.substituicoes("Santo Anastacio", 2026, 11)) == 17
+    assert comentarios_pv.substituicoes("Santo Anastacio", 2026, 9) == {}
+
+
+def test_o_texto_que_substitui_fica_sozinho_no_dia_e_o_complemento_vem_depois(_card, monkeypatch):
+    monkeypatch.setattr(comentarios_pv, "_SUBST_POR_USINA", {"usina a": {D15: ["Leitura da PV."]}})
+    monkeypatch.setattr(comentarios_pv, "_COMPL_POR_USINA", {"usina a": {D15: ["Complemento."]}})
+    r = operacao_mes.resposta(_card, "Usina A", 2026, 10, dt.date(2026, 11, 26))
+    dia = {p["dia"]: p for p in r["por_dia"]}
+    assert dia["15/10"]["os"] == ["Leitura da PV.", "Complemento."]          # a linha seca da OS sai; o complemento fica
+    assert dia["14/10"]["os"] == ["Inversor 1.1 parado das 10:00 às 10:10."]

@@ -217,6 +217,11 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   texto fixo "Inversor X desligado desde ..., em atendimento pelo COS". `COMPLEMENTOS` leva as strings furtadas por
   inversor, pelas notas da equipe de campo; `TROCAS` troca a linha fixa da aberta pela que diz o que houve (só a linha
   IGUAL, em `operacao_mes.resposta`, antes do complemento). O caminho de dezembro em diante é o Nexus.
+  **Santo Anastácio, leitura da PV (01/12/2026).** A PV zerava os inversores 1.1 e 1.3 por minutos a horas, quase todo
+  dia, mas era o logger da usina instável (o dono, no Teams: "O inversor teve geração"). O contador de energia do supervisório
+  (SAAN) dá aos 10 inversores 90% ou mais da mediana nesses dias. `SUBSTITUI` (`substituicoes`) põe o texto da leitura
+  SOZINHO no dia, no lugar do que viesse (o relato do COS de outubro saía dos 23 cadastros retroativos errados), antes das
+  `TROCAS` e do complemento; os dias 03, 09 e 15/10 levam o mesmo texto em `COMENTARIOS`.
 - **Outubro/2026 por exceção (06/11/2026**, Levi, com a planilha "disponibilidades outubro.xlsx": "pegue a
   disponibilidade dessas UFVs e coloque como disponibilidade de outubro segundo a lista, será uma exceção para
   outubro!"): Rondonópolis, Aruanã, Lyon (as Sol Maior GD I a V), AP. do Taboado, Areia Branca (Pacaembu 1.1 e 1.2),

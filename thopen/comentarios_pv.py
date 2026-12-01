@@ -46,12 +46,10 @@ COMENTARIOS = {
     ("Lyon", _d(24)): ["Inversor 4.2 (Sol Maior GD IV) parado das 17:20 às 17:25 (5 min), perto do pôr do sol."],
     ("Lyon", _d(29)): ["Inversor 1.4 (Sol Maior GD I) parado das 09:40 às 09:45 (5 min)."],
 
-    ("Santo Anastácio", _d(3)): ["Inversor 1.1 com quedas repetidas das 10:00 às 15:16 (a maior das 10:00 às 10:23; "
-                                 "cerca de 52 min no total).",
-                                 "Inversor 1.3 com 5 quedas curtas (cerca de 13 min no total).",
-                                 "Inversores sem comunicação até 08:42."],
-    ("Santo Anastácio", _d(9)): ["Inversor 1.1 parado das 11:57 às 12:07 (10 min)."],
-    ("Santo Anastácio", _d(15)): ["Inversor 1.1 parado das 09:52 às 09:57 e das 10:04 às 10:31 (27 min)."],
+    # Santo Anastácio (01/12/2026): a "parada" que a PV mostrava era do logger instável (ver `_STA_LEITURA`, abaixo)
+    ("Santo Anastácio", _d(3)): ["Inversores sem comunicação até 08:42.", "<STA>"],
+    ("Santo Anastácio", _d(9)): ["<STA>"],
+    ("Santo Anastácio", _d(15)): ["<STA>"],
 
     ("Cambé", _d(21)): ["Entre 12:58 e 16:03, 10 inversores pararam um depois do outro, de 4 a 22 min cada: 1.2, 1.1, "
                         "1.3, 1.4, 1.5, 1.12, 1.11, 1.10, 1.16 (duas vezes) e 1.9."],
@@ -184,6 +182,24 @@ TROCAS = {
 }
 
 
+# ── Santo Anastácio: leitura da PV, não parada (01/12/2026) ───────────────────────────────────────────────────────────
+# A PV zerava um ou dois inversores (1.1 e 1.3) por minutos a horas, quase todo dia. O dono, no Teams, em 30/11/2026: "O inversor
+# teve geração, no entanto, o logger dessa usina tava apresentando uma instabilidade e sinalizava como se o inversor tivesse
+# desligado" (o mesmo da Córrego do Sapucaia). O contador de energia do supervisório (coletor SAAN) confirma: nos dias
+# abaixo, os 10 inversores geraram 90% ou mais da mediana (em 20 e 26/10 a PV dava o 1.1 e o 1.3 parados das 09:30 às
+# 15:30, o que seria ~30%). Os 23 cadastros retroativos de outubro (25/11) eram esse artefato. O dia inteiro leva este
+# texto, no lugar de qualquer outro (`SUBSTITUI`): o relato do COS desses dias vinha dos cadastros errados.
+_STA_LEITURA = ("A PV Operation mostrou potência zerada em um ou dois inversores ao longo do dia, mas o contador de energia do "
+                "supervisório mostra que os 10 inversores geraram normalmente (90% ou mais da mediana dos outros). O logger "
+                "da usina estava com instabilidade e sinalizava os inversores como desligados: a perda vem da leitura da PV.")
+for _k, _ls in COMENTARIOS.items():
+    COMENTARIOS[_k] = [_STA_LEITURA if x == "<STA>" else x for x in _ls]
+SUBSTITUI = {
+    **{("Santo Anastácio", _d(d)): [_STA_LEITURA] for d in (19, 20, 21, 24, 26, 28, 31)},
+    **{("Santo Anastácio", _n(d)): [_STA_LEITURA] for d in (1, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)},
+}
+
+
 def _chave(nome):
     s = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode()
     s = " ".join(s.lower().split())
@@ -219,3 +235,13 @@ for (_u, _dia), _pares in TROCAS.items():
 def trocas(nome, ano, mes):
     """{dia: [(linha do Nexus, linha nova)]} da usina no mês; {} sem troca."""
     return {d: list(v) for d, v in (_TROCAS_POR_USINA.get(_chave(nome)) or {}).items() if (d.year, d.month) == (ano, mes)}
+
+
+_SUBST_POR_USINA = {}
+for (_u, _dia), _linhas in SUBSTITUI.items():
+    _SUBST_POR_USINA.setdefault(_chave(_u), {})[_dia] = list(_linhas)
+
+
+def substituicoes(nome, ano, mes):
+    """{dia: [linhas]} que valem SOZINHAS no dia, no lugar de qualquer outro comentário; {} sem texto."""
+    return {d: list(v) for d, v in (_SUBST_POR_USINA.get(_chave(nome)) or {}).items() if (d.year, d.month) == (ano, mes)}
