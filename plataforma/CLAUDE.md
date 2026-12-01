@@ -3262,6 +3262,14 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     voltou; string parada fora de toda OS; concluída com a string ainda parada (vermelho); sem OS no mês. O inversor de
     dois níveis do Fracttal casa com o de um nível pelo último número (Aparecida 3: "1.3" = "3"). "Em verificação" no
     Fracttal já chega como concluída (`FRAC_WO_STATUS` 2 e 3). Prova: `tests/test_ocorrencias_todas_fontes_30_11.py`.
+  - **No dia 1 a parada que vem do mês anterior segue em aberto (01/12/2026; Levi, na Jucurutu 1.2, Inversor 2.1, string
+    23 a 0 A na aba Strings e "encerrada" nas Ocorrências: "Por qual motivo a ocorrência está encerrada?").** "Em aberto"
+    = a parada seguia no último dia FECHADO do pacote do mês (`e.d1 >= ult`). No dia 1 o pacote só tem hoje, não havia
+    dia fechado e tudo saía "encerrada" (887 de 887 às 10:45 de 01/12): a contagem de abertas zerava e a idade, as
+    novidades e o sino do Nexus sumiam até o dia 2. Agora `ultimoFechado` (tela) e `sala_controle.ultimo_fechado` (sino),
+    a mesma regra: o último dia do pacote antes de hoje; sem nenhum, ONTEM (que mora no pacote do mês anterior). O
+    "encerrada" sem data é a parada que não seguia no último dia fechado e não tem `fim`. Prova:
+    `tests/test_sala_ocorrencia_dia1_01_12.py`.
   - **Nova tentativa sozinha (17/11):** a leitura da usina que falha tenta mais uma vez, 1,5 s depois, antes de
     mostrar o erro (a Athon "recusa e depois carrega"; não reproduzido em quatro usinas medidas: 1,7 s e 0,3 s). Na
     API PV não há nova tentativa (a falha lá é o teto de espera da fonte).

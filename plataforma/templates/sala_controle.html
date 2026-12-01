@@ -701,6 +701,18 @@ function osDosTrackers(u, ids, obs, origem) { const p = new URLSearchParams();
 // o nome da usina FÍSICA (a planta separada guarda em `fis`): é por ele que OS, Fracttal, prontuário e falhas procuram
 const fisU = u => (u && (u.fis || u.u)) || "";
 const rotN = (n, g) => (D && D.rot && (D.rot[g + "|" + n] || D.rot[n])) || n;
+// O ÚLTIMO DIA FECHADO, que decide o que segue parado ("em aberto") e o que já voltou. Vale o último dia do pacote do mês
+// antes de hoje; no DIA 1 o pacote do mês só tem hoje, e sem dia fechado tudo saía "encerrada", a contagem de abertas
+// zerava e a idade e as novidades sumiam (Levi, 01/12/2026, Jucurutu 1.2, Inversor 2.1, string 23 a 0 A na aba Strings e
+// "encerrada" nas Ocorrências: "Por qual motivo a ocorrência está encerrada?"). Aí o dia fechado é ONTEM, que mora no
+// pacote do mês anterior: a parada que ele levou até o fim segue no pacote novo com d1 = hoje e continua em aberto.
+function ultimoFechado(dias, hoje) {
+  const f = dias.filter(x => x < hoje);
+  if (f.length) return f[f.length - 1];
+  if (!dias.length) return undefined;
+  const v = new Date(hoje + "T12:00:00"); v.setDate(v.getDate() - 1); return isoDe(v);
+}
+
 function montar(ent, fal, idr, vis, arr) {
   // AS PLANTAS DE UMA USINA AGRUPADA, CADA UMA NA SUA LINHA (22/11/2026; Levi: "é a Barretos 2, separa e sobe", e na escolha
   // "Só na Sala e no aviso"). O cadastro junta várias plantas da API PV numa usina física (Barretos 1 e 2, Indaiatuba 1 a 4,
@@ -740,7 +752,7 @@ function montar(ent, fal, idr, vis, arr) {
   d.serie = Object.entries(soma).map(([k, v]) => { const [g, dia] = k.split("|"); return {g, d: dia, ...v}; }).filter(x => d.dias.includes(x.d));
   d.perda = Object.entries(perda).filter(([, v]) => v > 0).map(([k, v]) => { const [g, u, tp] = k.split("|"); return {g, u, t: tp, kwh: Math.round(v)}; });
   // a idade: a string que seguia parada no último dia fechado; quem já vinha parado no 1º dia do mês sai como "desde antes"
-  const hoje = isoDe(new Date()), fechados = d.dias.filter(x => x < hoje), ult = fechados[fechados.length - 1], d1mes = d.dias[0];
+  const hoje = isoDe(new Date()), ult = ultimoFechado(d.dias, hoje), d1mes = d.dias[0];
   // a idade REAL (entrega 3): quem já vinha parado no dia 1 ganha a data em que parou de verdade (/api/sala/idade segue os
   // pacotes dos meses anteriores). Sem essa leitura, ou com a cadeia no fim do que há publicado, fica "desde antes".
   const real = (idr && idr.strings) || null;

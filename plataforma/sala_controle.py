@@ -395,6 +395,20 @@ def plantas_da_entrada(entrada) -> dict:
     return out
 
 
+def ultimo_fechado(dias, hoje):
+    """O último dia fechado do pacote do mês (`dias` em ordem, "AAAA-MM-DD"), o que decide o que segue parado. No DIA 1
+    o pacote do mês só tem hoje: o dia fechado é ONTEM, que mora no pacote do mês anterior. Sem isso, no dia 1 a Sala dizia
+    "encerrada" em toda ocorrência e o sino ficava sem novidade de string (Levi, 01/12/2026, Jucurutu 1.2, Inversor 2.1,
+    string 23 parada desde 23/11: "Por qual motivo a ocorrência está encerrada?"). É a mesma regra do `ultimoFechado` da
+    tela."""
+    fechados = [d for d in dias if d < hoje]
+    if fechados:
+        return fechados[-1]
+    if not dias:
+        return None
+    return (date.fromisoformat(hoje) - timedelta(days=1)).isoformat()
+
+
 def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
     """`pacote` = o pacote de falhas do mês (strings.rows, strings.episodios, trackers.rows); `idade` = o resultado do
     `idade_real` (a data real de quem já vinha parado no dia 1); `desde` = "AAAA-MM-DD HH:MM" da pessoa; `vistas` = as
@@ -411,8 +425,7 @@ def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
         return []
     st = pacote.get("strings") or {}
     dias = sorted({r.get("dia") for r in (st.get("rows") or []) if r.get("dia")})
-    fechados = [d for d in dias if d < hoje]
-    ult, d1mes = (fechados[-1] if fechados else None), (dias[0] if dias else None)
+    ult, d1mes = ultimo_fechado(dias, hoje), (dias[0] if dias else None)
     real = (idade or {}).get("strings") or {}
     por = {}
     plantas = plantas or {}
