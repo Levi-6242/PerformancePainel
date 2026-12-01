@@ -76,8 +76,18 @@ def horas_dia(cliente):
     a, b = janela(cliente)
     return float(b - a)
 SUF_CABINE = ("CABN", "SKID", "QGBT", "PECN", "DTRF")
-# linha agregada que convive com as filhas numeradas no BD — no parque ela duplicaria o kWp
-PARQUE_EXCLUI = {"AP. do Taboado"}
+# linha agregada que convive com as filhas numeradas no BD — no parque ela duplicaria o kWp. {usina: o site do Fracttal das
+# filhas}: ela só é agregada enquanto a aba Equipamentos lhe der esse site. A "AP. do Taboado" é a Aparecida do Taboado 3
+# (usina 263 do Nexus, THPN-ADT300, site próprio no Fracttal); com o site dela na aba, ela entra no parque pela Ronda COS,
+# como as outras assistidas (01/12/2026: o inversor 1.3 parado desde 19/10 não entrava na conta, e o Dashboard Thopen dava
+# 100% em todo dia de novembro)
+PARQUE_EXCLUI = {"AP. do Taboado": "Thopen - Aparecida do Taboado 1 e 2 - MS"}
+
+
+def _agregada(u, usinas):
+    """A linha agregada de PARQUE_EXCLUI que ainda tem na aba o site do Fracttal das filhas."""
+    site = PARQUE_EXCLUI.get(u)
+    return site is not None and (u not in usinas or norm(usinas[u].fracttal) == norm(site))
 
 _ROM = {"I": "1", "II": "2", "III": "3", "IV": "4", "V": "5", "VI": "6", "VII": "7",
         "VIII": "8", "IX": "9", "X": "10", "XI": "11", "XII": "12",
@@ -903,7 +913,7 @@ def _parque(usinas):
     """SÓ FULL O&M (decisão do Levi, 30/08): onde a Grid Co. não faz a manutenção completa, a disponibilidade não é
     responsabilidade nossa e as OSs do Fracttal não contam a história toda."""
     return {u: U for u, U in usinas.items()
-            if U.fracttal and (U.pot or 0) > 0 and u not in PARQUE_EXCLUI
+            if U.fracttal and (U.pot or 0) > 0 and not _agregada(u, usinas)
             and norm(U.full_om).startswith("S")}
 
 
@@ -1396,7 +1406,7 @@ def calcular(wos, linhas_equip, per_ini, per_fim, agora=None, pot_reserva=None, 
     for u in sorted(monitoradas):
         # a linha agregada (PARQUE_EXCLUI) fica fora: a "AP. do Taboado" tem na aba o site do Fracttal da 1 e da 2 e o de-para
         # a liga à normalização delas; no parque ela duplicaria o kWp das duas (30/10/2026, logo depois da regra entrar)
-        if u in usinas and u not in PARQUE_EXCLUI and (usinas[u].pot or 0) > 0:
+        if u in usinas and not _agregada(u, usinas) and (usinas[u].pot or 0) > 0:
             parque.setdefault(u, usinas[u])
     res_usinas = []
     for u, U in sorted(parque.items()):

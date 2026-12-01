@@ -307,12 +307,24 @@ def test_falha_de_comunicacao_que_o_levi_disse_ser_desligamento():
 
 def test_a_linha_agregada_nao_entra_pela_normalizacao(monkeypatch):
     # 30/10/2026: a "AP. do Taboado" (PARQUE_EXCLUI) tem o site da 1 e da 2 e o de-para a liga à normalização delas
-    monkeypatch.setattr(dm, "PARQUE_EXCLUI", {"Eta"})
+    monkeypatch.setattr(dm, "PARQUE_EXCLUI", {"Eta": "Thopen - Eta - PR"})
     eq = EQUIP + [{"cliente": "Thopen", "usina": "Eta", "usina_fracttal": "Thopen - Eta - PR", "equipamento": "UFV",
                    "pot_kwp": 800.0, "n_inv": 2, "full_om": "Não"}]
     r = dm.calcular({}, eq, PER_INI, PER_FIM, agora=AGORA, usinas_por_id={55: ["Eta"]},
                     normalizacoes=[norm("r1", usina_id="55", usina_codigo="THPN-ETA100")])
     assert "Eta" not in {u["usina"] for u in r["usinas"]}
+
+
+def test_a_linha_agregada_com_o_site_dela_entra_pela_normalizacao(monkeypatch):
+    # 01/12/2026: a "AP. do Taboado" é a Aparecida do Taboado 3 (usina 263, site próprio no Fracttal); com o site dela na aba
+    # Equipamentos ela deixa de ser a linha agregada da 1 e da 2 e a parada do COS conta, como nas outras assistidas
+    monkeypatch.setattr(dm, "PARQUE_EXCLUI", {"Eta": "Thopen - Eta 1 e 2 - PR"})
+    eq = EQUIP + [{"cliente": "Thopen", "usina": "Eta", "usina_fracttal": "Thopen - Eta 3 - PR", "equipamento": "UFV",
+                   "pot_kwp": 800.0, "n_inv": 2, "full_om": "Não"}]
+    r = dm.calcular({}, eq, PER_INI, PER_FIM, agora=AGORA, usinas_por_id={55: ["Eta"]},
+                    normalizacoes=[norm("r1", usina_id="55", usina_codigo="THPN-ETA300")])
+    eta = usina(r, "Eta")
+    assert eta is not None and eta["disp"] < 100
 
 
 # ── as ocorrências ainda abertas (30/10/2026, Levi: "para as em aberto contar na disponibilidade precisamos puxar os dados

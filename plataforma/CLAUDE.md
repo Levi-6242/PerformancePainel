@@ -1707,6 +1707,11 @@ negativas (evento depois do fim) — a data de criação como data do evento"; f
   (30/10/2026: Aruanã, Sapopema e Segredo, com desligamentos registrados pelo COS, e a Coração 2 ficavam fora do parque;
   Levi: "Passam para o COS"): a que tem normalização ligada pelo de-para e potência no catálogo. Thopen de outubro (01 a
   29): 95,22%, 91 usinas.
+  A linha agregada fica fora (`PARQUE_EXCLUI`, {usina: o site do Fracttal das filhas}) só enquanto a aba lhe der o site
+  das filhas: a "AP. do Taboado" tem na aba o site da Aparecida do Taboado 1 e 2 e, assim, duplicaria o kWp delas. Ela é a
+  Aparecida do Taboado 3 (usina 263, THPN-ADT300, site próprio no Fracttal): com "Thopen - Aparecida do Taboado 3 - MS" na
+  Usina Fractall da aba, entra pela Ronda COS como as outras assistidas (01/12/2026: o inversor 1.3 parado desde 19/10
+  não contava, e o Dashboard Thopen dava 100% em todo dia de novembro).
   **A parada que segue aberta conta** (30/10/2026, Levi: "para as em aberto contar na disponibilidade precisamos puxar
   os dados dessa fonte"; até ali só contava quando o COS normalizava, e a OS 16958 de Santarém, inversor parado desde
   12/07 aguardando peça, não contava nada): o Nexus grava na mesma volta o retrato das abertas da Thopen
