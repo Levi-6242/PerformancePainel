@@ -1,4 +1,27 @@
 ﻿import os
+import sys as _sys_do_alocador
+
+
+def _alocador_do_sistema_web(environ=os.environ, plataforma=_sys_do_alocador.platform, executar=os.execv) -> bool:
+    """No Linux, o web se reinicia (o mesmo processo, pelo exec) com PYTHONMALLOC=malloc, antes do import pesado: o mesmo
+    do worker (worker._alocador_do_sistema, auditoria de 02/11/2026, achado 8). Raio-X do Nexus em 02/12/2026: o web com
+    4,3 GB e 1,0 GB no swap depois de ~21 h no ar, e o relatório de dentro dele só explicava ~550 MB. O pymalloc guarda
+    os objetos pequenos (quase todo ponto de curva) em blocos de 1 MiB que só voltam ao sistema 100% vazios, e nem o
+    limite de arenas nem o `malloc_trim` do `_memoria_web_loop` os alcançam. A volta, sem deploy: GRIDCO_PYMALLOC=1 no
+    ambiente do serviço. Fora do Linux (o PC) nada muda. Devolve se reiniciou (nos testes, o exec é de mentira)."""
+    if not plataforma.startswith("linux") or "PYTHONMALLOC" in environ or environ.get("GRIDCO_PYMALLOC") == "1":
+        return False
+    environ["PYTHONMALLOC"] = "malloc"
+    if _sys_do_alocador.stdout:
+        _sys_do_alocador.stdout.flush()
+    executar(_sys_do_alocador.executable,
+             getattr(_sys_do_alocador, "orig_argv", None) or [_sys_do_alocador.executable] + _sys_do_alocador.argv)
+    return True
+
+
+if __name__ == "__main__":
+    _alocador_do_sistema_web()
+
 import re
 import array
 import unicodedata
@@ -27911,10 +27934,16 @@ _JANITOR_REG = [
 ]
 
 
-def _janitor_passada():
-    """Uma varredura. Devolve texto do que foi descartado (ou vazio)."""
+# O web poda os mesmos caches por prazo e teto, MENOS os de trackers (02/12/2026; Levi, 20/10/2026: "não mexa nos trackers
+# agora"). No Raio-X de 02/12 a curva da SunOp tinha 1.767 entradas no web contra o teto de 300 no worker.
+_JANITOR_REG_WEB = tuple(r for r in _JANITOR_REG if "trackers" not in r[0].lower())
+
+
+def _poda_por_prazo_e_teto(regras) -> str:
+    """Tira de cada cache de `regras` (rótulo, nome, horas, teto) a entrada com "ts" mais velha que o prazo e, passando do
+    teto, as mais velhas primeiro. Devolve o texto do que saiu (ou vazio)."""
     agora, notas = time.time(), []
-    for rotulo, nome, horas, teto in _JANITOR_REG:
+    for rotulo, nome, horas, teto in regras:
         d = globals().get(nome)
         if not isinstance(d, dict) or not d:
             continue
@@ -27934,6 +27963,13 @@ def _janitor_passada():
             d.pop(k, None)
         if mortos:
             notas.append(f"{rotulo}:{len(mortos)}")
+    return ", ".join(notas)
+
+
+def _janitor_passada():
+    """Uma varredura. Devolve texto do que foi descartado (ou vazio)."""
+    nota = _poda_por_prazo_e_teto(_JANITOR_REG)
+    notas = [nota] if nota else []
 
     # o dia de trackers da API PV (11/10/2026: 1,8 GB dos 4,3 GB do worker, medido por dentro): o passado ocioso e o que
     # passa do teto — ver PV_TRK_DIA_TETO_PONTOS. Também é podado na hora de guardar; aqui pega o dia que virou passado à
@@ -28188,6 +28224,12 @@ def _memoria_web_loop(intervalo=600):
     podas da API PV: o faxineiro inteiro segue no worker."""
     while True:
         time.sleep(intervalo)
+        try:                                            # o faxineiro sem os trackers (02/12/2026; ver _JANITOR_REG_WEB)
+            nota = _poda_por_prazo_e_teto(_JANITOR_REG_WEB)
+            if nota:
+                print(f"[web] faxineiro: {nota}")
+        except Exception as e:                          # noqa: BLE001 — a poda nunca derruba o web
+            print(f"[web] faxineiro falhou: {e}")
         for poda in (_pv_trk_dia_poda, _spv_hist_poda):
             try:
                 n = poda()

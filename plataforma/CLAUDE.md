@@ -361,8 +361,23 @@ livres e o disco ocupado 71% do tempo; o relatório e a devolução de memória 
 `__main__` limita o malloc a 2 arenas (`_limita_arenas`, como o worker) antes de subir as vigias e o `_memoria_web_loop`,
 que a cada 10 min devolve a memória livre (`_devolve_memoria`) e grava o mesmo relatório em
 `/dev/shm/gridco_plataforma_web.json` (`RELATORIO_MEMORIA_ARQ_WEB`); o Raio-X do Nexus mostra "Dentro do web da
-plataforma". O web não roda o faxineiro inteiro, só as podas dos dois caches da API PV (abaixo). Teste:
-`tests/test_web_relatorio_memoria.py`.
+plataforma". O web não roda o faxineiro inteiro, só as podas dos dois caches da API PV (abaixo) e, desde 02/12/2026, o
+prazo e o teto dos outros caches (o parágrafo seguinte). Teste: `tests/test_web_relatorio_memoria.py`.
+
+**O web com o malloc da glibc e o faxineiro sem os trackers (02/12/2026).** Raio-X do Nexus em 02/12/2026, ~21 h depois
+do último reinício: o web com 4,3 GB e 1,0 GB no swap e o worker com 5,0 GB e 0,4 GB; a máquina de 14,9 GB trocava com
+o disco (30% do tempo esperando), o banco, na mesma máquina, ficou lento, e o Nexus inteiro esperava por ele (30 pedidos
+presos em 24 h). O relatório de dentro do web só explicava ~550 MB (os eventos dos trackers 243 MB; a curva da SunOp,
+208 MB em 1.767 entradas, contra o teto de 300 no worker). Duas coisas que o worker tinha e o web não:
+- **o malloc da glibc** (`_alocador_do_sistema_web`, no começo do `app.py`, só quando ele é o programa e antes do
+  import pesado): no Linux o web se reinicia pelo exec com `PYTHONMALLOC=malloc`, como o worker desde 02/11. A volta é
+  a mesma, `GRIDCO_PYMALLOC=1` no ambiente do serviço;
+- **o prazo e o teto do faxineiro** (`_poda_por_prazo_e_teto`, a parte do `_janitor_passada` que o worker já fazia),
+  a cada 10 min no `_memoria_web_loop`, sobre `_JANITOR_REG_WEB`: a lista do worker SEM os caches de trackers (o
+  pedido de 20/10, "não mexa nos trackers agora", segue valendo no web). O que sai volta igual quando pedido de novo,
+  ao custo de uma leitura da fonte.
+O efeito se mede no Raio-X do Nexus ("Quem ocupa a memória da máquina" e "Dentro do web da plataforma"), em horas de
+uso. Teste: `tests/test_web_memoria_02_12.py`.
 
 **Os caches da API PV com prazo e teto também no web (22/10/2026).** O relatório do web, às 08:51 de 22/10, mostrou dois
 caches da API PV parados desde antes das 07:59, com a máquina em 0,5 GB livres e 3,6 GB no swap: o dia de trackers
