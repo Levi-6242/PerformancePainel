@@ -1515,14 +1515,15 @@ def _tem_conta_nova(usina, ano, mes, dia):
 
 def _modelo_do_mes(usina, ano, mes):
     """(dia do corte, novo): o dia em que o mês passa do modelo antigo ao novo, ou None quando o mês fica num modelo só, e
-    o `novo` desse modelo único. Sem a conta nova nos dias do novo (a plataforma ainda não calcula a usina), o mês do
-    corte fica inteiro no antigo (30/11/2026, a AP. do Taboado até entrar na aba Equipamentos do BD_Performance)."""
+    o `novo` desse modelo único. Sem a conta nova nos dias do novo (a plataforma ainda não calcula a usina), o mês fica
+    inteiro no antigo, também o que seria todo no novo (30/11/2026, a AP. do Taboado até o cadastro do Nexus lhe dar o
+    site dela; 02/12/2026, com o mês inteiro dela no novo): número pela metade não vai para a tela."""
     c = disp_comentarios.corte_cos(usina, ano, mes)
-    if c is None or c == 1:
+    if c is None:
         return None, None
     if not _tem_conta_nova(usina, ano, mes, c):
         return None, False
-    return c, None
+    return (None, None) if c == 1 else (c, None)
 
 
 def _junta_no_corte(c, antigo, novo):

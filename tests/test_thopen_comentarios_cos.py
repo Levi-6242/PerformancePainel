@@ -121,7 +121,9 @@ NOV, NOV25 = dt.date(2026, 11, 4), dt.date(2026, 11, 25)
 
 def test_o_corte_e_no_dia_21_de_novembro():
     dc = disp_comentarios
-    assert dc.corte_cos("Areia Branca", 2026, 11) == 21 and dc.corte_cos("AP. do Taboado", 2026, 11) == 21
+    assert dc.corte_cos("Areia Branca", 2026, 11) == 21
+    # a AP. do Taboado o mês inteiro pelo COS (02/12/2026): o BD tem a parada sem a volta, e a conta dele dá 100%
+    assert dc.corte_cos("AP. do Taboado", 2026, 11) == 1 and dc.segue_o_cos("AP. do Taboado", 2026, 11)
     assert dc.corte_cos("Cambé", 2027, 1) == 1 and dc.segue_o_cos("Cambé", 2027, 1)
     assert dc.corte_cos("Areia Branca", 2026, 10) is None and not dc.segue_o_cos("Areia Branca", 2026, 10)
     # no mês do corte nenhum modelo vale o mês inteiro; com o `novo`, o modelo pedido
@@ -140,7 +142,7 @@ def _sem_fechamento(dash, monkeypatch):
     return d, chamou
 
 
-@pytest.mark.parametrize("usina", ["Areia Branca", "Cambé", "AP. do Taboado"])
+@pytest.mark.parametrize("usina", ["Areia Branca", "Cambé"])
 def test_em_novembro_ate_o_dia_20_o_bd_e_do_21_em_diante_a_plataforma(_sem_fechamento, usina):
     d, _ = _sem_fechamento
     assert d._disp_dias(usina, 2026, 11) == {NOV: 10.0, NOV25: 60.0}
@@ -150,7 +152,20 @@ def test_em_novembro_ate_o_dia_20_o_bd_e_do_21_em_diante_a_plataforma(_sem_fecha
 def test_sem_a_conta_da_plataforma_do_dia_21_em_diante_o_mes_fica_no_bd(_sem_fechamento, monkeypatch):
     d, _ = _sem_fechamento
     monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {NOV: 55.0})
-    # a AP. do Taboado até entrar na aba Equipamentos do BD_Performance: número pela metade não vai para a tela
+    # sem a conta da plataforma nos dias do novo: número pela metade não vai para a tela
+    assert d._disp_dias("Areia Branca", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
+
+
+def test_a_ap_do_taboado_segue_a_plataforma_o_mes_inteiro(_sem_fechamento):
+    d, _ = _sem_fechamento
+    assert d._disp_dias("AP. do Taboado", 2026, 11) == {NOV: 55.0, NOV25: 60.0}
+    assert d._disp_grid("AP. do Taboado", 2026, 11) == {NOV: 55.0, NOV25: 60.0}
+
+
+def test_sem_a_conta_da_plataforma_a_ap_do_taboado_fica_no_bd(_sem_fechamento, monkeypatch):
+    d, _ = _sem_fechamento
+    monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {})
+    # até o cadastro do Nexus dar à usina o site dela, a plataforma não a calcula: vale o BD, como antes
     assert d._disp_dias("AP. do Taboado", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
 
 

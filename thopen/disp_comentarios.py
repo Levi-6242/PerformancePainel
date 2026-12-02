@@ -50,6 +50,12 @@ COS_DESDE = (2026, 11)
 # desde 19/10 na Ronda COS, e o BD_Thopen dava 100%. Enquanto a plataforma não tiver a conta dela (a usina fora da aba
 # Equipamentos do BD_Performance), ela fica no modelo antigo: número pela metade não vai para a tela
 COS_DIA = 21
+# o dia do corte da usina, quando não é o COS_DIA (02/12/2026, Levi: "tem um inversor o período inteiro desligado, sendo
+# que a disponibilidade lá está 100%. Faça esse cálculo do jeito certo. Considere que tem 3 inversores"): a AP. do Taboado
+# segue a Ronda COS o mês inteiro de novembro. O BD_Thopen tem a parada do inversor 3 escrita sem a volta ("19/10 ás
+# 10:20h", repetida de 01 a 05/11 e em branco depois), e a conta pelo BD só conta período com início e fim: o modelo
+# antigo dava 100% em todo dia, com 1 dos 3 inversores parado desde 19/10 (a ocorrência aberta da Ronda COS)
+COS_DIA_DA_USINA = {"AP. do Taboado": 1}
 # OUTUBRO, SÓ NO COMENTÁRIO (25/11/2026, Willian, COS: "Segredo e Cambé, nós podemos fazer isso, certo?" e "Sim, faça
 # agora"). O Levi conferiu o dashboard às 14:30 de 25/11: 16 dias de outubro de Segredo e Cambé abaixo de 100% sem
 # comentário, porque nas assistidas "o comentário do dashboard vem do BD_Thopen, e o BD não tem esses dias". O COS
@@ -69,7 +75,7 @@ def corte_cos(usina, ano, mes):
     inteiro no antigo, 1 = o mês inteiro no novo, COS_DIA no mês de COS_DESDE."""
     if usina not in SEGUEM_O_COS or (ano, mes) < COS_DESDE:
         return None
-    return COS_DIA if (ano, mes) == COS_DESDE else 1
+    return COS_DIA_DA_USINA.get(usina, COS_DIA) if (ano, mes) == COS_DESDE else 1
 
 
 def segue_o_cos(usina, ano, mes, novo=None):

@@ -161,8 +161,8 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   em vários dias conta uma vez; o mês anterior entra na leitura (o desligamento de 30/09 que segue em outubro). Vale no
   card do mês (`/api/t/operacao`, `fonte_disp` = "bd_comentarios"), no Diário, na Visão Geral e nos Registros
   (`_disp_dias`). Prova: `tests/test_thopen_disp_comentarios.py`.
-  **Do dia 21/11/2026 em diante, Areia Branca, Monte Aprazível, Nova Iguaçu, Cambé e AP. do Taboado saem do BD** e
-  seguem o COS: ver "A assistida pelo COS", abaixo. Rondonópolis continua aqui.
+  **Do dia 21/11/2026 em diante, Areia Branca, Monte Aprazível, Nova Iguaçu e Cambé saem do BD** (a AP. do Taboado,
+  novembro inteiro) e seguem o COS: ver "A assistida pelo COS", abaixo. Rondonópolis continua aqui.
 - **A assistida pelo COS, de 11/2026 em diante (25/11/2026**, Willian, COS, com o acesso ao repositório dado pelo Levi):
   Areia Branca, Monte Aprazível, Nova Iguaçu, Lyon, Aruanã, Cambé, Sapopema e Segredo (`disp_comentarios.SEGUEM_O_COS`,
   `segue_o_cos`) saem do BD_Thopen no número e no comentário e seguem a disponibilidade da plataforma
@@ -183,11 +183,16 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   (o 04/11, 55% pela plataforma, volta aos 100% do BD) e Cambé 97,16% → 99,82% (01, 02, 15/11); Aruanã, Sapopema e Segredo
   só mudam o comentário dos dias 1 a 20. **A AP. do Taboado** (no Fracttal, Aparecida do Taboado 3; o cliente segue vendo
   AP. do Taboado, o nome do Fracttal é só informação) entrou em `SEGUEM_O_COS` no mesmo dia: o inversor 1.3 está parado
-  desde 19/10 na Ronda COS (ocorrência aberta, `THPN-ADT300-INVR1.3`, usina 263) e o BD_Thopen dava 100%. Enquanto a
-  plataforma não tiver a conta dela (a usina fora da aba Equipamentos do BD_Performance), o mês do corte fica inteiro no
-  modelo antigo (`_modelo_do_mes`, `_tem_conta_nova`): número pela metade não vai para a tela; quando a plataforma passar
-  a calcular, o dia 21 em diante muda sozinho, sem subida. Prova: `tests/test_thopen_comentarios_cos.py` (bloco "o corte
-  no dia 21").
+  desde 19/10 na Ronda COS (ocorrência aberta, `THPN-ADT300-INVR1.3`, usina 263) e o BD_Thopen dava 100%. **Ela segue o
+  COS novembro inteiro, sem o corte no dia 21** (02/12/2026, Levi: "tem um inversor o período inteiro desligado, sendo
+  que a disponibilidade lá está 100%. Faça esse cálculo do jeito certo. Considere que tem 3 inversores";
+  `COS_DIA_DA_USINA`): o BD tem a parada escrita sem a volta, e a conta pelo BD só conta período com início e fim, então
+  o modelo antigo dava 100% em todo dia. São 3 inversores (o 1.4 do Fracttal não conta), o que dá cerca de 66,67% no dia
+  com o 1.3 parado. Enquanto a plataforma não tiver a conta dela (o cadastro do Nexus ainda liga a chave e os inversores
+  dela à usina 11, a "Aparecida do Taboado 1 e 2"), o mês fica inteiro no modelo antigo (`_modelo_do_mes`,
+  `_tem_conta_nova`, também quando o mês seria todo no novo): número pela metade não vai para a tela; quando a
+  plataforma passar a calcular, o mês muda sozinho, sem subida. Prova: `tests/test_thopen_comentarios_cos.py` (bloco "o
+  corte no dia 21").
 - **Outubro na assistida: o relato do COS vence o comentário do BD_Thopen no dia (25/11/2026**, Willian, COS: "Sim,
   faça agora"). O Levi conferiu o dashboard às 14:30 de 25/11: 16 dias de outubro de Segredo e Cambé abaixo de 100% e
   sem comentário, porque na assistida o comentário vinha só do BD_Thopen, e o BD não tinha esses dias. O COS cadastrou
