@@ -2575,6 +2575,44 @@ Na Sala, o chip do mudo é roxo ("sem leitura no dia") e o cabeçalho diz "N sem
 29/11 não foi reprocessado (sem episódio aberto no Jacundá; o REGUA_VER não mudou). Conferido nas 9 usinas da SunOp em
 27 e 30/11: só o Jacundá tem mudos. Teste: `tests/test_trackers_mudos_30_11.py`.
 
+## Trackers: parado AGORA, no dia de hoje (02/12/2026)
+
+Levi, Araputanga: "só temos 5 parados e vários severos, mas acho que ele está contando os severos como parados". Não
+contava. Às 11:32 a aba (cartões, leitura de agora) dava 23 parados e o gráfico (a régua do DIA) dava 6 parados e 31
+severos: TRK42-59 seguiram o alvo desde as 06h e DEITARAM (~0,8° com o alvo em -16°) entre 10:30 e 11:00; a média da
+manhã boa os fazia "severo", e TRK52/54/56/57 saíam "normal" deitados havia mais de 1 h. (Histórico: 30/11 ~10h o bloco
+1-36 deitou; 01/12 1-41 deitados o dia todo; 02/12 ~10:30 o 1-36 voltou e o 42-59 deitou — cara de serviço de campo.)
+Regra nova na régua única, `_trk_parado_no_fim(lst, g)`, chamada no `_trk_status_from_curva` (cartões das outras fontes e
+o gráfico de todas) e no `_pv_trk_refina_curva` (cartões da API PV): SÓ HOJE, o tracker que não gira (até
+`TRK_PARADO_FIM_FAIXA` 3°) há `TRK_PARADO_FIM_MIN` (60 min) ou mais até a última leitura, com a frota girando
+`TRK_PARADO_FIM_FROTA` (8°) ou mais nesse tempo e passando a mais de `TRK_ONALVO_MAX` dele, é parado. A distância é a de
+TODO o tempo parado, não a de agora: perto do meio-dia a frota passa pelo 0° e o deitado fica a 10° dela (Araputanga às
+12:01). A marca `_parado_fim` faz a exoneração "em cima do alvo" não soltá-lo (a prova dos 90 min lia o movimento PARA a
+posição deitada como "voltou ao alvo") e sai no `_trk_alvo_mediana`. A conta vai das 08h às 17:30 (fora disso a frota
+sai do stow ou volta para ele). Dia fechado não muda. Medido nos dados reais de 02/12: o gráfico passou a 24 parados,
+os 23 dos cartões e o TRK46, parado havia 47 min às 11:32. Efeito no caso real fixado da Boa Esperança do Sul 1
+(28/09, 12h, `test_trackers_cobertura_curva`): 17 → 18 parados, o Tracker 17 (foi para 0,5° às 10:45 e ficou, com a
+frota girando de -21° a -1,5°). Teste: `tests/test_trk_parado_no_fim_02_12.py`.
+
+## String Box: corrente congelada e o 32,77 A (02/12/2026)
+
+Levi, Sala, Sto. Antônio da Platina 1: "6 strings em aberto" no Inversor 1.18 e todas gerando. Provado com 1 consulta
+do custom_query: a combiner CMBA2353014755 mandou o MESMO retrato de corrente de 00:00 a 11:05 (430 leituras: Ipv1 6,14
+A, Ipv2-4 e Ipv7-9 a zero, Ipv5/6/11 a 32,77 A) com a `tsleitura` nova e a tensão viva (142 V de madrugada, 1.152 V às
+08h). A guarda de idade não pega (o carimbo é de agora), e a régua das falhas leu 6 strings "sem corrente" 07:40-10:56
+com o inversor gerando igual aos vizinhos (as mesmas 6 em 7 dias de novembro). Das 20 combiners da usina só essa.
+- **Congelada** (`_pv_comb_congeladas`, `PV_COMB_CONGELADA_MIN` = 30 min): o mesmo vetor de corrente em leituras
+  seguidas por 30 min ou mais, com alguma string acima de `STRING_INV_MIN_MED_A` (a noite a zero não conta). Na curva da
+  régua (`_pv_comb_curvas`) essas leituras saem inteiras (a régua não afirma nada); se a leitura de agora é a ponta de um
+  trecho congelado, o `_pv_comb_parse` devolve `{"congelada": True, "strings": []}` e o `_combiner_strings` /
+  `_combiner_guardada` devolvem None, SEM a reserva da PV Plataforma (lê o mesmo aparelho): o inversor fica "sem visão".
+- **32,77 A** (`PV_CORRENTE_INVALIDA_A` = 32,76): 32767 mA, o teto do campo: o canal não mede. Sai da curva da régua e da
+  mediana do inversor; na leitura de agora a string fica `sem_leitura` (nem gerando nem falha) e segue na conta de
+  ativas como antes (`STR_STATUS_CONTA`: o cadastro a espera; tirar daria "-3 strings fora" sem medida). Na Sala o
+  cartão mostra "—" pontilhado, a situação diz "N sem leitura" e a legenda explica.
+Conferido nos dados reais: das 20 curvas da usina, 19 idênticas à função antiga; a do 1.18 deixa de acusar as 6. Teste:
+`tests/test_combiner_congelada_02_12.py`.
+
 ## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
 
 Levi, com a Sete Lagoas (2C) dizendo "43 trackers novos ... parou em 27/11": "provavelmente era início do dia, que estava

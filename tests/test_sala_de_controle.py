@@ -777,7 +777,8 @@ def test_a_visao_de_strings_limpa_e_o_acompanhamento_na_lateral():
     assert 'document.activeElement.classList.contains("aci")) return;' in html                                    # a releitura não tira o campo de quem digita
     graf = html[html.index("const graf = i => { const bruta"):html.index("// os inversores por cabine")]
     assert '<div class="lin">' not in graf and "Cinza = gerando" in graf                                          # a legenda das cores no gráfico
-    assert '<small>${s[1] == null ? "—" : nf(s[1], 2) + " A"}</small></button>' in html                          # a corrente sempre, até na trancada
+    # a corrente sempre, até na trancada; só a "sem leitura" (32,77 A, o teto do campo: não é corrente, 02/12/2026) mostra "—"
+    assert '<small>${s[1] == null || e === "sem_leitura" ? "—" : nf(s[1], 2) + " A"}</small></button>' in html
     barra = html[html.index('<span>Dia</span><input type="date"'):]
     barra = barra[:barra.index('data-expi="*"')]
     assert 'data-solar="1"' in barra and "OS de performance" in barra and 'data-grafx="1"' in barra            # uma linha só

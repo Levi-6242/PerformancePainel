@@ -2198,6 +2198,13 @@ STRING_JANELA_FIM      = 15     # hora final da janela de sol confiável (exclus
 STRING_SEM_CORRENTE_A  = 0.1    # A — abaixo disto a string conta como "sem corrente" (=0)
 STRING_BAIXA_PERF_FRAC = 0.60   # < 60% da mediana das demais = baixa performance (40% abaixo)
 STRING_INV_MIN_MED_A   = 0.5    # mediana do inversor abaixo disto = inversor parado → não classifica falha
+# CORRENTE IMPOSSÍVEL = SEM LEITURA (Levi, 02/12/2026). 32,77 A é 32767 mA, o teto do campo (int16): é o que a combiner
+# manda no canal que não mede. Sto. Antônio da Platina 1, Inversor 1.18: Ipv5, Ipv6 e Ipv11 a 32,77 A o dia todo, com as
+# strings de verdade a 5 A. Não é corrente: a string fica "sem_leitura" (nem gerando nem falha), sai da mediana do
+# inversor e da régua das falhas. Na conta de ativas ela segue como antes (o cadastro a espera; acusar "fora" sem medida
+# seria inventar falta).
+PV_CORRENTE_INVALIDA_A = 32.76
+STR_STATUS_CONTA = ("ativa", "baixa_perf", "sem_leitura")   # o que entra em "ativas" (a sem leitura não vira falta)
 _trancadas = set()              # chaves "plant_id|inv_id|Ipv" das strings trancadas (preenchido do estado)
 TEMP_ALERT         = 65.0
 COMM_ALERT_MINUTES = 30
@@ -4552,10 +4559,11 @@ def _classifica_strings(plant_id, inv_id, ipv_keys, correntes):
       • sem_corrente = string morta (=0) com o inversor produzindo → falha tipo 1
       • baixa_perf = corrente < 60% da mediana das demais → falha tipo 2
       • ativa      = produzindo normal
-    'ativas' = ativa + baixa_perf (produzindo, descontadas as trancadas)."""
+    'ativas' = ativa + baixa_perf (produzindo, descontadas as trancadas) + sem_leitura (ver PV_CORRENTE_INVALIDA_A).
+      • sem_leitura = corrente impossível (32,77 A, o teto do campo): o canal não mede → nem gerando nem falha"""
     trancada = [_str_key(plant_id, inv_id, k) in _trancadas for k in ipv_keys]
     prod = sorted(c for c, t in zip(correntes, trancada)
-                  if (not t) and isinstance(c, (int, float)) and c > STRING_SEM_CORRENTE_A)
+                  if (not t) and isinstance(c, (int, float)) and STRING_SEM_CORRENTE_A < c < PV_CORRENTE_INVALIDA_A)
     med  = prod[len(prod) // 2] if prod else 0.0
     produzindo = med >= STRING_INV_MIN_MED_A
     out = []
@@ -4563,6 +4571,8 @@ def _classifica_strings(plant_id, inv_id, ipv_keys, correntes):
         cv = c if isinstance(c, (int, float)) else 0.0
         if t:
             out.append("trancada")
+        elif cv >= PV_CORRENTE_INVALIDA_A:
+            out.append("sem_leitura")
         elif not produzindo:
             out.append("inativa")
         elif cv <= STRING_SEM_CORRENTE_A:
@@ -4575,7 +4585,7 @@ def _classifica_strings(plant_id, inv_id, ipv_keys, correntes):
 
 
 def _str_ativas(statuses) -> int:
-    return sum(1 for s in statuses if s in ("ativa", "baixa_perf"))
+    return sum(1 for s in statuses if s in STR_STATUS_CONTA)
 
 
 def _dif_por_inversor(pares, str_esp_total):
@@ -5255,6 +5265,8 @@ def _combiner_guardada(plant_id, idinv):
     a da PV Plataforma. É o que a linha da usina acabou de ler nesta volta (a mesma porta: `_ipv_reais <= 1` com String
     Box ou inversor gerando); o que ela não conseguiu ler, o detalhe também não tem (None = sem visão, como na linha)."""
     d = ((_pv_comb_cache.get(plant_id) or {}).get("por_inv") or {}).get(idinv)
+    if d and d.get("congelada"):
+        return None                     # corrente congelada (PV_COMB_CONGELADA_MIN): sem visão, e não a reserva
     if d and d.get("strings"):
         return d
     ent = _plat_view_cache.get(idinv)
@@ -5838,7 +5850,7 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
             correntes = [scj[k] for k in ipv_keys]
             stt       = _classifica_strings(plant_id, inv_id, ipv_keys, correntes)
             strings   = [{"id": k, "corrente": c, "status": s,
-                          "ativa": s in ("ativa", "baixa_perf"), "trancada": s == "trancada"}
+                          "ativa": s in STR_STATUS_CONTA, "trancada": s == "trancada"}
                          for k, c, s in zip(ipv_keys, correntes, stt)]
             strings_ativas = _str_ativas(stt)
             if sem_visao:                                 # sem visão por string → neutro (sem contagem)
@@ -9628,7 +9640,7 @@ def _sunop_plant_build(plant_name, inst: str = "gridco"):
                 correntes.append(0.0)
         _st     = _classifica_strings(plant_name, inv_name, ids, correntes)
         strings = [{"id": i, "corrente": c, "status": s,
-                    "ativa": s in ("ativa", "baixa_perf"), "trancada": s == "trancada"}
+                    "ativa": s in STR_STATUS_CONTA, "trancada": s == "trancada"}
                    for i, c, s in zip(ids, correntes, _st)]
 
         others = meta["inv_other"].get(inv_name, {})
@@ -10604,7 +10616,7 @@ def _trk_alvo_mediana(base):
             for t in ts:
                 t["alvo"] = None
                 t["disparidade"] = None
-                t.pop("_parado_curva", None); t.pop("_mov_rec", None); t.pop("_mov_frota", None); t.pop("_amp_dia", None)
+                t.pop("_parado_curva", None); t.pop("_mov_rec", None); t.pop("_mov_frota", None); t.pop("_amp_dia", None); t.pop("_parado_fim", None)
             base["alvo_traco"] = True
             # RECONTA TAMBÉM AQUI. Este retorno é antecipado, e sem isto a restauração acima valia só
             # para o detalhe: a usina INTEIRA parada aparecia com 16 chips vermelhos e "3 parado" na
@@ -10624,7 +10636,7 @@ def _trk_alvo_mediana(base):
                 # de 18 travados: sobram 2 girando, menos que os 3 exigidos p/ inferir alvo, então caía
                 # aqui e o contador ficava nos 3 de antes da restauração enquanto a lista mostrava 16.
                 for t in ts:
-                    t.pop("_parado_curva", None); t.pop("_mov_rec", None); t.pop("_mov_frota", None); t.pop("_amp_dia", None)
+                    t.pop("_parado_curva", None); t.pop("_mov_rec", None); t.pop("_mov_frota", None); t.pop("_amp_dia", None); t.pop("_parado_fim", None)
                 if "parados" in base:
                     base["parados"] = sum(1 for t in ts if t.get("status") == "parado")
                 return base
@@ -10639,7 +10651,7 @@ def _trk_alvo_mediana(base):
         # mudar — a exoneração move parado↔normal, e "normal" não entra em nenhum outro contador.
         _trk_exonera_onalvo(ts)
         for t in ts:
-            t.pop("_parado_curva", None); t.pop("_mov_rec", None); t.pop("_mov_frota", None); t.pop("_amp_dia", None)
+            t.pop("_parado_curva", None); t.pop("_mov_rec", None); t.pop("_mov_frota", None); t.pop("_amp_dia", None); t.pop("_parado_fim", None)
         if "parados" in base:
             base["parados"] = sum(1 for t in ts if t.get("status") == "parado")
     except Exception:
@@ -11801,6 +11813,47 @@ def _pv_plant_devices(plant_id) -> list:
     return _pv_devs_com_a_tela(plant_id, devs)
 
 
+# CORRENTE CONGELADA COM O RELÓGIO ANDANDO (Levi, 02/12/2026). Sto. Antônio da Platina 1, Inversor 1.18: a combiner
+# CMBA2353014755 mandou o MESMO retrato de corrente de 00:00 a 11:05 (430 leituras: Ipv1 6,14 A, Ipv2-4 e Ipv7-9 a zero,
+# Ipv5/6/11 a 32,77 A), com a `tsleitura` nova a cada 2 min e a tensão viva (142 V de madrugada, 1.152 V às 08h). A
+# guarda de idade não via nada (o carimbo era de agora) e a régua das falhas leu 6 strings "sem corrente" das 07:40 às
+# 10:56 com o inversor gerando igual aos vizinhos (25,4 x 26,0 e 25,5); as mesmas 6 já tinham caído em 7 dias de
+# novembro. Corrente de verdade com sol muda de uma leitura para a outra; o mesmo vetor inteiro por PV_COMB_CONGELADA_MIN
+# (com alguma string acima de STRING_INV_MIN_MED_A, para a noite a zero não contar) é leitura congelada: sai da curva da
+# régua e, se é a leitura de agora, o inversor fica "sem visão" (nem a Plataforma de reserva, que lê o mesmo aparelho).
+PV_COMB_CONGELADA_MIN = 30
+
+
+def _pv_comb_ipv(cj) -> dict:
+    """As correntes por string de uma leitura da combiner: só número, e sem o 32,77 A (PV_CORRENTE_INVALIDA_A)."""
+    return {a: float(b) for a, b in cj.items()
+            if a.startswith("Ipv") and isinstance(b, (int, float)) and float(b) < PV_CORRENTE_INVALIDA_A}
+
+
+def _pv_comb_congeladas(leituras, minutos=PV_COMB_CONGELADA_MIN) -> list:
+    """`leituras` = [(tsleitura, conteudojson)] de UMA combiner, em ordem de hora → os trechos congelados
+    [(ts_ini, ts_fim)]: leituras seguidas com o MESMO vetor de corrente (ver PV_COMB_CONGELADA_MIN), por `minutos` ou
+    mais, com alguma string acima de STRING_INV_MIN_MED_A."""
+    def _dt(ts):
+        try:
+            return datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return None
+    trechos, ini, ant, ult = [], None, None, None
+    for ts, cj in list(leituras) + [(None, None)]:
+        vet = tuple(sorted(_pv_comb_ipv(cj).items())) if cj is not None else None
+        if vet is not None and vet == ant:
+            ult = ts
+            continue
+        if ini is not None and ant and max(v for _k, v in ant) > STRING_INV_MIN_MED_A:
+            a, b = _dt(ini), _dt(ult)
+            if a and b and (b - a).total_seconds() >= minutos * 60:
+                trechos.append((ini, ult))
+        ini = ult = ts
+        ant = vet
+    return trechos
+
+
 def _pv_comb_parse(rows, devs, agora=None, max_idade_h=_PV_COMB_MAX_IDADE_H) -> dict:
     """Resposta crua do custom_query → {idinversor: {"strings": [(IpvN, A)], "ts", "idcombiner"}}.
 
@@ -11831,13 +11884,14 @@ def _pv_comb_parse(rows, devs, agora=None, max_idade_h=_PV_COMB_MAX_IDADE_H) -> 
         esn = str(d.get("device_esn") or "").split("@")[0].strip()
         if esn:
             por_esn.setdefault(esn, []).append(d)
-    ult = {}                                       # idcombiner → (ts, conteudojson)
+    ult, todas = {}, {}                            # idcombiner → (ts, conteudojson) / todas as leituras dela
     for e in rows:
         cj = e.get("conteudojson") or {}
         if not isinstance(cj, dict):
             continue
         k = e.get("idcombiner")
         ts = str(cj.get("tsleitura") or e.get("tsleitura") or "")
+        todas.setdefault(k, []).append((ts, cj))
         if k not in ult or ts > ult[k][0]:
             ult[k] = (ts, cj)
     out = {}
@@ -11852,6 +11906,14 @@ def _pv_comb_parse(rows, devs, agora=None, max_idade_h=_PV_COMB_MAX_IDADE_H) -> 
                 continue
         except Exception:
             continue                               # sem timestamp legível = não dá para confiar
+        # corrente congelada com o relógio andando (ver PV_COMB_CONGELADA_MIN): a leitura de agora é a ponta de um
+        # trecho congelado → "sem visão" marcado, para o _combiner_strings não buscar a reserva (o mesmo aparelho)
+        cong = [t for t in _pv_comb_congeladas(sorted(todas[k], key=lambda x: x[0])) if t[1] == ts]
+        if cong:
+            for inv in invs:
+                out[inv["device_id"]] = {"strings": [], "ts": ts, "idcombiner": k, "congelada": True,
+                                         "congelada_desde": cong[0][0]}
+            continue
         strings = sorted(((a, float(b)) for a, b in cj.items()
                           if a.startswith("Ipv") and isinstance(b, (int, float))),
                          key=lambda t: _pv_trk_num(t[0]))     # Ipv10 DEPOIS de Ipv9, não entre 1 e 2
@@ -11877,7 +11939,7 @@ def _pv_comb_curvas(rows, devs, dia) -> dict:
         esn = str(d.get("device_esn") or "").split("@")[0].strip()
         if esn:
             por_esn.setdefault(esn, []).append(d)
-    por_comb = {}
+    leit = {}                                        # esn → [(ts, conteudojson)] do dia
     for e in rows:
         cj = e.get("conteudojson") or {}
         if not isinstance(cj, dict):
@@ -11889,10 +11951,19 @@ def _pv_comb_curvas(rows, devs, dia) -> dict:
         esn = sn[3:] if sn[:3].upper() == "CMB" else sn
         if esn not in por_esn:
             continue
-        hm = ts[11:16]                    # um texto por leitura, não um por string (02/11/2026, auditoria, achado 20)
-        for a, b in cj.items():
-            if a.startswith("Ipv") and isinstance(b, (int, float)):
-                por_comb.setdefault(esn, {}).setdefault(a, []).append((hm, float(b)))
+        leit.setdefault(esn, []).append((ts, cj))
+    por_comb = {}
+    for esn, l in leit.items():
+        l.sort(key=lambda x: x[0])
+        # a leitura congelada (PV_COMB_CONGELADA_MIN) sai INTEIRA: sem nenhuma string na célula, a régua não afirma nada
+        # (Platina 1, 1.18, 02/12/2026: 6 strings "sem corrente" das 07:40 às 10:56 com o inversor gerando)
+        cong = _pv_comb_congeladas(l)
+        for ts, cj in l:
+            if any(a <= ts <= b for a, b in cong):
+                continue
+            hm = ts[11:16]                # um texto por leitura, não um por string (02/11/2026, auditoria, achado 20)
+            for a, v in _pv_comb_ipv(cj).items():     # sem o 32,77 A (PV_CORRENTE_INVALIDA_A): canal que não mede
+                por_comb.setdefault(esn, {}).setdefault(a, []).append((hm, v))
     out = {}
     for esn, strs in por_comb.items():
         curv = {k: sorted(v) for k, v in strs.items()}
@@ -12004,6 +12075,8 @@ def _combiner_strings(plant_id, idinv):
     a troca não pode piorar nada — só melhorar."""
     try:
         d = (_pv_combiner_usina(plant_id) or {}).get(idinv)
+        if d and d.get("congelada"):
+            return None                 # corrente congelada (PV_COMB_CONGELADA_MIN): a reserva lê o mesmo aparelho
         if d and d.get("strings"):
             return d
     except Exception as e:
@@ -14420,7 +14493,9 @@ def _trk_exonera_onalvo(lst):
     Chamado por TODAS as fontes: SunOp/PG/2C via _trk_status_from_curva; PV direto no seu refino de curva."""
     n = 0
     for t in lst:
-        if t.get("status") == "parado" and not t.get("sem_comunicacao"):
+        if t.get("status") == "parado" and not t.get("sem_comunicacao") and not t.get("_parado_fim"):
+            # (o `_parado_fim` já provou que ele não gira há 1 h com a frota girando: ir PARA a posição deitada não é
+            # "voltar ao alvo" — Araputanga, 02/12/2026, TRK46-59 deitaram às 10:45-11:00 e a prova dos 90 min os soltava)
             d = t.get("disparidade")
             if d is not None and d <= TRK_ONALVO_MAX:
                 # PROVA DE MOVIMENTO: estar perto do alvo AGORA não basta.
@@ -14442,6 +14517,66 @@ def _trk_exonera_onalvo(lst):
                 # consertar — então esta exoneração é PROVISÓRIA e ele a reavalia com o alvo bom.
                 t["_parado_curva"] = True
                 t["status"] = "normal"; n += 1
+    return n
+
+
+# PARADO AGORA, NO DIA DE HOJE (Levi, 02/12/2026). Araputanga às 11:32: TRK42-59 seguiram o alvo desde as 06h e deitaram
+# (~0,8° com o alvo em -16°) entre 10:30 e 11:00. A aba dizia 23 parados; o gráfico, que julga o DIA, dizia 6 parados e
+# 31 severos, e TRK52/54/56/57 "normal" deitados havia mais de 1 h: a média da manhã boa escondia a parada de agora.
+# Hoje, o tracker que não gira (até TRK_PARADO_FIM_FAIXA) há TRK_PARADO_FIM_MIN ou mais até a última leitura, enquanto a
+# frota girou TRK_PARADO_FIM_FROTA ou mais e passou a mais de TRK_ONALVO_MAX dele, é parado no gráfico e nos cartões. A
+# distância é a de TODO o tempo parado, não só a de agora: perto do meio-dia a frota passa pelo 0° e o deitado fica a
+# 10° dela (Araputanga às 12:01), mas ele não girou junto. A conta para às 17:30 (depois, a frota volta para o stow e
+# quem estaciona primeiro não está parado) e só começa às 08h (antes, a frota acabou de sair do stow).
+TRK_PARADO_FIM_MIN = 60
+TRK_PARADO_FIM_FAIXA = 3.0
+TRK_PARADO_FIM_FROTA = 8.0
+
+
+def _trk_parado_no_fim(lst, g, hoje=None) -> int:
+    """Promove a parado, na lista `lst` de UMA usina, quem está congelado longe da frota no fim da curva `g` de HOJE (ver
+    TRK_PARADO_FIM_MIN). Dia que não é hoje: nada muda (o dia fechado segue na régua do dia). Devolve quantos promoveu."""
+    hoje = hoje or datetime.now().strftime("%Y%m%d")
+    ser = {}
+    for n, pts in (g or {}).items():
+        s = sorted((m, p["y"]) for p in (pts or []) if isinstance(p.get("y"), (int, float))
+                   and (m := _trk_mins(p.get("x"))) is not None and m <= 17 * 60 + 30 and _trk_daykey(p.get("x")) == hoje)
+        if s:
+            ser[n] = s
+    if len(ser) < 5:
+        return 0
+    fim = max(s[-1][0] for s in ser.values())
+    if fim < 8 * 60:
+        return 0
+    B = 10                                            # a frota por célula de 10 min: mediana do último ponto de cada um
+    grade = {n: {m // B: y for m, y in s} for n, s in ser.items()}
+    frota = {}
+    for b in {b for d in grade.values() for b in d}:
+        v = sorted(d[b] for d in grade.values() if b in d)
+        if len(v) >= 5:
+            frota[b] = v[len(v) // 2]
+    n = 0
+    for t in lst:
+        s = ser.get(t.get("id"))
+        if not s or t.get("status") == "parado" or s[-1][0] < fim - 20:
+            continue                                  # sem leitura recente: o mudo/sem comunicação é outra régua
+        lo = hi = s[-1][1]
+        t0 = s[-1][0]
+        for m, y in reversed(s):                      # há quanto tempo ele não gira
+            lo, hi = min(lo, y), max(hi, y)
+            if hi - lo > TRK_PARADO_FIM_FAIXA:
+                break
+            t0 = m
+        if fim - t0 < TRK_PARADO_FIM_MIN:
+            continue
+        fv = [frota[b] for b in range(t0 // B, fim // B + 1) if b in frota]
+        if len(fv) < 2 or max(fv) - min(fv) < TRK_PARADO_FIM_FROTA:
+            continue                                  # a frota também não girou (stow, nublado): não dá para julgar
+        y = s[-1][1]
+        if max(abs(y - f) for f in fv) > TRK_ONALVO_MAX:
+            t["status"] = "parado"
+            t["_parado_fim"] = True                   # a exoneração "em cima do alvo" não o solta (ver _trk_exonera_onalvo)
+            n += 1
     return n
 
 
@@ -14507,6 +14642,7 @@ def _trk_status_from_curva(lst, g, manter=None):
             t["status"] = _M.get(c, c)
         t["sem_comunicacao"] = t.get("id") in sc or str(t.get("id")) in mudos
     _trk_exonera_onalvo(lst)                          # falso-parado EM CIMA DO ALVO → normal (vale p/ todas as fontes)
+    _trk_parado_no_fim(lst, g)                        # hoje: congelado longe da frota na última hora = parado (02/12/2026)
     par = sev = med = lev = 0
     for t in lst:
         st = t.get("status")
@@ -14668,6 +14804,7 @@ def _pv_trk_refina_curva(idusina, lst, date, fetch=False):
     # _trk_alvo_mediana, que re-exonera com o alvo bom e as consome (pop) no fim.
     _trk_marca_mov_recente(lst, g)
     _trk_exonera_onalvo(lst)   # parado→normal em cima do alvo (mesmo fix; Levi 30/07) — PV usa a régua via direta, não _trk_status_from_curva
+    _trk_parado_no_fim(lst, g)  # hoje: congelado longe da frota na última hora = parado, igual ao gráfico (02/12/2026)
 
 
 def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curvas=False) -> dict:
@@ -17462,7 +17599,7 @@ def _sg_avalia(fonte, cfg, leit):
                                                      and isinstance(esp, (int, float))) else None,
                      "temp": x["temp"], "eday": x["eday"], "pot_kw": x["pot_kw"], "serial": x.get("serial"),
                      "strings": [{"id": str(k), "corrente": c if c is not None else 0, "unidade": "A",
-                                  "ativa": st in ("ativa", "baixa_perf"), "status": st}
+                                  "ativa": st in STR_STATUS_CONTA, "status": st}
                                  for k, c, st in zip(keys, correntes, status)]})
     linha = dict(base, qtd_inversores=len(itens), inv_esp=len(itens), str_esp=esp_total)
     ts_max = max((x["ts"] for _n, x in itens if x["ts"]), default=None)
@@ -18376,7 +18513,7 @@ def _pg_build_snapshot():
             _st   = _classifica_strings(pid, dev_id, _keys, [s["corrente"] for s in inv["strings"]])
             for s, stt in zip(inv["strings"], _st):
                 s["status"] = stt
-                s["ativa"]  = stt in ("ativa", "baixa_perf")
+                s["ativa"]  = stt in STR_STATUS_CONTA
                 s["trancada"] = stt == "trancada"
             ativas = _str_ativas(_st)
             total  = len(inv["strings"])
@@ -22041,7 +22178,7 @@ def api_pg_plant(plant_id):
                                    [s["corrente"] for s in inv["strings"]])
         for s, stt in zip(inv["strings"], st):
             s["status"]   = stt
-            s["ativa"]    = stt in ("ativa", "baixa_perf")
+            s["ativa"]    = stt in STR_STATUS_CONTA
             s["trancada"] = stt == "trancada"
         inv["strings_ativas"] = _str_ativas(st)
         # inversor PARADO (potência ~0, do snapshot) de dia → strings "inativa" viram "desligado"

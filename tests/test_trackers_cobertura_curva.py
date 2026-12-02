@@ -256,7 +256,10 @@ def test_boa_esperanca_as_12h_os_17_travados_continuam(monkeypatch, freeze_now):
     monkeypatch.setattr(app, "TRK_REGUA_V2", True)
     freeze_now("2026-09-28 12:00:00")
     a, _ = _analise_pg(monkeypatch, _BOA_ESPERANCA, "21", "12:00")
-    assert a["parados"] == 17
+    # + o Tracker 17 desde 02/12/2026 (parado AGORA, `_trk_parado_no_fim`): travado em -12,2° até 10:15, foi para 0,5° às
+    # 10:45 e ficou ali até as 12:00 enquanto a frota girou de -21,2° a -1,5°. A amplitude do dia (16°) o deixava de fora.
+    assert a["parados"] == 18
+    assert next(t for t in a["trackers"] if t["id"] == "Tracker 17")["status"] == "parado"
 
 
 def test_quem_emudeceu_fica_como_estava(monkeypatch):
