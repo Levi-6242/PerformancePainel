@@ -55,6 +55,56 @@ import app  # noqa: E402 — depois do exec do alocador: o import pesado não ro
 RECICLA_APOS_H = 12
 RECICLA_HORA = 3          # só recicla entre 03:00 e 03:59
 
+# A válvula pela memória (02/12/2026). O Raio-X do Nexus nesse dia: o worker de 3,1 GB às 16:20 para 4,5 GB e 0,8 GB no
+# swap às 17:13, e 5,1 GB e 1,2 GB às 17:40, com a máquina de 14,9 GB trocando com o disco e o banco (na mesma máquina)
+# e o Nexus lentos juntos; de manhã ele tinha passado ~21 h no ar, porque a reciclagem das 03h saía por `return`, que
+# espera as threads de fundo (auditoria de 02/11, achado 10). Agora: memória própria + swap no TETO_MB ou acima, há pelo
+# menos TETO_NO_AR_MIN_H no ar (o backfill depois de subir também enche; sem o mínimo ele se reciclaria em laço) e fora
+# das janelas da ronda (o ciclo das 08:25 e das 13:00 precisa dos caches quentes; a ronda ainda tolera 2 h de atraso,
+# RONDA_GRACE_MIN), o worker sai com o código 75 e o serviço o sobe de volta. GRIDCO_WORKER_TETO_MB=0 desliga.
+TETO_MB = int(os.environ.get("GRIDCO_WORKER_TETO_MB", "4500") or 0)
+TETO_NO_AR_MIN_H = 2
+JANELAS_DA_RONDA = (((7, 45), (9, 0)), ((12, 30), (13, 30)))
+SAIDA_PARA_RECICLAR = 75
+
+
+def _memoria_mb(ler=None) -> int:
+    """VmRSS + VmSwap deste processo, em MB (0 fora do Linux)."""
+    try:
+        texto = ler() if ler else open("/proc/self/status", encoding="ascii", errors="replace").read()
+    except OSError:
+        return 0
+    kb = 0
+    for linha in texto.splitlines():
+        campo, _, resto = linha.partition(":")
+        if campo in ("VmRSS", "VmSwap") and resto.split():
+            kb += int(resto.split()[0])
+    return kb // 1024
+
+
+def _na_janela_da_ronda(agora) -> bool:
+    hm = (agora.hour, agora.minute)
+    return any(ini <= hm < fim for ini, fim in JANELAS_DA_RONDA)
+
+
+def motivo_para_reciclar(horas: float, agora, memoria_mb: int, teto_mb: int = None):
+    """O porquê de reciclar agora, ou None."""
+    teto_mb = TETO_MB if teto_mb is None else teto_mb
+    if horas >= RECICLA_APOS_H and agora.hour == RECICLA_HORA:
+        return f"no ar há {horas:.0f}h"
+    if teto_mb and memoria_mb >= teto_mb and horas >= TETO_NO_AR_MIN_H and not _na_janela_da_ronda(agora):
+        return f"memória em {memoria_mb} MB (teto {teto_mb} MB)"
+    return None
+
+
+def _sair_para_reciclar(motivo: str, sair=os._exit) -> None:
+    """Sai já, sem esperar as threads de fundo (o `return` esperava os executores e o processo não saía), com um código
+    de falha: o serviço o sobe de volta (Restart=always ou on-failure)."""
+    print(f"[worker] {motivo} — encerrando para reciclar memória; o serviço sobe de volta.", flush=True)
+    if sys.stderr:
+        sys.stderr.flush()
+    sair(SAIDA_PARA_RECICLAR)
+
 
 def main():
     # antes de tudo: o limite de arenas do malloc vale para as que as threads abrirem (só no Linux; app._limita_arenas)
@@ -70,11 +120,9 @@ def main():
     inicio = time.time()
     while True:
         time.sleep(300)
-        horas = (time.time() - inicio) / 3600
-        if horas >= RECICLA_APOS_H and datetime.now().hour == RECICLA_HORA:
-            print(f"[worker] no ar há {horas:.0f}h — encerrando para reciclar memória. "
-                  f"O guardião sobe de volta em até 5 min.")
-            return
+        motivo = motivo_para_reciclar((time.time() - inicio) / 3600, datetime.now(), _memoria_mb())
+        if motivo:
+            _sair_para_reciclar(motivo)
 
 
 if __name__ == "__main__":

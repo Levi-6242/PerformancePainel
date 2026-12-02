@@ -28205,6 +28205,9 @@ RELATORIO_MEMORIA_ARQ = "gridco_plataforma_worker.json"
 _RELATORIO_HISTORICO = 18                  # 18 passadas de 10 min = 3 h
 _RELATORIO_TETO_S = 3.0                    # o relatório nunca segura o worker mais que isso
 _RELATORIO_MEMORIA: list = []              # as últimas passadas: {quando, rss_mb, swap_mb, caches: {nome: mb}}
+# medidos antes de tudo (os que já foram os maiores do worker: auditoria de 02/11/2026, achado 6)
+_RELATORIO_PRIMEIRO = ("_pv_trk_dia_cache", "_2c_str_dia_cache", "_2c_trk_api_memo", "_trk_eventos", "_spv_hist_recs",
+                       "_sunop_curva_cache", "_cache")
 
 
 def _pasta_relatorio():
@@ -28278,23 +28281,30 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
     raiz = os.path.normcase(_RAIZ)
     mods = [m for m in list(_sys.modules.values())
             if getattr(m, "__file__", None) and os.path.normcase(os.path.abspath(m.__file__)).startswith(raiz)]
+    # A ordem (02/12/2026, auditoria de 02/11, achado 6): na ordem do sys.modules os 3 s acabavam antes dos caches
+    # grandes, e o Raio-X desse dia mostrava o worker em 5,1 GB e o relatório "parou no teto de tempo" sem nenhuma
+    # variável. Agora vêm primeiro os caches que o faxineiro conhece (e os da lista fixa), depois as variáveis com mais
+    # itens (o len() não percorre nada) e só então o resto.
+    conhecidos = {r[1] for r in _JANITOR_REG} | set(_RELATORIO_PRIMEIRO)
+    candidatos = []
     for m in mods:
         for nome, valor in list(vars(m).items()):
             if nome.startswith("__") or isinstance(valor, (types.ModuleType, types.FunctionType, type)):
                 continue
-            if time.monotonic() - t0 > _RELATORIO_TETO_S:
-                parcial = True
-                break
-            mb = _tamanho_estimado(valor, vistos) / 2**20
-            if mb >= 1:
-                item = {"nome": f"{m.__name__}.{nome}", "mb": round(mb, 1)}
-                try:
-                    item["itens"] = len(valor)
-                except TypeError:
-                    pass
-                caches.append(item)
-        if parcial:
+            # só contêiner conta itens (um texto longo de JavaScript não é cache)
+            n = len(valor) if isinstance(valor, (dict, list, set, frozenset, tuple, collections.deque)) else -1
+            candidatos.append((0 if nome in conhecidos else 1, -n, m.__name__, nome, valor))
+    candidatos.sort(key=lambda c: c[:2])
+    for _ordem, menos_n, modulo, nome, valor in candidatos:
+        if time.monotonic() - t0 > _RELATORIO_TETO_S:
+            parcial = True
             break
+        mb = _tamanho_estimado(valor, vistos) / 2**20
+        if mb >= 1:
+            item = {"nome": f"{modulo}.{nome}", "mb": round(mb, 1)}
+            if menos_n <= 0:
+                item["itens"] = -menos_n
+            caches.append(item)
     caches.sort(key=lambda c: -c["mb"])
     kb = {}
     for linha in _ler_status_proprio().splitlines():
