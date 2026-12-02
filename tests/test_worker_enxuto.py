@@ -73,7 +73,7 @@ def test_a_qualidade_so_roda_de_dia(monkeypatch, de_dia, ciclos):
 
 # ── 16 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("sistema, no_pc", [("nt", True), ("posix", False)])
-def test_ronda_vigia_e_tunel_so_sobem_no_pc(monkeypatch, sistema, no_pc):
+def test_o_tunel_so_sobe_no_pc_e_os_lacos_mortos_nao_sobem(monkeypatch, sistema, no_pc):
     subiram = []
 
     class _Thread:
@@ -86,7 +86,10 @@ def test_ronda_vigia_e_tunel_so_sobem_no_pc(monkeypatch, sistema, no_pc):
     monkeypatch.setattr(app.threading, "Thread", _Thread)
     monkeypatch.setattr(app.os, "name", sistema)
     app._iniciar_loops_de_fundo()
-    so_no_pc = {app._ronda_whats_loop, app._whats_watchdog_loop, app._tunnel_url_loop}
+    so_no_pc = {app._tunnel_url_loop}
+    mortos = {app._ronda_whats_loop, app._whats_watchdog_loop, app._trk_parada_loop, app._notif_strings_loop,
+              app._qualidade_loop}                     # 02/12/2026: WhatsApp morto, telas na Sala e na Análise
+    assert mortos.isdisjoint(subiram)
     if no_pc:
         assert so_no_pc <= set(subiram)
     else:

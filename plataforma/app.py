@@ -27640,11 +27640,6 @@ def _prewarm_loop():
             _sunop_strings_eventos(_hoje_ev, inst)
             return True
 
-        def _gerpivo():                       # Geração (pivô, últimos 10 dias), cacheia por janela.
-            gd = datetime.now().date()        # MESMA janela da rota _gerpivo_periodo(10).
-            _pg_gerpivo_get((gd - timedelta(days=10)).isoformat(), (gd - timedelta(days=1)).isoformat())
-            return True
-
         # ETAPA 2 — a aba padrão PRIMEIRO e SOZINHA. É a mais aberta e a mais cara; deixá-la
         # disputar CPU com o resto foi exatamente o que a medição reprovou.
         t1 = _t.time()
@@ -27682,7 +27677,6 @@ def _prewarm_loop():
                  for nome, cache, build in outros if nome not in PESADAS]
         leves += [
             ("PG snapshot",  _pg_get_snapshot),
-            ("Geração pivô", _gerpivo),
             # os dois JUNTOS, nesta ordem: o gerencial consome a produção mensal do BD_Thopen.
             # Separados e concorrentes, construiriam a mesma coisa duas vezes.
             ("Gerencial",    lambda: (_thopen_prod_build(), _gerencial_payload())),
@@ -28510,20 +28504,15 @@ def _iniciar_loops_de_fundo():
                  _paradas_book_loop,        # book de paradas: prewarm + 1×/h
                  _fecha_dia_loop,           # fecha o D-1 todo dia às 01:30
                  _perdas_str_backfill_loop, # strings (perdas_strings.json) e eventos de tracker do mês — a aba Falhas lê
-                 _ronda_whats_loop,         # RONDA — só pode existir em UM processo
-                 _whats_watchdog_loop,      # reergue o wa_service se travar
                  _sunop_keepalive_loop,     # renova tokens (escreve *_token.txt)
                  _prewarm_loop,
                  _pv_trk_loop,              # trackers da API PV: 15 min por varredura, fora do ciclo do prewarm
                  _2c_trk_loop,              # dia de trackers da 2C pela API sempre quente (Entrada e ronda: 5 s, não 51)
                  _persist_loop,             # ÚNICO escritor do cache_snapshot.json
-                 _trk_parada_loop,
                  _trk_ev_hoje_loop,
                  _macro_prewarm_loop,
                  _tunnel_url_loop,
-                 _notif_strings_loop,       # strings que zeraram desde a ultima leitura (30 min, de dia) → sino
                  _inv_padrao_loop,          # padrão por inversor das usinas sem visão por string (1×/h) → macro + sino
-                 _qualidade_loop,           # clipping e valor travado por inversor (pvanalytics, 1×/h)
                  _frac_osperf_loop,
                  _frac_disp_loop,           # disponibilidade por OS (Gerencial) — varre + calcula
                  _frac_mtta_loop,           # Acompanhamento COS: tempo do evento até a OS (base acumulada)
@@ -28533,10 +28522,12 @@ def _iniciar_loops_de_fundo():
                  _falhas_backfill_pv_loop,      # idem da API PV, pela corrente (só no servidor: a cota é da conta)
                  _tranc_watch_loop,         # strings trancadas: o web grava, o worker tem de reler
                  _janitor_loop):            # impede o processo de dias inchar sem teto
-        # a ronda do WhatsApp, o vigia dele e o túnel só funcionam no PC Windows (PowerShell, C:\GridcoWhats,
-        # cloudflared): no servidor eram três threads à toa, e um whats_ronda.json ligado lá faria o vigia "reiniciar" o
-        # nada a cada 6 min (02/11/2026, auditoria do worker, achado 16)
-        if os.name != "nt" and alvo in (_ronda_whats_loop, _whats_watchdog_loop, _tunnel_url_loop):
+        # o túnel só funciona no PC Windows (cloudflared): no servidor era uma thread à toa (02/11/2026, auditoria do
+        # worker, achado 16). Saíram do worker em 02/12/2026 (Levi: "o WhatsApp morreu"; as telas foram para a Sala de
+        # controle e a Análise das usinas): a ronda e o vigia do WhatsApp, o "todos os trackers parados desde" (só a rota
+        # /api/pv/trackers/parada, sem leitor), o sino das strings (só as telas antigas o liam), a qualidade da 2C (a
+        # /api/qualidade, sem leitor, baixava da API PV, paga, de hora em hora) e a geração pivô do aquecimento.
+        if os.name != "nt" and alvo is _tunnel_url_loop:
             continue
         threading.Thread(target=alvo, daemon=True).start()
 

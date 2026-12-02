@@ -140,7 +140,8 @@ def test_laco_e_rota_ligados_no_app():
     import pathlib
     APP = (pathlib.Path(__file__).resolve().parents[1] / "plataforma" / "app.py").read_text(encoding="utf-8")
     assert "def _qualidade_loop():" in APP
-    assert "_qualidade_loop,  " in APP.replace("\n", " ")          # registrado nos laços de fundo
+    # 02/12/2026: o laço saiu do worker (a /api/qualidade não tem leitor e o ciclo baixava da API PV, paga)
+    assert "_qualidade_loop,  " not in APP.replace("\n", " ")
     assert '@app.route("/api/qualidade")' in APP
     assert '"qualidade":    {"ts": _qualidade_cache' in APP        # escreve no snapshot
     assert '("qualidade", _qualidade_cache, "data")' in APP        # e relê dele
