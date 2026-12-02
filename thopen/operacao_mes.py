@@ -12,6 +12,7 @@ import threading
 import unicodedata
 from collections import defaultdict
 
+import conta_propria         # 02/12/2026: a conta do próprio dashboard, sem depender do cadastro de equipamentos
 import comentarios_pv       # 26/11/2026: os textos escritos à mão para os dias de outubro sem comentário (puro)
 
 DESDE = (2026, 10)          # Levi, 08/10: "somente a partir de outubro"
@@ -435,6 +436,9 @@ def disp_por_dia(dados, nome, ano, mes, pot_kwp=None):
     dia vem das horas perdidas (3 casas), não do % arredondado em 1 casa: a média de dias arredondados errava o mês do
     Gerencial em 0,01–0,02 p.p. Devolve sem arredondar — quem mostra arredonda. A PARTE de uma usina do Gerencial (a
     Ouro Branco IV, 04/11/2026) pela conta dela, com a potência dela (`pot_kwp`, a do registro do 5080)."""
+    if conta_propria.pela_ronda(nome, ano, mes):
+        # a AP. do Taboado (02/12/2026): a conta do próprio dashboard, pela Ronda COS (conta_propria.py)
+        return conta_propria.por_dia(dados, nome, ano, mes)
     if parte(nome):
         return _disp_da_parte(dados, nome, ano, mes, pot_kwp)
     ids, nomes = ids_da_usina(dados.get("de_para"), nome), _nomes(nome)

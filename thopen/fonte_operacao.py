@@ -18,6 +18,7 @@ import os
 import threading
 import time
 
+import conta_propria
 import fonte_api
 import operacao_mes
 import rondas_cliente
@@ -27,7 +28,8 @@ COOLDOWN = 60                                                 # s sem tentar de 
 CACHE = os.environ.get("THOPEN_OPERACAO_CACHE") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cache_operacao.json.gz")
 SISTEMA_5080 = "BD_Thopen · Dados Gerais Usinas"
-VERSAO_CACHE = 16       # 25/11/2026, 16:30: `usina_codigo` no comentário e nas ocorrências do COS — a parte (Ouro
+VERSAO_CACHE = 17       # 02/12/2026: as abertas da Ronda COS e a cabine corrigida pelo dashboard (conta_propria.py).
+# 16: 25/11/2026, 16:30: `usina_codigo` no comentário e nas ocorrências do COS — a parte (Ouro
 # Branco I a V) não tem usina_id no de-para e acha o relato pelo código da usina inteira (15: `registros` e `registro`, a
 # linha do equipamento da parte; 14: a parada fora do período solar, 16/11/2026)
 # (workbook, aba) → (chave em `dados`, campos que ficam)
@@ -95,7 +97,13 @@ ABAS = {
     # 07/11, desligado de 01:30 a 06:46, aparecia a 100% sem nada). Só tipo, hora, OS e a tag do equipamento: nenhum nome
     ("nexus_cos_normalizacoes", "fato_normalizacao"): ("ocorrencia_cos", ("registro", "os", "usina_id", "usina_codigo",
                                                                          "tipo_falha", "equipamentos_codigos", "inicio",
-                                                                         "normalizado_em", "normalizada", "hora_real")),
+                                                                         "normalizado_em", "normalizada", "hora_real",
+                                                                         "geracao_parou")),
+    # as ocorrências ainda abertas da Ronda COS (02/12/2026): a usina que o dashboard conta sozinho (conta_propria.py,
+    # a AP. do Taboado com o inversor 1.3 parado desde 19/10) precisa da parada que o COS ainda não normalizou
+    ("nexus_cos_normalizacoes", "fato_ocorrencia_aberta"): ("ocorrencia_aberta_cos", ("registro", "usina_id", "usina_codigo",
+                                                                                     "tipo_falha", "equipamentos_codigos",
+                                                                                     "inicio", "geracao_parou")),
 }
 _lock = threading.Lock()
 _estado = {"dados": None, "ts": 0.0, "erro": None, "carregando": False, "proxima": 0.0, "disco_lido": False}
@@ -147,6 +155,7 @@ def baixar(tok="", get=None):
     dados["rondas_com_os"] = [x for linha in rondas_app for x in rondas_cliente.da_app(linha, mapa)]
     for r in dados["disponibilidade_dia"] + dados["disponibilidade_os_dia"]:
         r["usina_ids"] = sorted(mapa.get(("nome", operacao_mes.chave(r.get("usina_fracttal"))), set()))
+    conta_propria.corrigir_cabines(dados)      # a Barretos: a OS de cabine que a plataforma contou como a usina inteira
     return dados
 
 

@@ -165,7 +165,7 @@ def test_a_ap_do_taboado_segue_a_plataforma_o_mes_inteiro(_sem_fechamento):
 def test_sem_a_conta_da_plataforma_a_ap_do_taboado_fica_no_bd(_sem_fechamento, monkeypatch):
     d, _ = _sem_fechamento
     monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {})
-    # até o cadastro do Nexus dar à usina o site dela, a plataforma não a calcula: vale o BD, como antes
+    # sem a conta do mês (a leitura da Ronda COS falhou): vale o BD, como antes
     assert d._disp_dias("AP. do Taboado", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
 
 

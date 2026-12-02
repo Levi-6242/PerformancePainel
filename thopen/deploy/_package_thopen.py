@@ -61,6 +61,7 @@ ITENS = [
     ("thopen/fonte_zeladoria.py",               "thopen/fonte_zeladoria.py"),
     ("thopen/zeladoria_cliente.py",             "thopen/zeladoria_cliente.py"),
     ("thopen/disp_comentarios.py",              "thopen/disp_comentarios.py"),
+    ("thopen/conta_propria.py",                 "thopen/conta_propria.py"),
     ("thopen/disp_excecao.py",                  "thopen/disp_excecao.py"),
     ("thopen/disp_fechamento.py",               "thopen/disp_fechamento.py"),
     ("thopen/pvop_relatorio.py",                "thopen/pvop_relatorio.py"),

@@ -188,11 +188,18 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   que a disponibilidade lá está 100%. Faça esse cálculo do jeito certo. Considere que tem 3 inversores";
   `COS_DIA_DA_USINA`): o BD tem a parada escrita sem a volta, e a conta pelo BD só conta período com início e fim, então
   o modelo antigo dava 100% em todo dia. São 3 inversores (o 1.4 do Fracttal não conta), o que dá cerca de 66,67% no dia
-  com o 1.3 parado. Enquanto a plataforma não tiver a conta dela (o cadastro do Nexus ainda liga a chave e os inversores
-  dela à usina 11, a "Aparecida do Taboado 1 e 2"), o mês fica inteiro no modelo antigo (`_modelo_do_mes`,
-  `_tem_conta_nova`, também quando o mês seria todo no novo): número pela metade não vai para a tela; quando a
-  plataforma passar a calcular, o mês muda sozinho, sem subida. Prova: `tests/test_thopen_comentarios_cos.py` (bloco "o
-  corte no dia 21").
+  com o 1.3 parado. **Quem conta é o próprio dashboard** (`conta_propria.py`, 02/12/2026, Levi: "resolva no dashboard,
+  não podemos ficar tão dependentes assim"): a plataforma não a calcula (o cadastro do Nexus liga a chave dela à usina
+  11) e o banco recusou o conserto do cadastro a tarde inteira; o `operacao_mes.disp_por_dia` dela, de 11/2026 em diante,
+  sai das normalizações e das abertas da Ronda COS (`fato_ocorrencia_aberta`, lida desde 02/12), com as regras da
+  plataforma e os 3 inversores: 66,667% em cada dia de novembro. Sem a leitura da Ronda COS, `{}` e o mês fica no BD
+  (`_modelo_do_mes`, `_tem_conta_nova`): nada de 100% de mentira. Prova: `tests/test_thopen_conta_propria.py` e
+  `tests/test_thopen_comentarios_cos.py` (bloco "o corte no dia 21").
+- **A cabine que a plataforma contou como a usina inteira** (02/12/2026, a Barretos; `conta_propria.CABINES`): a OS 19937
+  de 19/11 (SKID 2, das 06:37 às 08:45) saiu "Cabine 2" com os 6.139 kWp da usina, porque o cadastro do Nexus ficou com
+  uma UG só; a leitura (`fonte_operacao.baixar` → `corrigir_cabines`) passa a linha a 1 ÷ cabines (kWp e horas) e refaz o
+  dia: 87,5% → 93,75%, o número da conferência do COS. A linha corrigida leva `cabine_pelo_dashboard`. Acertado o
+  cadastro, a plataforma já manda a cabine e a correção não pega (só corrige a cabine com o kWp da usina inteira).
 - **Outubro na assistida: o relato do COS vence o comentário do BD_Thopen no dia (25/11/2026**, Willian, COS: "Sim,
   faça agora"). O Levi conferiu o dashboard às 14:30 de 25/11: 16 dias de outubro de Segredo e Cambé abaixo de 100% e
   sem comentário, porque na assistida o comentário vinha só do BD_Thopen, e o BD não tinha esses dias. O COS cadastrou
