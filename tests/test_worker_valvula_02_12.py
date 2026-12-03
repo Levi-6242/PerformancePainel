@@ -13,50 +13,36 @@ import pytest
 import worker
 
 
-def test_recicla_pela_memoria_fora_da_ronda():
-    assert worker.motivo_para_reciclar(3, datetime(2026, 12, 2, 20, 40), 6300, teto_mb=4500)
-    assert "6300" in worker.motivo_para_reciclar(3, datetime(2026, 12, 2, 20, 40), 6300, teto_mb=4500)
+@pytest.mark.parametrize("h,m", [(6, 30), (6, 59), (20, 0), (20, 29)])
+def test_reinicia_no_horario_marcado(h, m):
+    """Levi, 03/12/2026: "reinicie o worker sempre antes de iniciar [...] às 7 horas da manhã e às 8 horas da noite"."""
+    motivo = worker.motivo_para_reciclar(5, datetime(2026, 12, 3, h, m), 100, critico_mb=6500)
+    assert motivo and "marcado" in motivo
 
 
-def test_abaixo_do_teto_nao_recicla():
-    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 2, 20, 40), 4499, teto_mb=4500) is None
-    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 2, 20, 40), 4500, teto_mb=4500)   # no teto, recicla
+@pytest.mark.parametrize("h,m", [(6, 29), (7, 0), (12, 30), (14, 20), (19, 59), (20, 30), (3, 10)])
+def test_fora_do_horario_marcado_nao_reinicia_abaixo_do_critico(h, m):
+    """Às 14:20 de 03/12/2026 o worker reciclou no meio do expediente e a subida dele travou o banco."""
+    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 3, h, m), 6000, critico_mb=6500) is None
 
 
-def test_logo_depois_de_subir_nao_recicla_pela_memoria():
-    """O backfill depois de subir também enche: sem o mínimo no ar, ele se reciclaria em laço."""
-    assert worker.motivo_para_reciclar(1.9, datetime(2026, 12, 2, 20, 40), 9000, teto_mb=4500) is None
-
-
-# 03/12/2026 é quarta-feira
-@pytest.mark.parametrize("h,m", [(7, 0), (9, 30), (11, 59), (13, 30), (14, 20), (18, 59)])
-def test_no_expediente_o_teto_espera_a_hora_quieta(h, m):
-    """Às 14:20 de 03/12/2026 a válvula reciclou no meio do expediente e a subida do worker travou o banco por 6 min."""
-    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 3, h, m), 5000, teto_mb=4500, critico_mb=6500) is None
-
-
-@pytest.mark.parametrize("dia,h,m", [(3, 12, 0), (3, 13, 29), (3, 19, 0), (3, 6, 59), (3, 23, 0), (5, 14, 0), (6, 10, 0)])
-def test_no_almoco_de_noite_e_no_fim_de_semana_o_teto_recicla(dia, h, m):
-    assert worker.motivo_para_reciclar(5, datetime(2026, 12, dia, h, m), 5000, teto_mb=4500, critico_mb=6500)
+def test_o_que_acabou_de_subir_nao_reinicia_de_novo_no_horario():
+    assert worker.motivo_para_reciclar(0.5, datetime(2026, 12, 3, 6, 45), 100, critico_mb=6500) is None
 
 
 def test_no_critico_recicla_a_qualquer_hora():
-    m = worker.motivo_para_reciclar(5, datetime(2026, 12, 3, 14, 20), 6500, teto_mb=4500, critico_mb=6500)
+    m = worker.motivo_para_reciclar(5, datetime(2026, 12, 3, 14, 20), 6500, critico_mb=6500)
     assert m and "crítico" in m
-    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 3, 14, 20), 6499, teto_mb=4500, critico_mb=6500) is None
+    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 3, 14, 20), 6499, critico_mb=6500) is None
 
 
-def test_o_critico_tambem_espera_o_minimo_no_ar():
-    assert worker.motivo_para_reciclar(1, datetime(2026, 12, 3, 14, 20), 9000, teto_mb=4500, critico_mb=6500) is None
+def test_o_critico_espera_o_minimo_no_ar():
+    assert worker.motivo_para_reciclar(1.9, datetime(2026, 12, 3, 14, 20), 9000, critico_mb=6500) is None
 
 
-def test_teto_zero_desliga_a_valvula():
-    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 2, 20, 40), 9000, teto_mb=0) is None
-
-
-def test_a_das_03h_segue():
-    assert worker.motivo_para_reciclar(12, datetime(2026, 12, 3, 3, 10), 100, teto_mb=4500)
-    assert worker.motivo_para_reciclar(11.9, datetime(2026, 12, 3, 3, 10), 100, teto_mb=4500) is None
+def test_critico_zero_desliga_so_o_critico():
+    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 3, 14, 20), 9000, critico_mb=0) is None
+    assert worker.motivo_para_reciclar(5, datetime(2026, 12, 3, 20, 0), 100, critico_mb=0)
 
 
 def test_memoria_soma_o_residente_e_o_swap():
