@@ -2793,8 +2793,8 @@ ocultar usina PARA A EQUIPE e o PDF (uma página por cliente).
   das usinas" volta).
 - **O mês do painel vale no Aplicar, e só a resposta do último pedido pinta (03/12/2026, Levi: "o filtro não tá
   filtrando de fato").** Antes, escolher o mês relia na hora e a visão geral não dizia que lia: o título mostrava o mês
-  novo com os números do anterior até a resposta chegar (o mês frio leva até ~90 s no servidor: outubro, 91,7 s em
-  03/12), e trocar de novo no meio deixava a resposta atrasada pintar por cima (título "dezembro", números de novembro).
+  novo com os números do anterior até a resposta chegar (o mês frio leva minutos no servidor: outubro, 91,7 s em
+  03/12; novembro, 156 s logo depois do reinício), e trocar de novo no meio deixava a resposta atrasada pintar por cima (título "dezembro", números de novembro).
   Agora `MES` = o mês dos números na tela, `LENDO_MES` = o que está sendo lido (a visão geral diz "Lendo <mês>…" no lugar
   dos cards e da lista), `LER_VEZ` descarta resposta e erro que chegam depois de outro pedido, voltar ao mês da tela no
   meio cancela a leitura, e a falha aparece no topo dizendo qual mês segue. Lista com todas as colunas e cabeçalhos ao

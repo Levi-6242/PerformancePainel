@@ -533,7 +533,7 @@ function geral() {
   </div>
   <div class="contagem">${l.length} de ${V.usinas.length - noc} usinas${noc ? ` · ${noc} oculta${noc > 1 ? "s" : ""}` : ""}${VISTA === "cards" && AGR === "urgente" ? " · vermelhas primeiro; dentro da cor, a menor geração × P50" : ""}
     ${VISTA === "cards" && AGR === "cliente" ? `<button class="lnk" data-todos="1">${FECHADOS.size ? "Abrir todos os clientes" : "Recolher todos os clientes"}</button>` : ""}</div>
-  ${LENDO_MES && LENDO_MES !== MES ? `<div class="toast">Lendo ${esc(nomeMes(LENDO_MES))}… o primeiro pedido de um mês leva até 2 minutos no servidor; os números aparecem aqui quando chegarem.</div>`
+  ${LENDO_MES && LENDO_MES !== MES ? `<div class="toast">Lendo ${esc(nomeMes(LENDO_MES))}… o primeiro pedido de um mês pode levar alguns minutos no servidor (novembro levou 2 min 36 s logo depois de um reinício); os números aparecem aqui quando chegarem.</div>`
     : VISTA === "lista" ? lista() : AGR === "urgente" ? (l.length ? `<div class="tiles solto">${l.map(u => tile(u, true)).join("")}</div>` : `<div class="toast">Nenhuma usina com esses filtros.</div>`) : cardsPorCliente(l)}
   <div class="legenda"><span>A cor do card é o pior dos três sinais (geração × P50, PR × meta, disponibilidade):</span><span><i style="background:var(--critico)"></i>abaixo de 85%</span><span><i style="background:var(--alerta)"></i>85 a 95% (disponibilidade 95 a 98%)</span><span><i style="background:var(--ok)"></i>no esperado</span><span><i style="background:var(--neutro)"></i>sem dado</span></div>`;
 }
