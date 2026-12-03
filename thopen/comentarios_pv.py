@@ -280,6 +280,14 @@ SUBSTITUI = {
     **{("Santo Anastácio", _d(d)): [_STA_LEITURA] for d in (19, 20, 21, 24, 26, 28, 31)},
     **{("Santo Anastácio", _n(d)): [_STA_LEITURA] for d in (1, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
                                                        27, 28, 29, 30)},   # 27 a 30/11: as pendências do Levi de 01/12
+    # 03/12/2026: as 22 janelas por inversor da Ronda COS geravam 22 parágrafos na tabela do dia; o texto resume as quedas
+    # mantendo os registros individuais no banco para o cálculo da disponibilidade.
+    ("Linhares", _n(16)): [
+        "Desligamentos intermitentes nos inversores 1.1 a 1.4 entre 07:30 e 14:25 "
+        "(1.1: 5 quedas de 07:30 a 13:55; 1.2: 8 quedas de 07:45 a 14:25; "
+        "1.3: 6 quedas de 07:30 a 13:45; 1.4: 7 quedas de 07:45 a 13:45). "
+        "Causa: tensão desbalanceada na rede elétrica, com chamados abertos com a concessionária (OS 19542)."
+    ],
 }
 
 

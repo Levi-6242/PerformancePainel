@@ -1047,7 +1047,8 @@ def resposta(dados, nome, ano, mes, hoje, trips=None, bd=None, pot_kwp=None, dis
     fs = ({d.strftime("%d/%m"): v for d, v in fora_do_sol_por_dia(dados, nome, ano, mes).items()}
           if bd is None or (grid is not None and not grid_bd) else {})
     bdd = {d.strftime("%d/%m"): v for d, v in (com_bd or {}).items()}
-    cosd = {d.strftime("%d/%m"): v for d, v in (cos_osd or {}).items()}
+    cos_subst = {**cos_osd, **subst} if subst and cos_osd is not None else cos_osd
+    cosd = {d.strftime("%d/%m"): v for d, v in (cos_subst or {}).items()}
     bdg = {d.strftime("%d/%m"): v for d, v in (bd[1] if (grid_bd and bd is not None) else {}).items()}
     for p in r["por_dia"]:
         p["disp_grid"] = gr.get(p["dia"]) if grid is not None else p.get("disp")

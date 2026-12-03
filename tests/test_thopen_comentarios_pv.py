@@ -164,3 +164,18 @@ def test_o_texto_que_substitui_fica_sozinho_no_dia_e_o_complemento_vem_depois(_c
     dia = {p["dia"]: p for p in r["por_dia"]}
     assert dia["15/10"]["os"] == ["Leitura da PV.", "Complemento."]          # a linha seca da OS sai; o complemento fica
     assert dia["14/10"]["os"] == ["Inversor 1.1 parado das 10:00 às 10:10."]
+
+
+def test_linhares_16_11_resume_as_22_janelas_em_um_paragrafo_no_os_e_no_com_grid(_card, monkeypatch):
+    sub = comentarios_pv.substituicoes("Linhares", 2026, 11)
+    d16 = dt.date(2026, 11, 16)
+    assert list(sub) == [d16]
+    assert len(sub[d16]) == 1 and "OS 19542" in sub[d16][0] and "1.1" in sub[d16][0] and "1.4" in sub[d16][0]
+    monkeypatch.setattr(operacao_mes, "disp_por_dia", lambda *a, **k: {d16: 56.5})
+    monkeypatch.setattr(operacao_mes, "os_por_dia", lambda *a, **k: {})
+    monkeypatch.setattr(operacao_mes, "cos_por_dia", lambda *a, **k: {d16: [f"Inversor {i}" for i in range(22)]})
+    r = operacao_mes.resposta(_card, "Linhares", 2026, 11, dt.date(2026, 12, 3),
+                              disp={d16: 56.5}, grid={d16: 56.5}, com_bd={d16: []})
+    dia16 = next(p for p in r["por_dia"] if p["dia"] == "16/11")
+    assert dia16["os"] == sub[d16]
+    assert dia16["com_grid"] == sub[d16]

@@ -234,6 +234,9 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   (SAAN) dá aos 10 inversores 90% ou mais da mediana nesses dias. `SUBSTITUI` (`substituicoes`) põe o texto da leitura
   SOZINHO no dia, no lugar do que viesse (o relato do COS de outubro saía dos 23 cadastros retroativos errados), antes das
   `TROCAS` e do complemento; os dias 03, 09 e 15/10 levam o mesmo texto em `COMENTARIOS`.
+  **Linhares 16/11/2026 (03/12/2026).** As 22 janelas por inversor cadastradas na Ronda COS (OS 19542) geravam 22
+  parágrafos no dia; `SUBSTITUI` resume as quedas em 1 parágrafo (mantendo os 22 registros no banco para o cálculo dos
+  56,5%), e `operacao_mes.resposta` aplica `SUBSTITUI` também sobre `cos_osd` (`com_grid`).
 - **Outubro/2026 por exceção (06/11/2026**, Levi, com a planilha "disponibilidades outubro.xlsx": "pegue a
   disponibilidade dessas UFVs e coloque como disponibilidade de outubro segundo a lista, será uma exceção para
   outubro!"): Rondonópolis, Aruanã, Lyon (as Sol Maior GD I a V), AP. do Taboado, Areia Branca (Pacaembu 1.1 e 1.2),
