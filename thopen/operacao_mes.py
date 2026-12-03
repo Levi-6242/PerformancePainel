@@ -1009,6 +1009,11 @@ def resposta(dados, nome, ano, mes, hoje, trips=None, bd=None, pot_kwp=None, dis
         # 26/11/2026: o dia de outubro abaixo de 100% que ficou sem comentário leva o texto escrito pela PV Operation
         # (Fernando, Thopen: "coloca um comentário [...] só pra não deixar em branco"); qualquer comentário do dia vence
         osd = {**manual, **{d: v for d, v in osd.items() if v}}
+    subst = comentarios_pv.substituicoes(nome, ano, mes)
+    if subst and osd is not None:
+        # 01/12/2026 (Santo Anastácio): o dia em que a "parada" era leitura da PV leva só o texto escrito, no lugar do que
+        # viesse (o relato do COS desses dias saía dos cadastros feitos pela PV, já descartados)
+        osd = {**osd, **subst}
     troca = comentarios_pv.trocas(nome, ano, mes)
     if troca and osd is not None:
         # 30/11/2026 (furtos de novembro): a linha fixa do Nexus para a aberta ("Inversor 1.2 desligado desde ..., em
