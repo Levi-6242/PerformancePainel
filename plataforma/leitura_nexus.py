@@ -204,9 +204,8 @@ _GET_GESTOR = (
     # desconsiderar e o POST dos vínculos são gravação: fora, pelo método
     "/api/painel/falhas",
     "/api/relatorio",                                         # Criador de relatório e Relatório semanal
-    "/api/ronda/recorrentes", "/api/ronda/analise", "/api/ronda/book", "/api/ronda/obs",
+    "/api/ronda/recorrentes",
     "/api/ronda/mural",                                       # o mural da ronda do App (18/11/2026): só leitura
-    "/api/ronda/whats/status", "/api/ronda/whats/qr",         # Monitor da ronda (só as leituras dele)
     "/api/comentarios",                                       # Comentários (03/11/2026): a lista; responder é gravação
     "/api/tokens",                                            # Chaves das fontes: a validade (e só para admin)
     "/api/admin/tempo-real/fontes",                           # Fontes do tempo real: a lista (e só para admin)
@@ -228,8 +227,7 @@ POSTS_DE_CONSULTA_GESTOR = POSTS_DE_CONSULTA | {"/api/fracttal/os", "/api/painel
 # o que as telas do mapa gravam além do que a ponte já listava (documentação e teste): para o gestor, tudo é 403
 GRAVACOES_GESTOR = GRAVACOES + (
     "/api/state/comment", "/api/painel/falhas/desconsiderar", "/api/painel/falhas/vinculos", "/api/etm/ticket",
-    "/api/ronda/obs",
-    "/api/ronda/whats/reiniciar", "/api/relatorio/semanal/direcionamento", "/api/relatorio/semanal/emitir",
+    "/api/relatorio/semanal/direcionamento", "/api/relatorio/semanal/emitir",
     "/api/admin/tempo-real/decidir", "/api/admin/tempo-real/migrar", "/api/admin/de-para/decidir",
     "/api/tokens/",
     "/api/analise/ocultas", "/api/analise/observacao",        # Análise das usinas: ocultar para a equipe, a observação do inversor

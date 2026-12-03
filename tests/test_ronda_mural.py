@@ -94,13 +94,13 @@ def test_a_rota_do_mural(cli, monkeypatch):
     assert r.status_code == 503 and "livro de rondas" in r.get_json()["motivo"]            # sem o livro não se inventa mural
 
 
-def test_a_pagina_e_o_mural_e_a_de_antes_segue_na_aba(cli):
+def test_a_pagina_e_o_mural_e_a_do_whatsapp_saiu(cli):
     html = cli.get("/ronda/monitor").get_data(as_text=True)
     assert "<title>Ronda de trackers</title>" in html and "{% raw %}" not in html and "{{ sala_css" not in html
     assert ".tela{display:grid" in html and "--fundo:#090d18" in html                      # a folha da Sala
-    antiga = cli.get("/ronda/monitor?antiga=1").get_data(as_text=True)
-    assert "/api/ronda/whats/status" in antiga and 'src="/ronda/monitor?antiga=1"' in HTML   # a tela do WhatsApp, inteira, dentro da aba
-    assert "/ronda/monitor/antiga" not in [r.rule for r in app.app.url_map.iter_rules()]   # sem rota nova: o mapa do Nexus não muda
+    # a tela do WhatsApp (?antiga=1) e a aba dela saíram com o WhatsApp em 02/12/2026: o ?antiga=1 abre o mural
+    assert cli.get("/ronda/monitor?antiga=1").get_data(as_text=True) == html
+    assert 'src="/ronda/monitor?antiga=1"' not in HTML and '["w", "Envio pelo WhatsApp"' not in HTML
 
 
 def test_os_cartoes_sao_clicaveis_e_as_listas_filtraveis():

@@ -16,9 +16,10 @@
 #   pythonw app.py        ← o servidor, porta 5050
 # O guardião (ronda_guardian.py) mantém ambos vivos.
 #
-# ATENÇÃO: a RONDA do WhatsApp roda AQUI, e só pode existir em um processo. Nunca suba dois
-# workers, e nunca rode o app.py com GRIDCO_SOLO=1 ao mesmo tempo que um worker — seriam dois
-# laços de ronda, e o grupo recebe a mensagem duplicada.
+# ATENÇÃO: os laços de fundo (coleta, fechamento do dia, backfills) rodam AQUI, e só podem existir em um
+# processo. Nunca suba dois workers, e nunca rode o app.py com GRIDCO_SOLO=1 ao mesmo tempo que um worker —
+# seriam dois laços de cada (até 02/12/2026 o caso que doía era a ronda do WhatsApp, com a mensagem duplicada
+# no grupo; ela saiu com o WhatsApp).
 import os
 import sys
 import time
@@ -60,8 +61,8 @@ RECICLA_HORA = 3          # só recicla entre 03:00 e 03:59
 # e o Nexus lentos juntos; de manhã ele tinha passado ~21 h no ar, porque a reciclagem das 03h saía por `return`, que
 # espera as threads de fundo (auditoria de 02/11, achado 10). Agora: memória própria + swap no TETO_MB ou acima, há pelo
 # menos TETO_NO_AR_MIN_H no ar (o backfill depois de subir também enche; sem o mínimo ele se reciclaria em laço) e fora
-# das janelas da ronda (o ciclo das 08:25 e das 13:00 precisa dos caches quentes; a ronda ainda tolera 2 h de atraso,
-# RONDA_GRACE_MIN), o worker sai com o código 75 e o serviço o sobe de volta. GRIDCO_WORKER_TETO_MB=0 desliga.
+# das janelas da ronda (o ciclo das 08:25 e das 13:00 precisava dos caches quentes para a ronda do WhatsApp, que saiu
+# em 02/12/2026; as janelas ficaram), o worker sai com o código 75 e o serviço o sobe de volta. GRIDCO_WORKER_TETO_MB=0 desliga.
 TETO_MB = int(os.environ.get("GRIDCO_WORKER_TETO_MB", "4500") or 0)
 TETO_NO_AR_MIN_H = 2
 JANELAS_DA_RONDA = (((7, 45), (9, 0)), ((12, 30), (13, 30)))
@@ -131,6 +132,6 @@ if __name__ == "__main__":
           + ("" if _f["ok"] else "  <<< " + _f["msg"]), flush=True)
     if os.environ.get("GRIDCO_SOLO", "") == "1":
         print("[worker] GRIDCO_SOLO=1 está ligado: o app.py já faz tudo sozinho. "
-              "Subir este worker junto duplicaria a ronda. Saindo.")
+              "Subir este worker junto duplicaria os laços de fundo. Saindo.")
         sys.exit(1)
     main()

@@ -7,8 +7,8 @@ dia seguinte o favorito (/painel/analise-das-usinas, /ronda/monitor...) cai no /
 next e levava ao Início do Nexus. Agora leva a <NEXUS_PORTA_PRINCIPAL>/t/<torre>/<tela>?p=<next> quando o next é uma
 tela do mapa, e ao Início quando não é.
 
-B12: a curva das strings mandava "renove na tela Tokens" para quem leva "Só administradores" no /tokens, e o "Reiniciar
-serviço" do Monitor da ronda engolia o 403 e girava ~80 s esperando um reinício que nunca foi pedido.
+B12: a curva das strings mandava "renove na tela Tokens" para quem leva "Só administradores" no /tokens (o "Reiniciar
+serviço" do Monitor da ronda, que engolia o 403, saiu com o WhatsApp em 02/12/2026).
 """
 import json
 import pathlib
@@ -140,29 +140,6 @@ def test_o_diagnostico_passa_a_mensagem_do_servidor_pelo_aviso_de_admin():
     assert "Cole um na tela Tokens." in app._SPV_MOTIVO_MSG["sem_token"]
     js = (RAIZ / "plataforma" / "aviso_de_sessao.js").read_text(encoding="utf-8")
     assert "Renove na tela Tokens" in js and "Cole um na tela Tokens" in js, "o aviso troca as duas frases do servidor"
-
-
-def test_reiniciar_servico_mostra_o_403_na_hora(tmp_path):
-    ronda = (RAIZ / "plataforma" / "templates" / "ronda_monitor.html").read_text(encoding="utf-8")
-    js = (r"""
-let STATUS = 403; const intervalos = [];
-globalThis.fetch = async () => ({ok: STATUS < 300, status: STATUS, json: async () => ({error: "só administradores do Nexus"})});
-globalThis.setInterval = (f, ms) => { intervalos.push(ms); return 1; };
-function load() {}
-const document = {getElementById: () => ({textContent: ""})};
-""" + _func(ronda, "reiniciarServico") + r"""
-(async () => {
-  const bt = {dataset: {}, disabled: false, textContent: "", style: {}};
-  await reiniciarServico(bt); const t403 = bt.textContent, d403 = bt.disabled, i403 = intervalos.length;
-  STATUS = 500; await reiniciarServico(bt); const t500 = bt.textContent;
-  STATUS = 200; await reiniciarServico(bt);
-  process.stdout.write("\n" + JSON.stringify({t403, d403, i403, t500, i200: intervalos.length, busy: bt.dataset.busy}));
-})();""")
-    r = _node(js, tmp_path)
-    assert r["i403"] == 0, "o 403 não pode virar 80 s de espera"
-    assert "Só administradores" in r["t403"] and r["d403"] is False
-    assert "HTTP 500" in r["t500"]
-    assert r["i200"] == 1 and r["busy"] == "1", "o reinício de verdade segue acompanhando o serviço voltar"
 
 
 # ── o next do /login não sai deste endereço (revisão adversarial de 10/10/2026) ──────────────────────────────────────

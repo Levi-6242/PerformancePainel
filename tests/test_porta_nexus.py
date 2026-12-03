@@ -393,7 +393,7 @@ def test_gestor_le_as_apis_das_telas(cli, monkeypatch):
     entrar(cli, "gestor.admin@exemplo.com", admin=True)
     for c in ("/api/state", "/api/cos/mtta", "/api/gerencial/disponibilidade", "/api/painel/falhas",
               "/api/painel/falhas/desconsideradas", "/api/relatorio/usinas", "/api/ronda/recorrentes",
-              "/api/ronda/obs", "/api/tokens", "/api/notificacoes", "/api/entrada/tempo-real"):
+              "/api/ronda/mural", "/api/tokens", "/api/notificacoes", "/api/entrada/tempo-real"):
         assert cli.get(c).status_code != 403, c
     assert cli.post("/api/fracttal/os", json={"usina": "x"}).status_code != 403          # consulta por POST
 
@@ -618,21 +618,18 @@ def test_fase3_valor_invalido_desliga():
 
 # ── revisão adversarial da porta (10/10/2026) ───────────────────────────────────────────────────────────────────────
 # Cada teste abaixo falhava no código de 09/10 e passa com a correção (o caso que o motivou está no nome).
-_ADMINISTRACAO = (("POST", "/api/admin/base/bd_performance"), ("GET", "/api/admin/bases"),
-                  ("POST", "/api/ronda/whats/testar"), ("POST", "/api/ronda/whats/reiniciar"),
-                  ("GET", "/api/ronda/whats/grupos"))
+_ADMINISTRACAO = (("POST", "/api/admin/base/bd_performance"), ("GET", "/api/admin/bases"))
 
 
 def test_administracao_da_plataforma_so_para_admin_do_nexus(cli):
     """Revisão de 10/10: só /tokens era "só admin". Com PLATAFORMA_ANALISTAS=* qualquer conta do Fracttal trocava o
     BD_Performance do espelho do servidor (/api/admin/base), lia os caminhos do servidor (/api/admin/bases), mandava a
-    ronda pelo chip da empresa a qualquer número (/api/ronda/whats/testar) ou derrubava o serviço do WhatsApp
-    (/api/ronda/whats/reiniciar). Spec 5.3: administração é só do admin do Nexus. O portão recusa ANTES do handler:
-    nada é gravado nem enviado neste teste."""
+    ronda pelo chip da empresa a qualquer número ou derrubava o serviço do WhatsApp (rotas que saíram com o WhatsApp
+    em 02/12/2026). Spec 5.3: administração é só do admin do Nexus. O portão recusa ANTES do handler: nada é gravado
+    nem enviado neste teste."""
     for metodo, c in _ADMINISTRACAO:
         assert pn.so_admin(c), c
-    assert not pn.so_admin("/api/ronda/whats/status")                              # as Rondas de Trackers leem
-    assert pn.so_admin("/api/ronda/whats/qr")          # 11/10/2026: quem escaneia o QR liga a própria conta ao serviço
+    assert not pn.so_admin("/api/ronda/mural")                                     # as Rondas de Trackers leem
     assert not pn.so_admin("/api/administrativo")                                  # prefixo é por segmento
     entrar(cli, "analista@exemplo.com", admin=False)
     for metodo, c in _ADMINISTRACAO:

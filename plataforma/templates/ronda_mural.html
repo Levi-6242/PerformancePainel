@@ -41,7 +41,6 @@
   .det .li{display:flex;gap:8px;padding:4px 0;border-top:1px solid var(--linha);font-size:12.5px}.det .li>span:first-child{flex:1;min-width:0}
   .zero{color:var(--fraco)}
   .kpis button.kn{cursor:pointer;font:inherit;color:inherit;text-align:left}
-  .antiga{width:100%;height:1700px;border:0;border-radius:10px;margin-top:14px;background:var(--sup)}
   .toastm{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--sup);border:1px solid var(--linha2);border-radius:10px;padding:10px 16px;font-size:12.5px;z-index:60;max-width:min(680px,92vw)}
 </style>
 </head>
@@ -68,8 +67,8 @@
 // ── O mural da ronda de trackers do App de Campo (18/11/2026). Levi: "Refaça a página Ronda de trackers da performance
 //    como um mural de acompanhamento da ronda de trackers do app de campo"; e, sobre os cartões do mockup, "isso tem que
 //    ser clicável e filtrável". O dado vem de /api/ronda/mural (o livro de rondas do App contra as paradas de tracker em
-//    aberto das falhas do mês; a conta mora em ronda_mural.py). A tela de antes (a ronda automática do WhatsApp) fica
-//    inteira na aba "Envio pelo WhatsApp". ──
+//    aberto das falhas do mês; a conta mora em ronda_mural.py). A tela de antes (a ronda automática do WhatsApp, a aba
+//    "Envio pelo WhatsApp") saiu em 02/12/2026 com o WhatsApp. ──
 let D = null;
 async function pega(url, ms) {
   const c = new AbortController(), tm = setTimeout(() => c.abort(), ms || 30000);
@@ -140,7 +139,7 @@ function topo() {
   q("#fresco1").textContent = D.livro_em ? "livro das " + D.livro_em : "";
   q("#frescor").innerHTML = `Rondas do App de Campo lidas às <b>${esc(D.livro_em || "—")}</b> (o App regrava o livro de hora em hora; a plataforma relê a cada 30 min) · trackers parados pelo pacote de falhas ${D.pacote ? "das <b>" + esc(D.pacote.slice(11)) + "</b> de " + dm(D.pacote.slice(0, 10)) : "<b>ainda não publicado neste mês</b>"}${D.erro_livro ? ` · <b style="color:var(--severo)">a última releitura do livro falhou</b> (vale a anterior)` : ""}${D.erro_trackers ? ` · <b style="color:var(--severo)">as respostas sem ronda (Ver trackers) não abriram agora</b>` : ""}`;
   const us = US.filter(noRecorte), rd = D.rondas.filter(rondaNoFiltro), tec = new Set(rd.map(r => r.tec)).size;
-  q("#abas").innerHTML = [["m", "Mural das usinas", us.filter(u => u.s[0] === "c" || u.s[0] === "s").length], ["r", "Rondas", rd.length], ["t", "Técnicos", tec], ["w", "Envio pelo WhatsApp", null]]
+  q("#abas").innerHTML = [["m", "Mural das usinas", us.filter(u => u.s[0] === "c" || u.s[0] === "s").length], ["r", "Rondas", rd.length], ["t", "Técnicos", tec]]
     .map(([a, r, n]) => `<button class="aba ${ABA === a ? "on" : ""}" data-aba="${a}">${r}${n == null ? "" : `<em class="${a === "m" && n ? "s" : ""}">${n}</em>`}</button>`).join("");
 }
 
@@ -153,7 +152,6 @@ function detalhe(u) {
       <div class="mais" style="margin-top:10px">O que o técnico respondeu em CADA tracker (normalizado ou não, o motivo, a ação e a observação) fica guardado no App e ainda não chega aqui: por isso o mural mostra a ronda, não o tracker.</div></div></div></div>`;
 }
 function corpo() {
-  if (ABA === "w") { if (!q("#corpo iframe.antiga")) q("#corpo").innerHTML = `<iframe class="antiga" src="/ronda/monitor?antiga=1" title="Envio da ronda pelo WhatsApp: o chip, os envios de cada horário, as observações por usina, os recorrentes e o book de causas"></iframe>`; return; }
   if (ABA === "t") {
     const m = {}; D.rondas.filter(rondaNoFiltro).forEach(r => { const t = m[r.tec] = m[r.tec] || {tec: r.tec, n: 0, ap: 0, rs: 0, min: [], ult: "", us: new Set()}; t.n++; t.ap += r.ap; t.rs += r.rs; if (r.min != null) t.min.push(r.min); if (r.d > t.ult) t.ult = r.d; t.us.add(r.u); });
     const l = Object.values(m).sort((a, b) => (a.rs / a.ap) - (b.rs / b.ap) || b.ap - a.ap);
@@ -210,7 +208,7 @@ async function carregar(calada) {
     CLIENTES = [...new Set(US.map(u => cliente(u.u)).concat(D.rondas.map(r => cliente(r.u))).filter(Boolean))].sort(natural);
     REGIOES = [...new Set(D.rondas.map(r => r.reg).filter(Boolean))].sort(natural);
     if (SEL && !US.some(u => u.u === SEL)) SEL = null;
-    if (ABA === "w") { lado(); topo(); kpis(); } else tudo();
+    tudo();
     tR = setTimeout(() => carregar(true), 10 * 60 * 1000); }
   catch (e) { if (!D) q("#frescor").innerHTML = `<b>Não consegui ler agora</b>: ${esc(String(e && e.message || e))}. Tento de novo em 30 s.`;
     tR = setTimeout(() => carregar(true), 30000); }

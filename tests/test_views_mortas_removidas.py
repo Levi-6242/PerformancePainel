@@ -6,12 +6,11 @@ ela E existe a versão que a substituiu. O teste existe para elas não voltarem 
 
 **O que NÃO foi removido, e por quê** — vale mais que a lista do que saiu:
 
-- `/ronda/monitor`: zero links e arquivo parado desde 25/07, passaria em qualquer varredura
-  automática de código morto. Mas o `Monitor da Ronda.bat` abre essa URL com `--app=` — o "app do
-  monitor no PC do Levi" É esta página. Só ela consome `/api/ronda/whats/qr|reiniciar|status`, que
-  é como se reconecta o WhatsApp quando a sessão cai.
-- `/v2`, `/teste`, `/teste/<nivel>`: redirecionamentos 302 de quatro linhas, mantidos de propósito
-  para quem guardou link antigo.
+- `/ronda/monitor`: o `Monitor da Ronda.bat` abre essa URL com `--app=` — o "app do monitor no PC
+  do Levi" É esta página. Desde 18/11/2026 ela é o mural da ronda de trackers do App de Campo; a tela
+  do WhatsApp (`?antiga=1`) e as rotas `/api/ronda/whats/*` saíram em 02/12/2026 com o WhatsApp.
+- `/v2`, `/teste`, `/teste/<nivel>`: redirecionamentos 302, mantidos de propósito para quem guardou
+  link antigo (desde 02/12/2026 levam à Sala de controle, com os outros endereços das telas substituídas).
 - `/api/tunnel-url`: parece órfã porque o OS Creator saiu deste repositório em 28/08 — ele consome.
 """
 import app
@@ -25,13 +24,14 @@ def test_rotas_mortas_nao_voltam():
         assert rota not in regras, f"{rota} foi removida em 19/09/2026 e não deve voltar"
 
 
-def test_o_monitor_da_ronda_continua_de_pe():
-    """O `.bat` que o Levi usa como aplicativo aponta para cá; derrubar a rota quebra o atalho dele
-    e tira os controles de reconexão do WhatsApp."""
+def test_o_monitor_da_ronda_continua_de_pe_e_o_whatsapp_saiu():
+    """O `.bat` que o Levi usa como aplicativo aponta para cá; derrubar a rota quebra o atalho dele. O
+    WhatsApp morreu em 02/12/2026: as rotas da ronda por ele não voltam."""
     regras = {str(r.rule) for r in app.app.url_map.iter_rules()}
-    assert "/ronda/monitor" in regras
-    for api in ("/api/ronda/whats/qr", "/api/ronda/whats/status", "/api/ronda/whats/reiniciar"):
-        assert api in regras, f"{api} é usada só pelo Monitor da Ronda e não pode sumir junto"
+    assert "/ronda/monitor" in regras and "/api/ronda/mural" in regras
+    assert not [r for r in regras if r.startswith("/api/ronda/whats")], "a ronda pelo WhatsApp saiu em 02/12/2026"
+    for morta in ("/api/ronda/obs", "/api/ronda/book", "/api/ronda/analise"):
+        assert morta not in regras, f"{morta} lia ou configurava a ronda do WhatsApp"
 
 
 def test_os_atalhos_de_link_antigo_continuam():

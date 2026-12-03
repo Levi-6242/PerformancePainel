@@ -87,9 +87,11 @@ def test_o_tunel_so_sobe_no_pc_e_os_lacos_mortos_nao_sobem(monkeypatch, sistema,
     monkeypatch.setattr(app.os, "name", sistema)
     app._iniciar_loops_de_fundo()
     so_no_pc = {app._tunnel_url_loop}
-    mortos = {app._ronda_whats_loop, app._whats_watchdog_loop, app._trk_parada_loop, app._notif_strings_loop,
-              app._qualidade_loop}                     # 02/12/2026: WhatsApp morto, telas na Sala e na Análise
+    mortos = {app._trk_parada_loop, app._notif_strings_loop,
+              app._qualidade_loop}                     # 02/12/2026: telas na Sala e na Análise
     assert mortos.isdisjoint(subiram)
+    for nome in ("_ronda_whats_loop", "_whats_watchdog_loop"):                     # 02/12/2026: o WhatsApp morreu
+        assert not hasattr(app, nome), f"{nome} voltou"
     if no_pc:
         assert so_no_pc <= set(subiram)
     else:

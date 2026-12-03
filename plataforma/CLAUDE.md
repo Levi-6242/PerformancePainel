@@ -39,7 +39,7 @@ local, então use um perfil de navegador só da prova. Moldura, cookies e `postM
 provam pela `ferramentas/porta_local.py` do Nexus, com as duas cópias atrás dela.
 
 **Não precisa de restart:** `docs/redesign/Monitoramento (novo design).html` (a página `/`),
-`templates/relatorio.html`, `whats_ronda.json` e `tokens_runtime.json` — todos relidos a cada uso.
+`templates/relatorio.html`, `whats_ronda.json` (os knobs da lista de parados da ronda) e `tokens_runtime.json` — todos relidos a cada uso.
 Qualquer `.py` ou os demais templates precisam.
 
 **A ronda depende do guardião.** `ronda_guardian.py` roda pela Tarefa Agendada do Windows
@@ -146,21 +146,16 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
   banco dele. No PC o `/gemeo/` dá 503 sempre: a página diz o porquê (`_gemeo_porque`: no Windows, "desligado de propósito";
   no servidor, timeout = manutenção, tente de novo), em navy para quem navega (a moldura do Nexus) e em texto para o resto
   (Levi, 11/10: "EM gêmeo digital não está dando para acessar!" — a moldura mostrava só "fora do ar (ConnectionError)").
-- **O QR de pareamento do WhatsApp nas Rondas de Trackers** (Levi, 11/10/2026: "quando o whatsapp ficar fora aparecer o
-  QR code para liberar por ele"). A tela mostrava o QR desde 14/07, mas quase nunca dava para escanear: o watchdog (no
-  worker) contava "aguardando QR" como travado (o `/health` dá `ok:false` em UNPAIRED) e reiniciava o node a cada ~6,5 min,
-  matando o QR; a tela rebaixava a imagem a cada 30 s com o QR trocando a cada ~20 s; e o `/api/ronda/whats/qr` servia o
-  qr.png que o node não apaga ao conectar (em 11/10 era de 05/10). Agora: `_whats_quebrado` não conta "aguardando" (o 500
-  do "detached Frame" segue reiniciando); o status traz `qr_versao` (hora do arquivo) e a tela troca a imagem só quando ela
-  muda, relendo o estado a cada 5 s enquanto não conecta (`svcRapido`); a rota do QR só serve com o serviço dizendo
-  `tem_qr` e o PNG inteiro (503 pela metade, a tela tenta de novo); com o QR à vista o botão Reiniciar some (mataria o QR).
-  **Só admin do Nexus vê o QR** (`ROTAS_SO_ADMIN`; quem o escaneia liga a PRÓPRIA conta ao serviço da ronda); a sessão da
-  senha vê, como antes. O WhatsApp só existe no PC: no servidor a tela diz fora do ar, sem QR.
-- **O estado da ronda na tela vem do disco** (11/10/2026): quem envia é o worker, e o web lia `whats_enviados.json`,
-  `whats_log.json` e o watchdog uma vez, no boot — a tela dizia "Não enviada" para a ronda que tinha saído e "nenhum
-  restart hoje" com reinícios no dia. O watchdog grava `whats_watchdog.json` (o botão Reiniciar também, e o watchdog
-  respeita os 5 min a partir de qualquer um dos dois); o log relê o arquivo antes de acrescentar (antes, web e worker
-  apagavam as linhas um do outro). Teste: `tests/test_rondas_qr.py`.
+- **A ronda automática pelo WhatsApp saiu em 02/12/2026** (Levi: "o WhatsApp morreu"): o laço e o vigia (fora do worker
+  desde 465dc64), o envio, o log (`whats_log.json`), o estado (`whats_enviados.json`, `whats_watchdog.json`), as rotas
+  `/api/ronda/whats/*` (status, QR, reiniciar, grupos, testar, prévia), a análise e o book lidos dos grupos
+  (`/api/ronda/analise`, `/api/ronda/book`), as observações por usina da mensagem (`/api/ronda/obs`, `trackers_notas`),
+  a tela `?antiga=1` do `/ronda/monitor` (`ronda_monitor.html`) com a aba "Envio pelo WhatsApp" do mural e o
+  `Rodar Ronda Agora.bat`/`rodar_ronda.ps1`. **Fica:** a lista de parados de todas as fontes (`_ronda_parados_all`, com o
+  histórico da recorrência em `trackers_parados_hist.jsonl` e a `/api/ronda/recorrentes`) e os knobs dela no
+  `whats_ronda.json` (`excluir_usinas`, `ronda_disp_min`, lidos por `_whats_cfg`); hoje sem chamador, à espera do próximo
+  corte. A janela da SunOp para a ronda (`_sunop_libera_ronda`) ficou, inerte (ninguém a abre). Os avisos de link pelo
+  WhatsApp dos scripts do túnel (`subir_tunel.ps1`, `tunel_guardian.ps1`, o da Thopen) são best-effort e ficaram.
 - **Os cortes de 29/09 tiraram só ~15%** (oficial de 30/09: 19.477). A curva de tracker era 86% do resto (8.707 no
   servidor, 9.331 no PC em ronda). **Vazamento (01/10):** a SunOp devolve curva vazia para os trackers da MTS100, o
   `_sunop_eventos_calc` grava a usina assim mesmo (`eventos []`, `cobertura 0`, `classes None`), o dia das
@@ -299,8 +294,8 @@ combiner. Das 19h à meia-noite o dia inteiro era baixado de novo ~10 vezes por 
 Prova: `tests/test_worker_trackers_noite.py`.
 **O worker mais enxuto (02/11/2026, auditoria do worker, achados 16 a 20).** A combiner guarda um texto por leitura, não
 um por string (~65 MB dos 199 MB do `_pv_comb_cache`), e a 2C um datetime por minuto para todos os trackers do dia (o
-`strptime` por ponto eram ~860 mil por montagem). A ronda do WhatsApp, o vigia dela e o túnel só sobem no PC Windows; o
-`_qualidade_loop` só roda de dia. Saíram, sem chamador nenhum no repositório: a leitura da planilha de Tickets para o
+`strptime` por ponto eram ~860 mil por montagem). O túnel só sobe no PC Windows (a ronda do WhatsApp e o vigia dela
+saíram em 02/12/2026). Saíram, sem chamador nenhum no repositório: a leitura da planilha de Tickets para o
 `TICKETS_OS` (`load_tickets_os`; o `/api/os-performance` lê o Fracttal), o `_pv_curva_warm_kick`, o
 `_perdas_trk_eventos_fonte` (da aba Perdas que saiu em 12/10) e a lista `_whats_log` (a tela lê o disco desde 11/10).
 Prova: `tests/test_worker_enxuto.py` e a suíte inteira.
@@ -500,9 +495,8 @@ apagada, segue como quem não entrou (spec 8: trocar a chave derruba o passe, n�
 de hoje; gravação (método fora de GET/HEAD/OPTIONS) só da mesma origem (403 "pedido de outro site": antes, um
 `<form enctype=text/plain>` de qualquer site gravava em nome do analista); administração só com `admin_nexus`, em
 qualquer perfil (`porta_nexus.ROTAS_SO_ADMIN`: `/tokens`, `/api/tokens*`, `/api/admin/*` (as bases do espelho e os
-caminhos do servidor), `/api/ronda/whats/testar`, `/reiniciar`, `/grupos` e `/qr` (o envio pelo chip, a qualquer
-número, o serviço do WhatsApp e, desde 11/10, o QR de pareamento); 403 página/JSON. Efeito: o botão "Reiniciar serviço" das Rondas de Trackers é só de admin para
-quem entra pelo Nexus; a senha segue como hoje); gestor só passa no
+caminhos do servidor); as rotas do WhatsApp da ronda saíram com ele em 02/12/2026); 403 página/JSON (a senha segue como
+hoje); gestor só passa no
 `permitido_gestor` (403 "somente leitura (perfil gestor)") e o pedido dele leva `g.nexus_so_leitura`, que faz o
 `pedido_do_nexus()` valer: a API PV fica travada (a mesma trava da ponte) e o pedido não monta cache. Quem grava pelo passe
 fica no diário com o e-mail (`_quem_na_sessao`, no lugar de "senha compartilhada").
@@ -628,8 +622,7 @@ prefixo e raiz:
 - com sessão de analista, o POST `text/plain` de outro site (e o `same-site`, e o `Origin` de fora sem
   `Sec-Fetch-Site`) leva 403 "pedido de outro site" e nada é gravado; o da mesma origem grava (na cópia; a pasta
   principal não mudou);
-- analista sem admin leva 403 em `/api/admin/bases` e no POST `/api/admin/base/...`; o admin lê (o envio e o
-  reinício do WhatsApp só nos testes, para não tocar no serviço real do PC);
+- analista sem admin leva 403 em `/api/admin/bases` e no POST `/api/admin/base/...`; o admin lê;
 - o cookie sai `SameSite=Lax`; atrás de https sai `Secure` também, mas só depois de o `serve()` confiar no Caddy para o
   esquema (`_waitress_atras_do_caddy`): a primeira rodada mostrou que o waitress 3 apagava o `X-Forwarded-Proto`;
 - a página do Entrar do Nexus encerra a sessão do passe (`/api/state` 200 -> 401); as 13 telas, o analista que grava,
@@ -3550,8 +3543,8 @@ de `tickets_relay.ABAS`, carimbando o nome verificado no diário e deixando rast
 `logs/tickets_relay.log`. Essas rotas passam pelo `_auth_gate` por isenção explícita (gate
 próprio no handler, como `/api/campo/`). E como o túnel troca de endereço a cada subida, o
 `_tunnel_url_loop` publica a URL atual no banco (`os_creator/plataforma`) — é de lá que o app a
-lê. Sem essa publicação o app fica só-leitura, então **restart da plataforma = URL republicada**. Ele, a ronda do
-WhatsApp e o vigia dela só sobem no PC Windows (02/11/2026): no servidor não há túnel nem `C:\GridcoWhats`.
+lê. Sem essa publicação o app fica só-leitura, então **restart da plataforma = URL republicada**. Ele só sobe no PC
+Windows (02/11/2026): no servidor não há túnel.
 
 ## Recoleta pela API PV para o Conversor Grid Co. (13/11/2026)
 
@@ -3790,9 +3783,8 @@ clicável e filtrável; de resto sobe".
   mural: ele mostra a ronda (os totais do livro de rondas), não o tracker, e diz isso. O livro por tracker existe desde a
   v360 (`rondas_trackers_app_campo`, contrato em `C:\GridcoBuild\app-campo-docs\_propostas\rondas-trackers-livro`, com o
   motivo e a observação cifrados); ler dele o veredito das rondas é o próximo passo.
-- **A tela de antes** (a ronda automática do WhatsApp: chip, envios de cada horário, observações, recorrentes, book de
-  causas) segue inteira em `/ronda/monitor?antiga=1`, que a aba "Envio pelo WhatsApp" do mural embute. Sem rota nova
-  (o mapa do Nexus é cópia assinada).
+- **A tela de antes** (a ronda automática do WhatsApp, em `/ronda/monitor?antiga=1` e na aba "Envio pelo WhatsApp" do
+  mural) saiu em 02/12/2026 com o WhatsApp; o `?antiga=1` abre o mural.
 - **Cartões clicáveis e filtros:** cada cartão leva à lista já filtrada (Parado e sem ronda → o mural filtrado;
   Devolutiva incompleta → as rondas incompletas); as listas filtram por situação, cliente, região e "só devolutiva
   incompleta". **Como provar:** `tests/test_ronda_mural.py`.

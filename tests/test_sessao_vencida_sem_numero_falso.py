@@ -411,24 +411,6 @@ def test_disponibilidade_sem_leitura_diz_o_motivo(tmp_path):
     assert "Calculando a primeira varredura" not in r["frio"]
 
 
-def test_monitor_da_ronda_401_nao_diz_desligada_nem_fora_do_ar(tmp_path):
-    h = _ler("ronda_monitor.html")
-    js = (_RESPOSTAS + "const desenhos=[]; function svcBadge(d){ desenhos.push('svc'); E('svcTit').textContent='WhatsApp conectado'; }"
-          "function slotCards(){ desenhos.push('slots'); } function hist(){ desenhos.push('hist'); }\n"
-          + "let RONDA_LIDA='';\n" + _func(h, "load")
-          + """(async () => {
-  R = {"/api/ronda/whats/status": [200, {enabled: true, agora: "2026-10-10 14:32:05", servico: {status: "conectado"}}]};
-  await load(); const banner1 = E("offBanner").style.display;
-  R = {"/api/ronda/whats/status": %(x)s}; await load();
-  out({desenhos, banner1, banner2: E("offBanner").style.display, tit: E("svcTit").textContent, upd: E("upd").textContent});
-})();""" % {"x": _401})
-    r = _node(js, tmp_path)
-    assert r["desenhos"] == ["svc", "slots", "hist"], "o 401 foi desenhado como estado"
-    assert r["banner1"] == r["banner2"] == "none", "o 401 dizia 'A ronda automática está DESLIGADA'"
-    assert r["tit"] == "WhatsApp conectado"
-    assert "não atualizou (sessão vencida)" in r["upd"] and "14:32:05" in r["upd"]
-
-
 def test_strings_e_trackers_401_nao_apaga_o_mes_da_tela(tmp_path):
     h = _ler("falhas.html")
     js = (_RESPOSTAS + "let D={mes:'2026-10', gerado_em:'2026-10-10 14:32:00'}; const d0=D; const desenhos=[];"

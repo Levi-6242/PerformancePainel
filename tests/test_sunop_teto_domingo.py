@@ -117,45 +117,8 @@ def test_a_janela_da_ronda_fecha_mesmo_se_a_ronda_quebrar(pausa_ligada, freeze_n
     assert app._sunop_pausa() == "domingo"
 
 
-def test_o_disparo_da_ronda_abre_a_janela(pausa_ligada, monkeypatch, freeze_now):
-    """É o `_ronda_whats_disparo` (horários do whats_ronda.json e o teste manual) que abre a janela — não o
-    `_ronda_parados_all`, que a prévia da tela também chama."""
-    freeze_now(DOMINGO)
-    visto = {}
-
-    def _parados(force=True):
-        visto["pausa"] = app._sunop_pausa()
-        return [], [], []
-
-    monkeypatch.setattr(app, "_ronda_parados_all", _parados)
-    monkeypatch.setattr(app, "_whats_cfg", lambda: {"grupos": {"Sul": "grupo-sul"}})
-    monkeypatch.setattr(app, "_whats_send", lambda cfg, gid, txt: (True, ""))
-    monkeypatch.setattr(app, "_ronda_coleta", {})
-    app._ronda_whats_disparo("08:25", confirmar=False)
-    assert visto["pausa"] is None
-    assert app._sunop_pausa() == "domingo"
-
-
-def test_retentativa_da_ronda_reaproveita_a_coleta_por_10_min(pausa_ligada, monkeypatch, freeze_now):
-    """Com o WhatsApp fora, o laço retenta a cada 30 s por até 2 h; cada retentativa recoletava tudo (force=True) — e,
-    liberada da pausa, a ronda queimaria a SunOp 240 vezes. Mesmo horário, menos de 10 min: reaproveita."""
-    agora = freeze_now(SEGUNDA)
-    n = {"c": 0}
-
-    def _parados(force=True):
-        n["c"] += 1
-        return [], [], []
-
-    monkeypatch.setattr(app, "_ronda_parados_all", _parados)
-    monkeypatch.setattr(app, "_whats_cfg", lambda: {"grupos": {"Sul": "grupo-sul"}})
-    monkeypatch.setattr(app, "_whats_send", lambda cfg, gid, txt: (False, "aguardando_qr"))
-    monkeypatch.setattr(app, "_ronda_coleta", {})
-    app._ronda_whats_disparo("08:25", confirmar=False)
-    app._ronda_whats_disparo("08:25", confirmar=False)
-    assert n["c"] == 1
-    freeze_now((agora + app.timedelta(minutes=11)).strftime("%Y-%m-%d %H:%M:%S"))
-    app._ronda_whats_disparo("08:25", confirmar=False)
-    assert n["c"] == 2
+# Os testes do disparo da ronda pelo WhatsApp (abrir a janela e reaproveitar a coleta na retentativa) saíram com ela em
+# 02/12/2026; a janela (`_sunop_libera_ronda`) fica, inerte, e os testes acima a seguram.
 
 
 # ── 2. teto do dia ───────────────────────────────────────────────────────────────────────────────────────────────────
