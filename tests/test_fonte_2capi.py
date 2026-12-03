@@ -51,7 +51,6 @@ def test_rotas_entrada_notificacao_e_snapshot():
     assert {"/api/2capi/data", "/api/2capi/etm", "/api/2capi/etm/analise"} <= regras
     assert not any(fid == "2capi" for _c, _f, fid in app._ENTRADA_GRUPOS)   # UM card "2C" (Levi): a API entra nele
     assert app._ENTRADA_VKEY["2capi"] == "c2"
-    assert ("2capi", "2C") in app._NOTIF_FONTES                             # a 2C do sino é a da API (29/09/2026)
     assert {"2capi", "2capi_etm", "2capi_analise"} <= set(app._persist_registry())   # o worker publica, o web instala
 
 
@@ -71,8 +70,6 @@ def test_fronts_conhecem_a_fonte():
     assert '"2C · API PV"' not in ent                                    # a 2C é UM card/uma aba
     por = (RAIZ / "plataforma/templates/painel_portfolio.html").read_text(encoding="utf-8")
     assert "'2C · API PV':'2capi'" in por and "'/api/2capi/etm/analise'" in por
-    nj = (RAIZ / "plataforma/static/notif.js").read_text(encoding="utf-8")
-    assert '"2capi": "2c"' in nj                                         # o sino abre a aba 2C (29/09/2026)
     v2 = (RAIZ / "plataforma/templates/painel_usina_v2.html").read_text(encoding="utf-8")
     assert v2.count("FONTE==='2capi'") == 2
 

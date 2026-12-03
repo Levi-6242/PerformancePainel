@@ -38,14 +38,7 @@ def test_os_trackers_do_2c_marcam_o_card_do_2c(monkeypatch):
     assert "RenoGrid" not in (d.get("fontes_pendentes") or []), "a pendência do 2C aparecia como da RenoGrid"
 
 
-def test_o_sino_rotula_e_linka_o_2c_como_2c():
-    # desde 29/09/2026 a 2C do sino é só a da API PV (`2capi`), com o nome "2C"; o e-mail saiu do tempo real
-    assert ("2capi", "2C") in app._NOTIF_FONTES, "o sino voltou a chamar o 2C de outra coisa"
-    assert not any(f == "owen" for f, _r in app._NOTIF_FONTES), "o sino voltou a ler o e-mail da 2C"
-    js = (RAIZ / "plataforma" / "static" / "notif.js").read_text(encoding="utf-8")
-    assert 'owen: "2c"' in js, "o deep link do sino manda o 2C para a aba do SolarEdge"
-    assert '"2capi": "2c"' in js, "o deep link da 2C tem de abrir a aba 2C (a 2capi saiu do seletor)"
-    assert 'owen: "renogrid"' not in js
+# O sino (notif.js e o _notif_ciclo) saiu em 02/12/2026 com as telas antigas: o teste do rótulo da 2C nele saiu junto.
 
 
 def test_o_de_para_do_backend_segue_dizendo_que_owen_e_2c():

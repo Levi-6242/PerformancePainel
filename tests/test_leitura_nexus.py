@@ -18,17 +18,17 @@ def test_paginas_do_tempo_real_passam():
 
 
 def test_estaticos_passam():
-    # já são públicos sem a chave; a ponte manda a chave em todo pedido, inclusive o notif.js e os estilos
-    assert ln.permitido("GET", "/static/notif.js")
+    # já são públicos sem a chave; a ponte manda a chave em todo pedido, inclusive os logos e os estilos
+    assert ln.permitido("GET", "/static/logos/grid-h-branco.png")
     assert ln.permitido("HEAD", "/static/logos/grid.png")
-    assert not ln.permitido("POST", "/static/notif.js")
-    assert not ln.permitido("GET", "/staticx/notif.js")       # prefixo sem barra não vaza para rota vizinha
+    assert not ln.permitido("POST", "/static/logos/grid-h-branco.png")
+    assert not ln.permitido("GET", "/staticx/logos/grid-h-branco.png")  # prefixo sem barra não vaza para rota vizinha
 
 
 def test_leitura_das_fontes_passa():
     for f in ln.FONTES_API:
         assert ln.permitido("GET", f"/api/{f}/trackers/parados"), f
-    for c in ("/api/state", "/api/entrada/tempo-real", "/api/notificacoes", "/api/strings/tickets/12/os",
+    for c in ("/api/state", "/api/entrada/tempo-real", "/api/strings/tickets/12/os",
               "/api/os-performance", "/api/data", "/api/spv/usinas", "/api/etm", "/api/pv/trackers"):
         assert ln.permitido("GET", c), c
     assert ln.permitido("HEAD", "/api/state")
@@ -96,7 +96,7 @@ def test_chave_certa_le(cli):
 
 
 def test_chave_certa_le_os_estaticos(cli):
-    r = cli.get("/static/notif.js", headers={"X-Nexus-Leitura": CHAVE})
+    r = cli.get("/static/logos/grid-h-branco.png", headers={"X-Nexus-Leitura": CHAVE})
     assert r.status_code == 200
 
 
@@ -146,7 +146,7 @@ def test_resposta_permitida_pela_chave_confirma_a_chave(cli):
 
 
 def test_resposta_de_pagina_estatica_tambem_confirma(cli):
-    assert cli.get("/static/notif.js", headers={"X-Nexus-Leitura": CHAVE}).headers.get(OK) == "1"
+    assert cli.get("/static/logos/grid-h-branco.png", headers={"X-Nexus-Leitura": CHAVE}).headers.get(OK) == "1"
 
 
 def test_sem_a_chave_a_confirmacao_nao_aparece(cli, monkeypatch):
@@ -187,8 +187,7 @@ def test_plataforma_aberta_tambem_recusa_gravacao_pela_chave(cli, monkeypatch):
 
 # ── a lista cobre as rotas que as páginas chamam ──────────────────────────────────────────────────────────────────
 RAIZ = pathlib.Path(app.__file__).resolve().parents[1]
-PAGINAS = [RAIZ / "docs" / "redesign" / "Entrada.html", RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html",
-           RAIZ / "plataforma" / "static" / "notif.js"]
+PAGINAS = [RAIZ / "docs" / "redesign" / "Entrada.html", RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html"]
 
 
 def test_a_lista_cobre_as_rotas_das_paginas():

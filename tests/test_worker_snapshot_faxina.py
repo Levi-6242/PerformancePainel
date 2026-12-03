@@ -35,13 +35,12 @@ def test_o_snapshot_leva_copia_dos_acumuladores_vivos(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "json", esp)
     monkeypatch.setattr(app, "_PERSIST_PATH", str(tmp_path / "snap.json"))
     monkeypatch.setattr(app, "_trk_accum", {"date": "2026-09-09", "plants": {"1": {"trk": {"a": {"n": 1}}}}})
-    monkeypatch.setattr(app, "_trk_parada_total", {"date": "2026-09-09", "plants": {"1": {"desde": 1.0}}})
     monkeypatch.setattr(app, "_last_known", {1: {"usina": "Teste"}})
     app._cache_save()
     d = esp.data
     assert d["trk_accum"] is not app._trk_accum, "acumulador vivo entregue por referência ao json.dump"
     assert d["trk_accum"]["plants"] is not app._trk_accum["plants"], "cópia rasa não protege o miolo"
-    assert d["trk_parada"] is not app._trk_parada_total
+    assert "trk_parada" not in d                     # o "todos parados desde" saiu em 02/12/2026
     assert d["last_known"] is not app._last_known
     assert d["trk_accum"] == app._trk_accum, "a cópia tem de ser fiel ao que estava lá"
 

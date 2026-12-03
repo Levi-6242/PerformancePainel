@@ -2,7 +2,7 @@
 """O pôr do sol não é falha (10/09/2026). Medido às 17:52: 89 de 102 usinas 'críticas' no /api/macro ("N inversores
 parados · N strings abaixo") e 300 eventos 'string zerou' numa leitura só do sino às 17:43 — todas as plantas API PV
 com pot_med < 2 kW às 18:15. A régua do macro considerava 'dia' até 18h e não olhava o sol; a janela do sino ia até
-18:20. Agora o macro e o sino perguntam ao sol.py a elevação solar no ESTADO da usina (Info Geral)."""
+18:20. Agora o macro pergunta ao sol.py a elevação solar no ESTADO da usina (Info Geral); o sino saiu em 02/12/2026."""
 import app
 
 
@@ -78,28 +78,5 @@ def test_causa_de_noite_fica_so_com_o_padrao_do_inversor(freeze_now):
     assert "Inversor 2.7" in causa and "parado" not in causa
 
 
-# ── sino ─────────────────────────────────────────────────────────────────────────────────────────────
-def _ev(usina, n, quando="2026-09-10T17:43:31"):
-    return [{"usina": usina, "plant_id": 1, "inversor": "Inversor 1.1", "string": str(i), "fonte": "pv",
-             "rotulo": "Thopen · API PV", "quando": quando, "tipo": "string_zerou"} for i in range(n)]
-
-
-def test_sino_descarta_string_que_zerou_com_o_sol_baixo_na_usina(freeze_now):
-    freeze_now("2026-09-10 17:43:31")
-    mt = next(v["usina"] for v in app.INFO_GERAL.values() if v.get("estado") == "Mato Grosso")
-    novos = _ev("Barretos 2 (83)", 4) + _ev("Junco 2.1 (134)", 3) + _ev(mt, 2)
-    mantidos, descartes = app._notif_filtra_novos(novos, app.datetime.now())
-    assert [e["usina"] for e in mantidos] == [mt, mt]               # em MT ainda são 16:43 solares
-    assert descartes == {"sol_baixo": 7, "inundacao": 0}
-
-
-def test_sino_trata_inundacao_como_evento_ambiente(freeze_now):
-    """Mais de _NOTIF_MAX_NOVOS_LEITURA quedas numa leitura só (300 em 10/09) não é 300 strings com defeito ao mesmo
-    tempo — é nuvem, anoitecer ou telemetria. Nenhum aviso individual; fica registrado quantos foram."""
-    freeze_now("2026-09-10 14:00:00")
-    mt = next(v["usina"] for v in app.INFO_GERAL.values() if v.get("estado") == "Mato Grosso")
-    muitos = _ev(mt, app._NOTIF_MAX_NOVOS_LEITURA + 1, quando="2026-09-10T14:00:00")
-    mantidos, descartes = app._notif_filtra_novos(muitos, app.datetime.now())
-    assert mantidos == [] and descartes["inundacao"] == app._NOTIF_MAX_NOVOS_LEITURA + 1
-    poucos = _ev(mt, 5, quando="2026-09-10T14:00:00")
-    assert app._notif_filtra_novos(poucos, app.datetime.now())[0] == poucos
+# O sino (o _notif_ciclo e o filtro de sol baixo e de inundação dele) saiu em 02/12/2026 com as telas antigas; a régua
+# do sol segue valendo no macro, acima.

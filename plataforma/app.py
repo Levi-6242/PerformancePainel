@@ -6520,150 +6520,11 @@ def _entrada_tempo_real_build() -> dict:
             "etm_mes": ((_etm_prob_cache.get("data") or {}).get("mes"))}
 
 
-# ── Notificacoes: string que ZEROU desde a ultima leitura ────────────────────
-# Pedido do Levi (05/09/2026): "a cada 30 min, se uma string nova zerou, sobe uma notificacao — se eu estiver olhando
-# Thopen e a Athon tiver queda, quero saber". A leitura e a mesma da aba "Strings sem corrente" de cada fonte
-# (_strings_problema_rows: string zerada COM o inversor gerando), comparada com a leitura anterior. So de dia:
-# a noite toda string esta em zero e nao e queda. A 1a leitura de cada dia so estabelece a base — senao o
-# amanhecer avisaria todas as strings que ja estavam mortas de vespera. Estado no JSON compartilhado (`notif`).
-_NOTIF_FONTES = (("pv", "Thopen · API PV"), ("pg", "Thopen · Banco de dados"), ("sunop", "Athon"),
-                 ("axis", "Axis"), ("semp", "SEMP"), ("alveslima", "Alves Lima"), ("2capi", "2C"))
-# A 2C entra só pela API PV (29/09/2026, "matando de vez o e-mail no tempo real"): até ali o sino lia as duas portas, e
-# Araputanga, Sete Lagoas e Tupi avisavam em dobro — pelo e-mail de 3 h atrás e pela API de agora.
-_NOTIF_REBASE_H = 3               # leitura anterior mais velha que isto (PC suspenso, processo fora) → vira base, nao avisa
-_NOTIF_INTERVALO_S = 30 * 60
+# O sino das telas antigas (02/12/2026): o notificador de strings que zeraram (`_notif_ciclo`, de 30 em 30 min) e as
+# rotas /api/notificacoes saíram com o Tempo real, o Painel NOC e o Diagnóstico, as únicas telas que o liam (static/
+# notif.js). Fica a caixa `notif` do ufv_state, onde a Fontes do tempo real ainda deixa o aviso de usina nova
+# (`_cob_avisa_novas`), com o mesmo teto de eventos.
 _NOTIF_MAX = 300
-_NOTIF_JANELA = ("05:40", "18:20")     # janela solar, a mesma do gemeo
-
-
-def _notif_de_dia(agora=None) -> bool:
-    h = (agora or datetime.now()).strftime("%H:%M")
-    return _NOTIF_JANELA[0] <= h <= _NOTIF_JANELA[1]
-
-
-def _notif_chave(fonte: str, r: dict) -> str:
-    return f"{fonte}|{r.get('plant_id') or r.get('usina')}|{r.get('inversor') or ''}|{r.get('string')}"
-
-
-def _notif_ciclo(forcar: bool = False) -> int:
-    """Uma leitura: o que esta sem corrente agora e nao estava na leitura anterior e queda nova. Devolve quantas.
-    De noite nao le nem grava (salvo `forcar`): a leitura noturna virava a base do dia e o amanhecer avisaria
-    de uma vez todas as strings que ja estavam mortas — 114 na 1a leitura de teste, 05/09 01:43.
-    Tres protecoes aprendidas em 05/09:
-      - intervalo > _NOTIF_REBASE_H desde a leitura anterior (o PC dormiu 12:56→22:20) → rebase, sem avisar: comparar
-        com uma foto de horas atras despejaria tudo que zerou no meio como se fosse agora;
-      - fonte que devolve lista VAZIA tendo zeradas na leitura anterior → mantem a anterior: logo apos restart o payload
-        da aba ainda nao existe e a lista sai vazia, e a leitura seguinte avisaria todas como novas;
-      - grava por fonte o que foi lido (`fontes`), para o sino dizer quem esta coberto e quem nao respondeu."""
-    if not forcar and not _notif_de_dia():
-        return 0
-    agora = datetime.now()
-    with _state_lock:
-        n_ant = dict((_load_state().get("notif") or {}))
-    snap_ant = n_ant.get("snapshot") or {}
-    hoje = agora.strftime("%Y-%m-%d")
-    base_do_dia = n_ant.get("dia") != hoje
-    if not base_do_dia and n_ant.get("ultima"):
-        try:
-            atraso_h = (agora - datetime.fromisoformat(n_ant["ultima"])).total_seconds() / 3600
-        except (TypeError, ValueError):
-            atraso_h = 0.0
-        if atraso_h > _NOTIF_REBASE_H:
-            print(f"[NOTIF] ultima leitura ha {atraso_h:.1f} h ({n_ant['ultima']}): rebase, sem avisar")
-            base_do_dia = True
-    novos, snap, fontes = [], {}, {}
-    for fonte, rotulo in _NOTIF_FONTES:
-        ant = {k: v for k, v in snap_ant.items() if k.startswith(fonte + "|")}
-        try:
-            rows = _strings_problema_rows(fonte) or []
-        except Exception as e:                                       # noqa: BLE001
-            print(f"[NOTIF] {fonte} nao respondeu ({e}); mantenho a leitura anterior dessa fonte")
-            snap.update(ant)                                         # fonte fora nao "recupera" tudo para reavisar depois
-            fontes[fonte] = {"rotulo": rotulo, "ok": False, "n": len(ant), "erro": str(e)[:120]}
-            continue
-        if not rows and ant:
-            print(f"[NOTIF] {fonte} devolveu lista vazia com {len(ant)} zerada(s) antes; mantenho a anterior (cache frio?)")
-            snap.update(ant)
-            fontes[fonte] = {"rotulo": rotulo, "ok": True, "n": len(ant), "nota": "lista vazia; mantive a anterior"}
-            continue
-        fontes[fonte] = {"rotulo": rotulo, "ok": True, "n": len(rows)}
-        for r in rows:
-            k = _notif_chave(fonte, r)
-            snap[k] = {"usina": r.get("usina"), "plant_id": r.get("plant_id"), "inversor": r.get("inversor") or "",
-                       "string": str(r.get("string")), "fonte": fonte, "rotulo": rotulo, "cliente": r.get("cliente")}
-            if not base_do_dia and k not in snap_ant:
-                novos.append(dict(snap[k], quando=agora.isoformat(timespec="seconds"), tipo="string_zerou"))
-    novos, descartes = _notif_filtra_novos(novos, agora)
-    with _state_lock:
-        st = _load_state()
-        n = st.setdefault("notif", {})
-        n["snapshot"], n["ultima"], n["dia"], n["fontes"] = snap, agora.isoformat(timespec="seconds"), hoje, fontes
-        n["descartes_ultima"] = descartes
-        n["eventos"] = ((n.get("eventos") or []) + novos)[-_NOTIF_MAX:]
-        _save_state(st)
-    if novos:
-        print(f"[NOTIF] {len(novos)} string(s) zeraram desde a leitura anterior")
-    if descartes["sol_baixo"] or descartes["inundacao"]:
-        print(f"[NOTIF] descartados: {descartes['sol_baixo']} com o sol baixo na usina, "
-              f"{descartes['inundacao']} por inundação (leitura com mais de {_NOTIF_MAX_NOVOS_LEITURA} quedas novas)")
-    return len(novos)
-
-
-_NOTIF_MAX_NOVOS_LEITURA = 100    # acima disto numa leitura só não é defeito de string — é nuvem, anoitecer ou telemetria
-
-
-def _notif_filtra_novos(novos: list, agora) -> tuple:
-    """Duas peneiras entre a comparação de leituras e o sino (10/09/2026, medido: 300 eventos às 17:43, o teto):
-    1. string que zerou com o SOL BAIXO no estado da usina (sol.py) — é o anoitecer, não uma queda; a janela
-       fixa 05:40–18:20 do sino deixava a última leitura do dia ver as strings apagando;
-    2. INUNDAÇÃO — mais de _NOTIF_MAX_NOVOS_LEITURA quedas novas numa leitura só. Nenhuma frota perde 100+
-       strings de defeito ao mesmo tempo; é evento ambiente (nuvem, pôr do sol de usina sem estado, telemetria).
-       Nada é avisado individualmente; fica a contagem em `descartes_ultima` para o rodapé.
-    Devolve (mantidos, {"sol_baixo": n, "inundacao": n})."""
-    mantidos, descartes = [], {"sol_baixo": 0, "inundacao": 0}
-    for e in novos:
-        if _sol.sol_baixo(_estado_da_usina(e.get("usina")), agora):
-            descartes["sol_baixo"] += 1
-        else:
-            mantidos.append(e)
-    if len(mantidos) > _NOTIF_MAX_NOVOS_LEITURA:
-        descartes["inundacao"] = len(mantidos)
-        mantidos = []
-    return mantidos, descartes
-
-
-def _notif_strings_loop():
-    time.sleep(150)                                                  # deixa o processo aquecer as fontes
-    while True:
-        try:
-            if _notif_de_dia():
-                _notif_ciclo()
-        except Exception as e:                                       # noqa: BLE001 — o laco nao morre
-            print(f"[NOTIF] ciclo falhou: {e}")
-        time.sleep(_NOTIF_INTERVALO_S)
-
-
-@app.route("/api/notificacoes")
-def api_notificacoes():
-    """Sino das telas (static/notif.js): eventos, ultima leitura, intervalo. ?desde=<iso> filtra os mais novos."""
-    desde = (flask_request.args.get("desde") or "").strip()
-    with _state_lock:
-        n = dict((_load_state().get("notif") or {}))
-    ev = n.get("eventos") or []
-    if desde:
-        ev = [e for e in ev if (e.get("quando") or "") > desde]
-    return jsonify({"eventos": ev[-_NOTIF_MAX:], "ultima_leitura": n.get("ultima"), "intervalo_min": _NOTIF_INTERVALO_S // 60,
-                    "de_dia": _notif_de_dia(), "zeradas_agora": len(n.get("snapshot") or {}),
-                    "fontes": n.get("fontes") or {}})
-
-
-@app.route("/api/notificacoes/ler-agora", methods=["POST"])
-def api_notificacoes_ler_agora():
-    """Dispara uma leitura ja, em fundo (a API PV fria leva minutos; a requisicao nao espera). ?forcar=1 le e grava
-    mesmo de noite — so para teste, porque vira base."""
-    forcar = flask_request.args.get("forcar") == "1"
-    threading.Thread(target=lambda: _notif_ciclo(forcar=forcar), name="notif-ler-agora", daemon=True).start()
-    return jsonify({"disparado": True, "de_dia": _notif_de_dia(), "forcar": forcar})
 
 
 def _entrada_tr_disparar(forcar: bool = False) -> bool:
@@ -10119,48 +9980,6 @@ TRK_DIA_FIM = 15    # hora final (exclusiva)
 _trk_accum = {"date": "", "plants": {}}   # plants[str(pid)] = {"last_ts": str, "trk": {tid: {"n","sum"}}}
 _trk_accum_lock = threading.Lock()
 TRK_ACCUM_MIN_CONF = 20   # amostras (baldes ~5min) p/ CONFIAR num "todos parados" com frota parada (~100min de dia); abaixo disso = acumulador raso (restart à tarde) → "não dá p/ julgar"
-
-# ── Alerta: usina com TODOS os trackers parados há mais de X horas (a partir das 9h) ──
-TRK_PARADA_NOTIF_HORAS    = 2.0   # h — todos os trackers parados por mais que isto → notifica na tela
-TRK_PARADA_NOTIF_HORA_INI = 9     # h — só notifica a partir desta hora local (sem ruído de madrugada)
-_trk_parada_total = {"date": "", "plants": {}}   # plants[str(pid)] = {"desde": epoch, "usina": nome}
-_trk_parada_lock  = threading.Lock()
-
-
-def _trk_parada_reconcilia():
-    """Atualiza o estado 'desde quando TODOS os trackers parados' a partir dos payloads por-planta
-    (_pv_trk_plant, parados==total). Preserva o 'desde' (1ª observação) — inclusive o persistido entre
-    restarts — e limpa quem saiu do estado. Zera na virada do dia. Retorna o snapshot do estado."""
-    hoje = datetime.now().strftime("%Y-%m-%d")
-    agora = time.time()
-    with _trk_parada_lock:
-        if _trk_parada_total["date"] != hoje:
-            _trk_parada_total["date"], _trk_parada_total["plants"] = hoje, {}
-            antes = None                                  # a virada do dia sempre vai ao snapshot
-        else:
-            antes = {k: dict(v) for k, v in _trk_parada_total["plants"].items()}
-        st = _trk_parada_total["plants"]
-        for pid, ent in _pv_trk_itens():
-            pl = ent.get("payload", {})
-            total = pl.get("total") or 0
-            # "todos parados" = todos em estado anômalo (parado + desvio crítico): no overview a
-            # classificação "parado" depende da curva cacheada / acumulador 9-15h e cedo de manhã
-            # vem zerada — usar só "parados" perderia usina rastreando 0 trackers. Severos = par+desv.
-            ruins = (pl.get("parados") or 0) + (pl.get("desvios") or 0)
-            all_parado = total > 0 and ruins >= total and not pl.get("sem_comunicacao")
-            key = str(pid)
-            if all_parado:
-                if key in st:
-                    st[key]["usina"] = pl.get("usina") or st[key].get("usina")
-                    st[key]["total"] = total
-                else:
-                    st[key] = {"desde": agora, "usina": pl.get("usina"), "total": total}
-            else:
-                st.pop(key, None)
-        snap = {k: dict(v) for k, v in st.items()}
-    if snap != antes:                                     # roda todo minuto: sem mudança, o snapshot não é regravado
-        _persist_mark()                                   # (auditoria do worker, 02/11/2026, achado 3)
-    return snap
 
 
 def _trk_accum_feed(pid, ts, trios):
@@ -15067,43 +14886,6 @@ def api_pv_trackers_alertas():
                     "cache_ts": datetime.now().strftime("%H:%M:%S")})
 
 
-@app.route("/api/pv/trackers/parada")
-def api_pv_trackers_parada():
-    """Alerta de tela: usinas com TODOS os trackers parados há >= TRK_PARADA_NOTIF_HORAS (a partir das
-    9h). Leve — garante o cache do overview (SWR; força só na 1ª vez) e reconcilia o estado a partir
-    dos payloads por-planta. O 'desde' (1ª observação) persiste entre restarts."""
-    # PORTÃO REMOVIDO em 22/09/2026: abortava aqui quando o PLAT_TOKEN faltava. A fonte passou a
-    # ser a API PV fixa (ver `_pv_trk_dia`), que faz login sozinha — desistir por causa do token da
-    # RESERVA trancava a porta de uma casa que tem outra entrada, e trancava mentindo: a tela dizia
-    # "sem token" e mandava renovar justamente o que não era o problema.
-    try:
-        _swr(_pv_trk_cache, _build_pv_trk_payload, force=not _pv_trk_plant)
-    except Exception:
-        pass
-    estado = _trk_parada_reconcilia()
-    agora = time.time()
-    alertas, debug_cand = [], []
-    hora_ok = datetime.now().hour >= TRK_PARADA_NOTIF_HORA_INI
-    for key, ent in estado.items():
-        horas = (agora - ent["desde"]) / 3600.0
-        pid = int(key) if str(key).lstrip("-").isdigit() else key
-        pl = (_pv_trk_plant.get(pid) or {}).get("payload", {})
-        item = {"plant_id": pid, "usina": ent.get("usina") or pl.get("usina") or str(pid),
-                "total": ent.get("total") or pl.get("total"), "horas": round(horas, 1),
-                "desde": datetime.fromtimestamp(ent["desde"]).strftime("%H:%M"),
-                "ultima_leitura": pl.get("ultima_leitura")}
-        debug_cand.append(item)
-        if hora_ok and horas >= TRK_PARADA_NOTIF_HORAS:
-            alertas.append(item)
-    alertas.sort(key=lambda a: -a["horas"])
-    resp = {"alertas": alertas, "limite_horas": TRK_PARADA_NOTIF_HORAS,
-            "cache_ts": datetime.now().strftime("%H:%M:%S")}
-    if flask_request.args.get("debug") == "1":     # ?debug=1 → inspeção
-        resp["debug"] = {"hora_ok": hora_ok, "hora_local": datetime.now().strftime("%H:%M"),
-                         "candidatos": debug_cand, "n_pv_trk_plant": len(_pv_trk_plant)}
-    return jsonify(resp)
-
-
 def _pv_parados_rows(force=False, errout=None):
     """Lista de TODOS os trackers 'parado' (cruza as usinas via _pv_trk_plant). Nome pela coluna
     'Usina' (_macro_usina_nome) + inversor via BD_TRK_INV; 'parado desde' pelo histórico/livro.
@@ -18688,34 +18470,6 @@ def _inv_padrao_causa(r) -> str:
     return txt
 
 
-def _inv_padrao_notificar(pid, nome_usina_: str, resumo: dict) -> int:
-    """Leva ao sino os inversores em atenção/crítico do D-1 — UM evento por inversor e dia. O ciclo roda de hora
-    em hora; sem essa chave cada volta repetiria o aviso. Mesma caixa `notif` do ufv_state que o sino já lê."""
-    al = [a for a in (resumo or {}).get("alertas") or [] if a.get("status") in ("atencao", "critico")]
-    if not al:
-        return 0
-    dia = resumo.get("dia")
-    agora = datetime.now().isoformat(timespec="seconds")
-    novos = []
-    with _state_lock:
-        st = _load_state()
-        n = st.setdefault("notif", {})
-        avisados = n.setdefault("inv_padrao_avisados", [])
-        for a in al:
-            k = f"{pid}|{a['inv']}|{dia}"
-            if k in avisados:
-                continue
-            avisados.append(k)
-            novos.append({"tipo": "inv_padrao", "quando": agora, "fonte": "pv", "rotulo": "API PV", "cliente": None,
-                          "usina": nome_usina_, "plant_id": pid, "inversor": a["inv"], "string": "",
-                          "status": a["status"], "razao": a["razao"], "base": a["base"], "delta": a["delta"], "dia": dia})
-        if novos:
-            del avisados[:-2000]
-            n["eventos"] = ((n.get("eventos") or []) + novos)[-_NOTIF_MAX:]
-            _save_state(st)
-    return len(novos)
-
-
 def _inv_padrao_ciclo():
     """Uma volta (worker): completa os dias que faltam na janela (D-35..D-1), julga o D-1 de cada usina, faz a
     prévia de hoje da tarde em diante, publica no cache (→ snapshot → web) e avisa o sino."""
@@ -18759,13 +18513,8 @@ def _inv_padrao_ciclo():
     with _inv_padrao_lock:
         _inv_padrao_cache["data"], _inv_padrao_cache["ts"] = novo, time.time()
     _persist_flag["dirty"] = True
-    for pid, ent in novo.items():
-        res = _inv_padrao_resumo(pid)
-        if res:
-            try:
-                _inv_padrao_notificar(int(pid), nome_usina(int(pid), ent.get("nome") or ""), res)
-            except Exception as e:                                    # noqa: BLE001
-                print(f"[inv_padrao] sino {pid}: {e}")
+    # o aviso no sino (um evento por inversor em atenção ou crítico no D-1) saiu em 02/12/2026 com o sino das telas
+    # antigas; o status de crítico segue no macro e na Sala pelo `_inv_padrao_resumo`
     n_al = sum(len((e.get("d1") or {}).get("alertas") or []) for e in novo.values())
     print(f"[inv_padrao] {len(novo)} usinas julgadas para {d1}; {n_al} inversor(es) fora do padrão")
 
@@ -18780,147 +18529,9 @@ def _inv_padrao_loop():
         time.sleep(INV_PADRAO_INTERVALO_S)
 
 
-# ── QUALIDADE DE DADO: clipping e valor travado (pvanalytics, 17/09/2026) ──────────────────────
-# As duas primeiras réguas do estudo do dia — escolhidas por não dependerem de coordenada, então
-# valem para a frota inteira. A conta mora em `qualidade.py` (módulo puro, com teste); aqui fica só
-# a coleta e o recorte de domínio.
-#
-# POR QUE AQUI E NÃO NO WEB: é pandas. O CLAUDE.md é explícito sobre o GIL — um rebuild já deixou
-# endpoints de 2 ms em 2.900 ms. Roda no worker, 1×/h, e publica no snapshot como o inv_padrao.
-#
-# ACHADO QUE MOTIVOU (medido em 17/09, Tupi Paulista): 8 dos 20 inversores cravados em 250,24 kW
-# desde as 08:15 — a nominal de 250 kVA. Clipping derruba o PR SEM ser defeito, e até hoje a
-# plataforma lia isso como perda.
-QUALIDADE_INTERVALO_S = 3600
-# RECORTE (Levi, 17/09/2026: "vamos focar apenas nas usinas 2C por ora"). Eram 40 usinas da FULL_OM
-# por ciclo; agora são as usinas da 2C na API PV — Araputanga, Sete Lagoa, Tupi Paulista, União e, desde
-# 29/09/2026, a Ipixuna do Pará (Santa Cecilia 1, 2 e 3), que até ali só chegava pelo e-mail, sem série
-# intradiária de Pac para as duas réguas lerem.
-QUALIDADE_PLANTAS = set(PV_FONTES.get("2capi") or ())
-# CLIPPING NÃO É PERDA (decisão do Levi no mesmo dia). É perda de PROJETO, não de operação: ninguém
-# vai consertar um inversor que está no limite do que foi dimensionado. Somá-lo com string morta e
-# tracker travado faria a usina parecer mal operada estando apenas no teto — por isso o payload diz
-# isso explicitamente, para nenhum consumidor (tela, cascata do gêmeo, valoração em R$) somar junto.
-QUALIDADE_CLIPPING_E_PERDA = False
-_qualidade_cache = {"ts": 0.0, "data": {}}   # {str(pid): {"usina", "clipping": [...], "travados": [...]}}
-
-try:
-    import qualidade as _qa
-    _QA_OK = True
-except Exception as _e:                                    # pragma: no cover
-    _QA_OK = False
-    print(f"[qualidade] módulo indisponível ({_e}) — régua desligada")
-
-
-def _qualidade_usina(pid, nome):
-    """Avalia UMA usina. Devolve {"clipping": [...], "travados": [...]} ou None.
-
-    Processa e descarta por usina: o worker já tem histórico de inchaço (281 MB → 4,1 GB num
-    backfill), e guardar os registros de 146 usinas seria exatamente esse erro."""
-    from collections import defaultdict as _dd
-
-    import pandas as _pd
-    recs = _http().post(f"{BASE_URL}/day_inverter", headers={"x-access-token": _pv_token_for(pid)},
-                        json={"id": pid}, timeout=90).json() or []
-    if isinstance(recs, dict):                             # erro da API vem como dict
-        return None
-    serie = _dd(list)
-    for r in recs:
-        cj = r.get("conteudojson") or {}
-        ts, pac = r.get("tsleitura_new"), cj.get("Pac")
-        if ts and isinstance(pac, (int, float)):
-            serie[r.get("idefinversor")].append((ts, float(pac)))
-    del recs
-    # Nome do inversor: o `plant_devices` é NEGADO para a conta oem@ (sem a permissão), e as três da
-    # 2C são justamente dela — sem o de-para a tela listaria "inv 367511". O `PV_INV_NOMES` existe
-    # exatamente para isso, fechado POR VALOR contra o kWh do BD (nunca pela ordem dos ids).
-    nomes = dict(_pv_dev_names(pid, _pv_token_for(pid)) or {})
-    for _id, _n in _pv_inv_nomes_de(pid).items():
-        nomes.setdefault(_id, _n)
-    clip, trav = [], []
-    for inv, pts in serie.items():
-        if len(pts) < 8:
-            continue
-        pts.sort()
-        idx = _pd.to_datetime([t for t, _ in pts])
-        s = _pd.Series([v for _, v in pts], index=idx)
-        rot = nomes.get(inv) or f"inv {inv}"
-        c = _qa.clipping_dia(s, tracking=True)
-        if c["clipping"]:
-            clip.append({"inversor": rot, "id": inv, "fracao": c["fracao"], "teto": c["teto"],
-                         "inicio": str(c["inicio"])[11:16], "fim": str(c["fim"])[11:16]})
-        # Pac travado num valor NÃO-ZERO: zero já é assunto da régua de inversor desligado, e
-        # zero repetido à noite é a madrugada de todo mundo.
-        dia = _pd.Series([(6 <= d.hour < 18) for d in idx], index=idx)
-        g = _qa.congelado(s, janela=8, mascara_dia=dia)
-        if g["congelado"] and g["valor"]:
-            trav.append({"inversor": rot, "id": inv, "valor": g["valor"], "horas": g["horas"],
-                         "desde": str(g["desde"])[11:16], "n": g["n"]})
-    if not clip and not trav:
-        return {"usina": nome, "clipping": [], "travados": []}
-    clip.sort(key=lambda x: -x["fracao"])
-    return {"usina": nome, "clipping": clip, "travados": trav}
-
-
-def _qualidade_ciclo():
-    if not _QA_OK or not QUALIDADE_PLANTAS:
-        return
-    nomes_api = {}
-    try:
-        nomes_api = {p["id"]: p["nome"] for p in get_plants(get_token())}
-    except Exception as e:                                 # noqa: BLE001
-        print(f"[qualidade] sem lista de plantas p/ nomear ({e})")
-    out, n_erro = {}, 0
-    for pid in sorted(p for p in QUALIDADE_PLANTAS if _cob_entra("2capi", p)):   # tirada na tela: não coleta
-        try:
-            r = _qualidade_usina(pid, nome_usina(pid, nomes_api.get(pid) or str(pid)))
-            if r:
-                out[str(pid)] = r
-        except Exception as e:                             # noqa: BLE001 — uma usina não derruba o ciclo
-            n_erro += 1
-            print(f"[qualidade] usina {pid}: {e}")
-    _qualidade_cache.update({"ts": time.time(), "data": out})
-    n_c = sum(len(v["clipping"]) for v in out.values())
-    n_t = sum(len(v["travados"]) for v in out.values())
-    print(f"[qualidade] {len(out)} usinas | {n_c} inversores em clipping | {n_t} com valor travado"
-          + (f" | {n_erro} falharam" if n_erro else ""))
-
-
-def _qualidade_loop():
-    time.sleep(240)                                        # deixa token/plants aquecerem
-    while True:
-        try:
-            # só de dia (02/11/2026, auditoria do worker, achado 19): o ciclo baixa o dia inteiro dos inversores da 2C
-            # (fonte paga) e das 18:20 às 05:40 o resultado não muda — ~84 downloads por noite à toa
-            if _notif_de_dia():
-                _qualidade_ciclo()
-        except Exception as e:                             # noqa: BLE001 — o laço não morre
-            print(f"[qualidade] ciclo falhou: {e}")
-        time.sleep(QUALIDADE_INTERVALO_S)
-
-
-@app.route("/api/qualidade")
-def api_qualidade():
-    """Clipping e valor travado por inversor (pvanalytics). Só leitura do que o worker publicou."""
-    data = _qualidade_cache.get("data") or {}
-    usinas = [dict(v, plant_id=int(k)) for k, v in data.items()
-              if v.get("clipping") or v.get("travados")]
-    usinas.sort(key=lambda u: (-len(u["clipping"]), -len(u["travados"]), u["usina"]))
-    ts = _qualidade_cache.get("ts") or 0
-    return jsonify({
-        "usinas": usinas,
-        "summary": {"usinas_avaliadas": len(data), "usinas_com_achado": len(usinas),
-                    "inversores_clipping": sum(len(u["clipping"]) for u in usinas),
-                    "inversores_travados": sum(len(u["travados"]) for u in usinas)},
-        # `clipping_e_perda: False` é contrato, não enfeite (Levi, 17/09): clipping é perda de
-        # PROJETO, não de operação. Quem consome — tela, cascata do gêmeo, valoração em R$ — não
-        # pode somá-lo às perdas evitáveis, senão a usina parece mal operada estando só no teto.
-        "regua": {"piso_clipping": _qa.FRACAO_MINIMA if _QA_OK else None,
-                  "janela_travado": 8, "indisponivel": not _QA_OK,
-                  "clipping_e_perda": False,
-                  "recorte": "2C (Araputanga, Sete Lagoa, Tupi Paulista)",
-                  "plantas": sorted(QUALIDADE_PLANTAS)},
-        "ts": ts, "computado": datetime.fromtimestamp(ts).strftime("%d/%m %H:%M") if ts else None})
+# A QUALIDADE DE DADO (clipping e valor travado pelo pvanalytics, 17/09/2026, só nas usinas da 2C) saiu em 02/12/2026: o
+# laço baixava da API PV, paga, de hora em hora, e a /api/qualidade não tinha leitor. A conta segue em `qualidade.py`
+# (módulo puro, com os testes dele), para quando uma tela a pedir.
 
 
 @app.route("/api/pv/inv-padrao")
@@ -22911,291 +22522,8 @@ def api_pg_geracao_export():
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-# ── Geração PIVÔ por inversor (tabela "Geração", últimos N dias) ───────────────
-#   Uma linha por (usina, dia): POA/GHI (kWh/m², integração trapezoidal — mesma régua do
-#   /api/pg/geracao) + geração de CADA inversor no dia (MAX(daily_active_energy), o acumulado
-#   que zera 0h) pivotada lado a lado + total. Pluviômetro ainda não vem do BD_Thopen (fica —).
-#   Esqueleto multi-fonte: por enquanto só o Banco de Dados (pg) devolve dados.
-_pg_gerpivo_cache = {}
-_pg_gerpivo_lock  = threading.Lock()
-
-
-def _pg_geracao_pivo(start: str, end: str):
-    sql = """
-      WITH lidos AS (     -- dbt congelado → geração por inversor do CRU public.raw_inverter
-        -- Mesma régua do _pg_geracao_periodo (ver comentário lá): o contador diário não zera à
-        -- meia-noite, então só vale do RESET do dia em diante. Era ESTA tela que mostrava dias
-        -- consecutivos com geração idêntica (Levi 07/08, Aparecida 3).
-        SELECT a.power_plant_id AS pid, a.device_id AS did, d.device_name AS dev,
-               (a.timestamp AT TIME ZONE 'America/Sao_Paulo') AS ts,
-               (a.timestamp AT TIME ZONE 'America/Sao_Paulo')::date AS dia,
-               (a.json_data->>'daily_active_energy')::numeric AS dae,
-               (a.json_data->>'active_power')::numeric AS pot,
-               LAG((a.json_data->>'daily_active_energy')::numeric)
-                 OVER (PARTITION BY a.power_plant_id, a.device_id ORDER BY a.timestamp) AS dae_prev
-        FROM public.raw_inverter a
-        JOIN public.tb_devices d ON d.id = a.device_id
-        WHERE a.timestamp >= (%(start)s::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'
-          AND a.timestamp <  ((%(end)s::date)+1)::timestamp AT TIME ZONE 'America/Sao_Paulo'
-      ),
-      ciclo AS (
-        SELECT *, MIN(ts) FILTER (WHERE dae_prev IS NOT NULL AND dae < dae_prev - 1)
-                    OVER (PARTITION BY pid, did, dia) AS t_reset
-        FROM lidos
-      ),
-      carga AS (          -- a 1ª leitura do dia COM potência e o valor que o contador trazia na 1ª leitura do dia
-        SELECT *, MIN(ts) FILTER (WHERE pot > 0) OVER (PARTITION BY pid, did, dia) AS t_prod,
-               FIRST_VALUE(dae) OVER (PARTITION BY pid, did, dia ORDER BY ts) AS dae_ini
-        FROM ciclo
-      ),
-      acorda AS (         -- o inversor que só zera DEPOIS de começar a gerar: a queda que parte do valor trazido de ontem
-        SELECT *, MIN(ts) FILTER (WHERE dae_prev IS NOT NULL AND dae < dae_prev - 1 AND ts >= t_prod
-                                    AND ABS(dae_prev - dae_ini) < 0.05)
-                    OVER (PARTITION BY pid, did, dia) AS t_acorda
-        FROM carga
-      ),
-      gen AS (
-        SELECT pid, dia, dev, MAX(dae) FILTER (WHERE CASE WHEN t_prod IS NULL THEN (t_reset IS NULL OR ts >= t_reset)
-                                            WHEN t_acorda IS NOT NULL THEN ts >= t_acorda
-                                            ELSE ts >= t_prod END) AS ger
-        FROM acorda GROUP BY pid, dia, dev
-      ),
-      pts AS (            -- irradiância do CRU public.raw_weather_station
-        SELECT power_plant_id, (timestamp AT TIME ZONE 'America/Sao_Paulo')::date AS dia,
-               (timestamp AT TIME ZONE 'America/Sao_Paulo') AS ts,
-               (json_data->>'irradiance_poa')::numeric AS poa, (json_data->>'irradiance_ghi')::numeric AS ghi,
-               LAG((timestamp AT TIME ZONE 'America/Sao_Paulo'))       OVER w AS pts_prev,
-               LAG((json_data->>'irradiance_poa')::numeric) OVER w AS poa_prev,
-               LAG((json_data->>'irradiance_ghi')::numeric) OVER w AS ghi_prev
-        FROM public.raw_weather_station
-        WHERE timestamp >= (%(start)s::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'
-          AND timestamp <  ((%(end)s::date)+1)::timestamp AT TIME ZONE 'America/Sao_Paulo'
-        WINDOW w AS (PARTITION BY power_plant_id, (timestamp AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY timestamp)
-      ),
-      irr AS (
-        SELECT power_plant_id, dia,
-               ROUND(SUM(CASE WHEN pts_prev IS NOT NULL AND EXTRACT(EPOCH FROM (ts-pts_prev)) <= %(gapcap)s
-                         THEN (poa+poa_prev)/2.0 * EXTRACT(EPOCH FROM (ts-pts_prev))/3600.0 ELSE 0 END)/1000.0, 2) AS poa,
-               ROUND(SUM(CASE WHEN pts_prev IS NOT NULL AND EXTRACT(EPOCH FROM (ts-pts_prev)) <= %(gapcap)s
-                         THEN (ghi+ghi_prev)/2.0 * EXTRACT(EPOCH FROM (ts-pts_prev))/3600.0 ELSE 0 END)/1000.0, 2) AS ghi
-        FROM pts GROUP BY power_plant_id, dia
-      )
-      SELECT p.name, g.pid, g.dia, g.dev, g.ger, i.poa, i.ghi
-      FROM gen g
-      LEFT JOIN irr i ON i.power_plant_id = g.pid AND i.dia = g.dia
-      LEFT JOIN public.tb_power_plants p ON p.id = g.pid
-      ORDER BY p.name, g.dia, g.dev;
-    """
-    conn = _pg_conn(); cur = conn.cursor()
-    cur.execute(sql, {"start": start, "end": end, "gapcap": PG_IRR_GAP_CAP_MIN * 60})
-    recs = cur.fetchall(); conn.close()
-    usinas = {}
-    for nome, pid, dia, dev, ger, poa, ghi in recs:
-        sup = (nome or f"Usina {pid}").strip()
-        u = usinas.setdefault(pid, {"plant_id": pid, "usina": USINA_DISPLAY.get(sup, sup),
-                                    "_invs": {}, "_dias": {}})
-        u["_invs"][dev] = (EQUIP_NAMES.get(sup, {}) or {}).get(dev, dev)
-        d = u["_dias"].setdefault(str(dia), {"data": str(dia),
-                                             "poa": float(poa) if poa is not None else None,
-                                             "ghi": float(ghi) if ghi is not None else None,
-                                             "pluviometro": None, "ger": {}})
-        if ger is not None:
-            d["ger"][dev] = round(float(ger), 1)
-    out = []
-    for pid, u in usinas.items():
-        devs = sorted(u["_invs"].keys(), key=lambda x: _pv_trk_num(x))
-        cols = [{"dev": dv, "nome": u["_invs"][dv]} for dv in devs]
-        dias = sorted(u["_dias"].values(), key=lambda x: x["data"], reverse=True)
-        pot_kwp = (INFO_GERAL.get(_nrm(u["usina"])) or {}).get("potencia_kwp")
-        for d in dias:
-            d["ger_total"] = round(sum(d["ger"].values()), 1) if d["ger"] else None
-            # PR do DIA = geração ÷ (potência × POA), a régua clássica. Só com POA utilizável
-            # (>0,3 kWh/m² — mesma trava do Dashboard de PR): POA quebrada daria PR de 300%.
-            # Sem potência no cadastro (usina fora da Info Geral) o PR fica None, não 0.
-            pr = None
-            if pot_kwp and d.get("poa") and d["poa"] > 0.3 and d.get("ger_total"):
-                pr = d["ger_total"] / (pot_kwp * d["poa"]) * 100
-            d["pr"] = round(pr, 1) if pr is not None else None
-        out.append({"plant_id": pid, "usina": u["usina"], "inversores": cols, "dias": dias})
-    out.sort(key=lambda x: x["usina"])
-    return out
-
-
-def _gerpivo_periodo(dias_default=10):
-    # Janela = últimos N dias COMPLETOS (termina ONTEM, como o /api/pg/geracao): evita a linha do dia
-    # corrente com geração parcial + irradiância ainda não fechada (POA/GHI zerados).
-    hoje = datetime.now().date()
-    try:
-        n = max(1, min(31, int(flask_request.args.get("dias", dias_default))))
-    except ValueError:
-        n = dias_default
-    return (hoje - timedelta(days=n)).isoformat(), (hoje - timedelta(days=1)).isoformat()
-
-
-def _gerpivo_janela():
-    """Janela do pivô de Geração: ?ini/?fim explícitos (De/Até da tela) ou o default acima.
-    Usada TAMBÉM pelos exports — o XLSX baixado tem de mostrar a mesma janela que a tela.
-    Teto de 31 dias: janela escolhida não é pré-aquecida (roda na requisição) e a consulta
-    cresce linear com os dias. Fim é capado em HOJE; incluir o dia corrente é escolha do
-    usuário (a linha sai parcial, e é dado honesto)."""
-    ini_q = (flask_request.args.get("ini") or "").strip()
-    fim_q = (flask_request.args.get("fim") or "").strip()
-    if re.match(r"^\d{4}-\d{2}-\d{2}$", ini_q) and re.match(r"^\d{4}-\d{2}-\d{2}$", fim_q):
-        try:
-            a = datetime.strptime(min(ini_q, fim_q), "%Y-%m-%d").date()
-            b = datetime.strptime(max(ini_q, fim_q), "%Y-%m-%d").date()
-            hoje = datetime.now().date()
-            b = min(b, hoje)
-            if (b - a).days > 30:
-                a = b - timedelta(days=30)
-            return a.isoformat(), b.isoformat()
-        except ValueError:
-            pass
-    return _gerpivo_periodo()
-
-
-def _pg_gerpivo_get(start, end, force=False):
-    key = f"{start}|{end}"
-    with _pg_gerpivo_lock:
-        ent = _pg_gerpivo_cache.get(key)
-        if not force and ent and (time.time() - ent["ts"]) < CACHE_TTL:
-            return ent["data"]
-    data = _pg_geracao_pivo(start, end)
-    with _pg_gerpivo_lock:
-        _pg_gerpivo_cache[key] = {"ts": time.time(), "data": data}
-    return data
-
-
-_GERPIVO_MSG = ("Geração por inversor + POA/GHI ainda só no Banco de Dados (Thopen) — "
-                "em construção nas demais fontes.")
-
-
-@app.route("/api/<fonte>/geracao-pivo")
-def api_geracao_pivo(fonte):
-    if fonte != "pg":
-        return jsonify({"usinas": [], "indisponivel": True, "msg": _GERPIVO_MSG,
-                        "cache_ts": datetime.now().strftime("%H:%M:%S")})
-    start, end = _gerpivo_janela()
-    try:
-        usinas = _pg_gerpivo_get(start, end, force=flask_request.args.get("force") == "1")
-    except Exception as e:
-        return jsonify({"error": str(e), "usinas": []}), 500
-    return jsonify({"usinas": usinas, "start": start, "end": end,
-                    "cache_ts": datetime.now().strftime("%H:%M:%S")})
-
-
-@app.route("/api/<fonte>/geracao-pivo/export")
-def api_geracao_pivo_export(fonte):
-    if fonte != "pg":
-        return jsonify({"error": "indisponível nesta fonte"}), 400
-    start, end = _gerpivo_janela()
-    try:
-        blocks = _pg_gerpivo_get(start, end)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    recs = []
-    for b in blocks:
-        for d in b["dias"]:
-            for col in b["inversores"]:
-                recs.append({"Usina": b["usina"], "Data": d["data"],
-                             "POA (kWh/m²)": d["poa"], "GHI (kWh/m²)": d["ghi"],
-                             "Pluviômetro (mm)": d["pluviometro"],
-                             "Inversor": col["nome"], "Geração (kWh)": d["ger"].get(col["dev"])})
-    cols = ["Usina", "Data", "POA (kWh/m²)", "GHI (kWh/m²)", "Pluviômetro (mm)",
-            "Inversor", "Geração (kWh)"]
-    df = pd.DataFrame(recs, columns=cols)
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as xl:
-        df.to_excel(xl, index=False, sheet_name="Geração por inversor")
-        ws = xl.sheets["Geração por inversor"]
-        for col_cells in ws.columns:
-            largura = max((len(str(c.value)) for c in col_cells if c.value is not None), default=10)
-            ws.column_dimensions[col_cells[0].column_letter].width = min(largura + 3, 40)
-    buf.seek(0)
-    return send_file(buf, as_attachment=True,
-                     download_name=f"geracao_inversor_PG_{start}_a_{end}.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
-
-def _xl_sheet(name, used):
-    """Nome de aba Excel válido e único (<=31 chars, sem [ ] : * ? / \\)."""
-    s = re.sub(r"[\[\]:*?/\\]", " ", str(name or "Usina")).strip()[:31] or "Usina"
-    base, i = s[:28], 2
-    while s in used:
-        s = f"{base}~{i}"; i += 1
-    used.add(s)
-    return s
-
-
-def _xl_autofit(ws, teto=40):
-    for cc in ws.columns:
-        w = max((len(str(c.value)) for c in cc if c.value is not None), default=10)
-        ws.column_dimensions[cc[0].column_letter].width = min(w + 2, teto)
-
-
-@app.route("/api/<fonte>/geracao-pivo/export-usinas")
-def api_geracao_pivo_export_usinas(fonte):
-    """XLSX de Geração com UMA ABA POR USINA (Data, POA, GHI, Pluviômetro, inversores, Total)."""
-    if fonte != "pg":
-        return jsonify({"error": "indisponível nesta fonte"}), 400
-    start, end = _gerpivo_janela()
-    try:
-        blocks = _pg_gerpivo_get(start, end)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    buf, used = io.BytesIO(), set()
-    with pd.ExcelWriter(buf, engine="openpyxl") as xl:
-        for b in sorted(blocks, key=lambda x: x["usina"]):
-            invs = b["inversores"]
-            recs = []
-            for d in b["dias"]:
-                row = {"Data": d["data"], "POA (kWh/m²)": d["poa"], "GHI (kWh/m²)": d["ghi"],
-                       "Pluviômetro (mm)": d["pluviometro"]}
-                for col in invs:
-                    row[col["nome"]] = d["ger"].get(col["dev"])
-                row["Total (kWh)"] = d.get("ger_total")
-                recs.append(row)
-            cols = (["Data", "POA (kWh/m²)", "GHI (kWh/m²)", "Pluviômetro (mm)"]
-                    + [c["nome"] for c in invs] + ["Total (kWh)"])
-            sh = _xl_sheet(b["usina"], used)
-            pd.DataFrame(recs, columns=cols).to_excel(xl, index=False, sheet_name=sh)
-            _xl_autofit(xl.sheets[sh])
-    buf.seek(0)
-    return send_file(buf, as_attachment=True,
-                     download_name=f"geracao_por_usina_PG_{start}_a_{end}.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
-
-@app.route("/api/<fonte>/etm-pivo/export")
-def api_etm_pivo_export(fonte):
-    """XLSX ETM: aba POA e aba GHI, cada uma pivô usina (linhas) × dias da janela (colunas)."""
-    if fonte != "pg":
-        return jsonify({"error": "indisponível nesta fonte"}), 400
-    start, end = _gerpivo_janela()
-    try:
-        blocks = _pg_gerpivo_get(start, end)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    datas = sorted({d["data"] for b in blocks for d in b["dias"]})
-
-    def _piv(campo):
-        recs = []
-        for b in sorted(blocks, key=lambda x: x["usina"]):
-            byd = {d["data"]: d.get(campo) for d in b["dias"]}
-            row = {"Usina": b["usina"]}
-            for dt in datas:
-                row[dt] = byd.get(dt)
-            recs.append(row)
-        return pd.DataFrame(recs, columns=["Usina"] + datas)
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as xl:
-        for campo, sh in (("poa", "POA"), ("ghi", "GHI")):
-            _piv(campo).to_excel(xl, index=False, sheet_name=sh)
-            _xl_autofit(xl.sheets[sh], teto=16)
-    buf.seek(0)
-    return send_file(buf, as_attachment=True,
-                     download_name=f"etm_poa_ghi_PG_{start}_a_{end}.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+# A Geração PIVÔ por inversor (a aba Geração do Monitoramento: POA/GHI e a geração de cada inversor por dia, com os
+# Excel dela e o de POA/GHI) saiu em 02/12/2026 com o Monitoramento, a única tela que a lia.
 
 
 # ── Estado compartilhado: verificação + comentários por usina ──────────────────
@@ -27758,12 +27086,9 @@ def _cache_save():
     # CPython (C, sem soltar o GIL), a compreensão é bytecode e pode ser interrompida no meio.
     with _trk_accum_lock:
         _accum_snap = copy.deepcopy(_trk_accum)
-    with _trk_parada_lock:
-        _parada_snap = copy.deepcopy(_trk_parada_total)
     data = {"saved_at": time.time(),
             "last_known": dict(_last_known),
             "trk_accum": _accum_snap,
-            "trk_parada": _parada_snap,
             "pg": {"summary": _pg_cache["summary"], "detail": _pg_cache["detail"],
                    "ts": _pg_cache["ts"]},
             "caches": {}}
@@ -27782,7 +27107,6 @@ def _cache_save():
         "etm_prob":     {"ts": _etm_prob_cache.get("ts", 0.0), "data": _etm_prob_cache.get("data")},
         "str_prob_pv":  {"ts": _str_prob_pv_cache.get("ts", 0.0), "rows": _str_prob_pv_cache.get("rows")},
         "inv_padrao":   {"ts": _inv_padrao_cache.get("ts", 0.0), "data": _inv_padrao_cache.get("data")},
-        "qualidade":    {"ts": _qualidade_cache.get("ts", 0.0), "data": _qualidade_cache.get("data")},
         "sunop_str_ev": {f"{k[0]}|{k[1]}": v for k, v in list(_sunop_str_ev_cache.items()) if isinstance(k, tuple)},
         "plat_view":    {str(k): v for k, v in list(_plat_view_cache.items())},
         # Os dispositivos das usinas da API PV (19/11/2026): com eles em disco, o detalhe por inversor do ciclo é montado
@@ -27847,9 +27171,6 @@ def _cache_load():
     saved_trk = data.get("trk_accum")
     if isinstance(saved_trk, dict) and saved_trk.get("plants") is not None:
         _trk_accum.update(saved_trk)
-    saved_par = data.get("trk_parada")
-    if isinstance(saved_par, dict) and saved_par.get("plants") is not None:
-        _trk_parada_total.update(saved_par)
     pg = data.get("pg") or {}
     if pg.get("summary") is not None and pg.get("ts", 0.0) >= _pg_cache.get("ts", 0.0):
         _pg_cache.update({"summary": pg["summary"], "detail": _int_keys(pg.get("detail")),
@@ -27861,8 +27182,7 @@ def _cache_load():
     for nome, alvo, campo in (("macro", _macro_cache, "data"), ("ger", _ger_cache, "data"),
                               ("etm_prob", _etm_prob_cache, "data"),
                               ("str_prob_pv", _str_prob_pv_cache, "rows"),
-                              ("inv_padrao", _inv_padrao_cache, "data"),
-                              ("qualidade", _qualidade_cache, "data")):
+                              ("inv_padrao", _inv_padrao_cache, "data")):
         s = ex.get(nome) or {}
         # o "sem corrente" é invalidado zerando `rows` e MANTENDO o ts — só a regra ">= ts" deixava o
         # snapshot do worker repor as linhas com a string que o analista acabou de trancar
@@ -28010,7 +27330,6 @@ _JANITOR_REG = [
     ("SunOp PR",            "_sunop_pr_cache", 48, 400),
     ("PG eventos",          "_pg_ev_cache", 48, 400),
     ("2C eventos",          "_owen_ev_cache", 48, 400),
-    ("Geração pivô",        "_pg_gerpivo_cache", 48, 200),
     ("BD_Performance PR",   "_bdperf_pr_cache", 48, 600),
     ("Gerencial (histórico)", "_g_cache", 48, 200),
     ("Gerencial mês fechado", "_GER_HIST_CACHE", 24 * 7, 60),   # mês fechado é imutável
@@ -28504,18 +27823,6 @@ def _carregar_estado_do_disco():
     _trk_ev_load()
     _perdas_str_load()
     _paradas_book_load()      # book de paradas persistido (abertas + ENCERRADAS do mês)
-
-
-def _trk_parada_loop():
-    """Mantém o estado 'desde quando todos parados' atualizado em background — sem isto o 'desde'
-    só conta enquanto alguém abre /api/pv/trackers/parada, o que atrasa a hora real do travamento."""
-    while True:
-        try:
-            time.sleep(60)
-            if _pv_trk_plant:                     # só reconcilia se o overview já populou o cache
-                _trk_parada_reconcilia()
-        except Exception as e:
-            print(f"[trk_parada_loop] falhou: {e}")
 
 
 def _trk_ev_hoje_loop():

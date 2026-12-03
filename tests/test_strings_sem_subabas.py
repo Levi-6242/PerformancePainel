@@ -28,9 +28,10 @@ def test_as_rotas_das_subabas_sairam():
         assert rota not in regras, f"{rota} ainda existe"
 
 
-def test_o_motor_que_alimenta_falhas_e_o_sino_fica():
+def test_o_motor_que_alimenta_falhas_fica():
+    # o sino (_notif_ciclo) saiu em 02/12/2026 com as telas antigas; o motor das Falhas fica
     for f in ("_strings_problema_rows", "_strings_eventos_rows", "_pv_strings_eventos",
-              "_sunop_strings_eventos", "_notif_ciclo", "_falhas_registra"):
+              "_sunop_strings_eventos", "_falhas_registra"):
         assert callable(getattr(app, f, None)), f"{f} saiu junto — ele alimenta outras abas"
     regras = {str(r) for r in app.app.url_map.iter_rules()}
     assert "/api/<fonte>/strings/curva.csv" in regras, "o CSV da curva é da aba Curva, não das sub-abas"

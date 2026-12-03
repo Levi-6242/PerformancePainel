@@ -5,7 +5,7 @@
   mas subiam em qualquer máquina: no servidor, três threads à toa, e um `whats_ronda.json` ligado lá faria o vigia
   "reiniciar" o nada a cada 6 min.
 - 19: o `_qualidade_loop` baixava de hora em hora, também de madrugada, o dia inteiro dos inversores das 7 usinas da 2C
-  (fonte paga): das 18:20 às 05:40 o resultado não muda.
+  (fonte paga). Saiu de vez em 02/12/2026, com a ronda e o vigia do WhatsApp do item 16.
 - 20: o mesmo minuto criado de novo em cada ponto: a combiner recortava o horário para cada string de cada leitura
   (~65 MB dos 199 MB do `_pv_comb_cache` em 01/11) e a 2C fazia um `strptime` por ponto (~860 mil por montagem).
 """
@@ -39,38 +39,6 @@ def test_a_2c_guarda_um_datetime_por_minuto(monkeypatch):
     assert t1 is t2, "um datetime por ponto: o mesmo minuto montado de novo em cada tracker"
 
 
-# ── 19 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-class _Para(BaseException):
-    """Tira o laço infinito do teste (não é Exception: o laço engole Exception)."""
-
-
-class _Tempo:
-    """O módulo time de verdade, com um sleep que conta as voltas e para o laço na terceira."""
-
-    def __init__(self):
-        import time as _t
-        self._t, self.voltas = _t, 0
-
-    def __getattr__(self, nome):
-        return getattr(self._t, nome)
-
-    def sleep(self, s):
-        self.voltas += 1
-        if self.voltas > 3:
-            raise _Para()
-
-
-@pytest.mark.parametrize("de_dia, ciclos", [(True, 3), (False, 0)])
-def test_a_qualidade_so_roda_de_dia(monkeypatch, de_dia, ciclos):
-    feitos = []
-    monkeypatch.setattr(app, "time", _Tempo())
-    monkeypatch.setattr(app, "_notif_de_dia", lambda agora=None: de_dia)
-    monkeypatch.setattr(app, "_qualidade_ciclo", lambda: feitos.append(1))
-    with pytest.raises(_Para):
-        app._qualidade_loop()
-    assert len(feitos) == ciclos
-
-
 # ── 16 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("sistema, no_pc", [("nt", True), ("posix", False)])
 def test_o_tunel_so_sobe_no_pc_e_os_lacos_mortos_nao_sobem(monkeypatch, sistema, no_pc):
@@ -87,10 +55,9 @@ def test_o_tunel_so_sobe_no_pc_e_os_lacos_mortos_nao_sobem(monkeypatch, sistema,
     monkeypatch.setattr(app.os, "name", sistema)
     app._iniciar_loops_de_fundo()
     so_no_pc = {app._tunnel_url_loop}
-    mortos = {app._trk_parada_loop, app._notif_strings_loop,
-              app._qualidade_loop}                     # 02/12/2026: telas na Sala e na Análise
-    assert mortos.isdisjoint(subiram)
-    for nome in ("_ronda_whats_loop", "_whats_watchdog_loop"):                     # 02/12/2026: o WhatsApp morreu
+    # 02/12/2026: o WhatsApp morreu e as telas foram para a Sala e a Análise; os laços saíram com as funções
+    for nome in ("_ronda_whats_loop", "_whats_watchdog_loop", "_trk_parada_loop", "_notif_strings_loop",
+                 "_qualidade_loop"):
         assert not hasattr(app, nome), f"{nome} voltou"
     if no_pc:
         assert so_no_pc <= set(subiram)

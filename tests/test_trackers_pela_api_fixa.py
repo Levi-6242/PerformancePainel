@@ -252,7 +252,7 @@ def cliente(monkeypatch):
 
 @pytest.mark.parametrize("rota", [
     "/api/pv/trackers", "/api/semp/trackers", "/api/2capi/trackers",
-    "/api/pv/trackers/parada", "/api/pv/trackers/parados",
+    "/api/pv/trackers/parados",
 ])
 def test_sem_PLAT_TOKEN_a_rota_nao_desiste(cliente, monkeypatch, rota):
     """Não afirma que virá dado (depende da rede) — afirma que a rota não desiste ANTES de tentar."""

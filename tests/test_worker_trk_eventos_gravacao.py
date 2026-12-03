@@ -58,15 +58,3 @@ def test_no_web_grava_na_hora(registro, monkeypatch):
     app._trk_ev_save()
     app._trk_ev_save()
     assert len(_do_registro(registro)) == 2
-
-
-def test_a_parada_sem_mudanca_nao_suja_o_snapshot(monkeypatch):
-    monkeypatch.setattr(app, "_trk_parada_total", {"date": None, "plants": {}})
-    monkeypatch.setattr(app, "_pv_trk_itens",
-                        lambda: [(7, {"payload": {"total": 4, "parados": 4, "desvios": 0, "usina": "U7"}})])
-    monkeypatch.setattr(app, "_persist_flag", {"dirty": False})
-    app._trk_parada_reconcilia()
-    assert app._persist_flag["dirty"], "a usina que parou tem de ir ao snapshot"
-    app._persist_flag["dirty"] = False
-    app._trk_parada_reconcilia()                                      # um minuto depois, nada mudou
-    assert not app._persist_flag["dirty"], "sujou o snapshot sem mudança: ele é regravado todo minuto"

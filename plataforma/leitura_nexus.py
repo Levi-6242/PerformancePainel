@@ -15,14 +15,15 @@ import threading
 FONTES_API = ("pv", "pg", "sunop", "axis", "solaredge", "owen", "2capi", "semp", "alveslima", "greenyellow", "salenergia",
               "apolo")
 
-# páginas: o nível 2 e 3 da Entrada e o Monitoramento embutido; "/static" (notif.js, fontes, logos) já é público sem
-# a chave, e a ponte manda a chave em todo pedido — sem isto as páginas chegariam ao Nexus sem script nem estilo
+# páginas: o nível 2 e 3 da Entrada e o Monitoramento embutido (desde 02/12/2026 só redirecionam à Sala de controle);
+# "/static" (fontes, logos) já é público sem a chave, e a ponte manda a chave em todo pedido — sem isto as páginas
+# chegariam ao Nexus sem estilo
 _PAGINAS = ("/tempo-real", "/monitor", "/static")
 
 # leituras que as páginas fazem (GET/HEAD); "x" casa "x" e "x/..."
 _GET = tuple(f"/api/{f}" for f in FONTES_API) + (
     "/api/sala/novas",                                        # o novo da Sala de controle, para o sino do topo do Nexus
-    "/api/state", "/api/entrada/tempo-real", "/api/notificacoes", "/api/data", "/api/plant", "/api/spv", "/api/etm",
+    "/api/state", "/api/entrada/tempo-real", "/api/data", "/api/plant", "/api/spv", "/api/etm",
     "/api/perdas", "/api/trackers", "/api/strings", "/api/fracttal/ultima-os", "/api/os-abertas", "/api/os-performance",
     # o ativo do Fracttal de um inversor, para o "Investigar ativo" do Tempo real (26/10/2026): só lê o cadastro e o
     # índice que já existem, sem ir ao Fracttal nem à API PV
@@ -52,7 +53,7 @@ GRAVACOES = (
     "/api/state/string-trancada", "/api/state/comment/add", "/api/state/comment/del", "/api/state/comment/os",
     "/api/state/os-atribuir",
     "/api/state/os-desatribuir", "/api/state/usina-desligada", "/api/state/usina-religada", "/api/state/tracking",
-    "/api/strings/tickets/", "/api/entrada/tempo-real/atualizar", "/api/notificacoes/ler-agora",
+    "/api/strings/tickets/", "/api/entrada/tempo-real/atualizar",
     # o Salvar do Modo de-para do Tempo real (20/10/2026) grava a ponte da fonte depois da estrutura no Nexus
     "/api/admin/de-para/decidir",
     # o "desconsiderar o equipamento" do Modo de-para (10/11/2026), gravado no estado da plataforma

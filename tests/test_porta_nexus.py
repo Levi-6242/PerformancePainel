@@ -393,17 +393,17 @@ def test_gestor_le_as_apis_das_telas(cli, monkeypatch):
     entrar(cli, "gestor.admin@exemplo.com", admin=True)
     for c in ("/api/state", "/api/cos/mtta", "/api/gerencial/disponibilidade", "/api/painel/falhas",
               "/api/painel/falhas/desconsideradas", "/api/relatorio/usinas", "/api/ronda/recorrentes",
-              "/api/ronda/mural", "/api/tokens", "/api/notificacoes", "/api/entrada/tempo-real"):
+              "/api/ronda/mural", "/api/tokens", "/api/entrada/tempo-real"):
         assert cli.get(c).status_code != 403, c
     assert cli.post("/api/fracttal/os", json={"usina": "x"}).status_code != 403          # consulta por POST
 
 
-# As páginas das telas do mapa (os templates delas, a Entrada e o Monitoramento do Tempo real e o sino).
+# As páginas das telas do mapa (os templates delas, a Entrada e o Monitoramento do Tempo real; o sino, notif.js, saiu
+# em 02/12/2026).
 RAIZ = pathlib.Path(app.__file__).resolve().parents[1]
 TEMPLATES_DAS_TELAS = sorted(p for p in (RAIZ / "plataforma" / "templates").glob("*.html") if p.name != "nexus_aviso.html")
 PAGINAS_DAS_TELAS = TEMPLATES_DAS_TELAS + [RAIZ / "docs" / "redesign" / "Entrada.html",
-                                          RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html",
-                                          RAIZ / "plataforma" / "static" / "notif.js"]
+                                          RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html"]
 
 
 def test_a_lista_do_gestor_cobre_as_rotas_das_telas():
@@ -560,7 +560,7 @@ def test_toda_pagina_com_link_para_a_entrada_o_marca_como_casca():
     """O que leva à Entrada da plataforma (o "← Início", o "‹ Entrada", a marca) é navegação da plataforma: dentro do
     Nexus quem faz esse papel é o menu dele, e o `data-casca` some em modo Nexus (spec 5.4)."""
     soltos = []
-    for p in PAGINAS_DAS_TELAS[:-1]:
+    for p in PAGINAS_DAS_TELAS:
         leitor = _LinksParaAEntrada()
         leitor.feed(p.read_text(encoding="utf-8"))
         soltos += [f"{p.name}: {s}" for s in leitor.soltos]

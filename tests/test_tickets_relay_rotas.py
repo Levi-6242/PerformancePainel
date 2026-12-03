@@ -47,7 +47,7 @@ def test_o_portao_deixa_passar_e_o_handler_e_que_recusa(cli, levi):
     recusado pelo PRÓPRIO handler — com a mensagem do Fracttal, não 'não autenticado' genérico."""
     r = cli.get("/api/tickets/quem")
     assert r.status_code == 401 and r.get_json()["error"] == "sem login"
-    r = cli.get("/api/notificacoes")           # uma rota comum continua atrás do portão
+    r = cli.get("/api/state")                  # uma rota comum continua atrás do portão
     assert r.status_code == 401 and r.get_json()["error"] == "não autenticado"
 
 

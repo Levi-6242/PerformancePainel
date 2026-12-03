@@ -134,45 +134,10 @@ def test_modulo_degrada_sem_a_biblioteca(monkeypatch):
     assert qualidade.congelado(_serie([3.0] * 8))["indisponivel"] is True
 
 
-def test_laco_e_rota_ligados_no_app():
-    """Trava a fiação: a régua só serve se o worker a roda e o snapshot a carrega. Sem isto ela
-    fica sendo um módulo bonito que ninguém chama."""
+def test_a_regua_saiu_do_app_e_o_modulo_fica():
+    """02/12/2026: o laço (que baixava da API PV, paga, de hora em hora só para as usinas da 2C), a /api/qualidade (sem
+    leitor) e a entrada no snapshot saíram do app. O módulo puro fica, com os testes acima, para quando uma tela pedir."""
     import pathlib
     APP = (pathlib.Path(__file__).resolve().parents[1] / "plataforma" / "app.py").read_text(encoding="utf-8")
-    assert "def _qualidade_loop():" in APP
-    # 02/12/2026: o laço saiu do worker (a /api/qualidade não tem leitor e o ciclo baixava da API PV, paga)
-    assert "_qualidade_loop,  " not in APP.replace("\n", " ")
-    assert '@app.route("/api/qualidade")' in APP
-    assert '"qualidade":    {"ts": _qualidade_cache' in APP        # escreve no snapshot
-    assert '("qualidade", _qualidade_cache, "data")' in APP        # e relê dele
-    # o Pac travado só conta em valor NÃO-zero: zero é a régua de inversor desligado
-    assert 'if g["congelado"] and g["valor"]:' in APP
-
-
-def test_recorte_2c_e_clipping_nao_e_perda():
-    """Decisões do Levi (17/09, sobre o mockup do gêmeo):
-    (1) "Clipping não conta como perda" — é perda de PROJETO, não de operação: ninguém vai
-        consertar um inversor que está no limite do que foi dimensionado. Some junto com string
-        morta e tracker travado e a usina parece mal operada estando apenas no teto. O payload
-        precisa dizer isso de forma explícita, para ninguém somar por engano.
-    (2) "Vamos focar apenas nas usinas 2C por ora" — a varredura deixa de percorrer 40 usinas da
-        FULL_OM e passa a olhar só as três da 2C que estão na API PV."""
-    import app
-    assert app.QUALIDADE_PLANTAS == set(app.PV_FONTES["2capi"]), "o recorte é a fonte 2capi"
-    assert len(app.QUALIDADE_PLANTAS) == 7          # as três de 17/09 + a União (25/09) + as 3 UGs da Ipixuna (29/09/2026)
-    import pathlib
-    APP = (pathlib.Path(__file__).resolve().parents[1] / "plataforma" / "app.py").read_text(encoding="utf-8")
-    assert '"clipping_e_perda": False' in APP, "o payload tem de dizer que clipping não é perda"
-    assert "QUALIDADE_PLANTAS" in APP.split("def _qualidade_ciclo")[1][:600], "o ciclo usa o recorte"
-
-
-def test_nome_do_inversor_usa_o_de_para_da_conta_oem():
-    """As três da 2C são da conta oem@, que NÃO pode chamar /plant_devices — sem o de-para a tela
-    listaria "inv 367511" em vez de "Inversor 1.1". O `PV_INV_NOMES` já existe e foi fechado por
-    VALOR contra o kWh do BD; aqui só garanto que a régua o consulta."""
-    import pathlib
-    APP = (pathlib.Path(__file__).resolve().parents[1] / "plataforma" / "app.py").read_text(encoding="utf-8")
-    bloco = APP.split("def _qualidade_usina")[1][:1800]
-    # desde 11/10/2026 pelo `_pv_inv_nomes_de`: o PV_INV_NOMES com o decidido na tela De-para de equipamentos por cima
-    assert "_pv_inv_nomes_de(pid)" in bloco
-    assert "nomes.setdefault" in bloco, "o nome da API, quando existe, tem precedência"
+    for morto in ("def _qualidade_loop", "def _qualidade_ciclo", "_qualidade_cache", '"/api/qualidade"'):
+        assert morto not in APP, f"{morto} voltou ao app.py"

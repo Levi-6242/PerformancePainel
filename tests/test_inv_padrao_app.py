@@ -60,17 +60,6 @@ def test_resumo_traduz_o_id_da_api_no_nome_do_cadastro(monkeypatch):
     assert app._inv_padrao_resumo(999999) is None
 
 
-def test_sino_recebe_um_evento_por_inversor_e_dia(monkeypatch, tmp_path):
-    monkeypatch.setattr(app, "STATE_PATH", str(tmp_path / "ufv_state.json"))
-    assert app._inv_padrao_notificar(60009, "Céu Azul II", _ALERTA) == 1
-    assert app._inv_padrao_notificar(60009, "Céu Azul II", _ALERTA) == 0    # mesmo inversor, mesmo dia: já avisado
-    st = json.load(open(tmp_path / "ufv_state.json", encoding="utf-8"))
-    ev = st["notif"]["eventos"]
-    assert len(ev) == 1 and ev[0]["tipo"] == "inv_padrao" and ev[0]["inversor"] == "Inversor 1.1"
-    assert ev[0]["fonte"] == "pv" and ev[0]["plant_id"] == 60009 and ev[0]["usina"] == "Céu Azul II"
-    assert ev[0]["razao"] == 68.0 and ev[0]["base"] == 91.0 and ev[0]["delta"] == -23.0 and ev[0]["dia"] == "2026-09-09"
-
-
 def test_usina_fatiada_mantem_a_causa_do_padrao_ao_somar_as_partes():
     """Barretos e uma usina fisica em duas plantas (Barretos 1 e 2). O add() elege a pior fatia (Barretos 2, atencao)
     e _somar_partes_da_usina RECALCULA a causa com um dicionario reduzido — sem o inv_padrao a causa voltava a

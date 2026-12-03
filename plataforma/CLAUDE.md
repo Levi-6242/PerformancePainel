@@ -406,6 +406,11 @@ telas (assinatura `a367b456b4b85a40`).
 - **Fica:** o `/painel/falhas` (Strings e trackers no desenho da Sala, que a Sala embute com `?embed=1`; fora do menu do
   Nexus), o `/ronda/monitor` (o mural da ronda do App de Campo), o proxy `/gemeo/*` (outro processo) e as APIs, inclusive
   a `/api/gerencial/disponibilidade` (a Análise e o Gerencial leem).
+- **O que só elas liam saiu junto:** o sino (`notif.js`, `_notif_ciclo`, `/api/notificacoes` e o aviso de inversor do
+  padrão no sino, `_inv_padrao_notificar`; o padrão por inversor FICA, o status de crítico do macro e da Sala depende
+  dele), o "todos os trackers parados desde" (`_trk_parada_*`, `/api/pv/trackers/parada`), a qualidade de dado da 2C
+  (`_qualidade_*`, `/api/qualidade`; o módulo `qualidade.py` fica) e a geração pivô da aba Geração do Monitoramento
+  (`_pg_gerpivo_get`, `/api/<fonte>/geracao-pivo` e os Excel dela, o `/api/<fonte>/etm-pivo/export`).
 - Prova: `tests/test_telas_substituidas.py` (cada endereço, o prefixo, o que fica e não redireciona).
 
 ## Ponte do Nexus: chave só de leitura e sub-caminho (04/10/2026)
@@ -526,19 +531,10 @@ quebra se um `<a href="/">` novo ficar sem a marca. `/` na moldura leva a `/temp
 Entrada). Na moldura SEM sessão (venceu), em vez do login por senha dentro do Nexus: "Abra de novo pelo Nexus", 401, com
 a senha num link `target=_top` de reserva. Navegador sem `Sec-Fetch-Dest`: a tela com os dois menus, funcionando.
 
-**O sino dentro do Nexus (12/11/2026).** Sugestão de um analista da Performance pelo Início > Sugestões do Nexus
-(10/11): "Notificação com problemas de visualização [...] não sendo possível ler as informações" — com o Tempo real
-aberto no Nexus, o painel do sino (`static/notif.js`, o dos alertas de strings e inversores, contador "99+") abria como
-uma tira estreita com barra de rolagem. A causa: na moldura a marca some do cabeçalho da Entrada (`data-casca`), o grupo
-do sino e do relógio, sozinho num `space-between`, ia para a ESQUERDA, e o painel (ancorado à borda direita do sino, 390
-px) abria para fora da tela; medido a 1440 px: o sino em x 28 a 62, o painel de -328 a 62, 62 px à vista. Dois consertos:
-o último filho do cabeçalho leva `margin-left:auto` (`docs/redesign/Entrada.html`; a regra NÃO cita `modo-nexus`: sem a
-chave da porta única a página não pode falar dele, `test_porta_nexus.py`), e o painel calcula onde abre para caber onde
-quer que o sino esteja (`_gcNotifPosicao`, pura: a borda direita com a do sino; sem caber, a partir do sino; em tela
-estreita encolhe e fica a 8 px das bordas), com `color-scheme:dark` (a barra de rolagem clara era a "tira branca").
-Depois: sino em 1144 a 1178 e painel de 788 a 1178 na moldura, igual ao de fora dela; a 375 px, painel de 8 a 367, sem
-rolagem lateral. Teste: `tests/test_sino_painel_na_tela.py`. O `notif.js` e a Entrada são relidos a cada pedido: não
-precisa de restart.
+**O sino das telas antigas saiu em 02/12/2026** (o `static/notif.js`, o `_notif_ciclo` de 30 em 30 min e as rotas
+`/api/notificacoes`), com o Tempo real, o Painel NOC e o Diagnóstico, as únicas telas que o liam. O aviso do Nexus é o
+`/api/sala/novas` (seção da Sala de controle). A caixa `notif` do `ufv_state` ficou só com o aviso de usina nova das
+Fontes do tempo real (`_cob_avisa_novas`), que ninguém mais lê na tela (a própria Fontes do tempo real mostra as novas).
 
 **`Content-Security-Policy: frame-ancestors 'self'`** em toda resposta HTML, só com a chave (spec, fase 1: "desligados
 sem a chave"); junta-se a uma CSP que já exista. Investigado em 09/10 antes de ligar: ninguém de fora emoldura a
@@ -2522,13 +2518,13 @@ Drill, curva do dia, curva de dia passado e CSV nomeiam pelo mesmo `_pv_nome_2c`
 a ordem é de texto ("1.10" antes de "1.2") e rotularia errado a usina de 10+ inversores que ganhasse cadastro. Até 28/09
 a curva de hoje das três da 2C saía "INV-400771" e o drill desenhava a do 1º inversor em todos.
 
-## Sol por estado (macro e sino)
+## Sol por estado (macro)
 
 **O pôr do sol não é falha.** Medido em 10/09/2026 às 17:52: 89 de 102 usinas "críticas" no `/api/macro` e
 300 eventos "string zerou" numa leitura só do sino — era o anoitecer de setembro (~17:50 em SP) dentro de
 janelas fixas ("dia" até 18h; sino até 18:20). Agora `sol.py` calcula a elevação do sol pela capital do
-**estado** da usina (Info Geral; não há lat/lon no cadastro) e `_macro_sol_baixo(r)` / `_notif_filtra_novos`
-descartam o julgamento ao vivo com o sol abaixo de `SOL_BAIXO_GRAUS` (8°). O D-1 da régua de padrão por
+**estado** da usina (Info Geral; não há lat/lon no cadastro) e `_macro_sol_baixo(r)` descarta (o sino, que fazia o
+mesmo com `_notif_filtra_novos`, saiu em 02/12/2026) o julgamento ao vivo com o sol abaixo de `SOL_BAIXO_GRAUS` (8°). O D-1 da régua de padrão por
 inversor continua valendo à noite.
 
 **A usina que calou com o sol não é "sem comunicação" (05/11/2026; o Levi disse "sim" à proposta).** Às 18:45 de 05/11
@@ -2547,10 +2543,9 @@ tabelas de strings de cada fonte (Monitoramento): o `_servir_com_sol` marca `cal
 `_strStatus`, no `semCom` e na `calada` da linha e no `semComU` do detalhe do inversor. Conferido em produção às 19:53:
 10 usinas "sem comunicação", todas de verdade (o Junco pela parte Junco 1, sem leitura desde 01/11), e 110 "Sem sol".
 Ficaram de fora, com a régua antiga: o selo "sem com." por inversor do Painel da usina (v2), o dado parado da tabela de
-trackers e a comunicação da estação (ETM). Prova: `tests/test_calou_com_o_sol.py` e `test_calou_com_o_sol_tabelas.py`. O sino ainda tem uma segunda peneira: mais de `_NOTIF_MAX_NOVOS_LEITURA`
-(100) quedas novas numa leitura é evento ambiente, nada é avisado individualmente. **Usina sem estado no
-cadastro cai na janela fixa antiga** — cadastrar o estado é o que liga a régua para ela. Teste que usa
-`_macro_status`/`_notif_ciclo` com usina real precisa de `freeze_now` em horário de sol, senão passa de dia
+trackers e a comunicação da estação (ETM). Prova: `tests/test_calou_com_o_sol.py` e `test_calou_com_o_sol_tabelas.py`.
+**Usina sem estado no cadastro cai na janela fixa antiga** — cadastrar o estado é o que liga a régua para ela. Teste que
+usa `_macro_status` com usina real precisa de `freeze_now` em horário de sol, senão passa de dia
 e falha à noite.
 
 **A tabela de strings do Tempo Real também (22/09/2026).** Antes ela não tinha noção de noite: às 22h a Athon
@@ -2675,8 +2670,9 @@ reserva das Ocorrências. O web carrega o `trk_eventos.json` (26 MB) só no boot
 os 26 MB, 20 a 30 vezes por hora, e as threads e o web gravavam pelo MESMO `.tmp` (o lock só na montagem do texto): duas
 gravações cruzadas publicavam um arquivo quebrado, que as Falhas leem como "sem trackers". Agora cada gravação tem o seu
 `.tmp` (`_grava_texto_atomico`), e no worker a de hoje grava no máximo a cada `TRK_EV_GRAVA_S` (10 min); a que fica
-pendente o `_persist_loop` leva ao disco (`_trk_ev_grava_pendente`), e o fim do backfill força. O web grava na hora. O
-`_trk_parada_reconcilia` (todo minuto) só suja o snapshot quando o estado muda. Prova:
+pendente o `_persist_loop` leva ao disco (`_trk_ev_grava_pendente`), e o fim do backfill força. O web grava na hora. (O
+"todos os trackers parados desde", `_trk_parada_reconcilia` e a `/api/pv/trackers/parada`, saiu em 02/12/2026: não tinha
+leitor.) Prova:
 `tests/test_worker_trk_eventos_gravacao.py`.
 Medido às 08:36 de 29/09, nas mesmas curvas (régua de produção sem piso / só o piso / piso + dia anterior): API PV 451 /
 146 / 363 (Brodowski, Guatambu 4 e Primavera voltam inteiros; Córrego do Sapucaia 26 / 0 / 0 e São Bento do Una 52 / 0 /
@@ -3721,9 +3717,9 @@ para fora), clique direito de verdade no chip, solto e dentro de uma moldura.
 
 ## Qualidade de dado: clipping e valor travado (pvanalytics, 17/09/2026)
 
-`qualidade.py` (módulo PURO, com teste) embrulha duas réguas do **pvanalytics**; `_qualidade_loop`
-roda 1×/h **no worker**, só de dia (a janela do sino, 05:40–18:20, desde 02/11/2026: de noite o resultado não muda e
-o ciclo baixava ~84 dias pagos da 2C à toa), e publica no snapshot; `/api/qualidade` só lê. É pandas — nunca chamar no
+`qualidade.py` (módulo PURO, com teste) embrulha duas réguas do **pvanalytics**. **A coleta saiu do app em 02/12/2026**
+(o `_qualidade_loop`, que baixava da API PV, paga, de hora em hora o dia dos inversores da 2C, a `/api/qualidade`, sem
+leitor, e a entrada no snapshot); o módulo e os testes dele ficam para quando uma tela pedir. É pandas — nunca chamar no
 caminho de uma requisição.
 
 - **Clipping** (`features.clipping.geometric`, sobre o Pac do `day_inverter`). **Tem PISO
