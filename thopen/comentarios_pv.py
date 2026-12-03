@@ -187,7 +187,8 @@ TROCAS = {
 # como saída a baixa geração por clima (irradiância baixa na estação da usina; ou, sem estação, a queda de todos os
 # inversores juntos no supervisório e as usinas vizinhas) ou a leitura do logger (o contador de energia do supervisório
 # mostra que o inversor gerou) leva o texto depois do comentário do dia, sem tirar nada. O dono, em 01/12/2026: com o
-# tempo fechado a geração cai, a usina está disponível, e isso deve ser comunicado.
+# tempo fechado a geração cai, a usina está disponível, e isso deve ser comunicado. A Linhares em 16/11 saiu daqui em 03/12: a
+# Thopen apontou e a nota da OS 19542 confirma desligamento (falha intermitente por tensão desbalanceada da rede), cadastrado.
 COMPLEMENTOS.update({
     ('Altair', _n(2)): ['Baixa geração por clima, com a usina disponível (não foi parada). Das 13:00 às 15:10 a irradiância na usina ficou em 46–55 W/m² (máx. do dia 1.069) e os 40 inversores entraram em espera. A OS 18294 (falha de comunicação) registra o mesmo.'],
     ('Altair', _n(5)): ['Baixa geração por clima, com a usina disponível (não foi parada). Um inversor da Altair 4 das 14:46 às 16:54 com 16–49 W/m² (máx. 589). No supervisório ele gerou como os outros.'],
@@ -225,7 +226,6 @@ COMPLEMENTOS.update({
     ('Jucurutu', _n(9)): ['Baixa geração provavelmente por clima, com a usina disponível (a usina não tem estação de irradiância). 2 inversores das 15:03 às 15:27 com a usina gerando 13% da máxima (dia nublado); no supervisório todos geraram. Sem estação de irradiância.'],
     ('Linhares', _n(10)): ['Baixa geração provavelmente por clima, com a usina disponível (a usina não tem estação de irradiância). Dia escuro (no máximo 40% da geração de um dia de sol) com quedas de 10 a 15 min. Sem estação de irradiância.'],
     ('Linhares', _n(12)): ['Baixa geração provavelmente por clima, com a usina disponível (a usina não tem estação de irradiância). Fim do dia: os 4 inversores zeraram às 17:00 com a usina gerando 2% da máxima. Sem estação de irradiância.'],
-    ('Linhares', _n(16)): ['Baixa geração provavelmente por clima, com a usina disponível (a usina não tem estação de irradiância). Com o fim da OS 19542 corrigido, 16/11 fica sem parada no COS. A PV contou 50% por quedas intermitentes dos 4 inversores num dia escuro (no máximo um terço da geração de um dia de sol). Sem estação de irradiância.'],
     ('Lyon', _n(15)): ['Baixa geração por clima, com a usina disponível (não foi parada). Fim da tarde: das 16:45 às 17:30 a irradiância ficou em 1–5 W/m² (máx. 1.405).'],
     ('Mandaguaçu', _n(30)): ['Baixa geração por clima, com a usina disponível (não foi parada). Temporal na tarde de 30/11: no supervisório a usina caiu aos poucos, com todos os inversores juntos, de 415 kW (Mandaguaçu 1) às 14h para 3 kW às 16h.'],
     ('Monte Aprazível', _n(2)): ['Baixa geração provavelmente por clima, com a usina disponível (a usina não tem estação de irradiância). A usina zerou das 12:30 às 15:10, com a geração da hora anterior abaixo de 1% da máxima, no mesmo temporal que parou a Altair (46–55 W/m², 13:00–15:10). Sem estação de irradiância.'],
