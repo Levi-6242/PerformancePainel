@@ -47,7 +47,7 @@ def _sem_rede(monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda s: _SLEEP(min(s, 0.01)))
 
 
-def passe(destino="/tempo-real", email="analista@exemplo.com", admin=False, vence_em=60, chave=CHAVE, **extra):
+def passe(destino="/painel/sala-de-controle", email="analista@exemplo.com", admin=False, vence_em=60, chave=CHAVE, **extra):
     dados = {"v": 1, "email": email, "nome": "Pessoa de Teste", "admin": admin, "destino": destino,
              "vence": time.time() + vence_em, "numero": f"numero-de-teste-{next(_SEQ):08d}"}
     dados.update(extra)
@@ -67,7 +67,7 @@ def cli(monkeypatch):
     return app.app.test_client()
 
 
-def entrar(cli, email="analista@exemplo.com", destino="/tempo-real", admin=False):
+def entrar(cli, email="analista@exemplo.com", destino="/painel/sala-de-controle", admin=False):
     r = cli.post("/painel/nexus/entrar", data={"passe": passe(destino, email, admin)}, headers=NA_MOLDURA)
     assert r.status_code == 303, r.get_data(as_text=True)[:300]
     return r
@@ -81,27 +81,27 @@ def entrar_com_senha(cli):
 def test_o_mapa_e_a_copia_do_nexus():
     """O Nexus é o dono do mapa; esta é a cópia. O mesmo texto canônico (e a mesma assinatura) está no teste do Nexus:
     mudou lá, muda aqui, e os dois testes mudam juntos."""
-    assert len(pn.MAPA) == 18
-    assert pn.texto_canonico_do_mapa().splitlines()[0] == "performance|tempo-real|/tempo-real|/tempo-real/<fonte> /monitor|"
+    assert len(pn.MAPA) == 12
+    assert pn.texto_canonico_do_mapa().splitlines()[0] == "performance|sala-de-controle|/painel/sala-de-controle||"
     assert pn.texto_canonico_do_mapa().splitlines()[-1] == "base|de-para-equipamentos|/admin/de-para||admin"
-    assert pn.assinatura_do_mapa() == "d2a503b1c6507325"
-    assert len({(t.torre, t.tela) for t in pn.MAPA}) == 18
+    assert pn.assinatura_do_mapa() == "a367b456b4b85a40"
+    assert len({(t.torre, t.tela) for t in pn.MAPA}) == 12
     # os relatórios foram para a torre Relatórios do Nexus (Central de emissão, 13/10/2026), com a Potência Ativa
     assert [t.tela for t in pn.MAPA if t.torre == "relatorios"] == ["relatorio", "relatorio-semanal", "potencia-ativa"]
 
 
 def test_cada_caminho_cai_na_sua_tela():
-    casos = {"/tempo-real": "tempo-real", "/tempo-real/athon": "tempo-real", "/monitor": "tempo-real",
-             "/painel": "noc", "/painel/usina/297410": "diagnostico", "/painel/usina/ATH-12": "diagnostico",
-             "/painel/falhas": "strings-trackers", "/painel/analise-das-usinas": "analise-das-usinas", "/gerencial": "gerencial",
-             "/gerencial/disponibilidade": "disponibilidade", "/relatorio": "relatorio",
-             "/relatorio/semanal": "relatorio-semanal", "/relatorio/potencia-ativa": "potencia-ativa", "/gemeo/": "gemeo", "/gemeo/usina/12": "gemeo",
+    casos = {"/painel/sala-de-controle": "sala-de-controle", "/painel/sala-de-controle?fonte=pv": "sala-de-controle",
+             "/painel/analise-das-usinas": "analise-das-usinas", "/gerencial": "gerencial", "/relatorio": "relatorio",
+             "/relatorio/semanal": "relatorio-semanal", "/relatorio/potencia-ativa": "potencia-ativa",
              "/ronda/monitor": "monitor-ronda", "/painel/comentarios": "comentarios", "/cos": "acompanhamento",
-             "/tokens": "chaves-fontes", "/admin/tempo-real": "fontes-tempo-real", "/admin/de-para": "de-para-equipamentos", "/painel/usina/1?antigo=1": "diagnostico"}
+             "/tokens": "chaves-fontes", "/admin/tempo-real": "fontes-tempo-real", "/admin/de-para": "de-para-equipamentos"}
     for c, tela in casos.items():
         assert getattr(pn.tela_do_caminho(c), "tela", None) == tela, c
-    for c in ("/", "/login", "/painel/nexus/entrar", "/api/data", "/painel/usina/1/x", "/painelx", "/gemeo",
-              "/os/", "/v2", "/monitoramento", "/tempo-real/a/b", "/historico-plataforma"):
+    # as telas substituídas em 02/12/2026 pela Sala e pela Análise saíram do mapa (o endereço antigo redireciona)
+    for c in ("/", "/login", "/painel/nexus/entrar", "/api/data", "/painelx", "/gemeo", "/os/", "/v2", "/monitoramento",
+              "/historico-plataforma", "/tempo-real", "/tempo-real/athon", "/monitor", "/painel", "/painel/usina/297410",
+              "/painel/falhas", "/gerencial/disponibilidade", "/gemeo/", "/gemeo/usina/12"):
         assert pn.tela_do_caminho(c) is None, c
 
 
@@ -128,12 +128,13 @@ def test_toda_rota_de_pagina_tem_lugar_no_mapa():
 
 
 def test_destino_so_do_mapa_e_sem_redirecionamento_aberto():
-    assert pn.destino_permitido("/tempo-real") == "/tempo-real"
-    assert pn.destino_permitido("/monitor?fonte=pv&embed=1") == "/monitor?fonte=pv&embed=1"
-    assert pn.destino_permitido("/painel/usina/297410") == "/painel/usina/297410"
-    for ruim in ("//outro.site/tempo-real", "/\\outro.site", "https://outro.site/tempo-real", "tempo-real",
-                 "/tempo-real#x", "/tempo-real?a=1 2", "/tempo-real\r\nX: y", "/../tempo-real", "/login",
-                 "/painel/nexus/entrar", "/api/state", "", None, 123, "/" + "a" * 3000):
+    assert pn.destino_permitido("/painel/sala-de-controle") == "/painel/sala-de-controle"
+    assert pn.destino_permitido("/painel/analise-das-usinas?mes=2026-11") == "/painel/analise-das-usinas?mes=2026-11"
+    assert pn.destino_permitido("/ronda/monitor") == "/ronda/monitor"
+    for ruim in ("//outro.site/ronda/monitor", "/\\outro.site", "https://outro.site/ronda/monitor", "ronda/monitor",
+                 "/ronda/monitor#x", "/ronda/monitor?a=1 2", "/ronda/monitor\r\nX: y", "/../ronda/monitor", "/login",
+                 "/painel/nexus/entrar", "/api/state", "/tempo-real", "/painel/usina/297410", "", None, 123,
+                 "/" + "a" * 3000):
         assert pn.destino_permitido(ruim) is None, ruim
 
 
@@ -143,8 +144,9 @@ def _ler(p, usados=None, agora=None, chave=CHAVE):
 
 
 def test_passe_valido():
-    d = _ler(passe("/painel/usina/12", "Pessoa@Exemplo.com", admin=True))
-    assert d == {"email": "pessoa@exemplo.com", "nome": "Pessoa de Teste", "admin": True, "destino": "/painel/usina/12"}
+    d = _ler(passe("/painel/analise-das-usinas?mes=2026-11", "Pessoa@Exemplo.com", admin=True))
+    assert d == {"email": "pessoa@exemplo.com", "nome": "Pessoa de Teste", "admin": True,
+                 "destino": "/painel/analise-das-usinas?mes=2026-11"}
 
 
 def test_admin_so_quando_e_verdadeiro():
@@ -252,8 +254,8 @@ def test_sessao_do_passe_cai_quando_a_chave_sai_ou_muda(cli, monkeypatch):
 # ── o passe pela rota ───────────────────────────────────────────────────────────────────────────────────────────────
 def test_passe_valido_abre_a_sessao_da_plataforma_e_leva_a_tela(cli):
     assert cli.get("/api/state").status_code == 401
-    r = entrar(cli, destino="/painel/usina/297410")
-    assert r.headers["Location"].endswith("/painel/usina/297410")
+    r = entrar(cli, destino="/painel/analise-das-usinas?mes=2026-11")
+    assert r.headers["Location"].endswith("/painel/analise-das-usinas?mes=2026-11")
     with cli.session_transaction() as s:
         assert s["auth"] is True and s["auth_kind"] == "nexus" and s["user"] == "analista@exemplo.com"
         assert s["perfil"] == "analista" and s["admin_nexus"] is False
@@ -426,8 +428,8 @@ def test_a_lista_do_gestor_cobre_as_rotas_das_telas():
 
 def test_a_ponte_segue_com_a_lista_dela():
     """A chave X-Nexus-Leitura (ponte de 04/10) não ganha nada com o gestor: a lista dela é a de antes."""
-    assert not ln.permitido("GET", "/painel") and not ln.permitido("GET", "/api/cos/mtta")
-    assert ln.permitido_gestor("GET", "/painel") and ln.permitido_gestor("GET", "/api/cos/mtta")
+    assert not ln.permitido("GET", "/painel/analise-das-usinas") and not ln.permitido("GET", "/api/cos/mtta")
+    assert ln.permitido_gestor("GET", "/painel/analise-das-usinas") and ln.permitido_gestor("GET", "/api/cos/mtta")
 
 
 def test_tokens_so_admin_do_nexus(cli):
@@ -472,7 +474,7 @@ def test_strings_e_trackers_no_navy_do_nexus_so_dentro_da_moldura(cli):
     24/09) e nada a trocava na moldura. Dentro dela, a classe modo-nexus liga o navy; aberta direto, segue clara.
     12/10/2026 ("falta o tema claro"): o navy só com o Nexus no escuro; no claro (data-tema="claro") valem as cores claras
     (tests/test_falhas_tema_nexus.py)."""
-    entrar(cli, destino="/painel/falhas")
+    entrar(cli)
     dentro = cli.get("/painel/falhas?antiga=1", headers=NA_MOLDURA).get_data(as_text=True)      # a tela de 20/10 (a nova é navy sempre, como a Sala)
     assert re.search(r'<html[^>]*class="[^"]*modo-nexus', dentro)
     bloco = re.search(r'html\.modo-nexus:not\(\[data-tema="claro"\]\)\{color-scheme:dark;(.*?)\}', dentro, re.S)
@@ -671,14 +673,17 @@ def test_cookie_da_sessao_com_a_chave_sai_samesite_lax_e_secure_atras_de_https(c
     assert "SameSite" not in r.headers["Set-Cookie"] and "Secure" not in r.headers["Set-Cookie"]     # como hoje
 
 
-def test_destino_com_ponto_ponto_codificado_e_recusado():
+def test_destino_com_ponto_ponto_codificado_e_recusado(monkeypatch):
     """Revisão de 10/10: '/gemeo/%2e%2e/tokens' casava com /gemeo/<path:resto> e o navegador resolve o %2e%2e como '..'
-    (vai a /tokens): o destino saía do mapa. Recusado o segmento que, decodificado, é '.' ou '..' ou traz barra."""
+    (vai a /tokens): o destino saía do mapa. Recusado o segmento que, decodificado, é '.' ou '..' ou traz barra. O gêmeo
+    saiu do mapa em 02/12/2026; a trava fica para a próxima tela com segmento livre, e aqui ela é provada com um mapa que
+    aceita tudo (só a trava recusa)."""
+    monkeypatch.setattr(pn, "tela_do_caminho", lambda c: pn.MAPA[0])
     for ruim in ("/gemeo/%2e%2e/tokens", "/gemeo/%2E%2E/%2e%2e/nexus/sair", "/gemeo/.%2e/tokens", "/gemeo/%2e/x",
                  "/gemeo/./x", "/gemeo/%2e%2e%2ftokens", "/gemeo/x%5c..%5ctokens", "/painel/usina/%2e%2e"):
         assert pn.destino_permitido(ruim) is None, ruim
     for bom in ("/gemeo/usina/12", "/painel/usina/S%C3%A3o%20Bento?hist=1&nome=S%C3%A3o", "/painel/usina/a.b",
-                "/gemeo/usina/12?d=..", "/monitor?fonte=pv&embed=1"):
+                "/gemeo/usina/12?d=..", "/painel/sala-de-controle?fonte=pv"):
         assert pn.destino_permitido(bom) == bom, bom
 
 
@@ -687,7 +692,7 @@ def test_passe_com_vence_nao_numerico_e_recusado(vence):
     """Revisão de 10/10: json.loads aceita NaN e Infinity; com "vence": NaN as duas comparações de vencimento davam
     falso e o passe não vencia nunca (repetível depois dos 2 min da lista). Só quem tem a chave monta um assim: defesa
     em profundidade."""
-    corpo = ('{"v":1,"email":"analista@exemplo.com","nome":"x","admin":false,"destino":"/painel",'
+    corpo = ('{"v":1,"email":"analista@exemplo.com","nome":"x","admin":false,"destino":"/painel/sala-de-controle",'
              f'"vence":{vence},"numero":"numero-nao-numerico-01"}}').encode()
     p = pn._b64(corpo) + "." + pn._b64(pn._assinatura(corpo, CHAVE))
     with pytest.raises(pn.PasseRecusado):

@@ -64,7 +64,7 @@ def cli_gestor(monkeypatch):
     monkeypatch.setitem(app.app.config, "PROPAGATE_EXCEPTIONS", False)
     cli = app.app.test_client()
     p = pn.assinar_passe({"v": 1, "email": "gestor@exemplo.com", "nome": "Gestor", "admin": True,
-                          "destino": "/tempo-real", "vence": time.time() + 60, "numero": "numero-do-gestor-0001"}, CHAVE)
+                          "destino": "/painel/sala-de-controle", "vence": time.time() + 60, "numero": "numero-do-gestor-0001"}, CHAVE)
     assert cli.post("/painel/nexus/entrar", data={"passe": p}).status_code == 303
     return cli
 

@@ -3,7 +3,7 @@
 administrador (auditoria B12). 10/10/2026.
 
 B6: abrir uma tela pelo Nexus troca a sessão de 30 dias da senha pela do passe (12 h, que some ao fechar o navegador). No
-dia seguinte o favorito (/painel, /painel/falhas...) cai no /login?next=..., e o "Entrar pelo Nexus" (fase 3) ignorava o
+dia seguinte o favorito (/painel/analise-das-usinas, /ronda/monitor...) cai no /login?next=..., e o "Entrar pelo Nexus" (fase 3) ignorava o
 next e levava ao Início do Nexus. Agora leva a <NEXUS_PORTA_PRINCIPAL>/t/<torre>/<tela>?p=<next> quando o next é uma
 tela do mapa, e ao Início quando não é.
 
@@ -49,34 +49,37 @@ def _botao(cli, query=""):
 
 # ── B6: o "Entrar pelo Nexus" com destino ───────────────────────────────────────────────────────────────────────────
 def test_o_favorito_volta_a_mesma_tela_dentro_do_nexus(cli, monkeypatch):
-    """O caso: o favorito do Painel NOC, no dia seguinte (a sessão do passe sumiu ao fechar o navegador)."""
+    """O caso: o favorito do Painel NOC, no dia seguinte (a sessão do passe sumiu ao fechar o navegador). Desde
+    02/12/2026 a tela é a Análise das usinas."""
     monkeypatch.setattr(app, "NEXUS_PORTA_PRINCIPAL", "https://app.exemplo.com/")      # a raiz (fase 4)
-    r = cli.get("/painel")                                     # o portão manda ao login com o next
-    assert r.status_code == 302 and r.headers["Location"].endswith("/login?next=/painel")
-    assert _botao(cli, "?next=/painel") == "https://app.exemplo.com/t/performance/noc?p=%2Fpainel"
+    r = cli.get("/painel/analise-das-usinas")                  # o portão manda ao login com o next
+    assert r.status_code == 302 and r.headers["Location"].endswith("/login?next=/painel/analise-das-usinas")
+    assert (_botao(cli, "?next=/painel/analise-das-usinas")
+            == "https://app.exemplo.com/t/performance/analise-das-usinas?p=%2Fpainel%2Fanalise-das-usinas")
 
 
 def test_cada_tela_do_mapa_vai_ao_seu_item_e_o_nexus_acha_o_mesmo_caminho(cli, monkeypatch):
     monkeypatch.setattr(app, "NEXUS_PORTA_PRINCIPAL", "/nexus/")                      # o prefixo de hoje
-    casos = {"/painel/falhas": "performance/strings-trackers", "/gerencial/disponibilidade": "performance/disponibilidade",
+    casos = {"/painel/sala-de-controle": "performance/sala-de-controle", "/gerencial": "performance/gerencial",
              "/ronda/monitor": "performance/monitor-ronda", "/cos": "cos/acompanhamento", "/tokens": "base/chaves-fontes",
-             "/tempo-real/athon": "performance/tempo-real", "/monitor?fonte=pv&embed=1": "performance/tempo-real",
-             "/painel/usina/São Bento": "performance/diagnostico"}
+             "/painel/analise-das-usinas?mes=2026-11": "performance/analise-das-usinas",
+             "/painel/analise-das-usinas?usina=São Bento": "performance/analise-das-usinas"}
     for nxt, item in casos.items():
         href = _botao(cli, "?next=" + quote(nxt, safe=""))
         u = urlsplit(href)
         assert u.path == "/nexus/t/" + item, (nxt, href)
         p = parse_qs(u.query)["p"][0]                          # o que o Nexus lê de ?p=
         assert pn.destino_permitido(p) == p and pn.tela_do_caminho(p).tela == item.split("/")[1], (nxt, p)
-    p = parse_qs(urlsplit(_botao(cli, "?next=" + quote("/painel/usina/São Bento", safe=""))).query)["p"][0]
-    assert p == "/painel/usina/S%C3%A3o%20Bento"               # como o navegador escreve o caminho
+    p = parse_qs(urlsplit(_botao(cli, "?next=" + quote("/painel/analise-das-usinas?usina=São Bento", safe=""))).query)["p"][0]
+    assert p == "/painel/analise-das-usinas?usina=S%C3%A3o%20Bento"     # como o navegador escreve o caminho
 
 
 def test_fora_do_mapa_ou_next_ruim_leva_ao_inicio(cli, monkeypatch):
     monkeypatch.setattr(app, "NEXUS_PORTA_PRINCIPAL", "https://app.exemplo.com/")
     ruins = ("", "?next=/", "?next=/login", "?next=/painel/nexus/entrar", "?next=//outro.exemplo.com/painel",
              "?next=https://outro.exemplo.com/painel", "?next=%2F%5Coutro.exemplo.com", "?next=/painel%0d%0aX:%20y",
-             "?next=/gemeo/%2e%2e/tokens", "?next=painel", "?next=/api/macro", "?next=" + "/painel" * 400)
+             "?next=/gemeo/%2e%2e/tokens", "?next=painel", "?next=/api/macro", "?next=" + "/painel" * 400,
+             "?next=/painel", "?next=/tempo-real")                  # as telas substituídas em 02/12/2026
     for q in ruins:
         assert _botao(cli, q) == "https://app.exemplo.com/", q
 
@@ -223,13 +226,14 @@ def test_entrar_pelo_nexus_e_o_login_usam_a_mesma_regua(cli, monkeypatch):
 
 def test_o_portao_leva_a_consulta_do_favorito_ao_login(cli, monkeypatch):
     """Prova da porta única (10/10/2026): o favorito do Diagnóstico voltava do login sem a consulta e abria com o nome
-    trocado pelo id e a fonte no padrão "pv". Agora a consulta vai no next, e o "Entrar pelo Nexus" a leva até a moldura."""
+    trocado pelo id e a fonte no padrão "pv". Agora a consulta vai no next, e o "Entrar pelo Nexus" a leva até a moldura.
+    O Diagnóstico saiu em 02/12/2026; a regra vale para a Análise das usinas."""
     monkeypatch.setattr(app, "NEXUS_PORTA_PRINCIPAL", "https://app.exemplo.com/")
-    favorito = "/painel/usina/18749270?fonte=thopen&nome=Alto%20Paran%C3%A1%201"
+    favorito = "/painel/analise-das-usinas?mes=2026-11&usina=Alto%20Paran%C3%A1%201"
     r = cli.get(favorito)
     assert r.status_code == 302
     nxt = parse_qs(urlsplit(r.headers["Location"]).query)["next"][0]
-    assert nxt == "/painel/usina/18749270?fonte=thopen&nome=Alto%20Paran%C3%A1%201"
+    assert nxt == "/painel/analise-das-usinas?mes=2026-11&usina=Alto%20Paran%C3%A1%201"
     botao = _botao(cli, "?next=" + quote(nxt, safe="/"))
     assert parse_qs(urlsplit(botao).query)["p"][0] == nxt
     # sem consulta, o next segue como sempre

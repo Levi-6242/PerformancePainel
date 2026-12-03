@@ -187,7 +187,7 @@ def _entrar_com_senha(c):
     assert c.post("/login", data={"senha": SENHA}).status_code == 302
 
 
-def _passe(email, admin=False, destino="/painel"):
+def _passe(email, admin=False, destino="/painel/sala-de-controle"):
     import time
     return pn.assinar_passe({"v": 1, "email": email, "nome": "Pessoa de Teste", "admin": admin, "destino": destino,
                              "vence": time.time() + 60, "numero": "numero-de-teste-" + email.split("@")[0] + "-0001"},
@@ -225,7 +225,7 @@ def test_na_moldura_o_aviso_vem_depois_do_calco_e_sabe_quem_e_admin(cli, monkeyp
         cli.get("/logout")
         r = cli.post("/painel/nexus/entrar", data={"passe": _passe(email, admin)}, headers=NA_MOLDURA)
         assert r.status_code == 303, r.get_data(as_text=True)[:300]
-        html = cli.get("/painel", headers=NA_MOLDURA).get_data(as_text=True)
+        html = cli.get("/painel/sala-de-controle", headers=NA_MOLDURA).get_data(as_text=True)
         cabeca = html[:html.index("</head>")]
         assert "window.gcModoNexus=true" in cabeca
         assert cabeca.index("nexus:rota") < cabeca.index("nexus:sessao-vencida"), "o calço do modo Nexus vem antes"
@@ -558,12 +558,13 @@ def test_gerencial_200_com_erro_nao_vira_mes_sem_usina(tmp_path):
 # A faixa "Sessão vencida: entre de novo" manda /login?next=<encodeURIComponent(caminho como o navegador o escreve)>:
 # o next chega JÁ codificado (S%C3%A3o%20Bento). O "Entrar pelo Nexus" codificava de novo (S%25C3%25A3o...) e o
 # Diagnóstico abria com NOME='S%C3%A3o%20Bento': todas as leituras pelo nome vinham vazias (falso "sem OS/sem meta").
-# No hist=1 o próprio id do caminho ficava errado. O next do portão (decodificado, "São Bento") segue valendo.
+# No hist=1 o próprio id do caminho ficava errado. O next do portão (decodificado, "São Bento") segue valendo. O
+# Diagnóstico saiu em 02/12/2026: a regra segue provada na consulta das telas que ficaram.
 _TELAS_DA_FAIXA = (
-    ("/painel/usina/12345678", "?fonte=pv&nome=S%C3%A3o%20Bento%20do%20Una&ts=2026-10-10%2014%3A32"),
-    ("/painel/usina/S%C3%A3o%20Bento", "?hist=1&cliente=Cliente%20Exemplo&nome=S%C3%A3o%20Bento"),
-    ("/painel/usina/42", "?fonte=pv&nome=A%26B+(1)%2C%20Lote%3A2"),          # %26 não pode virar &; + segue +
-    ("/painel/falhas", ""),
+    ("/painel/analise-das-usinas", "?usina=S%C3%A3o%20Bento%20do%20Una&ts=2026-10-10%2014%3A32"),
+    ("/painel/analise-das-usinas", "?mes=2026-11&cliente=Cliente%20Exemplo&usina=S%C3%A3o%20Bento"),
+    ("/painel/sala-de-controle", "?fonte=pv&usina=A%26B+(1)%2C%20Lote%3A2"),     # %26 não pode virar &; + segue +
+    ("/ronda/monitor", ""),
 )
 
 
@@ -588,10 +589,10 @@ def test_o_entrar_da_faixa_reabre_a_mesma_tela_pelo_nexus(cli, monkeypatch, tmp_
 
 
 def test_o_next_do_portao_com_porcento_solto_vira_porcento_codificado(cli, monkeypatch):
-    """O next do portão chega decodificado: um '%' que não abre escape (/painel/usina/100%) é o próprio caractere, e o
-    ?p= leva '%25'; sem isso o Nexus pediria um caminho com escape quebrado."""
+    """O next do portão chega decodificado: um '%' que não abre escape (?usina=100%) é o próprio caractere, e o ?p= leva
+    '%25'; sem isso o Nexus pediria um caminho com escape quebrado."""
     from urllib.parse import parse_qs, quote, urlsplit
     monkeypatch.setattr(app, "NEXUS_PORTA_PRINCIPAL", "https://app.exemplo.com/")
-    html = cli.get("/login?next=" + quote("/painel/usina/100%", safe="")).get_data(as_text=True)
+    html = cli.get("/login?next=" + quote("/painel/analise-das-usinas?usina=100%", safe="")).get_data(as_text=True)
     href = re.search(r'<a href="([^"]*)" class="nexbtn">', html).group(1).replace("&amp;", "&")
-    assert parse_qs(urlsplit(href).query)["p"][0] == "/painel/usina/100%25"
+    assert parse_qs(urlsplit(href).query)["p"][0] == "/painel/analise-das-usinas?usina=100%25"

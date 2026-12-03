@@ -566,14 +566,17 @@ unidade: kWh/m² virava KWH/M² e MWh virava MWH. No `gerencial.html`, a unidade
 transform:none}`): o título do recurso solar e as colunas Gerada e Meta P50 da tabela de usinas. Unidade nova num título
 em caixa-alta entra do mesmo jeito.
 
-**O mapa** (`porta_nexus.MAPA`, spec 5.6) é a CÓPIA do mapa do Nexus (o dono): 16 telas, ids do Nexus (Performance
-`tempo-real`, `noc`, `diagnostico`, `strings-trackers`, `gerencial`, `disponibilidade`, `gemeo`, `monitor-ronda` =
-"Rondas de Trackers", `comentarios` (03/11/2026, `/painel/comentarios`); Relatórios `relatorio`, `relatorio-semanal` e `potencia-ativa`; COS `acompanhamento`; Base
-`chaves-fontes`, `fontes-tempo-real` e `de-para-equipamentos`, só admin). Os relatórios foram para a torre Relatórios em
+**O mapa** (`porta_nexus.MAPA`, spec 5.6) é a CÓPIA do mapa do Nexus (o dono): 12 telas, ids do Nexus (Performance
+`sala-de-controle`, `analise-das-usinas`, `gerencial`, `monitor-ronda` = "Rondas de Trackers", `comentarios`
+(03/11/2026, `/painel/comentarios`); Relatórios `relatorio`, `relatorio-semanal` e `potencia-ativa`; COS
+`acompanhamento`; Base `chaves-fontes`, `fontes-tempo-real` e `de-para-equipamentos`, só admin). Em 02/12/2026 saíram
+`tempo-real`, `noc`, `diagnostico`, `strings-trackers`, `disponibilidade` e `gemeo` (decisão do Levi: a Sala de controle
+e a Análise das usinas os substituíram, com as mesmas APIs); os endereços antigos ficam no `FORA_DO_MAPA` e redirecionam
+(seção "Telas substituídas", abaixo). Os relatórios foram para a torre Relatórios em
 13/10/2026 (Levi: "vai para a central de emissão no Nexus > Relatórios [...] Sai da parte de Performance!"): no Nexus
 eles abrem pela Central de emissão, filtrados pelo setor; aqui só muda a torre (o `/t/<torre>/<tela>` do "Entrar pelo
 Nexus"). Os dois lados conferem o mesmo texto canônico (`texto_canonico_do_mapa`, uma linha `torre|tela|caminho|tambem|admin`
-por tela) pela assinatura `db2b2cf9380d2b67` (desde 16/11/2026, com a Sala de controle) (`test_o_mapa_e_a_copia_do_nexus`): mudou lá, muda aqui. Em 11/10/2026 o Histórico da plataforma
+por tela) pela assinatura `a367b456b4b85a40` (desde 02/12/2026, sem as telas substituídas) (`test_o_mapa_e_a_copia_do_nexus`): mudou lá, muda aqui. Em 11/10/2026 o Histórico da plataforma
 (`/historico-plataforma`, `historico_pv.html`) foi APAGADO, rota e template (Levi: "Pode matar a seção histórico da
 plataforma!"); as APIs que ele lia (`/api/pv/trackers` e o gráfico por tracker) ficam, servem a outras telas. Rota de página nova entra no `MAPA` ou no
 `FORA_DO_MAPA` com o porquê (`test_toda_rota_de_pagina_tem_lugar_no_mapa`).

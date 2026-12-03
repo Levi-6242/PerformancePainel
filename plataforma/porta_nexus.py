@@ -14,7 +14,7 @@ Este módulo é PURO (não importa Flask nem o app): o `app.py` só o liga às r
    da plataforma ficar sem lugar no mapa nem em `FORA_DO_MAPA`.
 
 2. O PASSE (spec 5.2): `base64url(json) + "." + base64url(HMAC-SHA256(json))` com a chave `NEXUS_SSO_CHAVE`. O JSON:
-       {"v": 1, "email": "...", "nome": "...", "admin": false, "destino": "/tempo-real",
+       {"v": 1, "email": "...", "nome": "...", "admin": false, "destino": "/painel/sala-de-controle",
         "vence": <epoch em segundos, no máximo 60 s à frente>, "numero": "<aleatório, 16 a 128 de [A-Za-z0-9_-]>"}
    A assinatura é sobre os BYTES do primeiro segmento já decodificado (o JSON exatamente como o Nexus o escreveu), e o
    base64url vai sem `=` (aceito com ou sem). Chega por POST no campo `passe` de `/painel/nexus/entrar`, nunca na URL:
@@ -42,29 +42,20 @@ from urllib.parse import unquote
 Tela = namedtuple("Tela", "torre tela nome caminho tambem so_admin")
 
 MAPA = (
-    # O Tempo real é a Entrada nível 2 (cards por fonte); o nível 3 é /tempo-real/<fonte>, que embute
-    # /monitor?fonte=…&embed=1. O /monitor sem moldura (os deep links do Painel NOC) é a mesma tela.
-    Tela("performance", "tempo-real", "Tempo real", "/tempo-real", ("/tempo-real/<fonte>", "/monitor"), False),
-    Tela("performance", "noc", "Painel NOC", "/painel", (), False),
-    # Diagnóstico = o diagnóstico da usina, aberto pelo seletor de usina do Nexus (Levi, 09/10: "OK, cuida!")
-    Tela("performance", "diagnostico", "Diagnóstico", "/painel/usina/<id>", (), False),
-    Tela("performance", "strings-trackers", "Strings e trackers", "/painel/falhas", (), False),
-    # A Sala de controle (16/11/2026): a visão por fonte do tempo real que o Levi validou no mockup; entrega 1, só leitura
+    # A Sala de controle (16/11/2026): a visão por fonte do tempo real que o Levi validou no mockup. Desde 02/12/2026 é a
+    # única tela do tempo real: o Tempo real (a Entrada e o Monitoramento), as abas Strings e Trackers dele e o gêmeo
+    # saíram do mapa, e os endereços antigos redirecionam para cá (as rotas `index` e `monitoramento` do app.py).
     Tela("performance", "sala-de-controle", "Sala de controle", "/painel/sala-de-controle", (), False),
-    # A Análise das usinas (25/11/2026, docs/analise-das-usinas.md): a tela que substitui o Painel NOC, o Histórico de
-    # PR e a Disponibilidade; o desenho que o Levi aprovou no mockup. Entrega 1: a visão inicial
+    # A Análise das usinas (25/11/2026, docs/analise-das-usinas.md): substituiu o Painel NOC, o Diagnóstico, o Histórico
+    # de PR e a Disponibilidade, que saíram do mapa em 02/12/2026 e redirecionam para cá.
     Tela("performance", "analise-das-usinas", "Análise das usinas", "/painel/analise-das-usinas", (), False),
     Tela("performance", "gerencial", "Visão gerencial", "/gerencial", (), False),
-    Tela("performance", "disponibilidade", "Disponibilidade", "/gerencial/disponibilidade", (), False),
     # Os relatórios moram na torre Relatórios do Nexus desde 13/10/2026 (Levi: "Criador de relatório e relatório semanal
     # vai para a central de emissão no Nexus > Relatórios [...] Sai da parte de Performance!"), com a Potência Ativa dos
     # Inversores: abrem pela Central de emissão, que mostra os do setor da pessoa.
     Tela("relatorios", "relatorio", "Criador de relatório", "/relatorio", (), False),
     Tela("relatorios", "relatorio-semanal", "Relatório semanal", "/relatorio/semanal", (), False),
     Tela("relatorios", "potencia-ativa", "Potência Ativa dos Inversores", "/relatorio/potencia-ativa", (), False),
-    # O gêmeo é outro processo, servido pelo proxy /gemeo/*: tudo debaixo dele é a mesma tela (o Painel NOC abre
-    # /gemeo/usina/<id>).
-    Tela("performance", "gemeo", "Gêmeo digital", "/gemeo/", ("/gemeo/<path:resto>",), False),
     # O Histórico da plataforma saiu em 11/10/2026 (Levi: "Pode matar a seção histórico da plataforma!"), com a rota e
     # o template. A ronda virou "Rondas de Trackers" no mesmo dia; o id ficou (é o endereço do item no Nexus).
     Tela("performance", "monitor-ronda", "Rondas de Trackers", "/ronda/monitor", (), False),
@@ -82,7 +73,7 @@ MAPA = (
 # Rotas de página da plataforma que NÃO são tela do Nexus, cada uma com o porquê. Rota de página nova tem de entrar no
 # MAPA ou aqui (test_toda_rota_de_pagina_tem_lugar_no_mapa): sem isso ela some do Nexus calada.
 FORA_DO_MAPA = {
-    "/": "a Entrada: no Nexus o menu faz o papel dela; dentro da moldura leva a /tempo-real (fase 3: leva ao Nexus)",
+    "/": "endereço antigo da Entrada (fase 3: leva ao Nexus); a Sala de controle a substituiu em 02/12/2026",
     "/login": "login da plataforma (a senha fica de reserva)",
     "/logout": "sair da sessão por senha",
     "/auth/login": "login Microsoft (desligado no servidor)",
@@ -91,8 +82,20 @@ FORA_DO_MAPA = {
     "/versao": "qual commit está no ar, sem tela",
     "/teste": "endereço antigo da Entrada (redireciona)",
     "/teste/<nivel>": "endereço antigo da Entrada (redireciona)",
-    "/monitoramento": "o mesmo Monitoramento do /monitor; no servidor o Caddy responde sozinho neste caminho",
-    "/v2": "endereço antigo do Monitoramento",
+    # Telas substituídas em 02/12/2026 pela Sala de controle e pela Análise das usinas (decisão do Levi): o endereço
+    # antigo fica para os favoritos e os links das telas que ficaram, e leva à tela nova.
+    "/tempo-real": "endereço antigo do Tempo real (a Sala de controle o substituiu)",
+    "/tempo-real/<fonte_id>": "endereço antigo do Tempo real de uma fonte (idem)",
+    "/monitor": "endereço antigo do Monitoramento, as abas Strings e Trackers do Tempo real (idem)",
+    "/monitoramento": "endereço antigo do Monitoramento (idem); no servidor o Caddy responde sozinho neste caminho",
+    "/v2": "endereço antigo do Monitoramento (idem)",
+    "/painel": "endereço antigo do Painel NOC (a Análise das usinas o substituiu)",
+    "/painel/usina/<plant_id>": "endereço antigo do Diagnóstico de usina (idem)",
+    "/gerencial/disponibilidade": "endereço antigo da Disponibilidade (idem; a API dela fica)",
+    # O desenho de Strings e trackers da Sala: a Sala o embute (?embed=1), não é mais item do menu do Nexus
+    "/painel/falhas": "Strings e trackers, que a Sala de controle embute; saiu do menu do Nexus em 02/12/2026",
+    "/gemeo/": "o proxy do gêmeo digital (outro processo): saiu do menu do Nexus em 02/12/2026, as APIs dele ficam",
+    "/gemeo/<path:sub>": "o proxy do gêmeo digital (idem)",
     "/os/": "OS Creator Web: no Nexus, Criar OS é o OS Creator do próprio Nexus (spec 5.6; sai na fase 4)",
     "/os/<path:sub>": "OS Creator Web (idem)",
     "/painel/nexus/entrar": "o passe do Nexus (esta porta), não é tela",
@@ -164,7 +167,7 @@ _RX_CONTROLE = re.compile(r"[\x00-\x20\x7f\\#<>\"'`]")
 def destino_permitido(destino) -> str | None:
     """O destino do passe, se for uma tela do mapa; None senão. Só caminho local (uma barra, sem esquema nem host), sem
     espaço, controle, barra invertida nem fragmento; a query passa (o Nexus devolve o `?p=` do favorito, como
-    `/monitor?fonte=pv&embed=1`). Nada de redirecionamento aberto: `//outro.site` e `/\\outro.site` caem aqui."""
+    `/painel/analise-das-usinas?mes=2026-11`). Nada de redirecionamento aberto: `//outro.site` e `/\\outro.site` caem aqui."""
     if not isinstance(destino, str) or not destino or len(destino) > 2048:
         return None
     if not destino.startswith("/") or destino.startswith("//") or _RX_CONTROLE.search(destino):
@@ -172,8 +175,8 @@ def destino_permitido(destino) -> str | None:
     caminho = destino.split("?", 1)[0]
     # Segmento de ponto, escrito ou CODIFICADO (revisão de 10/10/2026): '/gemeo/%2e%2e/tokens' casava com
     # /gemeo/<path:resto>, e o navegador resolve o %2e%2e como '..' (vai a /tokens): o destino saía do mapa. Barra ou
-    # barra invertida codificadas também não: viram outro segmento numa camada que decodifica. O '%' de um nome de
-    # usina (o seletor do Diagnóstico manda /painel/usina/S%C3%A3o...) segue valendo.
+    # barra invertida codificadas também não: viram outro segmento numa camada que decodifica. O gêmeo saiu do mapa em
+    # 02/12/2026; a trava fica para a próxima tela com `<path:x>` ou um segmento livre (um nome de usina com '%' passa).
     for segmento in caminho.split("/"):
         claro = unquote(segmento)
         if claro in (".", "..") or "/" in claro or "\\" in claro:
