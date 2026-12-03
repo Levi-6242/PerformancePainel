@@ -12,11 +12,8 @@ do 2C. Três lugares destoavam:
   2. o rótulo do sino dizia "RenoGrid" numa queda de string do 2C;
   3. o deep link do sino mandava para /tempo-real/renogrid — a aba do SolarEdge, onde a usina não existe.
 """
-import pathlib
 
 import app
-
-RAIZ = pathlib.Path(app.__file__).resolve().parents[1]
 
 
 def test_os_trackers_do_2c_marcam_o_card_do_2c(monkeypatch):
@@ -48,14 +45,3 @@ def test_o_de_para_do_backend_segue_dizendo_que_owen_e_2c():
     assert set(app.OWEN_UFVS.values()) >= {"Araputanga", "Tupi Paulista"}
 
 
-# ── A curva do tracker tem de seguir o dia escolhido no cabeçalho ──────────────────────────────────
-def test_a_curva_do_tracker_usa_o_dia_do_cabecalho():
-    """Achado da mesma frente: `CFG.chart` é string FIXA e as duas funções de curva a usavam crua — o
-    seletor de data prometia "vale para trackers" e o gráfico vinha sempre de hoje, calado. As quatro
-    rotas de chart já aceitavam `?date=` (`_trk_chart_range`); faltava o front mandar."""
-    src = (RAIZ / "plataforma" / "templates" / "painel_usina_v2.html").read_text(encoding="utf-8")
-    assert "function _chartURL()" in src, "sumiu o montador da URL da curva com o dia"
-    assert "'date='+encodeURIComponent(d)" in src
-    # desde 10/10/2026 a leitura passa pelo _dgLer (só 2xx com dado vira curva); a URL continua a do dia escolhido
-    assert src.count("await _dgLer(_chartURL())") == 2, "alguma curva voltou a buscar sem o dia"
-    assert "await fetch(CFG.chart)" not in src and "_dgLer(CFG.chart)" not in src

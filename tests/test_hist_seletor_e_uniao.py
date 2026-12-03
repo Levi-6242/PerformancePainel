@@ -12,16 +12,11 @@
    pedia "Inversor 1.1" — e desenhava a curva do PRIMEIRO inversor em todos os outros.
 """
 import json as _json
-import shutil as _sh
-import subprocess as _sp
-from pathlib import Path
 
 import pytest as _pt
 
 import app
 import dashboard_thopen
-
-_PAINEL = (Path(__file__).resolve().parent.parent / "plataforma" / "templates" / "painel_portfolio.html").read_text(encoding="utf-8")
 
 
 # ── 1) seletor do Histórico ──────────────────────────────────────────────────────────────────────────────────────
@@ -122,32 +117,6 @@ def test_grafico_vazio_fora_do_banco_diz_o_porque(monkeypatch):
     monkeypatch.setattr(app, "_g_get", lambda cli: (app.pd.DataFrame(), app.pd.DataFrame()))
     d = app.app.test_client().get("/api/g/mensal?cliente=Axis&usina=Nova%20Ven%C3%A9cia%201").get_json()
     assert d["pontos"] == [] and "BD_Performance" in d["motivo"]
-
-
-def _node(js, nome="gUsiOpcoes"):
-    node = _sh.which("node")
-    if not node:
-        _pt.skip("node não instalado")
-    i = _PAINEL.index(f"function {nome}(")
-    fn = _PAINEL[i:_PAINEL.index("\n}\n", i) + 3]
-    p = _sp.run([node, "-e", fn + js], capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert p.returncode == 0, p.stderr
-    return _json.loads(p.stdout)
-
-
-def test_o_painel_separa_os_grupos_e_explica_cada_uma():
-    h = _node("process.stdout.write(JSON.stringify(gUsiOpcoes({full_om:['Córrego do Sapucaia'],outras:[{usina:'Lyon',"
-              "motivo:'Full O&M = Não no cadastro (aba Equipamentos)'}],rotulos:['Full O&M','Sem Full O&M no cadastro']})))")
-    assert '<optgroup label="Full O&amp;M"><option>Córrego do Sapucaia</option></optgroup>' in h
-    assert '<optgroup label="Sem Full O&amp;M no cadastro"><option title="Full O&amp;M = Não no cadastro (aba Equipamentos)">Lyon</option>' in h
-    assert _node("process.stdout.write(JSON.stringify(gUsiOpcoes(['A','B'])))") == "<option>A</option><option>B</option>"
-
-
-def test_o_card_mensal_vazio_mostra_o_motivo_e_o_cheio_volta_ao_texto_de_sempre():
-    s = _node("process.stdout.write(JSON.stringify([gMensalSubTxt({pontos:[],motivo:'sem dia no BD_Thopen para esta usina'},"
-              "'Barras = PR'), gMensalSubTxt({pontos:[{mes:9}],motivo:null},'Barras = PR')]))", "gMensalSubTxt")
-    assert "sem dia no BD_Thopen para esta usina" in s[0] and s[1] == "Barras = PR"
-    assert "gMensalSubTxt(d," in _PAINEL, "o gMensal usa o texto (senão o motivo nunca aparece)"
 
 
 # ── 2) cadastro da União ─────────────────────────────────────────────────────────────────────────────────────────

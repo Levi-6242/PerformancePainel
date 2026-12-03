@@ -398,12 +398,10 @@ def test_gestor_le_as_apis_das_telas(cli, monkeypatch):
     assert cli.post("/api/fracttal/os", json={"usina": "x"}).status_code != 403          # consulta por POST
 
 
-# As páginas das telas do mapa (os templates delas, a Entrada e o Monitoramento do Tempo real; o sino, notif.js, saiu
-# em 02/12/2026).
+# As páginas das telas (os templates delas). A Entrada e o Monitoramento do Tempo real e o sino saíram em 02/12/2026.
 RAIZ = pathlib.Path(app.__file__).resolve().parents[1]
 TEMPLATES_DAS_TELAS = sorted(p for p in (RAIZ / "plataforma" / "templates").glob("*.html") if p.name != "nexus_aviso.html")
-PAGINAS_DAS_TELAS = TEMPLATES_DAS_TELAS + [RAIZ / "docs" / "redesign" / "Entrada.html",
-                                          RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html"]
+PAGINAS_DAS_TELAS = TEMPLATES_DAS_TELAS
 
 
 def test_a_lista_do_gestor_cobre_as_rotas_das_telas():

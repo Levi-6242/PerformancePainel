@@ -68,10 +68,7 @@ def test_fronts_conhecem_a_fonte():
     assert "sk==='2capi'" in mon and "s==='2capi'" in mon and "'2C (API PV Operation)'" in mon
     ent = (RAIZ / "docs/redesign/Entrada.html").read_text(encoding="utf-8")
     assert '"2C · API PV"' not in ent                                    # a 2C é UM card/uma aba
-    por = (RAIZ / "plataforma/templates/painel_portfolio.html").read_text(encoding="utf-8")
-    assert "'2C · API PV':'2capi'" in por and "'/api/2capi/etm/analise'" in por
-    v2 = (RAIZ / "plataforma/templates/painel_usina_v2.html").read_text(encoding="utf-8")
-    assert v2.count("FONTE==='2capi'") == 2
+    # o Painel NOC e o Diagnóstico (que também conheciam a 2capi) saíram em 02/12/2026
 
 
 def _rollup_so_com(monkeypatch, api_rows):

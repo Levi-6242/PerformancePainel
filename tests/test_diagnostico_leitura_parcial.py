@@ -14,54 +14,16 @@ adversarial do conserto de 10/10/2026 achou os caminhos em que uma parte da leit
 7. o PR do dia que não respondeu deixava "0 abaixo dos pares" em verde;
 8. o motor de diagnóstico com os trackers fora dizia "sem tracker travado associado".
 Cada um com o zero DE VERDADE ao lado. Nenhum teste fala com fonte de verdade (a trava do conftest.py recusa SunOp e PV).
+A página do Diagnóstico saiu em 02/12/2026 (a Análise das usinas a substituiu): os testes da tela saíram com ela, e os do
+backend ficam (as rotas seguem servindo a Sala e a Análise).
 """
-import io
 import json
 import time
 
 import pytest
-import requests
 
 import app
-from test_diagnostico_fonte_fora import (PID, _504, _SELO, _Resp, _Sessao, _casc, _frac_get_dublado, _inv, _pagina,
-                                         _rede, _rotas, _sem, cli)  # noqa: F401 — cli é fixture
-
-
-# ── 1. OS por inversor com a fonte dos inversores fora ──────────────────────────────────────────────────────────────
-# O Fracttal responde só pelo que foi pedido: 1 corretiva aberta em cada inversor da lista do POST.
-_FRAC_POR_PEDIDO = r"""
-R["/api/fracttal/os"] = (b) => [200, {ok: true, usina_os: [], total: (b.inversores || []).length,
-  por_inversor: Object.fromEntries((b.inversores || []).map((n, i) => [n, {os: [{folio: 15000 + i, tipo: "Corretiva",
-    aberta: true, criada: "2026-10-09", ativo: n, descricao: "[" + n + "] - Parado"}]}]))}];
-"""
-
-
-def test_tela_os_por_inversor_com_a_planta_fora_nao_vira_os_abertas_zero(tmp_path):
-    rot = "v2Render(); out({ c: cartoes(), os: ELS.osList.innerHTML, corpos });"
-    ok = _pagina(_rotas(), rot, tmp_path, antes=_FRAC_POR_PEDIDO)
-    assert ok["c"]["Fracttal · OS abertas"]["v"] == "2", ok["c"]["Fracttal · OS abertas"]
-    assert [b["inversores"] for k, b in ok["corpos"] if k == "/api/fracttal/os"] == [["Inversor 1", "Inversor 2"]]
-    fora = _pagina(_rotas(plant=_504, diag=_504), rot, tmp_path, antes=_FRAC_POR_PEDIDO)
-    fr = fora["c"]["Fracttal · OS abertas"]
-    assert _sem(fr["v"]), fr
-    assert "OS por inversor sem leitura" in fr["s"] and "Fonte API PV não respondeu (HTTP 504)" in fr["s"], fr["s"]
-    assert "Nenhuma OS" not in fora["os"] and "OS por inversor sem leitura" in fora["os"], fora["os"]
-
-
-def test_tela_planta_irma_fora_tira_as_os_da_conta_e_a_irma_que_veio_entra_nas_os(tmp_path):
-    """Nova Londrina (duas plantas). A irmã que não respondeu: o cartão de OS fica "—" como os de inversores. A irmã que
-    respondeu: as OS dos inversores dela também são pedidas (antes só os da planta clicada iam no POST)."""
-    grupo = [200, {"membros": [{"id": PID, "nome": "Usina Teste 1"}, {"id": 4243, "nome": "Usina Teste 2"}]}]
-    rot = "v2Render(); out({ c: cartoes(), os: ELS.osList.innerHTML, corpos });"
-    caiu = _pagina(_rotas(grupo=grupo, irma=_504), rot, tmp_path, antes=_FRAC_POR_PEDIDO)
-    fr = caiu["c"]["Fracttal · OS abertas"]
-    assert _sem(fr["v"]) and "Usina Teste 2" in fr["s"], fr
-    assert "OS por inversor sem leitura" in caiu["os"]
-    veio = _pagina(_rotas(grupo=grupo, irma=[200, {"plant_id": 4243, "inversores": [_inv(3)]}]), rot, tmp_path,
-                   antes=_FRAC_POR_PEDIDO)
-    pedidos = [b["inversores"] for k, b in veio["corpos"] if k == "/api/fracttal/os"]
-    assert pedidos[-1] == ["Inversor 1", "Inversor 2", "Inversor 3"], pedidos
-    assert veio["c"]["Fracttal · OS abertas"]["v"] == "3", veio["c"]["Fracttal · OS abertas"]
+from test_diagnostico_fonte_fora import PID, _Resp, _rede, cli  # noqa: F401 — cli é fixture
 
 
 # ── 2. energia do dia (PR do dia) do PG / SolarEdge fora ───────────────────────────────────────────────────────────
@@ -110,56 +72,6 @@ def test_plant_da_solaredge_com_o_pr_do_dia_fora_marca_a_energia_sem_leitura(cli
     monkeypatch.setattr(app, "_se_pr_get", lambda dia, force=False: ([], {777: []}))
     j = cli.get("/api/solaredge/plant/777").get_json()
     assert j["inversores"] and "eday_ok" not in j, "o PR respondeu (sem geração do inversor): não é falha"
-
-
-_DEZ_DA_MANHA = r"""
-{ const _D = Date, _T = new _D(2026, 9, 10, 10, 0, 0).getTime();
-  globalThis.Date = class extends _D { constructor(...a) { if (a.length) super(...a); else super(_T); }
-    static now() { return _T; } }; }
-"""
-
-
-def _rotas_pg(plant):
-    return {"/api/state": [200, {"comments_thread": {}, "comments": {}}], "/api/os-performance": [200, {"os": []}],
-            f"/api/pg/plant/{PID}": plant,
-            f"/api/pg/trackers/{PID}": [200, {"total": 0, "parados": 0, "trackers": [], "tem_trackers": False}],
-            f"/api/diagnostico/{PID}": [200, {"diagnosticos": []}],
-            "/api/fracttal/os": [200, {"ok": True, "usina_os": [], "por_inversor": {}, "total": 0}],
-            "/api/cascata": [200, {"ok": False, "motivo": "sem dado (teste)"}],
-            "/api/inv/pr-mes": [200, {"inversores": {}, "pr_meta": None}],
-            f"/api/pg/pr/{PID}": [200, {"inversores": [{"nome": "Inversor 1", "pr": 0.8}, {"nome": "Inversor 2",
-                                                                                          "pr": 0.8}]}]}
-
-
-def test_tela_pg_com_a_energia_do_dia_fora_nao_vira_usina_parada_as_10h(tmp_path):
-    invs = [dict(_inv(1), eday=None), dict(_inv(2), eday=None)]
-    rot = "v2Render(); out({ c: cartoes(), inv: ELS.v2InvBody.innerHTML, nota: ELS.v2InvNota.innerHTML, avisos });"
-    busca = "?fonte=pg&nome=Usina%20Teste"
-    r = _pagina(_rotas_pg([200, {"plant_id": PID, "inversores": invs, "eday_ok": False,
-                                 "eday_erro": "PR do dia (PG): OperationalError"}]), rot, tmp_path, search=busca,
-                antes=_DEZ_DA_MANHA)
-    c = r["c"]
-    assert c["Inversores"]["v"].startswith("2 <small>· 0 sem produção"), c["Inversores"]
-    assert _sem(c["Hoje"]["v"]) and "Energia do dia (Thopen/PG) não respondeu" in c["Hoje"]["s"], c["Hoje"]
-    assert "sem produção" not in r["inv"].split("<tbody>")[1], "a linha do inversor virou 'sem produção' sem a energia"
-    assert "o kWh de hoje fica —" in r["nota"]
-    assert [a for a in r["avisos"] if a[0] == "falhou" and "Energia do dia" in a[1]], r["avisos"]
-    # contraprova às 10h: a energia FOI lida e é nula → aí sim "sem produção" (a régua de sempre)
-    r = _pagina(_rotas_pg([200, {"plant_id": PID, "inversores": invs}]), rot, tmp_path, search=busca,
-                antes=_DEZ_DA_MANHA)
-    assert r["c"]["Inversores"]["v"].startswith("2 <small>· 2 sem produção"), r["c"]["Inversores"]
-    assert r["c"]["Hoje"]["v"].startswith("0 <small>kWh")
-
-
-def test_tela_snapshot_velho_e_drill_retido_mostram_a_hora_da_leitura(tmp_path):
-    busca = "?fonte=pg&nome=Usina%20Teste"
-    r = _pagina(_rotas_pg([200, {"plant_id": PID, "inversores": [_inv(1), _inv(2)], "cache_ts": "08:25:00",
-                                 "snapshot_idade_s": 95 * 60, "snapshot_velho": True}]),
-                "v2Render(); out({ c: cartoes(), upd: ELS.upd.textContent });", tmp_path, search=busca)
-    s = r["c"]["Inversores"]["s"]
-    assert "não atualizou (snapshot de 95 min)" in s and "números da leitura das 08:25" in s, s
-    assert r["c"]["Inversores"]["v"].startswith("2 <small>"), "os números ficam (é a última leitura boa)"
-    assert "08:25" in r["upd"]
 
 
 # ── 3. SunOp sem ler: /api/sunop/plant e /api/sunop/trackers/<usina> ─────────────────────────────────────────────────
@@ -223,22 +135,6 @@ def test_trackers_da_sunop_sem_metadata_e_503_e_com_metadata_sem_tracker_e_200(c
     monkeypatch.setattr(app, "_sunop_meta", {"TST100": {"inv_strings": {}, "inv_other": {}, "trackers": {}}})
     r = cli.get("/api/sunop/trackers/TST100")
     assert r.status_code == 200 and r.get_json()["tem_trackers"] is False and r.get_json()["total"] == 0
-
-
-def test_tela_athon_com_a_sunop_sem_ler_mostra_sem_leitura(tmp_path):
-    so = {"/api/state": [200, {"comments_thread": {}, "comments": {}}], "/api/os-performance": [200, {"os": []}],
-          f"/api/sunop/plant/{PID}": [502, {"erro": "metadados da usina não vieram: SunOp pausada (domingo)",
-                                            "fonte": "SunOp", "fonte_ok": False, "inversores": []}],
-          f"/api/sunop/trackers/{PID}": [503, {"erro": "metadados da usina não vieram", "fonte": "SunOp",
-                                               "fonte_ok": False, "trackers": [], "total": 0}],
-          "/api/fracttal/os": [200, {"ok": True, "usina_os": [], "por_inversor": {}, "total": 0}],
-          "/api/cascata": [200, {"ok": False, "motivo": "sem dado (teste)"}],
-          "/api/inv/pr-mes": [200, {"inversores": {}, "pr_meta": None}]}
-    r = _pagina(so, "v2Render(); const c = cartoes(); v2Tab('trk'); out({ c, inv: ELS.v2InvBody.innerHTML, "
-                    "trk: ELS.v2TrkBody.innerHTML });", tmp_path, search="?fonte=athon&nome=Usina%20Teste")
-    for rot in ("Inversores", "Strings", "Hoje", "Trackers"):
-        assert _sem(r["c"][rot]["v"]) and "Athon não respondeu (HTTP 50" in r["c"][rot]["s"], (rot, r["c"][rot])
-    assert "A fonte não devolveu inversores" not in r["inv"] and "não tem trackers cadastrados" not in r["trk"]
 
 
 # ── 4. o de-para do Fracttal sem leitura não é "usina fora do Fracttal" ──────────────────────────────────────────────
@@ -362,44 +258,6 @@ def test_pr_do_mes_com_o_bd_performance_travado_e_503_e_nao_fica_no_cache(cli, m
     assert r.status_code == 200 and r.get_json()["inversores"] == {} and "erro" not in r.get_json()
 
 
-def test_tela_pr_do_mes_fora_nao_diz_sem_anomalias(tmp_path):
-    fora = [503, {"inversores": {}, "erro": "BD_Performance: PermissionError", "fonte": "BD_Performance",
-                  "fonte_ok": False}]
-    r = _pagina(dict(_rotas(), **{"/api/inv/pr-mes": fora}),
-                "v2Render(); out({ diags: ELS.diags.innerHTML, sub: ELS.hmSub.innerHTML, avisos });", tmp_path)
-    assert "Sem anomalias" not in r["diags"] and "PR do mês por inversor (BD_Performance) não respondeu (HTTP 503)" \
-        in r["diags"], r["diags"]
-    assert "não respondeu (HTTP 503)" in r["sub"], r["sub"]
-    assert [a for a in r["avisos"] if a[0] == "falhou" and "BD_Performance" in a[1]]
-    ok = _pagina(_rotas(), "v2Render(); out({ diags: ELS.diags.innerHTML });", tmp_path)
-    assert "Sem anomalias" in ok["diags"], "o zero de verdade (o PR veio, nada abaixo) continua 'sem anomalias'"
-
-
-def test_tela_pr_do_mes_com_o_drill_fora_ainda_e_pedido(tmp_path):
-    """Thopen/PG com o /api/pg/plant em 503 e o motor analógico respondendo: o mapa de strings saía cedo e o PR do mês
-    (que vem do BD_Performance, não da fonte ao vivo) nunca era pedido."""
-    rotas = _rotas_pg([503, {"erro": "snapshot do PG ainda não montado", "fonte": "PG", "fonte_ok": False,
-                             "inversores": []}])
-    rotas["/api/inv/pr-mes"] = [200, {"inversores": {"Inversor 1": {"pr": 60.0, "gen_mwh": 10.0},
-                                                     "Inversor 2": {"pr": 80.0, "gen_mwh": 12.0}},
-                                      "pr_meta": 78.0, "pr_usina": 70.0}]
-    r = _pagina(rotas, "v2Render(); out({ pedidos, diags: ELS.diags.innerHTML });", tmp_path,
-                search="?fonte=pg&nome=Usina%20Teste")
-    assert "/api/inv/pr-mes" in r["pedidos"]
-    assert "Inversor 1" in r["diags"] and "Sem anomalias" not in r["diags"], r["diags"]
-
-
-def test_tela_trocar_o_mes_do_pr_que_falha_nao_deixa_o_mes_anterior(tmp_path):
-    bom = [200, {"inversores": {"Inversor 1": {"pr": 60.0, "gen_mwh": 10.0}}, "pr_meta": 78.0}]
-    r = _pagina(dict(_rotas(), **{"/api/inv/pr-mes": bom}), """
-      const antes = JSON.stringify(INVPR);
-      R["/api/inv/pr-mes"] = [500, {"error": "boom"}];
-      await loadInvPR("2026-09"); await assenta();
-      out({ antes, depois: INVPR, diags: ELS.diags.innerHTML });""", tmp_path)
-    assert "Inversor 1" in r["antes"] and r["depois"] is None, r
-    assert "não respondeu (HTTP 500)" in r["diags"]
-
-
 # ── 6. PDF de strings com uma usina da API PV em erro ────────────────────────────────────────────────────────────────
 def test_pdf_de_strings_com_uma_usina_em_erro_nao_quebra_e_cita_a_usina(cli, monkeypatch):
     pytest.importorskip("matplotlib")
@@ -446,19 +304,6 @@ def test_pr_do_dia_da_api_pv_sem_irradiancia_e_502_e_nao_pr_vazio(cli, monkeypat
     assert r.status_code == 200 and r.get_json().get("fonte_ok") is not False and r.get_json()["pr"] is None
 
 
-def test_tela_pr_do_dia_fora_nao_vira_zero_abaixo_dos_pares_em_verde(tmp_path):
-    r = _pagina(_rotas(pr=[502, {"erro": "API PV (day_meteo): HTTP 500", "fonte": "API PV", "fonte_ok": False,
-                                 "inversores": []}]),
-                "v2Render(); out({ below: ELS.below.innerHTML, c: cartoes(), inv: ELS.v2InvBody.innerHTML });",
-                tmp_path)
-    c = r["c"]["Inversores"]
-    assert "0 abaixo dos pares" not in c["s"] and "PR do dia (API PV) não respondeu (HTTP 502)" in c["s"], c
-    assert '<div class="bc "><div class="l">Inversores' not in r["below"], "o cartão segue pintado de ok sem o PR"
-    assert "PR sem leitura" in r["inv"] and 'v2chip ok"' not in r["inv"], "a linha virou 'ok' só porque o PR faltou"
-    ok = _pagina(_rotas(), "v2Render(); out({ c: cartoes() });", tmp_path)
-    assert "0 abaixo dos pares" in ok["c"]["Inversores"]["s"], "o zero de verdade (o PR veio, ninguém abaixo) segue 0"
-
-
 # ── 8. motor de diagnóstico com os trackers fora ─────────────────────────────────────────────────────────────────────
 def test_motor_com_os_trackers_fora_nao_diz_sem_tracker_travado(cli, monkeypatch):
     def _iv(n, sa):
@@ -480,10 +325,3 @@ def test_motor_com_os_trackers_fora_nao_diz_sem_tracker_travado(cli, monkeypatch
     assert "sem tracker travado associado" in " ".join(e for d in j["diagnosticos"] for e in d["evidencia"])
 
 
-def test_tela_motor_sem_trackers_diz_que_nao_descarta_tracker(tmp_path):
-    diag = {"diagnosticos": [{"causa": "Subperformance de inversor", "escopo": "Inversor 2", "severidade": "atencao",
-                              "confianca": "baixa", "acao": "Conferir os trackers",
-                              "evidencia": ["Trackers sem leitura (a fonte não respondeu): não dá para descartar."]}],
-            "trackers_por_inversor": {}, "resumo": {}, "trk_ok": False, "trk_erro": "API PV: ReadTimeout"}
-    r = _pagina(_rotas(diag=[200, diag]), "v2Render(); out({ diags: ELS.diags.innerHTML });", tmp_path)
-    assert "Trackers sem leitura no motor" in r["diags"] and "ReadTimeout" in r["diags"], r["diags"]

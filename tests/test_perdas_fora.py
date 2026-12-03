@@ -14,7 +14,6 @@ import pathlib
 import app
 
 MON = (pathlib.Path(app.__file__).resolve().parents[1] / "docs" / "redesign" / "Monitoramento (novo design).html").read_text(encoding="utf-8")
-TPL = pathlib.Path(app.__file__).resolve().parent / "templates"
 
 
 def test_a_aba_saiu_do_menu_e_da_tela():
@@ -39,10 +38,8 @@ def test_as_rotas_da_aba_sairam_e_as_que_outras_telas_leem_ficaram():
                  "/api/perdas/<fonte>/strings/zeradas", "/api/perdas/<fonte>/strings/zeradas/export",
                  "/api/perdas/<fonte>/qualidade"):
         assert rota not in regras, f"{rota} ainda existe"
-    assert "/api/perdas/<fonte>/trackers/paradas-hist" in regras, "o histórico de paradas é dos painéis de usina e portfólio"
+    assert "/api/perdas/<fonte>/trackers/paradas-hist" in regras, "o histórico de paradas não é da aba"
     assert "/api/perdas/fechamento" in regras, "o status do fechamento das 01:30 não é da aba"
-    painel = (TPL / "painel_usina_v2.html").read_text(encoding="utf-8")
-    assert "/trackers/paradas-hist" in painel, "o painel de usina deixou de ler o histórico (então a rota pode sair)"
 
 
 def test_o_que_so_a_aba_usava_saiu_e_o_que_a_falhas_le_ficou():

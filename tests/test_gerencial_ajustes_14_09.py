@@ -13,12 +13,6 @@ import app
 
 RAIZ = pathlib.Path(app.__file__).resolve().parents[1]
 APP = (RAIZ / "plataforma" / "app.py").read_text(encoding="utf-8")
-PORT = (RAIZ / "plataforma" / "templates" / "painel_portfolio.html").read_text(encoding="utf-8")
-
-
-def test_1_parede_so_usina_com_aba():
-    # a parede só recebe a usina só-gerencial se ela tiver aba (não for sem_dado)
-    assert "if(u.sem_dado) return;" in PORT
 
 
 def test_2_linha_lixo_fora_do_prod():

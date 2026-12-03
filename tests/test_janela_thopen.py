@@ -60,10 +60,3 @@ def test_o_5080_e_os_comentarios_usam_as_mesmas_10_h():
     assert dc.por_dia([{"data": date(2026, 10, 8), "com": c}], 2026, 10, date(2026, 10, 8))[0][date(2026, 10, 8)] == 90.0
 
 
-def test_a_tela_da_plataforma_pondera_pelas_horas_de_cada_usina():
-    h = open(os.path.join(AQUI, "..", "plataforma", "templates", "disponibilidade.html"), encoding="utf-8").read()
-    i = h.index("function dispPonderada(")
-    assert "horasSol(u)" in h[i:i + 300] and "12 * dias" not in h[i:i + 300]
-    j = h.index("function hSolarDia(")
-    assert "jan || [6, 18]" in h[j:j + 400] and "Math.round(hi * 60)" in h[j:j + 600]
-    assert "de ${jan[1] - jan[0]}h solares" in h and "Thopen 07h30–17h30" in h

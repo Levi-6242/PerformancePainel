@@ -131,17 +131,6 @@ def test_curva_com_token_vencido_manda_pedir_a_um_administrador(tmp_path):
     assert "/tokens" not in r["sem"] and "peça a um administrador do Nexus" in r["sem"]
 
 
-def test_o_diagnostico_passa_a_mensagem_do_servidor_pelo_aviso_de_admin():
-    """O `msg` da curva da PV Plataforma (_SPV_MOTIVO_MSG) diz "Renove na tela Tokens."; o Diagnóstico mostra o texto
-    pelo `gcSessaoDaPlataforma.tokens`, que troca o caminho para quem não é admin (testado no aviso de sessão)."""
-    v2 = (RAIZ / "plataforma" / "templates" / "painel_usina_v2.html").read_text(encoding="utf-8")
-    assert "sub.textContent=(m&&S?S.tokens(m):m)||" in v2
-    assert "Renove na tela Tokens." in app._SPV_MOTIVO_MSG["token_vencido"]
-    assert "Cole um na tela Tokens." in app._SPV_MOTIVO_MSG["sem_token"]
-    js = (RAIZ / "plataforma" / "aviso_de_sessao.js").read_text(encoding="utf-8")
-    assert "Renove na tela Tokens" in js and "Cole um na tela Tokens" in js, "o aviso troca as duas frases do servidor"
-
-
 # ── o next do /login não sai deste endereço (revisão adversarial de 10/10/2026) ──────────────────────────────────────
 # Provado com o test_client: com sessão aberta (senha ou passe), GET /login?next=/%09/mal.exemplo.com/entrar respondia
 # 302 para "//mal.exemplo.com/entrar". O _login_next só olhava a barra do começo; o TAB passava, o Werkzeug (e o

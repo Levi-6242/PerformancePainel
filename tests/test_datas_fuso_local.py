@@ -117,9 +117,8 @@ def test_nenhuma_das_tres_telas_monta_data_com_toISOString():
     O que continua permitido — e existe no Monitoramento — é `toISOString()` sobre uma data construída
     a partir de uma ISO local (`new Date(iso+'T00:00:00')`, no `_isoAdd`): meia-noite local vira 03:00Z
     do MESMO dia, então a fatia sai certa. O veneno é `new Date()` (agora) virando UTC."""
-    alvos = [RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html",
-             RAIZ / "plataforma" / "templates" / "painel_portfolio.html",
-             RAIZ / "plataforma" / "templates" / "painel_usina_v2.html"]
+    # o Painel NOC e o Diagnóstico saíram em 02/12/2026; o Monitoramento ficou no docs/ (referência de regras)
+    alvos = [RAIZ / "docs" / "redesign" / "Monitoramento (novo design).html"]
     for f in alvos:
         src = f.read_text(encoding="utf-8")
         assert "new Date().toISOString(" not in src, f"{f.name} voltou a montar data local em UTC"

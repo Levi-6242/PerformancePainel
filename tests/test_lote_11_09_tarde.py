@@ -6,11 +6,8 @@
   5. Diagnóstico v2, drill-down do dia: a cor da legenda (tooltip) de cada string é a cor da linha;
   1. MTS100: o drill-down do dia pedia a curva ao SunOp pelo NOME quando IC_INVID ainda não existia (só nasce na aba
      Curvas) → usina inteira, lento, estourava. O id da API vem do PLANT."""
-import pathlib
 
 import app
-
-RAIZ = pathlib.Path(app.__file__).resolve().parents[1]
 
 
 def test_os_aberta_no_fracttal_por_inversor_vem_do_indice(monkeypatch):
@@ -36,21 +33,3 @@ def test_so_o_inversor_desligado_com_os_sai_das_esperadas():
     assert app._ids_com_os_fracttal({13}, {}, {}, {app._nrm("13")}) == {13}          # sem nome: casa pelo próprio id
 
 
-def test_raio_x_ordena_meta_e_razao_do_menor_para_o_maior():
-    por = (RAIZ / "plataforma/templates/painel_portfolio.html").read_text(encoding="utf-8")
-    assert "((rzG(a)??9e9)-(rzG(b)??9e9))" in por and "((rzE(a)??9e9)-(rzE(b)??9e9))" in por
-    assert "((a.razao??9e9)-(b.razao??9e9))" in por
-    assert "(rzG(b)??-1)-(rzG(a)??-1)" not in por and "(rzE(b)??-1)-(rzE(a)??-1)" not in por
-
-
-def test_v2_legenda_da_string_com_a_cor_da_linha_e_id_da_api_pelo_plant():
-    v2 = (RAIZ / "plataforma/templates/painel_usina_v2.html").read_text(encoding="utf-8")
-    assert "function _hdCor(" in v2 and v2.count("_hdCor(") >= 4                   # strings, inversor, correlação
-    assert "function _hdApiId(" in v2 and "_hdApiId(k)" in v2
-
-
-def test_raio_x_sem_botao_e_sem_visao_meta():
-    """Levi, 11/09 (tarde): "remova o botão e visão meta" do card lateral — fica só a energia do dia."""
-    por = (RAIZ / "plataforma/templates/painel_portfolio.html").read_text(encoding="utf-8")
-    assert "onclick=\"rxInvModo('meta')\"" not in por and "rxInvModo('energia')" not in por
-    assert "const modoMeta=false" in por

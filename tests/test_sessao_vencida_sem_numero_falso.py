@@ -258,52 +258,6 @@ function out(o) { process.stdout.write("\n" + JSON.stringify(o)); }
 _401 = '[401, {error: "não autenticado"}]'
 
 
-def test_painel_noc_401_nao_vira_energia_perdida_zero(tmp_path):
-    """O caso da auditoria: 60 s depois de a sessão vencer, o Painel NOC dizia "Energia perdida 0,0 MWh"."""
-    h = _ler("painel_portfolio.html")
-    js = (_RESPOSTAS + _trecho(h, "const nf=", "\n")
-          + "const COR={ok:()=>'g',atencao:()=>'a',critico:()=>'r',sem_comm:()=>'o'};"
-            "function merge(){} function fillWallCli(){} function renderWall(){} function renderFeed(){} function renderRegion(){}"
-            "let MACRO=null, GER=null, MAP={};\n"
-          + _func(h, "_lerOk") + _func(h, "_hhmm") + _func(h, "boot") + _func(h, "stamp") + _func(h, "renderKpis")
-          + """(async () => {
-  R = {"/api/macro": [200, {resumo: {total: 80, ok: 70}, cache_ts: "14:32"}],
-       "/api/gerencial": [200, {usinas: [{usina: "A", p50: 100, prod: 90, pot_mwp: 5}], portfolio: {pr: 80}, cache_ts: "14:30"}]};
-  await boot(); const antes = E("kpis").innerHTML;
-  R = {"/api/macro": %(x)s, "/api/gerencial": %(x)s};
-  await boot(); const depois = E("kpis").innerHTML, upd = E("upd").innerHTML, foot = E("footsrc").textContent;
-  R = {"/api/macro": [200, {resumo: {total: 81}, cache_ts: "14:40"}], "/api/gerencial": [500, {erro: "x", usinas: [], portfolio: {}}]};
-  await boot(); const misto = E("kpis").innerHTML;
-  R = {"/api/macro": [200, {usinas: [], resumo: {total: 0}, carregando: true}], "/api/gerencial": [200, {usinas: [{p50: 100, prod: 90, pot_mwp: 5}], portfolio: {}, cache_ts: "14:50"}]};
-  await boot(); const montando = E("kpis").innerHTML;
-  out({antes, depois, upd, foot, misto, montando, avisos});
-})();""" % {"x": _401})
-    r = _node(js, tmp_path)
-    perda = re.compile(r"Energia perdida \(mês\)</div><div class=\"v num\">([^<]*)<")
-    assert perda.search(r["antes"]).group(1).strip() == "10,0"
-    assert r["depois"] == r["antes"], "o 401 trocou os números da tela"
-    assert perda.search(r["depois"]).group(1).strip() != "0,0"
-    assert "14:32" in r["upd"] and "não atualizou" in r["upd"] and "sessão vencida" in r["foot"]
-    assert ">81<" in r["misto"] and perda.search(r["misto"]).group(1).strip() == "10,0", "o 500 do gerencial zerou a perda"
-    assert ">81<" in r["montando"], "o 'carregando' do web que acabou de subir virou 0 usinas"
-    assert ["falhou", "sessão vencida", "de 14:32 (ao vivo) e 14:30 (mês)"] in r["avisos"]
-
-
-def test_painel_noc_sem_nenhuma_leitura_diz_que_falhou_e_nao_mostra_zero(tmp_path):
-    h = _ler("painel_portfolio.html")
-    js = (_RESPOSTAS + _trecho(h, "const nf=", "\n")
-          + "const COR={ok:()=>'g',atencao:()=>'a',critico:()=>'r',sem_comm:()=>'o'};"
-            "function merge(){} function fillWallCli(){} function renderWall(){} function renderFeed(){} function renderRegion(){}"
-            "let MACRO=null, GER=null, MAP={};\n"
-          + _func(h, "_lerOk") + _func(h, "_hhmm") + _func(h, "boot") + _func(h, "stamp") + _func(h, "renderKpis")
-          + """(async () => { R = {"/api/macro": %(x)s, "/api/gerencial": %(x)s}; await boot();
-  const k1 = E("kpis").innerHTML; GER = null; MACRO = null; renderKpis();
-  out({k1, wall: E("wall").innerHTML, k2: E("kpis").innerHTML}); })();""" % {"x": _401})
-    r = _node(js, tmp_path)
-    assert r["k1"] == "" and "Falha ao carregar: sessão vencida" in r["wall"]
-    assert "0,0" not in r["k2"] and "— <span class=\"u\">MWh</span>" in r["k2"], "sem leitura, 'Energia perdida' é —"
-
-
 def test_tempo_real_401_guarda_os_cards_e_espera_1_min(tmp_path):
     """Entrada / Tempo real (/tempo-real e /tempo-real/<fonte>): o 401 virava "Fonte desconhecida" no nível 3 e a
     releitura martelava a cada 8 s."""
@@ -384,33 +338,6 @@ def test_monitoramento_sem_dado_esconde_os_cards_de_exemplo():
     assert "(RD.erro&&!RD.pv))?'':renderKPIs(v)" in h
 
 
-def test_disponibilidade_401_nao_vira_calculando_a_primeira_varredura(tmp_path):
-    h = _ler("disponibilidade.html")
-    js = (_RESPOSTAS + "let DADOS=null; const HEAT={pag:0,cli:null}; const renders=[]; function render(j){ renders.push(j.mes); }"
-          "function mesLabel(m){ return m; } const $=id=>E(id); E('frio').hidden=true; E('conteudo').hidden=true;\n"
-          + _func(h, "naoLeu") + _func(h, "carregar")
-          + """(async () => {
-  R = {"/api/gerencial/disponibilidade": [200, {quente: true, mes: "2026-10", meses: ["2026-10"], clientes: [], usinas: [], atualizado: 1791640000}]};
-  await carregar(); const d1 = DADOS;
-  R = {"/api/gerencial/disponibilidade": %(x)s}; await carregar();
-  out({renders, frio: E("frio").hidden, conteudo: E("conteudo").hidden, mesmo: DADOS === d1, avisos});
-})();""" % {"x": _401})
-    r = _node(js, tmp_path)
-    assert r["renders"] == ["2026-10"] and r["mesmo"]
-    assert r["frio"] is True and r["conteudo"] is False, "o 401 escondeu os números atrás do 'Calculando…'"
-
-
-def test_disponibilidade_sem_leitura_diz_o_motivo(tmp_path):
-    h = _ler("disponibilidade.html")
-    js = (_RESPOSTAS + "let DADOS=null; const HEAT={pag:0,cli:null}; function render(){} function mesLabel(m){ return m; }"
-          "const $=id=>E(id);\n" + _func(h, "naoLeu") + _func(h, "carregar")
-          + """(async () => { R = {"/api/gerencial/disponibilidade": [500, {}]}; await carregar();
-  out({frio: E("frio").innerHTML}); })();""")
-    r = _node(js, tmp_path)
-    assert "Não consegui ler a disponibilidade" in r["frio"] and "HTTP 500" in r["frio"]
-    assert "Calculando a primeira varredura" not in r["frio"]
-
-
 def test_strings_e_trackers_401_nao_apaga_o_mes_da_tela(tmp_path):
     h = _ler("falhas.html")
     js = (_RESPOSTAS + "let D={mes:'2026-10', gerado_em:'2026-10-10 14:32:00'}; const d0=D; const desenhos=[];"
@@ -489,36 +416,6 @@ def test_gerencial_com_o_pg_fora_responde_503_e_nao_um_mes_vazio(monkeypatch):
 
 
 _GER_ERRO = '[200, {erro: "PG fora do ar (simulado)", usinas: [], clientes: [], portfolio: {}, cache_ts: "14:41:44"}]'
-
-
-def test_painel_noc_gerencial_com_erro_nao_zera_a_perda(tmp_path):
-    """Nem o 503 nem um 200 com `erro` (plataforma de antes da correção) trocam o mês que está na tela."""
-    h = _ler("painel_portfolio.html")
-    js = (_RESPOSTAS + _trecho(h, "const nf=", "\n")
-          + "const COR={ok:()=>'g',atencao:()=>'a',critico:()=>'r',sem_comm:()=>'o'};"
-            "function merge(){} function fillWallCli(){} function renderWall(){} function renderFeed(){} function renderRegion(){}"
-            "let MACRO=null, GER=null, MAP={};\n"
-          + _func(h, "_lerOk") + _func(h, "_hhmm") + _func(h, "boot") + _func(h, "stamp") + _func(h, "renderKpis")
-          + """(async () => {
-  R = {"/api/macro": [200, {resumo: {total: 80, ok: 70}, cache_ts: "14:32"}],
-       "/api/gerencial": [200, {usinas: [{usina: "A", p50: 100, prod: 90, pot_mwp: 5}], portfolio: {pr: 80}, cache_ts: "14:30"}]};
-  await boot(); const antes = E("kpis").innerHTML;
-  const res = [];
-  for (const g of [%(erro)s, [503, {erro: "PG fora do ar (simulado)", usinas: [], portfolio: {}}]]) {
-    R = {"/api/macro": [200, {resumo: {total: 81, ok: 71}, cache_ts: "14:41"}], "/api/gerencial": g};
-    await boot(); res.push({kpis: E("kpis").innerHTML, upd: E("upd").innerHTML});
-  }
-  out({antes, res, avisos});
-})();""" % {"erro": _GER_ERRO})
-    r = _node(js, tmp_path)
-    perda = re.compile(r"Energia perdida \(mês\)</div><div class=\"v num\">([^<]*)<")
-    assert perda.search(r["antes"]).group(1).strip() == "10,0"
-    for x in r["res"]:
-        assert perda.search(x["kpis"]).group(1).strip() == "10,0", "o mês vazio do PG fora virou 'Energia perdida 0,0'"
-        assert ">81<" in x["kpis"] and "5 MWp" in x["kpis"], "o ao vivo, que veio, tem de entrar"
-        assert "14:41:44" not in x["upd"] and "Mês/PG <b>14:30</b>" in x["upd"], "a hora do mês vazio passou por fresca"
-        assert "não atualizou" in x["upd"]
-    assert sum(1 for a in r["avisos"] if a[0] == "falhou") == 2
 
 
 def test_gerencial_200_com_erro_nao_vira_mes_sem_usina(tmp_path):

@@ -38,8 +38,7 @@ mão (gitignorados). Cookie é por host, não por porta: a cópia em 127.0.0.1 d
 local, então use um perfil de navegador só da prova. Moldura, cookies e `postMessage` (mesma origem, como no servidor) se
 provam pela `ferramentas/porta_local.py` do Nexus, com as duas cópias atrás dela.
 
-**Não precisa de restart:** `docs/redesign/Monitoramento (novo design).html` (a página `/`),
-`templates/relatorio.html`, `whats_ronda.json` (os knobs da lista de parados da ronda) e `tokens_runtime.json` — todos relidos a cada uso.
+**Não precisa de restart:** `templates/relatorio.html`, `whats_ronda.json` (os knobs da lista de parados da ronda) e `tokens_runtime.json` — todos relidos a cada uso.
 Qualquer `.py` ou os demais templates precisam.
 
 **A ronda depende do guardião.** `ronda_guardian.py` roda pela Tarefa Agendada do Windows
@@ -411,6 +410,12 @@ telas (assinatura `a367b456b4b85a40`).
   dele), o "todos os trackers parados desde" (`_trk_parada_*`, `/api/pv/trackers/parada`), a qualidade de dado da 2C
   (`_qualidade_*`, `/api/qualidade`; o módulo `qualidade.py` fica) e a geração pivô da aba Geração do Monitoramento
   (`_pg_gerpivo_get`, `/api/<fonte>/geracao-pivo` e os Excel dela, o `/api/<fonte>/etm-pivo/export`).
+- **Os arquivos:** saíram os templates do Painel NOC (`painel_portfolio.html`), do Diagnóstico (`painel_usina.html` e
+  `painel_usina_v2.html`) e da Disponibilidade (`disponibilidade.html`), com os testes que só liam essas telas, e o
+  `_serve_redesign`/`_serve_html_cru`. A Entrada e o Monitoramento (`docs/redesign/Entrada.html` e
+  `Monitoramento (novo design).html`) ficaram no `docs/`, sem servir: uns 60 testes leem regras deles, várias copiadas
+  pela Sala ("a regra de lá"). As seções deste documento que falam do Monitoramento descrevem esse código de referência;
+  separar o que é regra viva da Sala do que morreu com a tela é um corte próprio.
 - Prova: `tests/test_telas_substituidas.py` (cada endereço, o prefixo, o que fica e não redireciona).
 
 ## Ponte do Nexus: chave só de leitura e sub-caminho (04/10/2026)
@@ -745,11 +750,10 @@ fica sem leitura, mesmo que a rota dele tenha respondido.**
 - **Monitoramento** (`docs/redesign/Monitoramento (novo design).html`, `loadPlant`): o corpo de falha com `inversores: []`
   passava pelo `!d.inversores` e a linha dizia "A fonte não devolveu inversores desta usina"; erro com a lista vazia, ou
   `fonte_ok: false`, é falha ("Não consegui carregar os inversores", com "Tentar de novo").
-Fica de fora, de propósito: o `gerencial.html` e o `_gCarregarOsEv` do Painel NOC, que leem a `/api/cascata` e a
-`/api/fracttal/os` sem olhar `fracttal_ok`/status (seguem sem eventos de OS com o Fracttal fora, como antes); e a tela antiga
-`painel_usina.html` (`?antigo=1`), que lê o JSON sem olhar o status — os corpos de falha seguem no formato de sempre para ela.
-Testes: `tests/test_diagnostico_fonte_fora.py` (cada rota com a fonte dublada fora e o zero de verdade ao lado; a página
-inteira no node com a rede dublada, um cenário por cartão e aba, PV, PG e modo histórico) e
+Fica de fora, de propósito: o `gerencial.html`, que lê a `/api/cascata` e a `/api/fracttal/os` sem olhar
+`fracttal_ok`/status (segue sem eventos de OS com o Fracttal fora, como antes). Testes (a página do Diagnóstico saiu em
+02/12/2026 e os testes dela com ela; ficam os do backend): `tests/test_diagnostico_fonte_fora.py` (cada rota com a fonte
+dublada fora e o zero de verdade ao lado) e
 `tests/test_diagnostico_leitura_parcial.py` (os nove caminhos de 11/10, com o zero de verdade ao lado; o harness ganhou
 `antes=` para relógio fixo e rota que responde conforme o corpo do POST). Rodados contra o código de antes: os de falha
 quebram (25 de 63 nos três arquivos, incluído o do Monitoramento), os de zero de verdade passam nos dois.
@@ -876,8 +880,8 @@ o nome, já puxa automático. Ter um campo na performance de Comentários." Regr
 
 ## Diagnóstico: o que já tem tratamento (fase 1, 27/10/2026)
 
-**Para que serve.** NEXUS > PERFORMANCE > DIAGNÓSTICO é esta tela (`/painel/usina/<id>`, `painel_usina_v2.html`, aberta
-pela porta única; o Nexus só põe a moldura e o seletor). Levi, 27/10/2026: cada problema sai com CAUSA PROVÁVEL + PROVA +
+**Para que serve.** Era a tela NEXUS > PERFORMANCE > DIAGNÓSTICO (`/painel/usina/<id>`, `painel_usina_v2.html`), que saiu
+em 02/12/2026 (a Análise das usinas a substituiu; o endereço redireciona). A regra e a rota abaixo ficam. Levi, 27/10/2026: cada problema sai com CAUSA PROVÁVEL + PROVA +
 AÇÃO, e o que já tem tratamento vai para um grupo "Explicado / em tratamento", deixando na frente só o que ninguém está
 olhando. A lista (`renderDiags`) agora tem "Sem tratamento N" na frente (a tabela de sempre) e, embaixo, um `<details>`
 recolhido "Explicado / em tratamento N" com inversor/escopo · problema · causa provável · prova (o nº da OS com link
@@ -932,27 +936,6 @@ OS 15510 da cabine 1 fechada em 13/10, OS 16520 da usina de madrugada, chamado 1
 chamado de tracker e de almoxarifado fora; a rota; a página inteira no node). Mutações conferidas: a OS fechada valendo
 para hoje, o chamado concluído contando, a cabine sem cobrir, a OS excluída contando, a tela sem o período, a tela sem
 separar, o OSBYINV de fora e o N de dias errado quebram os testes.
-
-## Painel NOC (`/painel`, `templates/painel_portfolio.html`)
-
-- **Enxuto (13/10/2026)**, Levi: "Em painel NOC tire o botão de "Ao vivo" e remova o dashboard "Agrupamento"". Saíram a
-  pílula "AO VIVO" do topo (só dizia que a visão Tempo real estava ligada; o seletor Tempo real/Histórico já diz) e o card
-  "Agrupamento" (a barra de status por carteira, região e estado, com a decomposição recurso × desempenho do mês), com o
-  `renderRegion` e o seletor dele. Prova: `tests/test_painel_noc_enxuto.py`.
-- **À la Nexus (16/10/2026)**, Levi: "refaça o design de nexus > performance > painel noc, tem que ficar alá Nexus" e,
-  sobre a 1ª versão, "tá muito azul pô" (aprovado depois). Só o desenho; dado, rotas e cliques são os mesmos:
-  - **tokens do `nexus.css`** (claro em `:root`, escuro no `body.dark`) com os nomes de sempre da tela (`--panel`,
-    `--red`...): o JavaScript lê as cores daí (`cssv`), então blocos, linhas e gráficos acompanham. O `#16140e` (texto
-    sobre o verde) e o `#c2410c` (sem produção) viraram `--sobre-brand` e `--laranja`. Fontes do Nexus: Poppins no
-    texto, Raleway no título; ícones Phosphor (os mesmos do Nexus) no lugar dos emojis das causas;
-  - **cabeçalho das telas do Nexus**: "PERFORMANCE", "Painel NOC" e a linha do que a tela responde, com Tempo
-    real/Histórico e a hora à direita; a barra da plataforma (logo, Início, Monitoramento, Tema) é `data-casca` e some
-    na moldura (o botão de tema também, como pede o `test_tema_nexus_noc_gerencial.py`);
-  - **um nível de superfície**: os números do topo na faixa do Nexus (`gc-numeros`); Saúde da frota e Anomalias direto
-    no fundo, e os blocos e as anomalias são os cartões (eram três azuis um dentro do outro); a cor fica no estado (a
-    faixa lateral do bloco e o número), a linha "gerada · P50" vai neutra, e o que era azul de enfeite vai a cinza;
-  - sem o pulso do "Tempo real" e sem o pulinho do bloco (o Windows pede menos movimento).
-  Mockup aprovado com o template servido por um proxy só de leitura sobre o 5050, dentro da moldura do Nexus.
 
 ## Fontes do tempo real (11/10/2026)
 
@@ -1628,9 +1611,10 @@ sinalizar pela plataforma e não ficar travando a construção!". **Só sinaliza
   Coluna nova = registro no catálogo do Nexus antes da 1ª gravação (regra 10).
 - Teste: `tests/test_gerencial_anomalia.py`.
 
-## Disponibilidade por OS (`/gerencial/disponibilidade`)
+## Disponibilidade por OS (`/api/gerencial/disponibilidade`)
 
-A conta mora em `disponibilidade.py` (puro; réguas e decisões em `docs/disponibilidade-por-os.md`, o caminho de runtime
+A tela (`/gerencial/disponibilidade`, `disponibilidade.html`) saiu em 02/12/2026: a Análise das usinas e a Sala leem a API,
+que fica. A conta mora em `disponibilidade.py` (puro; réguas e decisões em `docs/disponibilidade-por-os.md`, o caminho de runtime
 em `docs/calculo-disponibilidade-gerencial.md`): o worker varre o Fracttal e publica `frac_disp_index.json` a cada 30 min,
 e o web só serve (`/api/gerencial/disponibilidade`).
 
@@ -2343,7 +2327,7 @@ só no Gerencial) com as OS já carregadas do Fracttal (`OSALL`/`OSSITE`). Teste
 entrega ETM intradiária do dia atual (dia passado → `sem_historico`) — o drill-down diz isso em vez de esconder.
 Na aba Curvas, de madrugada o card recua UMA vez para ontem quando hoje ainda não tem curva (`_icRecuou`).
 
-## Seletor do Histórico PR (Painel NOC, 28/09/2026)
+## Seletor do Histórico PR (`/api/g/usinas`, 28/09/2026; a tela, o Painel NOC, saiu em 02/12/2026)
 
 Ana: "córrego de sapucaia não aparece na parte do painel - histórico". O seletor do Thopen mostrava só Full O&M, casando o
 nome da carteira do banco com o do cadastro pelo `_nrm` (não tira acento): 38 das 116 sumiam sem aviso, 6 delas Full O&M

@@ -43,13 +43,6 @@ def test_o_x_fecha_e_o_mesmo_aviso_nao_volta_sozinho_mas_outro_volta(tmp_path):
     assert r["cliqueForaDoXNaoFecha"]
 
 
-def test_a_faixa_do_diagnostico_cita_so_as_fontes():
-    import pathlib
-    html = (pathlib.Path(app.__file__).parent / "templates" / "painel_usina_v2.html").read_text(encoding="utf-8")
-    assert "fs.map(f=>f.fonte.replace(/^Fonte /,''))" in html
-    assert "+': '+f.motivo+' às '+f.hora" not in html, "o motivo e a hora ficam no selo de cada cartão"
-
-
 # ── 2. sem sol, sem PR ─────────────────────────────────────────────────────────────────────────────────────────────
 class _Cursor:
     def __init__(self, linhas): self.linhas = linhas

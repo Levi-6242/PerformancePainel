@@ -6059,32 +6059,6 @@ def api_debug_match():
     })
 
 
-# ── Visão geral ────────────────────────────────────────────────────────────────
-_REDESIGN_CACHE = {"key": None, "html": None}
-
-
-def _serve_redesign():
-    """HTML cru do novo design do Monitoramento (sem Jinja). Serve / (principal, promovido 20/07)
-    e /v2 (alias histórico).
-
-    Editar o HTML continua refletindo SEM restart — mas agora relendo só quando o arquivo muda
-    (mtime+tamanho), não a cada request. São 197 KB numa pasta sincronizada do OneDrive: relê-los
-    a cada GET custava ~900 ms na mediana e era, de longe, o item mais lento da página."""
-    p = os.path.join(_RAIZ, "docs", "redesign", "Monitoramento (novo design).html")
-    try:
-        st = os.stat(p)
-        key = (st.st_mtime, st.st_size)
-        ent = _REDESIGN_CACHE
-        if ent["key"] == key and ent["html"] is not None:
-            return ent["html"]
-        with open(p, encoding="utf-8") as f:
-            html = f.read()
-        _REDESIGN_CACHE.update({"key": key, "html": html})
-        return html
-    except Exception as e:
-        return ("Monitoramento (novo design) não encontrado: %s" % e), 404
-
-
 # ── As telas substituídas (02/12/2026, decisão do Levi) ────────────────────────────────────────────────────────────
 # O Tempo real (a Entrada e o Monitoramento, com as abas Strings e Trackers), o Painel NOC, o Diagnóstico e a
 # Disponibilidade foram substituídos pela Sala de controle e pela Análise das usinas, que usam as mesmas APIs. O
@@ -6096,27 +6070,6 @@ def _tela_substituida(**_):
 
 for _regra in _pn.ENDERECOS_ANTIGOS:
     app.add_url_rule(_regra, endpoint="tela_substituida:" + _regra, view_func=_tela_substituida)
-
-
-_HTML_CRU_CACHE = {}
-
-
-def _serve_html_cru(nome: str):
-    """Mesma ideia do _serve_redesign, para outras paginas cruas de docs/redesign: rele so quando o arquivo muda
-    (mtime + tamanho). Iterar no visual nao pede restart da plataforma."""
-    p = os.path.join(_RAIZ, "docs", "redesign", nome)
-    try:
-        st = os.stat(p)
-        key = (st.st_mtime, st.st_size)
-        ent = _HTML_CRU_CACHE.get(nome)
-        if ent and ent["key"] == key:
-            return ent["html"]
-        with open(p, encoding="utf-8") as f:
-            html = f.read()
-        _HTML_CRU_CACHE[nome] = {"key": key, "html": html}
-        return html
-    except Exception as e:
-        return ("%s não encontrado: %s" % (nome, e)), 404
 
 
 # ── Entrada: drill-down "Operacao em tempo real" ─────────────────────────────
@@ -6675,8 +6628,8 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
 #   DUAS leituras, e é a diferença entre elas que dá valor ao ícone:
 #     - o PROCESSO: o commit que estava no disco quando ele subiu. Lido uma vez e guardado.
 #     - o DISCO: o commit que está lá AGORA. Muda com `git pull`, sem restart nenhum.
-#   Um `git pull` sem restart deixa as duas diferentes — e como o Entrada.html é relido do disco
-#   (`_serve_html_cru`), a tela nova passa a conversar com o Python velho. Sem este aviso quem olha
+#   Um `git pull` sem restart deixa as duas diferentes — e como o Entrada.html era relido do disco
+#   (até 02/12/2026, quando saiu), a tela nova passava a conversar com o Python velho. Sem este aviso quem olha
 #   conclui "o commit não subiu", que é o diagnóstico errado: subiu, falta reiniciar.
 #
 #   As datas saem SEMPRE em Brasília, pelo relógio explícito e não pelo fuso do processo: o incidente
@@ -25951,8 +25904,8 @@ def api_spv_usina(idusina):
 
 def _spv_fonte_fora(idusina, data, e):
     """A API PV não respondeu a curva de HOJE: 502 com o motivo (Diagnóstico, 10/10/2026: era 200 com lista vazia, e o
-    dict de erro virava "Sem dados de inversores"). O corpo segue com `inversores` vazio e o `msg` de sempre, para a tela
-    antiga do Diagnóstico (painel_usina.html, ?antigo=1), que lê o JSON sem olhar o status."""
+    dict de erro virava "Sem dados de inversores"). O corpo segue com `inversores` vazio e o `msg` de sempre, para quem
+    lê o JSON sem olhar o status."""
     motivo = f"{type(e).__name__}: {str(e)[:200]}"
     return jsonify({"idusina": idusina, "data": data, "inversores": [], "msg": f"API PV indisponível: {e}",
                     "erro": f"API PV: {motivo}", "fonte": "API PV", "fonte_ok": False}), 502

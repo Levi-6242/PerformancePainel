@@ -10,7 +10,6 @@ roteador, smartlogger e internet (o religamento é do equipamento de comunicaç�
 só comunicação."""
 import json
 import os
-from datetime import datetime
 
 import pytest
 
@@ -170,12 +169,6 @@ def test_o_drill_usa_o_fim_corrigido():
     src = open(os.path.join(os.path.dirname(app.__file__), "app.py"), encoding="utf-8").read()
     corpo = src[src.index("def _frac_os_filtradas("):src.index("def api_fracttal_os(")]
     assert "_disp_mod.fim_corrigido(" in corpo
-
-
-def test_metodologia_da_tela_explica_a_comunicacao():
-    h = open(os.path.join(os.path.dirname(app.__file__), "templates", "disponibilidade.html"), encoding="utf-8").read()
-    met = h[h.index('<div class="metodo">'):h.index('id="mAtual"')]
-    assert "comunicação" in met and "Desligado" in met and "COS" in met
 
 
 # ── a OS no site de duas usinas que o COS diz ser de uma só (Levi, 26/10/2026: OS 16498 "Só na AP2") ───────────────────

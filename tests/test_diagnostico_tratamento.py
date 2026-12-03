@@ -13,16 +13,15 @@ Os casos são os de Barretos 1 em 27/10/2026, copiados do índice da Disponibili
 - chamado 17159 (OS de acompanhamento) do BRS100-INVR1.1 com a Sungrow, aberto desde 22/06/2026 → 127 dias em 27/10;
 - chamado 17292 do BRS100-ETKR1 (tracker): não liga a problema nesta fase;
 - chamado 17704 do THPN-BRS100-PGINVR1 (inversor em almoxarifado): também não.
-Nenhum teste fala com a rede: o índice, o livro e o Fracttal são dublados.
+Nenhum teste fala com a rede: o índice, o livro e o Fracttal são dublados. A página do Diagnóstico saiu em 02/12/2026
+(a Análise das usinas a substituiu): os testes da tela saíram com ela; a regra e a rota ficam.
 """
-import json
 from datetime import datetime
 
 import pytest
 
 import app
 import diag_tratamento as dt
-from test_diagnostico_fonte_fora import PID, _inv, _pagina, _rotas
 
 AGORA = datetime(2026, 10, 27, 15, 0)
 SITE = "Thopen - Barretos 1 - SP"
@@ -195,90 +194,6 @@ def test_rota_e_leitura_do_gestor_do_nexus():
     import leitura_nexus
     assert leitura_nexus.permitido_gestor("GET", "/api/diagnostico/tratamento", ["usina", "mes"])
     assert not leitura_nexus.permitido_gestor("POST", "/api/diagnostico/tratamento")
-
-
-# ── 3. a tela: o script inteiro da página no node, com a rede dublada ─────────────────────────────────────────────
-def _trat(**troca):
-    its = dt.itens_os(MES, {"Barretos"}, "2026-10", AGORA) + dt.itens_chamado(CHAMADOS, {SITE}, AGORA, "2026-10")
-    corpo = dict(dt.montar(its, [(i["inversor"], i["cabine"]) for i in INVERSORES]), mes="2026-10", os_ok=True,
-                 chamados_ok=True)
-    corpo.update(troca)
-    return [200, json.loads(json.dumps(corpo, default=str))]
-
-
-def _motor(*invs):
-    """O motor da API PV dizendo R-09 nos inversores pedidos (o problema "de agora")."""
-    return [200, {"diagnosticos": [{"regra": "R-09", "nivel": "inversor", "escopo": n, "causa": "Subperformance de inversor",
-                                    "confianca": "media", "severidade": "atencao", "classificacao": "controlavel",
-                                    "acao": "Abrir inspeção.", "evidencia": ["teste"]} for n in invs],
-                  "trackers_por_inversor": {}, "resumo": {}, "trk_ok": True}]
-
-
-def _rotas_trat(trat, motor):
-    r = _rotas(plant=[200, {"plant_id": PID, "inversores": [_inv("1.1"), _inv("1.5"), _inv("1.14"), _inv("2.9")]}],
-               diag=motor)
-    r["/api/diagnostico/tratamento"] = trat
-    return r
-
-
-_LER = """
-  const h = ELS.diags.innerHTML, i = h.indexOf('<details class="tdet">');
-  out({ frente: i < 0 ? h : h.slice(0, i), grupo: i < 0 ? '' : h.slice(i), c: cartoes() });"""
-
-
-def test_tela_os_aberta_vai_para_em_tratamento_e_o_sem_nada_fica_na_frente(tmp_path):
-    r = _pagina(_rotas_trat(_trat(), _motor("Inversor 1.14", "Inversor 2.9")), _LER, tmp_path,
-                search="?fonte=pv&nome=Barretos")
-    # 2.9 só tem a OS da usina de 16/10 (fechada): o problema DE AGORA dele não tem tratamento
-    assert "Inversor 2.9" in r["frente"] and "Sem tratamento <b class=\"num\">1</b>" in r["frente"], r["frente"]
-    assert "Inversor 1.14" not in r["frente"]
-    g = r["grupo"]
-    assert "Explicado / em tratamento <b class=\"num\">1</b>" in g and "Inversor 1.14" in g
-    assert 'href="/os/os/folio/17016"' in g and "aberta há 5 dias: acompanhar a OS." in g and "em tratamento" in g
-    assert "22/10/2026" in g, "Desde = o início da OS"
-
-
-def test_tela_chamado_aberto_aguardando_fabricante(tmp_path):
-    r = _pagina(_rotas_trat(_trat(), _motor("Inversor 1.1")), _LER, tmp_path, search="?fonte=pv&nome=Barretos")
-    assert "Inversor 1.1" in r["grupo"] and "Aguardando fabricante há 127 dias." in r["grupo"], r["grupo"]
-    assert 'href="/os/os/folio/17159"' in r["grupo"] and "Chamado de garantia com Sungrow" in r["grupo"]
-    assert "Nada sem tratamento" in r["frente"]
-
-
-def test_tela_os_fechada_no_mes_nao_explica_problema_de_agora(tmp_path):
-    """Inversor 1.5: só a cabine 1 (fechada em 13/10) e a usina (16/10). O R-09 de agora fica na frente."""
-    r = _pagina(_rotas_trat(_trat(), _motor("Inversor 1.5")), _LER, tmp_path, search="?fonte=pv&nome=Barretos")
-    assert "Inversor 1.5" in r["frente"] and not r["grupo"], r
-
-
-def test_tela_problema_do_mes_e_explicado_pela_os_do_mes(tmp_path):
-    """O mesmo inversor 1.5 abaixo da meta no MÊS: a OS da cabine 1 (05 a 13/10) explica."""
-    rotas = _rotas_trat(_trat(), _motor())
-    rotas["/api/inv/pr-mes"] = [200, {"inversores": {"Inversor 1.5": {"pr": 60.0, "gen_mwh": 10},
-                                                     "Inversor 2.9": {"pr": 81.0, "gen_mwh": 12}},
-                                      "pr_meta": 80, "pr_usina": 80.5}]
-    r = _pagina(rotas, _LER, tmp_path, search="?fonte=pv&nome=Barretos")
-    assert "Inversor 1.5" in r["grupo"] and "Já tratado pela OS 15510" in r["grupo"], r
-    assert "explicado" in r["grupo"] and "Inversor 1.5" not in r["frente"]
-
-
-def test_tela_sem_a_leitura_do_tratamento_nao_afirma_sem_tratamento(tmp_path):
-    r = _pagina(_rotas_trat([503, {"erro": "fora"}], _motor("Inversor 1.14")), _LER, tmp_path,
-                search="?fonte=pv&nome=Barretos")
-    # a OS aberta que a tela já lê do Fracttal continuaria valendo; aqui o Fracttal da tela não tem nenhuma
-    assert "Inversor 1.14" in r["frente"] and not r["grupo"]
-    assert "não cruzei com as OS de desligamento e os chamados" in r["frente"], r["frente"]
-
-
-def test_tela_os_aberta_do_fracttal_da_tela_tambem_conta(tmp_path):
-    """A OS aberta que a própria tela lê do Fracttal (o "Acompanhar OS" de antes), mesmo sem o índice dela."""
-    rotas = _rotas_trat(_trat(inversores={}, usina=[], cabines={}), _motor("Inversor 2.9"))
-    rotas["/api/fracttal/os"] = [200, {"ok": True, "usina_os": [], "total": 1, "por_inversor": {
-        "Inversor 2.9": {"code": "BRS100-INVR2.9", "os": [{"folio": 17777, "tipo": "Corretiva", "aberta": True,
-                                                           "criada": "2026-10-26", "ativo": "Inversor 2.9"}]}}}]
-    rotas["/api/inv/pr-mes"] = [200, {"inversores": {"Inversor 2.9": {"pr": 81.0, "gen_mwh": 12}}, "pr_meta": 80}]
-    r = _pagina(rotas, _LER, tmp_path, search="?fonte=pv&nome=Barretos")
-    assert "Inversor 2.9" in r["grupo"] and "Já tem OS 17777 aberta: acompanhar." in r["grupo"], r
 
 
 def test_chamado_pelo_site_que_o_fracttal_usa_nas_os_da_usina(monkeypatch):

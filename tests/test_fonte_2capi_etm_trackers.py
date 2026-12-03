@@ -121,14 +121,6 @@ def test_nao_recriar_a_aba_separada_da_2c():
     assert "id:'2capi'" not in MON, "a aba separada da 2C voltou ao seletor"
 
 
-def test_raiox_da_2capi_pede_trackers():
-    import pathlib
-    PORT = (pathlib.Path(app.__file__).resolve().parents[1] / "plataforma" / "templates" /
-            "painel_portfolio.html").read_text(encoding="utf-8")
-    bloco = PORT.split("'2capi':")[1][:400]
-    assert "trk:" in bloco, "o Raio-X da fonte 2capi não busca trackers"
-
-
 def test_detalhe_e_curva_da_fonte_unificada_atendem_as_usinas_que_vem_da_api_pv(monkeypatch):
     """18/09/2026, o Levi: "as usinas da 2C que vêm da API PV mesmo lendo os trackers não estão
     carregando as curvas".

@@ -26,8 +26,8 @@ app.py                      → Flask principal (monolito, ~7.140 linhas, 84 rot
 tracker_watch.py            → módulo importado pelo app.py (issues de trackers; rotas /api/tracker-watch*)
 templates/
   index.html                → frontend do dashboard (HTML+CSS+JS inline, Plotly via CDN)
-  painel_portfolio.html     → Painel NOC — Monitoramento de Portfólio (rota /painel, consome /api/macro+/api/gerencial)
-  painel_usina.html         → Painel NOC — Diagnóstico de Usina (rota /painel/usina/<id>)
+  sala_controle.html        → Sala de controle (rota /painel/sala-de-controle): o tempo real por fonte
+  analise_usinas.html       → Análise das usinas (rota /painel/analise-das-usinas): substituiu o Painel NOC e o Diagnóstico
 static/                     → fonts/ e logos/ (logos cosméticos; 404 com fallback de emoji)
 docs/                       → documentação técnica (arquitetura, regras de negócio, APIs)
 requirements.txt            → deps de runtime (pins verificados no 3.14.6)
