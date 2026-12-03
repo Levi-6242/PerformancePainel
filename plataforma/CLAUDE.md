@@ -3448,8 +3448,9 @@ armadilha (1). API PV e SunOp não foram abertas na conferência (fonte paga).
 ## Banco da Thopen: o kWh do dia conta do começo da produção (16/11/2026)
 
 **Para que serve.** O "Hoje kWh" do drill, o PR do dia e a geração por dia da fonte Thopen · Banco de dados saem do
-contador `daily_active_energy` do `public.raw_inverter`, em três consultas do `app.py` com a MESMA régua:
-`_pg_geracao_periodo` (usina × dia), `_pg_pr_build` (inversor, hoje) e a de geração por inversor por dia.
+contador `daily_active_energy` do `public.raw_inverter`, em duas consultas do `app.py` com a MESMA régua:
+`_pg_geracao_periodo` (usina × dia) e `_pg_pr_build` (inversor, hoje). A terceira, a geração por inversor por dia (a
+geração pivô), saiu em 02/12/2026 com a aba Geração do Monitoramento.
 
 **O caso.** O contador não zera à meia-noite. Até 16/11 a conta era o MAX depois da 1ª queda do dia. Na Aparecida do
 Taboado 1 cada inversor tem duas séries de leitura intercaladas (:00/:05 e :03:45/:08:45): das 00:00 às 05:30 uma delas
@@ -3472,7 +3473,7 @@ NENHUM caso que estava certo; em outubro não muda nada. Os valores novos da Tab
 Inversor 1.1: 513,9; a antiga dava 559,3). Antes × depois das três consultas reais em 13-16/11: só a Taboado 1 muda (13
 inversores hoje, 39 inversor-dias, 3 dias da usina). Fora da Taboado 1 a prova do dia seguinte ainda acusa ~100
 inversor-dias iguais nas duas réguas (Santa Bárbara I, Guaratinguetá V, Ibaté 1 e 2, Piracicaba I): não investigado.
-Teste: `tests/test_pg_kwh_dia_inicio_producao.py` (as três consultas com a régua e a régua em Python nas séries reais).
+Teste: `tests/test_pg_kwh_dia_inicio_producao.py` (as duas consultas com a régua e a régua em Python nas séries reais).
 
 ## Tokens
 

@@ -5,7 +5,8 @@ O caso: na Aparecida do Taboado 1 cada inversor tem duas séries de leitura inte
 repete o total de ontem depois de a outra já ter zerado; a régua antiga (o MAX depois da 1ª queda) ficava com o de ontem
 até a geração de hoje passar dele: 350,9 kWh na tela com o contador em 174,9, em 13 inversores, e o PR do dia inflado.
 
-A régua mora no SQL de três consultas do `plataforma/app.py`. Aqui: (1) as três trazem a régua nova e nenhuma ficou com a
+A régua mora no SQL de duas consultas do `plataforma/app.py` (eram três até 02/12/2026, quando a geração pivô da aba
+Geração do Monitoramento saiu com a tela). Aqui: (1) as duas trazem a régua nova e nenhuma ficou com a
 antiga; (2) a régua em Python, igual à do SQL, nas séries reais que a decidiram, inclusive as duas tentativas reprovadas
 na prova de 01-15/11 e 12-31/10 contra a 1ª leitura do dia seguinte (5.983 inversor-dias, nenhum caso certo quebrado).
 """
@@ -21,9 +22,9 @@ def _consultas():
     return [s for s in re.findall(r'sql = """(.*?)"""', FONTE, flags=re.S) if "dae < dae_prev - 1" in s]
 
 
-def test_as_tres_consultas_contam_do_comeco_da_producao():
+def test_as_consultas_contam_do_comeco_da_producao():
     sqls = _consultas()
-    assert len(sqls) == 3
+    assert len(sqls) == 2                     # a 3ª, a da geração pivô (_pg_geracao_pivo), saiu em 02/12/2026
     for s in sqls:
         assert "->>'active_power')::numeric AS pot" in s                    # a potência entra na leitura
         assert "MIN(ts) FILTER (WHERE pot > 0)" in s and "AS t_prod" in s   # a 1ª leitura do dia com potência
