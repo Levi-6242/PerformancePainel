@@ -25,8 +25,13 @@
      regras em docs/analise-das-usinas.md. O CSS veio do mockup na entrega 1; daqui em diante se edita aqui. Tema navy +
      verde Grid, um nível de superfície, a cor só no estado; o tema claro do Nexus logo abaixo. */  :root{--fundo:#090d18;--sup:#161d30;--sup2:#1b2338;--linha:#232d45;--linha2:#2e3a57;--tinta:#eef2f8;--mudo:#a9b5c7;--fraco:#7d8aa0;
         --verde:#a3d900;--ok:#4ade80;--alerta:#ffd83d;--severo:#ff8f3c;--critico:#ff5b6e;--info:#7cb7ff;--neutro:#8a96ab;
-        --c-ger:#5aa9f5;--c-poa:#f59a4a}
+        --c-ger:#5aa9f5;--c-poa:#f59a4a;--rolagem:#243154;--rolagem-hover:#34426b}
   *{box-sizing:border-box}
+  /* a rolagem do Nexus (nexus.css: fina, no tom da superfície, sem setas) em TODA rolagem da tela, a da página e as de
+     dentro (a lista, os seletores, as tabelas do diagnóstico). Levi, 03/12/2026: "não aceito scroll despadronizado" */
+  *{scrollbar-width:thin;scrollbar-color:var(--rolagem) transparent}
+  ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-button{display:none}
+  ::-webkit-scrollbar-thumb{background:var(--rolagem);border-radius:8px}::-webkit-scrollbar-thumb:hover{background:var(--rolagem-hover)}
   html,body{margin:0;background:var(--fundo);color:var(--tinta);font:400 13.5px/1.5 Poppins,"Segoe UI",system-ui,sans-serif}
   .pag{max-width:1360px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-left,0px)) 48px max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
   .num{font-variant-numeric:tabular-nums}
@@ -39,6 +44,7 @@
   .volta:hover{text-decoration:underline}
   h1{margin:2px 0 0;font-size:24px;font-weight:600;letter-spacing:-.01em}
   .ficha{color:var(--mudo);font-size:12.5px}
+  .ficha .lendo{color:var(--info);font-weight:500}
   .filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
   .filtros label{display:flex;flex-direction:column;gap:3px;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mudo);font-weight:500}
   .campo{background:var(--sup);border:1px solid var(--linha2);color:var(--tinta);border-radius:10px;height:36px;padding:0 12px;font:inherit;font-size:13px;min-width:0;text-transform:none;letter-spacing:0}
@@ -68,10 +74,11 @@
   /* visão geral */
   .rola{overflow-x:auto}
   table.us{border-collapse:collapse;width:100%;min-width:880px;font-size:13px}
-  .us th{color:var(--mudo);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.05em;text-align:right;padding:8px 10px;border-bottom:1px solid var(--linha2);white-space:nowrap;position:sticky;top:0;background:var(--sup);cursor:pointer;user-select:none}
+  .us th{color:var(--mudo);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.05em;text-align:center;padding:8px 10px;border-bottom:1px solid var(--linha2);white-space:nowrap;position:sticky;top:0;background:var(--sup);cursor:pointer;user-select:none}
   .us th:hover{color:var(--tinta)}
-  .us th.esq,.us td.esq{text-align:left}
-  .us td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--linha);white-space:nowrap}
+  /* a lista com todas as colunas e cabeçalhos ao centro, Usina e Cliente também (Levi, 03/12/2026) */
+  .us th.esq,.us td.esq{text-align:center}
+  .us td{text-align:center;padding:8px 10px;border-bottom:1px solid var(--linha);white-space:nowrap}
   .us tbody tr{cursor:pointer}
   .us tbody tr:hover td{background:var(--sup2)}
   .us .cli{color:var(--mudo);font-size:12px}
@@ -338,7 +345,7 @@
   @media (max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-left:0!important;border-top:1px solid var(--linha)}}
 
   html[data-tema="claro"]{--fundo:#ffffff;--sup:#eef1f5;--sup2:#e6eaf0;--linha:rgba(15,23,42,.10);--linha2:rgba(15,23,42,.18);--tinta:#0f172a;--mudo:#475569;--fraco:#64748b;
-    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-poa:#c8640f}
+    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-poa:#c8640f;--rolagem:#c3c9d3;--rolagem-hover:#a3abb8}
   html[data-tema="claro"] .seg button[aria-pressed="true"],html[data-tema="claro"] .btn.prim,html[data-tema="claro"] .dd-i.on .cb{color:#fff}
   html[data-tema="claro"] .fl-painel,html[data-tema="claro"] .dd-p,html[data-tema="claro"] #menu{box-shadow:0 14px 34px rgba(15,23,42,.18)}
 </style>
@@ -370,7 +377,10 @@ const nomeMes = m => { const [a, b] = String(m).split("-"); return `${MESES[+b]}
 // os 12 últimos meses, do atual para trás
 const ITENS_MES = (() => { const l = [], d = new Date(); d.setDate(1); for (let i = 0; i < 12; i++) { const m = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); l.push({v: m, t: nomeMes(m)}); d.setMonth(d.getMonth() - 1); } return l; })();
 
-let V = null, ERRO = "", LENDO = false, MES = hojeMes, AVISO = "";
+// MES = o mês dos números na tela; LENDO_MES = o que está sendo lido. LER_VEZ descarta a resposta que chega depois de
+// outra pedida (03/12/2026: o outubro frio levou 91 s no servidor; quem voltou a dezembro nesse meio via, ao fim, o
+// título "dezembro" com os números de outubro, e durante a leitura o título do mês novo com os números do anterior)
+let V = null, ERRO = "", LENDO_MES = null, LER_VEZ = 0, MES_FALHOU = null, MES = hojeMes, AVISO = "";
 let ORD = {k: "at", asc: true}, VISTA = "cards", EXP_ABERTO = false;
 const FECHADOS = new Set();
 
@@ -397,7 +407,7 @@ function aoEscolher(id, v) {
   if (id === "mesu") { ABERTO_DD = null; if (U && v !== U.mes) lerUsina(U.usina, v); else tudo(); return; }
   if (id === "cinv") { CMP = CMP.includes(v) ? CMP.filter(x => x !== v) : (CMP.length < 4 ? [...CMP, v] : CMP); tudo(); return; }
   if (id === "cdia") { const d = +v; CMP_D = CMP_D.includes(d) ? CMP_D.filter(x => x !== d) : (CMP_D.length < 3 ? [...CMP_D, d] : CMP_D); tudo(); return; }
-  if (id === "fmes") { ABERTO_DD = null; if (v !== MES) { MES = v; ler(); return; } }
+  if (id === "fmes") { ABERTO_DD = null; if (FLD) FLD.mes = v; }
   else if (id === "fcli") FLD.cli = FLD.cli.includes(v) ? FLD.cli.filter(x => x !== v) : [...FLD.cli, v];
   tudo();
 }
@@ -461,12 +471,20 @@ function pilulas(f) {
   if (f.sem === "sem") p.push(["Sem as sem dado", "sem"]);
   return p;
 }
+// Aplicar: os filtros valem na hora (são da tela); o mês, se mudou, relê o servidor
+function aplicarFiltros() {
+  const m = FLD.mes;
+  FL = FLD; delete FL.mes; FLD = null;
+  if (!m || m === (LENDO_MES || MES)) { tudo(); return; }
+  if (m === MES) { LER_VEZ++; LENDO_MES = null; tudo(); return; }   // voltou ao mês da tela no meio da leitura: a resposta que vier é descartada
+  ler(m);
+}
 function painelFiltros() {
   const f = FLD, clientes = [...new Set(V.usinas.map(u => u.c))].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
   const nume = (k, ph) => `<input class="campo num" data-fln="${k}" value="${esc(f[k])}" placeholder="${ph}" inputmode="decimal" autocomplete="off">`;
   return `<div class="fl-painel" role="dialog" aria-label="Filtros"><div class="fl-cab"><h3>Filtros</h3><button class="fl-x" data-fl="fechar" title="Fechar sem aplicar (Esc)">×</button></div>
     <div class="fl-grade">
-      <div class="fl-c">${menuSel("fmes", "Mês", ITENS_MES, [MES], {multi: false, larg: 250})}</div>
+      <div class="fl-c">${menuSel("fmes", "Mês", ITENS_MES, [f.mes || MES], {multi: false, larg: 250})}</div>
       <div class="fl-c">${menuSel("fcli", "Cliente", clientes.map(c => ({v: c, t: c, sub: V.usinas.filter(u => u.c === c).length + " usinas"})), f.cli, {larg: 290, vazio: "Todos", ph: "Digite o cliente"})}</div>
       <div class="fl-c">Situação<div class="opcoes">${["critico", "alerta", "ok", "neutro"].map(s => `<button class="opc" data-flsit="${s}" aria-pressed="${f.sit.includes(s)}"><i class="ponto" style="background:${COR[s]}"></i>${NOME_SEM[s]}</button>`).join("")}</div></div>
       <div class="fl-c">PR (%)<div class="par">${nume("prMin", "de")}<span>a</span>${nume("prMax", "até")}</div></div>
@@ -500,8 +518,9 @@ function geral() {
         <td class="num">${u.disp == null ? "—" : `<span style="color:${COR[semDisp(u.disp)]}">${n1(u.disp)}%</span>`}</td><td class="num">${u.nos ?? "—"}</td></tr>`; }).join("")
       || `<tr><td colspan="8" class="esq sem">Nenhuma usina com esses filtros.</td></tr>`}</tbody></table></div>`;
   return `<div class="topo"><div><div class="olho">Performance</div><h1>Análise das usinas</h1>
-      <div class="ficha">${esc(nomeMes(MES))} · geração e PR pelo Gerencial (dias fechados), disponibilidade e ocorrências pela régua do COS${V.lido ? " · lido às " + esc(String(V.lido).slice(0, 5)) : ""}${V.periodo_disp ? ` · disponibilidade até ${esc(V.periodo_disp[1].slice(8, 10) + "/" + V.periodo_disp[1].slice(5, 7))}` : " · sem a régua do COS neste mês"}</div></div>${botaoExportar()}</div>
+      <div class="ficha">${LENDO_MES && LENDO_MES !== MES ? `<b class="lendo">Lendo ${esc(nomeMes(LENDO_MES))}…</b> · na tela até lá: ` : ""}${esc(nomeMes(MES))} · geração e PR pelo Gerencial (dias fechados), disponibilidade e ocorrências pela régua do COS${V.lido ? " · lido às " + esc(String(V.lido).slice(0, 5)) : ""}${V.periodo_disp ? ` · disponibilidade até ${esc(V.periodo_disp[1].slice(8, 10) + "/" + V.periodo_disp[1].slice(5, 7))}` : " · sem a régua do COS neste mês"}</div></div>${botaoExportar()}</div>
   ${AVISO ? `<div class="toast">${AVISO}</div>` : ""}
+  ${ERRO ? `<div class="toast" style="border-left-color:var(--critico)">${esc(ERRO)}; segue ${esc(nomeMes(MES))}. <button class="lnk" data-reler="1">Tentar de novo</button></div>` : ""}
   <div class="barra">
     <label class="busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="f-q" value="${esc(Q)}" placeholder="Buscar usina ou cliente" autocomplete="off"></label>
     <button class="btn fl-bt" data-fl="abrir" aria-expanded="${!!FLD}">Filtros${pl.length ? `<span class="fl-n">${pl.length}</span>` : ""}</button>
@@ -514,7 +533,8 @@ function geral() {
   </div>
   <div class="contagem">${l.length} de ${V.usinas.length - noc} usinas${noc ? ` · ${noc} oculta${noc > 1 ? "s" : ""}` : ""}${VISTA === "cards" && AGR === "urgente" ? " · vermelhas primeiro; dentro da cor, a menor geração × P50" : ""}
     ${VISTA === "cards" && AGR === "cliente" ? `<button class="lnk" data-todos="1">${FECHADOS.size ? "Abrir todos os clientes" : "Recolher todos os clientes"}</button>` : ""}</div>
-  ${VISTA === "lista" ? lista() : AGR === "urgente" ? (l.length ? `<div class="tiles solto">${l.map(u => tile(u, true)).join("")}</div>` : `<div class="toast">Nenhuma usina com esses filtros.</div>`) : cardsPorCliente(l)}
+  ${LENDO_MES && LENDO_MES !== MES ? `<div class="toast">Lendo ${esc(nomeMes(LENDO_MES))}… o primeiro pedido de um mês leva até 2 minutos no servidor; os números aparecem aqui quando chegarem.</div>`
+    : VISTA === "lista" ? lista() : AGR === "urgente" ? (l.length ? `<div class="tiles solto">${l.map(u => tile(u, true)).join("")}</div>` : `<div class="toast">Nenhuma usina com esses filtros.</div>`) : cardsPorCliente(l)}
   <div class="legenda"><span>A cor do card é o pior dos três sinais (geração × P50, PR × meta, disponibilidade):</span><span><i style="background:var(--critico)"></i>abaixo de 85%</span><span><i style="background:var(--alerta)"></i>85 a 95% (disponibilidade 95 a 98%)</span><span><i style="background:var(--ok)"></i>no esperado</span><span><i style="background:var(--neutro)"></i>sem dado</span></div>`;
 }
 function cardsPorCliente(l) {
@@ -598,15 +618,17 @@ function exportarPdf() {
 }
 
 /* ── ler, gravar e montar ──────────────────────────────────────────────────────────────────────────────────────────── */
-async function ler() {
-  LENDO = true; ERRO = ""; tudo();
+async function ler(mes = MES) {
+  const vez = ++LER_VEZ;
+  LENDO_MES = mes; ERRO = ""; tudo();
   try {
-    const r = await fetch("/api/analise/usinas?mes=" + encodeURIComponent(MES), {credentials: "same-origin"});
+    const r = await fetch("/api/analise/usinas?mes=" + encodeURIComponent(mes), {credentials: "same-origin"});
     const j = await r.json().catch(() => ({}));
+    if (vez !== LER_VEZ) return;                       // chegou depois de outro pedido: não pinta por cima
     if (!r.ok) throw new Error(j.erro || ("HTTP " + r.status));
-    V = j;
-  } catch (e) { ERRO = String(e && e.message || e); }
-  LENDO = false; tudo();
+    V = j; MES = mes; MES_FALHOU = null;
+  } catch (e) { if (vez !== LER_VEZ) return; MES_FALHOU = mes; ERRO = `Não deu para ler ${nomeMes(mes)} (${String(e && e.message || e)})`; }
+  LENDO_MES = null; tudo();
 }
 async function gravaOculta(usina, oc) {
   try {
@@ -625,8 +647,8 @@ function voltarGeral() {
 function tudo() {
   const y = scrollY;
   if (VIEW === "usina") { $("#pag").innerHTML = diagnostico(); scrollTo(0, y); return; }
-  $("#pag").innerHTML = !V ? (ERRO ? `<div class="toast" style="border-left-color:var(--critico)">A Análise das usinas não leu agora: ${esc(ERRO)}. <button class="lnk" data-reler="1">Tentar de novo</button></div>` : `<div class="toast">Lendo as usinas…</div>`)
-    : geral() + (ERRO ? `<div class="toast" style="border-left-color:var(--critico)">A última leitura falhou (${esc(ERRO)}); mostrando a anterior.</div>` : "");
+  $("#pag").innerHTML = !V ? (ERRO ? `<div class="toast" style="border-left-color:var(--critico)">${esc(ERRO)}. <button class="lnk" data-reler="1">Tentar de novo</button></div>` : `<div class="toast">Lendo as usinas…</div>`)
+    : geral();
   scrollTo(0, y);
 }
 
@@ -652,16 +674,16 @@ document.addEventListener("click", e => {
   if ((x = q("[data-ddab]"))) { const id = x.getAttribute("data-ddab"); ABERTO_DD = ABERTO_DD === id ? null : id; tudo(); foca(`[data-ddq="${id}"]`); return; }
   if ((x = q("[data-ddi]"))) { aoEscolher(x.getAttribute("data-ddi"), x.getAttribute("data-v")); if (ABERTO_DD) foca(`[data-ddq="${ABERTO_DD}"]`); return; }
   if ((x = q("[data-ddlimpa]"))) { limparDd(x.getAttribute("data-ddlimpa")); return; }
-  if ((x = q("[data-reler]"))) { ler(); return; }
+  if ((x = q("[data-reler]"))) { ler(LENDO_MES || MES_FALHOU || MES); return; }
   if ((x = q("[data-exp]"))) { exportarPdf(); return; }
   if ((x = q("[data-menu]"))) { const u = x.getAttribute("data-u"); menu.hidden = true;
     if (x.getAttribute("data-menu") === "ocultar") gravaOculta(u, true); else abrirUsina(u); return; }
   // os filtros: o painel trabalha num rascunho (FLD); Aplicar vale, × e Esc voltam ao que estava
   if ((x = q("[data-fl]"))) { const a = x.getAttribute("data-fl");
-    if (a === "abrir") { FLD = FLD ? null : JSON.parse(JSON.stringify(FL)); VER_OC = false; }
+    if (a === "abrir") { FLD = FLD ? null : {...JSON.parse(JSON.stringify(FL)), mes: LENDO_MES || MES}; VER_OC = false; }
     else if (a === "fechar") FLD = null;
-    else if (a === "aplicar") { FL = FLD; FLD = null; }
-    else if (a === "limpar") FLD = FL0();
+    else if (a === "aplicar") { aplicarFiltros(); return; }
+    else if (a === "limpar") FLD = {...FL0(), mes: FLD.mes};
     else if (a === "limpar-ja") FL = FL0();
     tudo(); return; }
   if ((x = q("[data-flx]"))) { const [k, v] = x.getAttribute("data-flx").split("|");
@@ -691,7 +713,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches && e.target.matches(".tile[data-usina]")) { abrirUsina(e.target.getAttribute("data-usina")); return; }
   if (e.key === "Enter" && e.target.hasAttribute && e.target.hasAttribute("data-ddq")) {
     const b = document.querySelector(`.dd[data-dd="${e.target.getAttribute("data-ddq")}"] .dd-i:not([disabled])`); if (b) b.click(); return; }
-  if (e.key === "Enter" && FLD && e.target.hasAttribute && e.target.hasAttribute("data-fln")) { FL = FLD; FLD = null; tudo(); return; }
+  if (e.key === "Enter" && FLD && e.target.hasAttribute && e.target.hasAttribute("data-fln")) { aplicarFiltros(); return; }
   if (e.key !== "Escape") return;
   if (ABERTO_DD) { ABERTO_DD = null; tudo(); return; }
   if (!menu.hidden) { menu.hidden = true; return; }

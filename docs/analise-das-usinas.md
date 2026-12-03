@@ -36,7 +36,11 @@ menu passa a levar à Análise e as telas antigas viram redirecionamento.
   Nexus** (busca digitável, caixas de marcar, limite no pé); nenhum `<select>` nem `<datalist>` do navegador.
 - **Ocultar usina** (a que nem está mobilizada): passar o mouse no card (botão no canto) ou botão direito; o botão
   "Ocultas N" mostra de novo. **Decisão pendente: vale para a equipe ou por pessoa.**
-- **Lista**: no botão Cards | Lista (a lista "a gente faz depois").
+- **Lista**: no botão Cards | Lista. Todas as colunas e cabeçalhos ao centro (Levi, 03/12/2026).
+- **Mês no painel**: vale no Aplicar, como os outros campos; enquanto o servidor lê, a tela diz "Lendo <mês>…" no
+  lugar dos números (nunca o nome do mês novo sobre os números do anterior), e só a resposta do último pedido pinta
+  (03/12/2026: "o filtro não tá filtrando de fato").
+- **Rolagem**: a do Nexus em toda a tela (fina, no tom da superfície, sem setas): "não aceito scroll despadronizado".
 - **Sem** os KPIs gerais no topo ("não serve muito não").
 - **Exportar relatório (PDF)**: uma página por cliente.
 
