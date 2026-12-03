@@ -194,9 +194,8 @@ def _passe(email, admin=False, destino="/painel/sala-de-controle"):
                             CHAVE)
 
 
-_TELAS = ("/painel", "/tempo-real", "/tempo-real/athon", "/monitor?fonte=pv&embed=1", "/gerencial",
-          "/gerencial/disponibilidade", "/painel/falhas", "/ronda/monitor", "/cos", "/tokens",
-          "/relatorio", "/relatorio/semanal")
+_TELAS = ("/painel/sala-de-controle", "/painel/analise-das-usinas", "/gerencial", "/painel/falhas", "/ronda/monitor",
+          "/cos", "/tokens", "/relatorio", "/relatorio/semanal")
 
 
 def test_toda_tela_leva_o_aviso_mesmo_sem_a_chave_do_nexus(cli):
@@ -235,7 +234,7 @@ def test_na_moldura_o_aviso_vem_depois_do_calco_e_sabe_quem_e_admin(cli, monkeyp
 def test_o_que_e_de_outro_servico_nao_leva_o_aviso():
     for c in ("/gemeo/", "/gemeo/usina/1", "/os/", "/os/tickets", "/login", "/auth/callback", "/painel/nexus/entrar"):
         assert not app._recebe_o_aviso_de_sessao(c), c
-    for c in ("/", "/painel", "/monitor", "/tokens", "/painel/usina/12"):
+    for c in ("/painel/sala-de-controle", "/painel/analise-das-usinas", "/painel/falhas", "/tokens", "/ronda/monitor"):
         assert app._recebe_o_aviso_de_sessao(c), c
 
 

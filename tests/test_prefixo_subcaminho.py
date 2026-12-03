@@ -23,22 +23,26 @@ def cli(monkeypatch):
     return app.app.test_client()
 
 
+# A página usada é a de Strings e trackers de 20/10 (?antiga=1): o logo em /static e os links da raiz escritos no HTML.
+# Até 02/12/2026 era a Entrada (/tempo-real), que saiu com o Tempo real.
+TELA = "/painel/falhas?antiga=1"
+
+
 def test_atributos_absolutos_ganham_o_prefixo(cli):
-    html = cli.get("/tempo-real", headers={"X-Forwarded-Prefix": P}).get_data(as_text=True)
-    assert f'src="{P}/static/notif.js"' in html
-    assert 'src="/static/' not in html and 'href="/tempo-real"' not in html
+    html = cli.get(TELA, headers={"X-Forwarded-Prefix": P}).get_data(as_text=True)
+    assert f'src="{P}/static/logos/grid-h-branco.png"' in html
+    assert 'src="/static/' not in html and 'href="/painel"' not in html
     assert f'{P}{P}/' not in html                           # nada em dobro
 
 
 def test_sem_prefixo_o_html_sai_como_hoje(cli):
-    html = cli.get("/tempo-real").get_data(as_text=True)
-    # "window.__pfx=fix" é a atribuição DO CALÇO; a própria Entrada cita `window.__pfx` ao ler a função (Task 5), então
-    # o nome sozinho não prova mais que o calço ficou de fora.
-    assert 'src="/static/notif.js"' in html and "window.__pfx=fix" not in html
+    html = cli.get(TELA).get_data(as_text=True)
+    # "window.__pfx=fix" é a atribuição DO CALÇO (o nome `window.__pfx` sozinho não prova que o calço ficou de fora)
+    assert 'src="/static/logos/grid-h-branco.png"' in html and "window.__pfx=fix" not in html
 
 
 def test_calco_corrige_link_no_clique_e_window_open(cli):
-    html = cli.get("/tempo-real", headers={"X-Forwarded-Prefix": P}).get_data(as_text=True)
+    html = cli.get(TELA, headers={"X-Forwarded-Prefix": P}).get_data(as_text=True)
     assert "addEventListener('click'" in html and "window.open=function" in html
 
 

@@ -234,12 +234,12 @@ def test_sem_chave_painel_nexus_e_404(cli, monkeypatch):
 def test_sem_chave_nenhuma_resposta_muda(cli, monkeypatch):
     monkeypatch.setattr(app, "NEXUS_SSO_CHAVE", "")
     entrar_com_senha(cli)
-    for c in ("/tempo-real", "/painel", "/login"):
+    for c in ("/painel/sala-de-controle", "/painel/analise-das-usinas", "/login"):
         r = cli.get(c, headers=NA_MOLDURA)
         assert "Content-Security-Policy" not in r.headers, c
         assert "modo-nexus" not in r.get_data(as_text=True), c
     r = cli.get("/", headers=NA_MOLDURA)
-    assert r.status_code == 200 and "Content-Security-Policy" not in r.headers     # a Entrada, como hoje
+    assert r.status_code == 302 and "Content-Security-Policy" not in r.headers     # leva à Sala, como sem moldura
 
 
 def test_sessao_do_passe_cai_quando_a_chave_sai_ou_muda(cli, monkeypatch):
@@ -457,15 +457,15 @@ def test_sessao_do_passe_vence_em_12_horas(cli):
 # ── o modo Nexus (spec 5.4) ─────────────────────────────────────────────────────────────────────────────────────────
 def test_modo_nexus_so_com_a_sessao_do_passe_dentro_da_moldura(cli):
     entrar(cli)
-    dentro = cli.get("/painel", headers=NA_MOLDURA).get_data(as_text=True)
+    dentro = cli.get("/painel/analise-das-usinas", headers=NA_MOLDURA).get_data(as_text=True)
     assert re.search(r'<html[^>]*class="[^"]*modo-nexus', dentro)
     assert "html.modo-nexus [data-casca]{display:none!important}" in dentro
     assert "tipo:'nexus:rota'" in dentro and "location.origin" in dentro
-    fora = cli.get("/painel").get_data(as_text=True)                          # aba solta, sem moldura
+    fora = cli.get("/painel/analise-das-usinas").get_data(as_text=True)      # aba solta, sem moldura
     assert "modo-nexus" not in fora
     cli.get("/logout")
     entrar_com_senha(cli)
-    senha = cli.get("/painel", headers=NA_MOLDURA).get_data(as_text=True)     # a senha dentro de um iframe qualquer
+    senha = cli.get("/painel/analise-das-usinas", headers=NA_MOLDURA).get_data(as_text=True)  # a senha num iframe qualquer
     assert "modo-nexus" not in senha
 
 
@@ -502,17 +502,19 @@ def test_modo_nexus_nao_dobra_e_respeita_class_que_ja_existe():
             app.NEXUS_SSO_CHAVE = old
 
 
-def test_barra_na_moldura_leva_ao_tempo_real(cli):
+def test_barra_leva_a_sala_de_controle(cli):
+    """Desde 02/12/2026 a Entrada saiu: o "/" leva à Sala de controle, dentro e fora da moldura (fase 3 desligada)."""
     entrar(cli)
     r = cli.get("/", headers=NA_MOLDURA)
-    assert r.status_code == 302 and r.headers["Location"].endswith("/tempo-real")
-    assert cli.get("/").status_code == 200                                    # fora da moldura, a Entrada (fase 3 off)
+    assert r.status_code == 302 and r.headers["Location"].endswith("/painel/sala-de-controle")
+    r = cli.get("/")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/painel/sala-de-controle")
 
 
 def test_moldura_sem_sessao_manda_abrir_pelo_nexus(cli):
-    r = cli.get("/painel", headers=NA_MOLDURA)
+    r = cli.get("/painel/analise-das-usinas", headers=NA_MOLDURA)
     assert r.status_code == 401 and "Abra de novo pelo Nexus" in r.get_data(as_text=True)
-    r = cli.get("/painel")                                                     # aba solta: o login de sempre
+    r = cli.get("/painel/analise-das-usinas")                                  # aba solta: o login de sempre
     assert r.status_code == 302 and "/login?next=" in r.headers["Location"]
 
 
@@ -572,21 +574,22 @@ def test_frame_ancestors_em_toda_resposta_html(cli):
             assert "frame-ancestors 'self'" in r.headers.get("Content-Security-Policy", ""), c
         else:
             assert "Content-Security-Policy" not in r.headers, c
-    for c in ("/login", "/painel", "/rota-que-nao-existe", "/api/state"):
+    for c in ("/login", "/painel", "/painel/analise-das-usinas", "/rota-que-nao-existe", "/api/state"):
         confere(cli.get(c), c)                                                    # sem sessão (redirect, 404, 401)
     confere(cli.post("/painel/nexus/entrar", data={"passe": "x"}), "passe ruim")
     entrar_com_senha(cli)
     for t in pn.MAPA:
         c = _amostra(t.caminho)
         confere(cli.get(c), c)
-    for c in ("/", "/monitor?fonte=pv&embed=1", "/tempo-real/athon", "/api/state"):
+    for c in ("/", "/painel/falhas?embed=1", "/tempo-real/athon", "/api/state"):
         confere(cli.get(c), c)
 
 
 # ── fase 3: o "/" leva ao Nexus (desligada por padrão) ──────────────────────────────────────────────────────────────
-def test_fase3_desligada_o_barra_segue_a_entrada(cli):
+def test_fase3_desligada_o_barra_leva_a_sala(cli):
     r = cli.get("/")
-    assert r.status_code == 302 and "/login?next=" in r.headers["Location"]  # como hoje
+    assert r.status_code == 302 and r.headers["Location"].endswith("/painel/sala-de-controle")  # e a Sala pede o login
+    assert "/login?next=/painel/sala-de-controle" in cli.get("/painel/sala-de-controle").headers["Location"]
     assert "Entrar pelo Nexus" not in cli.get("/login").get_data(as_text=True)
 
 
@@ -598,11 +601,11 @@ def test_fase3_ligada(cli, monkeypatch):
     assert 'href="/nexus/" class="nexbtn">Entrar pelo Nexus' in login and 'name="senha"' in login
     entrar_com_senha(cli)
     assert cli.get("/").headers["Location"] == "/nexus/"                       # a senha também cai no Nexus
-    assert cli.get("/tempo-real").status_code == 200                          # e o resto segue igual
+    assert cli.get("/painel/sala-de-controle").status_code == 200             # e o resto segue igual
     cli.get("/logout")
     entrar(cli)
     r = cli.get("/", headers=NA_MOLDURA)                                       # dentro da moldura: nunca o Nexus no Nexus
-    assert r.headers["Location"].endswith("/tempo-real")
+    assert r.headers["Location"].endswith("/painel/sala-de-controle")
 
 
 def test_fase3_valor_invalido_desliga():

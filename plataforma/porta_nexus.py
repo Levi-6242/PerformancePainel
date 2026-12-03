@@ -70,28 +70,32 @@ MAPA = (
     Tela("base", "de-para-equipamentos", "De-para de equipamentos", "/admin/de-para", (), True),
 )
 
+# Os endereços das telas substituídas em 02/12/2026 (decisão do Levi): a Sala de controle e a Análise das usinas, que
+# usam as mesmas APIs, ficaram no lugar do Tempo real (a Entrada e o Monitoramento, com as abas Strings e Trackers), do
+# Painel NOC, do Diagnóstico e da Disponibilidade. Cada endereço antigo leva (302, não 404) à tela nova: os favoritos e
+# os links das telas que ficaram não caem num erro. O app.py liga cada regra a uma rota (`_tela_substituida`); a
+# consulta não vai junto (a tela nova não entende a de antes). A API da Disponibilidade (/api/gerencial/disponibilidade)
+# fica: a Análise e o Gerencial a leem.
+SALA_DE_CONTROLE = "/painel/sala-de-controle"
+ANALISE_DAS_USINAS = "/painel/analise-das-usinas"
+ENDERECOS_ANTIGOS = {
+    "/": SALA_DE_CONTROLE, "/tempo-real": SALA_DE_CONTROLE, "/tempo-real/<fonte_id>": SALA_DE_CONTROLE,
+    "/monitor": SALA_DE_CONTROLE, "/monitoramento": SALA_DE_CONTROLE, "/v2": SALA_DE_CONTROLE,
+    "/teste": SALA_DE_CONTROLE, "/teste/<nivel>": SALA_DE_CONTROLE,
+    "/painel": ANALISE_DAS_USINAS, "/painel/usina/<plant_id>": ANALISE_DAS_USINAS,
+    "/gerencial/disponibilidade": ANALISE_DAS_USINAS,
+}
 # Rotas de página da plataforma que NÃO são tela do Nexus, cada uma com o porquê. Rota de página nova tem de entrar no
 # MAPA ou aqui (test_toda_rota_de_pagina_tem_lugar_no_mapa): sem isso ela some do Nexus calada.
 FORA_DO_MAPA = {
-    "/": "endereço antigo da Entrada (fase 3: leva ao Nexus); a Sala de controle a substituiu em 02/12/2026",
+    # os endereços das telas substituídas em 02/12/2026: levam à Sala ou à Análise (fase 3: o "/" leva ao Nexus)
+    **{c: f"endereço de tela substituída em 02/12/2026: leva a {d}" for c, d in ENDERECOS_ANTIGOS.items()},
     "/login": "login da plataforma (a senha fica de reserva)",
     "/logout": "sair da sessão por senha",
     "/auth/login": "login Microsoft (desligado no servidor)",
     "/auth/callback": "volta do login Microsoft",
     "/healthz": "saúde do processo, sem tela",
     "/versao": "qual commit está no ar, sem tela",
-    "/teste": "endereço antigo da Entrada (redireciona)",
-    "/teste/<nivel>": "endereço antigo da Entrada (redireciona)",
-    # Telas substituídas em 02/12/2026 pela Sala de controle e pela Análise das usinas (decisão do Levi): o endereço
-    # antigo fica para os favoritos e os links das telas que ficaram, e leva à tela nova.
-    "/tempo-real": "endereço antigo do Tempo real (a Sala de controle o substituiu)",
-    "/tempo-real/<fonte_id>": "endereço antigo do Tempo real de uma fonte (idem)",
-    "/monitor": "endereço antigo do Monitoramento, as abas Strings e Trackers do Tempo real (idem)",
-    "/monitoramento": "endereço antigo do Monitoramento (idem); no servidor o Caddy responde sozinho neste caminho",
-    "/v2": "endereço antigo do Monitoramento (idem)",
-    "/painel": "endereço antigo do Painel NOC (a Análise das usinas o substituiu)",
-    "/painel/usina/<plant_id>": "endereço antigo do Diagnóstico de usina (idem)",
-    "/gerencial/disponibilidade": "endereço antigo da Disponibilidade (idem; a API dela fica)",
     # O desenho de Strings e trackers da Sala: a Sala o embute (?embed=1), não é mais item do menu do Nexus
     "/painel/falhas": "Strings e trackers, que a Sala de controle embute; saiu do menu do Nexus em 02/12/2026",
     "/gemeo/": "o proxy do gêmeo digital (outro processo): saiu do menu do Nexus em 02/12/2026, as APIs dele ficam",
@@ -118,6 +122,18 @@ def _rx(padrao: str) -> "re.Pattern":
 
 
 _PADROES = tuple((t, _rx(p)) for t in MAPA for p in (t.caminho,) + tuple(t.tambem))
+
+
+_PADROES_ANTIGOS = tuple((_rx(p), d) for p, d in ENDERECOS_ANTIGOS.items())
+
+
+def endereco_antigo(caminho: str):
+    """A tela nova para onde o endereço antigo leva (ENDERECOS_ANTIGOS), ou None se o caminho não é um deles."""
+    c = (caminho or "").split("?", 1)[0]
+    for rx, destino in _PADROES_ANTIGOS:
+        if rx.match(c):
+            return destino
+    return None
 
 
 def tela_do_caminho(caminho: str):

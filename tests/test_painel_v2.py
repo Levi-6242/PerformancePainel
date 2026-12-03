@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Diagnóstico de usina v2 (inversor no centro, 06/09/2026):
-  1. /painel/usina/<id> serve a versão nova; ?antigo=1 serve a anterior intacta (a reserva que o Levi pediu);
-  2. a energia por inversor vem SÓ das bases aprovadas — banco (PG) e BD_Performance (08/09/2026). O acumulador
+"""Diagnóstico de usina v2 (inversor no centro, 06/09/2026). A página saiu em 02/12/2026 (a Análise das usinas a
+substituiu; o /painel/usina/<id> só redireciona); fica a regra da API que ela lia e que segue servindo:
+  - a energia por inversor vem SÓ das bases aprovadas — banco (PG) e BD_Performance (08/09/2026). O acumulador
      noturno, que fotografava o eday de ~70 usinas pela API todo dia, foi removido: gastava requisição e era uma
      quarta base que ninguém auditava. Usina sem aba responde vazio COM motivo, para a lacuna virar tarefa da coleta.
 """
@@ -16,17 +16,6 @@ import app
 def cliente(monkeypatch):
     monkeypatch.setattr(app, "DASH_PASSWORD", "")          # app aberto no teste
     return app.app.test_client()
-
-
-def test_rota_serve_a_nova_e_guarda_a_antiga(cliente, monkeypatch):
-    novo = cliente.get("/painel/usina/CPP100?fonte=athon&nome=CPP100").get_data(as_text=True)
-    assert 'id="v2-inv"' in novo and "V2_SK" in novo                      # marcador só da v2
-    assert "Inversores × strings" in novo                                  # o mapa antigo continua lá, na aba Mês
-    antigo = cliente.get("/painel/usina/CPP100?fonte=athon&nome=CPP100&antigo=1").get_data(as_text=True)
-    assert 'id="v2-inv"' not in antigo and "Inversores × strings" in antigo
-    monkeypatch.setattr(app, "_PAINEL_USINA_PADRAO", "antigo")           # inverte o padrão sem código
-    assert 'id="v2-inv"' not in cliente.get("/painel/usina/18747567?fonte=pv").get_data(as_text=True)
-    assert 'id="v2-inv"' in cliente.get("/painel/usina/18747567?fonte=pv&novo=1").get_data(as_text=True)
 
 
 def test_energia_mes_le_a_aba_do_bd_performance(cliente, monkeypatch):
@@ -73,18 +62,3 @@ def test_acumulador_noturno_foi_removido():
         assert morto not in src, f"{morto} voltou ao app.py"        # api_inv_energia_mes é a ROTA, e continua
     for n in ("_inv_energia_loop", "_inv_energia_ler", "_inv_energia_registrar", "_se_mes_get"):
         assert not hasattr(app, n), f"{n} voltou"
-
-
-def test_historico_do_mes_tem_drill_down_disp_e_sem_botao_antigo(cliente):
-    """Lote de 11/09 (Levi): sem o botão "versão anterior"; a linha do dia abre o drill-down com a curva (correlação
-    inversor × irradiância × temperatura, séries ligáveis, e strings); coluna "% disp" pela régua do Gerencial; a coluna
-    "fonte" saiu da tabela e virou legenda; de madrugada a aba Curvas recua para ontem em vez de ficar vazia."""
-    html = cliente.get("/painel/usina/18747567?fonte=pv&nome=Colorado%202").get_data(as_text=True)
-    assert "v2Antigo" not in html and "versão anterior" not in html
-    assert "v2HistToggle(" in html and "function v2HistDrawDia" in html and "v2CorrTog(" in html
-    assert "% disp" in html and "function _dispDia" in html
-    assert "DISP_TIPOS=new Set(['religamento','religamento remoto','corretiva emergencial'])" in html
-    assert "<th>fonte</th>" not in html and "fonte da geração:" in html
-    assert "_icRecuou" in html and "mostrando ontem" in html
-    # a antiga (reserva) continua servida por ?antigo=1 — só o botão que levava a ela saiu
-    assert 'id="v2-inv"' not in cliente.get("/painel/usina/18747567?fonte=pv&antigo=1").get_data(as_text=True)

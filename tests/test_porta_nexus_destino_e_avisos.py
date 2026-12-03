@@ -237,4 +237,4 @@ def test_o_portao_leva_a_consulta_do_favorito_ao_login(cli, monkeypatch):
     botao = _botao(cli, "?next=" + quote(nxt, safe="/"))
     assert parse_qs(urlsplit(botao).query)["p"][0] == nxt
     # sem consulta, o next segue como sempre
-    assert cli.get("/painel").headers["Location"].endswith("/login?next=/painel")
+    assert cli.get("/painel/analise-das-usinas").headers["Location"].endswith("/login?next=" + "/painel/analise-das-usinas")

@@ -502,9 +502,9 @@ def _auth_gate():
             from flask import abort
             abort(404)
         return
-    # Fase 3 (desligada sem NEXUS_PORTA_PRINCIPAL): o "/" (a Entrada) leva ao Nexus, logado ou não, que vira o link
-    # principal (Levi, 09/10: "a partir de segunda quero o Nexus como link principal"). Dentro de uma moldura nunca:
-    # seria o Nexus dentro do Nexus; ali o "/" vira o Tempo real (rota `index`).
+    # Fase 3 (desligada sem NEXUS_PORTA_PRINCIPAL): o "/" leva ao Nexus, logado ou não, que vira o link principal (Levi,
+    # 09/10: "a partir de segunda quero o Nexus como link principal"). Dentro de uma moldura nunca: seria o Nexus dentro
+    # do Nexus; ali o "/" leva à Sala de controle (`_tela_substituida`).
     if NEXUS_PORTA_PRINCIPAL and p == "/" and flask_request.method in ("GET", "HEAD") and not _em_moldura():
         return redirect(NEXUS_PORTA_PRINCIPAL)
     if _rota_publica(p):                        # antes só valia com senha; sem senha tudo passava do mesmo jeito
@@ -551,6 +551,12 @@ def _rota_publica(p: str) -> bool:
     # /versao: qual commit está no ar, sem login — para conferir deploy de qualquer lugar. Só ela;
     # a rota devolve uma lista fechada de campos (ver `versao_publica`).
     if p == "/versao":
+        return True
+    # Os endereços das telas substituídas em 02/12/2026 (porta_nexus.ENDERECOS_ANTIGOS): só redirecionam a um caminho
+    # fixo, sem dado nenhum. Sem login também: a tela nova é que pede o login, com o next dela, e o "Entrar pelo Nexus"
+    # acha a tela no mapa (o favorito do Painel NOC volta à Análise das usinas dentro do Nexus, não ao Início). O "/" da
+    # fase 3 já foi ao Nexus antes, no `_auth_gate`.
+    if _pn.endereco_antigo(p):
         return True
     # Renovação do token da Plataforma (trackers): o userscript roda na origem
     # plataforma.pvoperation.com (cross-origin, SEM sessão do dashboard) → precisa passar pelo gate.
@@ -6080,45 +6086,17 @@ def _serve_redesign():
         return ("Monitoramento (novo design) não encontrado: %s" % e), 404
 
 
-@app.route("/")
-@app.route("/tempo-real")
-@app.route("/tempo-real/<fonte_id>")
-def index(fonte_id=None):
-    # 05/09/2026: a ENTRADA por perfil (tempo real / diagnostico / gestao) vira a pagina principal; o Monitoramento
-    # desce para /monitoramento (decisao do Levi). /tempo-real e o drill-down do 1o card: o MESMO html decide o nivel
-    # pelo caminho (JS), a URL fica linkavel e o botao voltar funciona. A versao antiga (Jinja) segue em /antigo.
-    # Porta unica (09/10/2026, spec 5.4): dentro da moldura do Nexus quem faz o papel da Entrada e o menu dele, entao o
-    # "/" (a marca, um link antigo) leva ao Tempo real em vez de mostrar os cards que levam a Painel, Gerencial etc.
-    if flask_request.path == "/" and _modo_nexus():
-        return redirect(_prefixo() + "/tempo-real")
-    return _serve_html_cru("Entrada.html")
+# ── As telas substituídas (02/12/2026, decisão do Levi) ────────────────────────────────────────────────────────────
+# O Tempo real (a Entrada e o Monitoramento, com as abas Strings e Trackers), o Painel NOC, o Diagnóstico e a
+# Disponibilidade foram substituídos pela Sala de controle e pela Análise das usinas, que usam as mesmas APIs. O
+# endereço antigo leva (302, não 404) à tela nova: favoritos e links das telas que ficaram. A lista mora em
+# `porta_nexus.ENDERECOS_ANTIGOS`; o `/` com a fase 3 ligada vai ao Nexus antes, no `_auth_gate`.
+def _tela_substituida(**_):
+    return redirect(_prefixo() + _pn.ENDERECOS_ANTIGOS[flask_request.url_rule.rule], code=302)
 
 
-@app.route("/monitoramento")
-@app.route("/monitor")
-def monitoramento():
-    """Monitoramento — novo design (JS puro). Foi a raiz de 20/07 a 05/09/2026; agora mora aqui.
-
-    DOIS CAMINHOS, e o de uso é `/monitor` (22/09/2026). No servidor, o Caddy — que hospeda vários
-    apps no mesmo domínio, cada um num caminho — tem uma rota própria para `/monitoramento` e
-    `/monitoramento/*` apontando para um serviço que não está de pé, e responde 502 sozinho, sem
-    repassar (medido: `Server: Caddy` e nenhum `Via`, contra `Server: waitress`/`Via: 1.1 Caddy` nas
-    rotas que passam). Foi por isso que o tempo real deixou de carregar as strings em todas as
-    fontes. Todo link interno aponta para `/monitor` ou direto para `/tempo-real`; `/monitoramento`
-    segue aqui para a máquina local, os favoritos e o dia em que a rota do Caddy for tirada.
-
-    SEM `fonte` nem `embed`, redireciona para o Tempo real (Levi, 21/09/2026). Ele clicou no atalho
-    "Monitoramento" do cabeçalho do /painel e achou que tinha caído numa "visão antiga que não usamos
-    mais" — é ESTA MESMA tela, só que pelada: sem parâmetro ela abre na fonte padrão, na aba Strings e
-    sem a casca da Entrada (cards de KPI, chips de fonte). Mesma tela, sem o entorno e numa fonte
-    qualquer, passa por tela velha.
-
-    O redirecionamento é DESTE caso só. Tudo que traz `fonte` seguiu igual, e é o que importa: o
-    `/tempo-real/<fonte>` embute esta rota num iframe (`?fonte=…&embed=1`) e o /painel tem dois deep
-    links por usina. Apagar a rota — o pedido original — derrubaria o Tempo real inteiro."""
-    if not flask_request.args.get("fonte") and not flask_request.args.get("embed"):
-        return redirect(_prefixo() + "/tempo-real")
-    return _serve_redesign()
+for _regra in _pn.ENDERECOS_ANTIGOS:
+    app.add_url_rule(_regra, endpoint="tela_substituida:" + _regra, view_func=_tela_substituida)
 
 
 _HTML_CRU_CACHE = {}
@@ -6140,13 +6118,6 @@ def _serve_html_cru(nome: str):
         return html
     except Exception as e:
         return ("%s não encontrado: %s" % (nome, e)), 404
-
-
-@app.route("/teste")
-@app.route("/teste/<nivel>")
-def entrada_teste(nivel=None):
-    # A entrada nasceu em /teste (05/09/2026) e subiu para a raiz no mesmo dia; quem guardou o link cai no lugar certo.
-    return redirect("/" + (nivel or ""), code=302)
 
 
 # ── Entrada: drill-down "Operacao em tempo real" ─────────────────────────────
@@ -7309,26 +7280,6 @@ def api_entrada_comunicacao():
 def gerencial():
     # Painel 3 — Visão Gerencial (atingimento × P50 por usina/cliente). Consome /api/gerencial.
     return render_template("gerencial.html")
-
-
-@app.route("/painel")
-def painel_portfolio():
-    # Painel NOC — Monitoramento de Portfólio (versão rica). Consome /api/macro + /api/gerencial.
-    return render_template("painel_portfolio.html", today=datetime.now().strftime("%d/%m/%Y"))
-
-
-_PAINEL_USINA_PADRAO = os.environ.get("PAINEL_USINA_PADRAO", "v2")   # "antigo" devolve a versão anterior como padrão
-
-
-@app.route("/painel/usina/<plant_id>")
-def painel_usina(plant_id):
-    # Painel NOC — Diagnóstico de Usina (drill). id pode ser int (PV/PG) ou string (Athon/Axis/2C).
-    # 06/09/2026: a versão com o INVERSOR no centro (painel_usina_v2.html) assumiu o endereço; a anterior fica na
-    # reserva, intacta, em ?antigo=1 (Levi: "deixa o antigo na reserva para eu poder voltar atrás"). Para inverter o
-    # padrão sem mexer em código: PAINEL_USINA_PADRAO=antigo (e ?novo=1 abre a nova).
-    antigo = flask_request.args.get("antigo") == "1" or (_PAINEL_USINA_PADRAO == "antigo" and flask_request.args.get("novo") != "1")
-    return render_template("painel_usina.html" if antigo else "painel_usina_v2.html", plant_id=plant_id,
-                           today=datetime.now().strftime("%d/%m/%Y"))
 
 
 _data_refreshing   = {"on": False}
@@ -28975,12 +28926,6 @@ def api_fracttal_ativo_do_inversor():
                     "usina_fracttal": _fractall_da_usina(usina, _frac_fractall_map() or {}) or ""})
 
 
-@app.route("/v2")
-def redesign_v2():
-    """Alias histórico do novo design — agora também é a página principal (/). Mantido p/ bookmarks/links."""
-    return _serve_redesign()
-
-
 _FRAC_INDEX_FILE = _p_cache("fracttal_index.json")   # indice com TTL de 12 h
 
 
@@ -30307,12 +30252,6 @@ def _frac_disp_loop():
                     _frac_disp_registrar(False, f"conta pelas normalizações: {type(e).__name__}: {e}")
                 except Exception:                            # noqa: BLE001
                     print(f"[disp] conta pelas normalizações: {e}")
-
-
-@app.route("/gerencial/disponibilidade")
-def gerencial_disponibilidade():
-    # Painel de disponibilidade por OS (design aprovado no mockup de 26/08). Consome a API abaixo.
-    return render_template("disponibilidade.html")
 
 
 @app.route("/api/gerencial/disponibilidade")

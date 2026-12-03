@@ -396,6 +396,23 @@ O que sai é dia FECHADO: pedido de novo, volta igual, ao custo de uma busca na 
 cota histórica da conta). Os combiners da API PV (`_pv_comb_cache`, 159 MB no worker) ficam como estão: é o dia de hoje
 de cada usina, trocado a cada leitura, não acumula. Teste: `tests/test_api_pv_caches_no_web.py`.
 
+## Telas substituídas: a Sala de controle e a Análise das usinas (02/12/2026)
+
+Decisão do Levi (02-03/12/2026): o Tempo real (a Entrada e o Monitoramento, com as abas Strings e Trackers), o Painel
+NOC, o Diagnóstico de usina, a Disponibilidade e o Gêmeo digital saíram; a **Sala de controle** (`/painel/sala-de-controle`)
+e a **Análise das usinas** (`/painel/analise-das-usinas`) ficaram no lugar, com as MESMAS APIs. No mapa da porta são 12
+telas (assinatura `a367b456b4b85a40`).
+- **O endereço antigo redireciona (302, não 404)**, para os favoritos e os links das telas que ficaram:
+  `/`, `/tempo-real`, `/tempo-real/<fonte>`, `/monitor`, `/monitoramento`, `/v2` e `/teste` levam à Sala; `/painel`,
+  `/painel/usina/<id>` e `/gerencial/disponibilidade` levam à Análise. A lista mora em `porta_nexus.ENDERECOS_ANTIGOS`
+  (o app liga cada regra à `_tela_substituida`, com o `_prefixo()`; a consulta não vai junto). Sem login: só redireciona
+  a caminho fixo, e a tela nova é que pede o login com o next dela (o "Entrar pelo Nexus" acha a tela no mapa). O `/`
+  com a fase 3 ligada vai ao Nexus antes, como sempre.
+- **Fica:** o `/painel/falhas` (Strings e trackers no desenho da Sala, que a Sala embute com `?embed=1`; fora do menu do
+  Nexus), o `/ronda/monitor` (o mural da ronda do App de Campo), o proxy `/gemeo/*` (outro processo) e as APIs, inclusive
+  a `/api/gerencial/disponibilidade` (a Análise e o Gerencial leem).
+- Prova: `tests/test_telas_substituidas.py` (cada endereço, o prefixo, o que fica e não redireciona).
+
 ## Ponte do Nexus: chave só de leitura e sub-caminho (04/10/2026)
 
 O Nexus (`Grid-Co-CODE/nexus`, torre Performance → Tempo real) mostra a Entrada e o Monitoramento desta plataforma por
