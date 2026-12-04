@@ -179,3 +179,9 @@ def test_linhares_16_11_resume_as_22_janelas_em_um_paragrafo_no_os_e_no_com_grid
     dia16 = next(p for p in r["por_dia"] if p["dia"] == "16/11")
     assert dia16["os"] == sub[d16]
     assert dia16["com_grid"] == sub[d16]
+
+def test_vertentes_1_8_leva_o_motivo_e_a_os_original():
+    # 04/12/2026 (a Ana): a causa que o relato do COS não escreve
+    nov = comentarios_pv.trocas("Vertentes", 2026, 11)
+    assert len(nov) == 30 and "isolação nas fases" in nov[dt.date(2026, 11, 15)][0][1]
+    assert "OS original 7071" in comentarios_pv.trocas("Vertentes", 2026, 12)[dt.date(2026, 12, 1)][0][1]

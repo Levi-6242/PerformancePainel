@@ -192,6 +192,17 @@ TROCAS = {
                                "Usina desligada de 09/11 às 12:06 a 09/11 às 13:01 (55 min). Causa: desligamento do QGBT. A usina voltou a gerar em 09/11 às 13:01, religada no local pela equipe de campo. OS 19001.")],
 }
 
+# 04/12/2026 (a Ana, "Ajuste de comentário"): a causa que o relato do COS não escreve. A Vertentes 1.8 está aberta na Ronda
+# COS desde 24/05 sem o motivo (a OS original é a 7071: comprometimento da isolação nas fases do inversor); vale em todo dia
+# de novembro e dezembro em que a linha do Nexus vier igual.
+_VRT_1_8 = ("Continuação: Inversor 1.8 desligado desde 24/05 às 10:45, em atendimento pelo COS.",
+            "Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor, "
+            "em atendimento pelo COS (OS original 7071).")
+TROCAS.update({
+    **{("Vertentes", _n(d)): [_VRT_1_8] for d in range(1, 31)},
+    **{("Vertentes", dt.date(2026, 12, d)): [_VRT_1_8] for d in range(1, 32)},
+})
+
 
 # ── Novembro: clima e leitura da PV (02/12/2026) ──────────────────────────────────────────────────────────────────
 # Da conferência PV × Grid de novembro (planilha do Levi de 27/11 e as pendências de 01/12): o dia em que a PV contou
