@@ -429,6 +429,26 @@ SUBSTITUI = {
     ("Ouro Branco III", _n(29)): [
         "Inversor 3.2 desligado de 29/11 às 10:55 a 29/11 às 13:35 (2 h 40 min). O Inversor 3.2 voltou a gerar em 29/11 às 13:35."
     ],
+    # 04/12/2026: Nova Iguaçu, 03 a 09/11 - os 3 desligamentos foram cadastrados retroativamente (ocorrências
+    # c54b5818, bb2abb55 e b86baa46, sem OS), mas o comentário não apareceu no dashboard. O texto abaixo vale sozinho no dia.
+    ("Nova Iguaçu", _n(3)): [
+        "Usina desligada de 03/11 às 06:20 a 03/11 às 17:25 (11 h 05 min). A usina voltou a gerar em 03/11 às 17:25."
+    ],
+    ("Nova Iguaçu", _n(4)): [
+        "Usina desligada de 04/11 às 20:25 a 05/11 às 08:45 (12 h 20 min). A usina voltou a gerar em 05/11 às 08:45."
+    ],
+    ("Nova Iguaçu", _n(5)): [
+        "Continuação: Usina desligada de 04/11 às 20:25 a 05/11 às 08:45."
+    ],
+    ("Nova Iguaçu", _n(7)): [
+        "Usina desligada de 07/11 às 15:00 a 09/11 às 12:25 (1 dia e 21 h). A usina voltou a gerar em 09/11 às 12:25."
+    ],
+    ("Nova Iguaçu", _n(8)): [
+        "Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25."
+    ],
+    ("Nova Iguaçu", _n(9)): [
+        "Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25."
+    ],
 }
 
 
