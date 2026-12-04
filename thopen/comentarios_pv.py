@@ -376,78 +376,12 @@ SUBSTITUI = {
         "1.3: 6 quedas de 07:30 a 13:45; 1.4: 7 quedas de 07:45 a 13:45). "
         "Causa: tensão desbalanceada na rede elétrica, com chamados abertos com a concessionária (OS 19542)."
     ],
-    # 04/12/2026: Ouro Branco II, 28/11 - a OS 20796 foi apagada da plataforma, mas o comentario dela continua no
-    # fato_comentario_dia do Nexus (o Andamento nao devolve ocorrencia apagada na API de normalizacoes, entao o Nexus
-    # nunca fica sabendo da exclusao); a causa e os protocolos so existiam nela. O texto abaixo vale sozinho no dia.
-    ("Ouro Branco II", _n(28)): [
-        "Inversor 2.1, Inversor 2.6, Inversor 2.8 e Inversor 2.9 desligados de 28/11 às 09:40 a 28/11 às 15:05 "
-        "(5 h 25 min). Causa: oscilação na rede da concessionária, que provocou falhas de subtensão e funcionamento "
-        "intermitente dos inversores; foram abertos os protocolos nº 8009526126 e 8009527683."
-    ],
-    # 04/12/2026: o mesmo vale para as outras partes de Ouro Branco em 28/11 - a linha da OS 20796 apagada (que
-    # cobria tambem PECN3, CABN4 e PECN5) e a da OS 20790 apagada (CABN4) continuam no comentario do Nexus.
-    ("Ouro Branco III", _n(28)): [
-        "Inversor 3.2 e Inversor 3.3 desligados de 28/11 às 08:20 a 28/11 às 15:05 "
-        "(6 h 45 min). Causa: oscilação na rede da concessionária, que provocou falhas de subtensão e funcionamento "
-        "intermitente dos inversores; foram abertos os protocolos nº 8009526126 e 8009527683."
-    ],
-    ("Ouro Branco IV", _n(28)): [
-        "Cabine 4 desligada de 28/11 às 05:00 a 28/11 às 08:15 (3 h 15 min). Causa: oscilação na rede da "
-        "concessionária, que provocou falhas de subtensão e funcionamento intermitente dos inversores; foram abertos os "
-        "protocolos nº 8009526126 e 8009527683.",
-        "Inversor 4.1 desligado de 28/11 às 10:05 a 28/11 às 14:15 (4 h 10 min).",
-    ],
-    ("Ouro Branco V", _n(28)): [
-        "Inversor 5.1 e Inversor 5.2 desligados de 28/11 às 08:20 a 28/11 às 14:30 (6 h 10 min). Causa: "
-        "oscilação na rede da concessionária, que provocou falhas de subtensão e funcionamento intermitente dos "
-        "inversores; foram abertos os protocolos nº 8009526126 e 8009527683.",
-        "Inversor 5.4 desligado de 28/11 às 09:25 a 28/11 às 11:55 (2 h 30 min).",
-    ],
     # 04/12/2026: Belo Jardim 1, 01/11 - o relato do Nexus dizia so "Causa: falha em equipamento da usina";
     # a OS 18245 informa que foi desligamento do QGBT por temperatura do transformador.
     ("Belo Jardim", _n(1)): [
         "Usina desligada de 01/11 às 11:09 a 01/11 às 13:08 (1 h 59 min). Causa: desligamento do QGBT devido à "
         "temperatura do transformador. A usina voltou a gerar em 01/11 às 13:08, religada no local pela equipe de "
         "campo. OS 18245."
-    ],
-    # 04/12/2026: Segredo, 01/11 - o comentário do Nexus ("relé sinalizando disjuntor aberto, sem trip; 01/11")
-    # vinha sem horário e sem solução; o dono pediu para tirar o comentário e deixar só a ocorrência, que foi
-    # normalizada com religamento local. O texto abaixo vale sozinho no dia.
-    ("Segredo", _n(1)): [
-        "Inversor 1.3 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
-        "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
-        "Inversor 1.4 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
-        "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
-        "Inversor 1.5 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
-        "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
-    ],
-    # 04/12/2026: Ouro Branco III, 21 e 29/11 - o inversor 3.2 foi cadastrado retroativamente (ocorrências
-    # 8ca23a79 e 8b2a76a7, sem OS), mas o comentário não apareceu no dashboard. O texto abaixo vale sozinho no dia.
-    ("Ouro Branco III", _n(21)): [
-        "Inversor 3.2 desligado de 21/11 às 09:05 a 21/11 às 13:05 (4 h 00 min). O Inversor 3.2 voltou a gerar em 21/11 às 13:05."
-    ],
-    ("Ouro Branco III", _n(29)): [
-        "Inversor 3.2 desligado de 29/11 às 10:55 a 29/11 às 13:35 (2 h 40 min). O Inversor 3.2 voltou a gerar em 29/11 às 13:35."
-    ],
-    # 04/12/2026: Nova Iguaçu, 03 a 09/11 - os 3 desligamentos foram cadastrados retroativamente (ocorrências
-    # c54b5818, bb2abb55 e b86baa46, sem OS), mas o comentário não apareceu no dashboard. O texto abaixo vale sozinho no dia.
-    ("Nova Iguaçu", _n(3)): [
-        "Usina desligada de 03/11 às 06:20 a 03/11 às 17:25 (11 h 05 min). A usina voltou a gerar em 03/11 às 17:25."
-    ],
-    ("Nova Iguaçu", _n(4)): [
-        "Usina desligada de 04/11 às 20:25 a 05/11 às 08:45 (12 h 20 min). A usina voltou a gerar em 05/11 às 08:45."
-    ],
-    ("Nova Iguaçu", _n(5)): [
-        "Continuação: Usina desligada de 04/11 às 20:25 a 05/11 às 08:45."
-    ],
-    ("Nova Iguaçu", _n(7)): [
-        "Usina desligada de 07/11 às 15:00 a 09/11 às 12:25 (1 dia e 21 h). A usina voltou a gerar em 09/11 às 12:25."
-    ],
-    ("Nova Iguaçu", _n(8)): [
-        "Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25."
-    ],
-    ("Nova Iguaçu", _n(9)): [
-        "Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25."
     ],
 }
 
