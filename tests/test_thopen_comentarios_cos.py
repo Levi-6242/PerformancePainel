@@ -190,6 +190,42 @@ def test_o_card_de_novembro_junta_os_dois_modelos_pelo_dia(_sem_fechamento, monk
     assert j["fonte_disp"] == "bd_comentarios"                  # o dia do BD com comentário segue aparecendo a 100%
 
 
+def test_antes_do_corte_a_parada_do_cos_que_o_bd_nao_tem_conta(_sem_fechamento, monkeypatch):
+    # 04/12/2026: a Nova Iguaçu desligada 11 h em 03/11, cadastrada depois na Ronda COS, e o BD_Thopen a 100% no dia
+    d, _ = _sem_fechamento
+    NOV3 = dt.date(2026, 11, 3)
+    monkeypatch.setattr(d, "_disp_bd", lambda u, a, m: ({NOV3: 100.0, NOV: 10.0, NOV25: 20.0}, {}))
+    monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {NOV3: 0.0, NOV: 55.0, NOV25: 60.0})
+    # vale o menor: no dia 03 o COS (0), no dia 04 o BD (10, a parada que o COS não tem), do dia 21 em diante o novo
+    assert d._disp_dias("Nova Iguaçu", 2026, 11) == {NOV3: 0.0, NOV: 10.0, NOV25: 60.0}
+    assert d._disp_grid("Nova Iguaçu", 2026, 11) == {NOV3: 0.0, NOV: 10.0, NOV25: 60.0}
+
+
+def test_o_arredondamento_nao_troca_o_dia_do_bd():
+    import dashboard_thopen as d
+    assert d._cos_abaixo_do_bd(21, {NOV: 100.0}, {NOV: 99.97}) == set()
+    assert d._cos_abaixo_do_bd(21, {NOV: 100.0}, {NOV: 92.0}) == {NOV}
+    assert d._cos_abaixo_do_bd(21, {NOV25: 100.0}, {NOV25: 50.0}) == set()      # do corte em diante já é o novo
+    assert d._cos_abaixo_do_bd(21, {}, {NOV: 50.0}) == set()                     # sem o número do BD, segue como era
+
+
+def test_o_card_leva_o_dia_do_cos_quando_a_parada_do_cos_vale(_sem_fechamento, monkeypatch):
+    d, _ = _sem_fechamento
+    monkeypatch.setattr(d, "_disp_bd", lambda u, a, m: ({NOV: 100.0, NOV25: 20.0}, {NOV: ["linha do BD"]}))
+
+    def resposta(dados, usina, ano, mes, hoje, trips=None, bd=None, disp=None, **k):
+        num = disp if disp is not None else (bd[0] if bd else {NOV: 55.0, NOV25: 60.0})
+        com = "linha do BD" if bd else "relato do COS"
+        return {"disponivel": True, "avisos": [], "fonte_disp": "bd_comentarios" if bd else "os",
+                "disponibilidade": 0.0,
+                "por_dia": [{"dia": x.strftime("%d/%m"), "disp": v, "os": [com]} for x, v in sorted(num.items())]}
+    monkeypatch.setattr(d.operacao_mes, "resposta", resposta)
+    j = d.app.test_client().get("/api/t/operacao?usina=Areia Branca&ano=2026&mes=11").get_json()
+    dia = {p["dia"]: p for p in j["por_dia"]}
+    assert dia["04/11"] == {"dia": "04/11", "disp": 55.0, "os": ["relato do COS"]}
+    assert j["disponibilidade"] == 57.5                         # a média de 55 e 60, a mesma junção do card
+
+
 def test_em_novembro_rondonopolis_segue_no_bd(_sem_fechamento):
     d, chamou = _sem_fechamento
     assert d._disp_dias("Rondonópolis", 2026, 11) == {NOV: 10.0, NOV25: 20.0}

@@ -27741,6 +27741,7 @@ def _iniciar_loops_de_fundo():
                  _frac_disp_loop,           # disponibilidade por OS (Gerencial) — varre + calcula
                  _frac_mtta_loop,           # Acompanhamento COS: tempo do evento até a OS (base acumulada)
                  _falhas_loop,              # Falhas de strings e trackers do mês, com a perda em kWh (Diagnóstico)
+                 _falhas_cos_loop,          # a disponibilidade pelas normalizações novas do COS, fora da volta de 49 min
                  _ger_publicar_loop,        # a meta do mês por usina no banco (nexus_performance), para o Nexus
                  _falhas_backfill_sunop_loop,   # curva de strings da SunOp dos dias passados → registro da aba
                  _falhas_backfill_pv_loop,      # idem da API PV, pela corrente (só no servidor: a cota é da conta)
@@ -30806,13 +30807,6 @@ def _falhas_recalcular():
                                    pv_dev=pv_dev, mortas_curva=mortas, str_store=store, trk_store=trk, book=book,
                                    abertos_antes=antes, desconsideradas=_falhas_desc_chaves(),
                                    trk_semcom=_falhas_trk_semcom_hist(), os_string=_falhas_os_string_indice())
-        # a disponibilidade do dia (rodada 4 do Dashboard Thopen, 09/10/2026): a régua do Gerencial, do índice que o
-        # worker refaz a cada 30 min. O índice só tem o mês corrente e o anterior — o mês que sai dele guarda a dele
-        disp = _falhas_disp_mes(mes)
-        if disp is None:
-            disp = (_falhas_ler(_falhas_arquivo(mes)) or {}).get("disponibilidade")
-        if disp is not None:
-            pacote["disponibilidade"] = disp
         if mes == hoje.strftime("%Y-%m"):                  # a auditoria de travas é de agora: vai no mês corrente
             try:
                 idx = _falhas_os_abertas()
@@ -30820,8 +30814,18 @@ def _falhas_recalcular():
                 print(f"[falhas] OS abertas do Fracttal (mantido o índice anterior): {e}")
                 idx = _falhas_ler(_FALHAS_OS_PATH) or {}
             _falhas_anexa_travas(pacote, idx, pv_dev)
-        _falhas_ciclo_marca(passo=f"publicando {mes}")
-        _falhas_publicar(mes, pacote, meses)
+        with _falhas_pacote_lock:
+            # a disponibilidade do dia (rodada 4 do Dashboard Thopen, 09/10/2026): a régua do Gerencial, do índice que o
+            # worker refaz a cada 30 min. O índice só tem o mês corrente e o anterior — o mês que sai dele guarda a dele.
+            # Lida AGORA, na trava (04/12/2026): o laço do COS (_falhas_cos_loop) pode ter gravado uma mais nova no
+            # pacote enquanto este mês era montado (a montagem leva minutos), e a lida antes da montagem a desfaria
+            disp = _falhas_disp_mes(mes)
+            if disp is None:
+                disp = (_falhas_ler(_falhas_arquivo(mes)) or {}).get("disponibilidade")
+            if disp is not None:
+                pacote["disponibilidade"] = disp
+            _falhas_ciclo_marca(passo=f"publicando {mes}")
+            _falhas_publicar(mes, pacote, meses)
         if mes == hoje.strftime("%Y-%m"):
             try:
                 _fv_auto(pacote)
@@ -30829,15 +30833,16 @@ def _falhas_recalcular():
                 print(f"[falhas] vínculo automático (fica para a próxima volta): {type(e).__name__}: {e}")
         print(f"[falhas] {mes} publicado: {len(pacote['strings']['episodios'])} episódios de string, "
               f"{len(pacote['trackers']['rows'])} de tracker ({time.time()-t0:.0f}s)")
-    try:
-        _falhas_disp_fora_da_volta(a_montar)
-    except Exception as e:                                # noqa: BLE001 — o mês não remontado espera a próxima volta
-        print(f"[falhas] disponibilidade dos meses não remontados (fica a anterior): {e}")
-    _falhas_ciclo_marca(passo="workbook")
-    try:
-        _falhas_publicar_workbook(meses)
-    except Exception as e:
-        print(f"[falhas] workbook não subiu (tenta de novo em 1 h): {e}")
+    with _falhas_pacote_lock:
+        try:
+            _falhas_disp_fora_da_volta(a_montar)
+        except Exception as e:                            # noqa: BLE001 — o mês não remontado espera a próxima volta
+            print(f"[falhas] disponibilidade dos meses não remontados (fica a anterior): {e}")
+        _falhas_ciclo_marca(passo="workbook")
+        try:
+            _falhas_publicar_workbook(meses)
+        except Exception as e:
+            print(f"[falhas] workbook não subiu (tenta de novo em 1 h): {e}")
 
 
 def _falhas_disp_mes(mes):
@@ -31176,15 +31181,9 @@ def _falhas_ciclo():
 def _falhas_loop():
     """Worker, a cada 30 min. Espera o boot (o backfill das strings e a Disponibilidade assentam primeiro). Ocorrência
     desconsiderada (ou devolvida) na tela antecipa a volta: a tela some com a linha na hora, mas a visão por inversor ×
-    dia e os totais só mudam com o pacote novo."""
-    # a espera do boot confere as normalizações de 20 em 20 s (12/11/2026): a gravação nova do Nexus durante o reinício
-    # sobe na hora, sem esperar os 7 min e a volta inteira (os pacotes do disco bastam para a disponibilidade)
-    for _ in range(FALHAS_BOOT_ESPERA_S // 20):
-        time.sleep(20)
-        try:
-            _falhas_disp_pelas_normalizacoes()
-        except Exception as e:                          # noqa: BLE001
-            print(f"[falhas] disponibilidade pelas normalizações no boot (fica para a volta): {e}")
+    dia e os totais só mudam com o pacote novo. A disponibilidade pelas normalizações do COS NÃO passa por aqui: tem o
+    laço dela (_falhas_cos_loop, 04/12/2026)."""
+    time.sleep(FALHAS_BOOT_ESPERA_S)
     while True:
         _falhas_ciclo()
         t0, mt0 = time.time(), _falhas_desc_mtime()
@@ -31193,14 +31192,29 @@ def _falhas_loop():
             if _falhas_desc_mtime() != mt0:
                 time.sleep(40)                          # junta os cliques de quem está desmarcando várias seguidas
                 break
-            try:
-                _falhas_disp_pelas_normalizacoes()
-            except Exception as e:                      # noqa: BLE001 — a volta de 30 min leva do mesmo jeito
-                print(f"[falhas] disponibilidade pelas normalizações (fica para a volta): {e}")
+
+
+def _falhas_cos_loop():
+    """WORKER: a disponibilidade pelas normalizações novas do COS, de 20 em 20 s desde o boot, num laço SÓ DELA
+    (04/12/2026, Levi: "Disponibilidade: tem que refazer a conta"). Até ali ela rodava dentro do _falhas_loop, na espera do
+    boot e entre uma volta e outra. A volta inteira (strings, trackers, as varreduras do Banco e do scadaGridco) passou a
+    levar 49 min, e o servidor reiniciava antes de ela acabar (os pushes de 04/12, de 11:23 a 15:20): a última publicação
+    foi a das 12:24, com o Nexus gravando de hora em hora, o índice refeito às 15:37 com as paradas retroativas do COS
+    (a Nova Iguaçu a 0,8% em 03/11) e o Dashboard Thopen ainda a 100%. A trava (_falhas_pacote_lock) não deixa a volta e
+    este laço gravarem o mesmo pacote ao mesmo tempo."""
+    while True:
+        time.sleep(FALHAS_COS_CHECA_S)
+        try:
+            _falhas_disp_pelas_normalizacoes()
+        except Exception as e:                          # noqa: BLE001 — a volta de 30 min leva do mesmo jeito
+            print(f"[falhas] disponibilidade pelas normalizações (fica para a volta): {e}")
 
 
 _falhas_cos_visto = {"em": None}
 FALHAS_BOOT_ESPERA_S = 420
+FALHAS_COS_CHECA_S = 20
+# os pacotes do mês e o workbook: a volta (_falhas_recalcular) e o laço do COS (_falhas_cos_loop) gravam um de cada vez
+_falhas_pacote_lock = threading.RLock()
 
 
 def _falhas_cos_em_publicado():
@@ -31229,9 +31243,10 @@ def _falhas_disp_pelas_normalizacoes():
         if publicado is None or publicado == em:
             _falhas_cos_visto["em"] = em
             return False
-    _falhas_disp_fora_da_volta(set())
-    if _falhas_publicar_workbook(_falhas_meses(), agora=True) == "espera":
-        return False                                    # a publicação de há menos de 1 min: tenta na volta de 20 s
+    with _falhas_pacote_lock:
+        _falhas_disp_fora_da_volta(set())
+        if _falhas_publicar_workbook(_falhas_meses(), agora=True) == "espera":
+            return False                                # a publicação de há menos de 1 min: tenta na volta de 20 s
     _falhas_cos_visto["em"] = em
     return True
 

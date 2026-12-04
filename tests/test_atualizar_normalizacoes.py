@@ -318,7 +318,45 @@ def test_a_marca_publicada_sai_dos_pacotes_do_disco(monkeypatch):
     assert app._falhas_cos_em_publicado() is None
 
 
-def test_a_espera_do_boot_da_aba_falhas_confere_as_normalizacoes(monkeypatch):
+# ── A disponibilidade num laço só dela (04/12/2026: a volta da aba Falhas levava 49 min, o servidor reiniciava antes de ela
+# acabar, e a última publicação ficou na das 12:24 com o Nexus gravando de hora em hora) ────────────────────────────────
+
+def test_o_laco_do_cos_confere_de_20_em_20_s_desde_o_boot(monkeypatch):
+    import threading
+    principal, sono = threading.current_thread(), app.time.sleep
+    conferidas, esperas = [], []
+
+    def _confere():
+        conferidas.append(1)
+        if len(conferidas) == 3:
+            raise _Parou
+    monkeypatch.setattr(app, "_falhas_disp_pelas_normalizacoes", _confere)
+    monkeypatch.setattr(app.time, "sleep",
+                        lambda s: esperas.append(s) if threading.current_thread() is principal else sono(s))
+    with pytest.raises(_Parou):
+        app._falhas_cos_loop()
+    assert esperas == [app.FALHAS_COS_CHECA_S] * 3 == [20, 20, 20]          # sem a espera de 7 min do boot
+
+
+def test_o_laco_do_cos_segue_depois_de_uma_falha(monkeypatch):
+    import threading
+    principal, sono = threading.current_thread(), app.time.sleep
+    conferidas = []
+
+    def _confere():
+        conferidas.append(1)
+        if len(conferidas) == 1:
+            raise RuntimeError("o banco não respondeu")
+        raise _Parou
+    monkeypatch.setattr(app, "_falhas_disp_pelas_normalizacoes", _confere)
+    monkeypatch.setattr(app.time, "sleep", lambda s: None if threading.current_thread() is principal else sono(s))
+    with pytest.raises(_Parou):
+        app._falhas_cos_loop()
+    assert len(conferidas) == 2
+
+
+def test_a_volta_da_aba_falhas_nao_segura_a_disponibilidade(monkeypatch):
+    import inspect
     import threading
     principal, sono = threading.current_thread(), app.time.sleep
     conferidas = []
@@ -330,4 +368,25 @@ def test_a_espera_do_boot_da_aba_falhas_confere_as_normalizacoes(monkeypatch):
     monkeypatch.setattr(app.time, "sleep", lambda s: None if threading.current_thread() is principal else sono(s))
     with pytest.raises(_Parou):
         app._falhas_loop()
-    assert len(conferidas) == app.FALHAS_BOOT_ESPERA_S // 20 == 21
+    assert not conferidas                                       # é o laço do COS que confere, não a volta
+    assert "_falhas_cos_loop" in inspect.getsource(app._iniciar_loops_de_fundo)
+
+
+def test_a_disponibilidade_espera_a_volta_soltar_o_pacote(monkeypatch):
+    # a volta e o laço do COS não gravam o mesmo pacote ao mesmo tempo
+    import threading
+    idx = {"cos": {"atualizado_em": "2026-12-04T15:56:05-03:00"}}
+    monkeypatch.setattr(app, "_frac_disp_dados", lambda: idx)
+    monkeypatch.setattr(app, "_falhas_cos_visto", {"em": "2026-12-04T12:24:48-03:00"})
+    monkeypatch.setattr(app, "_falhas_meses", lambda hoje=None: ["2026-11", "2026-12"])
+    feitos = []
+    monkeypatch.setattr(app, "_falhas_disp_fora_da_volta", lambda montados: feitos.append("pacotes"))
+    monkeypatch.setattr(app, "_falhas_publicar_workbook", lambda meses, agora=False: feitos.append("workbook"))
+    resultado = []
+    with app._falhas_pacote_lock:
+        t = threading.Thread(target=lambda: resultado.append(app._falhas_disp_pelas_normalizacoes()))
+        t.start()
+        t.join(0.3)
+        assert t.is_alive() and not feitos                       # a volta está gravando: espera
+    t.join(5)
+    assert resultado == [True] and feitos == ["pacotes", "workbook"]

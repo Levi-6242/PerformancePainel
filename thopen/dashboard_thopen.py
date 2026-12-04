@@ -1526,19 +1526,45 @@ def _modelo_do_mes(usina, ano, mes):
     return (None, None) if c == 1 else (c, None)
 
 
-def _junta_no_corte(c, antigo, novo):
-    """Até a véspera do dia `c` o antigo, do dia `c` em diante o novo ({data: ...})."""
-    return {**{d: v for d, v in (antigo or {}).items() if d.day < c},
-            **{d: v for d, v in (novo or {}).items() if d.day >= c}}
+def _junta_no_corte(c, antigo, novo, do_cos=()):
+    """Até a véspera do dia `c` o antigo, do dia `c` em diante o novo ({data: ...}). Os dias de `do_cos` (antes de `c`)
+    vêm do novo (`_cos_abaixo_do_bd`)."""
+    novo = novo or {}
+    return {**{d: (novo[d] if d in do_cos and d in novo else v) for d, v in (antigo or {}).items() if d.day < c},
+            **{d: v for d, v in novo.items() if d.day >= c}}
+
+
+# A PARADA DO COS NOS DIAS DO BD (04/12/2026, Levi: "Dashboard: Resolva"). Em 04/12 o COS cadastrou na Ronda COS paradas
+# de antes do corte, com a prova da curva SCADA: a Nova Iguaçu desligada 11 h 05 em 03/11 e de 07/11 a 09/11, os
+# inversores 1.3 a 1.5 da Segredo em 01/11. Nos dias 1 a 20 o modelo antigo é o BD_Thopen, que dava 100% nesses dias, e a
+# parada não contava. Agora, antes do corte, o dia em que a conta pelo COS (a da plataforma, só as normalizações) fica
+# abaixo da do BD fica com a do COS: vale o MENOR, nunca a soma (a mesma parada nos dois não conta duas vezes; o dia sem
+# parada no COS, 100%, segue o BD). Diferença de arredondamento não troca o dia
+COS_ABAIXO_TOL = 0.05
+
+
+def _cos_abaixo_do_bd(c, antigo, novo):
+    """Os dias antes de `c` em que a conta do COS (`novo`, {data: %}) fica abaixo da do BD (`antigo`)."""
+    out = set()
+    for d, v in (novo or {}).items():
+        a = (antigo or {}).get(d)
+        try:
+            if d.day < c and a is not None and v is not None and float(v) < float(a) - COS_ABAIXO_TOL:
+                out.add(d)
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def _pelo_corte(usina, ano, mes, f):
-    """f(novo) → {data: ...} de um modelo. No mês do corte (30/11/2026, Levi: "do dia 1 ao 20 segue o modelo antigo, do
-    dia 21 para frente é o modelo novo") junta os dois pelo dia; fora dele, o modelo do mês."""
+    """f(novo) → {data: %} de um modelo. No mês do corte (30/11/2026, Levi: "do dia 1 ao 20 segue o modelo antigo, do
+    dia 21 para frente é o modelo novo") junta os dois pelo dia, com a parada do COS que o BD não tem
+    (`_cos_abaixo_do_bd`); fora dele, o modelo do mês."""
     c, novo = _modelo_do_mes(usina, ano, mes)
     if c is None:
         return f(novo)
-    return _junta_no_corte(c, f(False), f(True))
+    antigo, novo = f(False), f(True)
+    return _junta_no_corte(c, antigo, novo, _cos_abaixo_do_bd(c, antigo, novo))
 
 
 def _estrutura_bd(usina):
@@ -2229,8 +2255,20 @@ def _junta_cards(ra, rn, c, usina, ano, mes):
             return int(str(p.get("dia") or "").split("/")[0])
         except ValueError:
             return 0
+    def num(p):
+        try:
+            return float(p.get("disp"))
+        except (TypeError, ValueError):
+            return None
     r = dict(rn)
-    r["por_dia"] = ([p for p in ra.get("por_dia") or [] if dia(p) < c]
+    pn = {dia(p): p for p in rn.get("por_dia") or []}
+
+    def antes(p):
+        # a parada do COS que o BD não tem (_cos_abaixo_do_bd): o dia vem do novo, com o número e a frase do COS
+        q = pn.get(dia(p))
+        a, n = num(p), num(q) if q else None
+        return q if a is not None and n is not None and n < a - COS_ABAIXO_TOL else p
+    r["por_dia"] = ([antes(p) for p in ra.get("por_dia") or [] if dia(p) < c]
                     + [p for p in rn.get("por_dia") or [] if dia(p) >= c])
     r["avisos"] = list(dict.fromkeys(list(ra.get("avisos") or []) + list(rn.get("avisos") or [])))
     r["disponivel"] = bool(ra.get("disponivel") or rn.get("disponivel"))
@@ -2292,7 +2330,9 @@ def _cos_do_mes(usina, ano, mes, dados):
     if c is None:
         return _cos_do_mes_modelo(usina, ano, mes, dados, novo)
     (a1, a2), (n1, n2) = _cos_do_mes_modelo(usina, ano, mes, dados, False), _cos_do_mes_modelo(usina, ano, mes, dados, True)
-    return _junta_no_corte(c, a1, n1), _junta_no_corte(c, a2, n2)
+    # o dia do BD em que a parada do COS vale (_cos_abaixo_do_bd) leva as frases do COS, as que formaram o número
+    dias = _cos_abaixo_do_bd(c, _disp_grid_modelo(usina, ano, mes, False), _disp_grid_modelo(usina, ano, mes, True))
+    return _junta_no_corte(c, a1, n1, dias), _junta_no_corte(c, a2, n2)
 
 
 def _cos_do_mes_modelo(usina, ano, mes, dados, novo=None):

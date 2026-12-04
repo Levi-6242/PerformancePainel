@@ -179,9 +179,14 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
   21 para frente é o modelo novo"; até então era novembro inteiro): no mês do corte o dashboard calcula os dois modelos
   e junta pelo dia (`disp_comentarios.corte_cos` e `COS_DIA`; `_pelo_corte` no `_disp_dias`, no `_disp_grid` e no
   `_cos_do_mes`; `_card_modelo` duas vezes e `_junta_cards` no card, com a disponibilidade do mês pela média dos dias
-  juntos), e de 12/2026 em diante o mês inteiro segue o COS. Medido no dia: em novembro, Areia Branca 98,44% → 100%
-  (o 04/11, 55% pela plataforma, volta aos 100% do BD) e Cambé 97,16% → 99,82% (01, 02, 15/11); Aruanã, Sapopema e Segredo
-  só mudam o comentário dos dias 1 a 20. **A AP. do Taboado** (no Fracttal, Aparecida do Taboado 3; o cliente segue vendo
+  juntos), e de 12/2026 em diante o mês inteiro segue o COS. **Nos dias 1 a 20 a parada do COS que o BD não tem conta**
+  (04/12/2026, Levi: "Dashboard: Resolva"; em 04/12 o COS cadastrou na Ronda COS, com a curva SCADA, paradas de antes do
+  corte, a Nova Iguaçu desligada 11 h em 03/11 e de 07 a 09/11 e os inversores 1.3 a 1.5 da Segredo em 01/11, e o BD dava
+  100%): antes do corte, o dia em que a conta do COS (a plataforma) fica abaixo da do BD fica com a do COS, número e frase
+  (`_cos_abaixo_do_bd`, nos três pontos da junção). Vale o MENOR, nunca a soma: a mesma parada nos dois não conta duas
+  vezes, e o dia a 100% no COS segue o BD. Medido em 04/12 (a plataforma ainda com as normalizações das 12:24): Areia
+  Branca 100% → 98,41% (04/11 a 55%, 14 e 16/11) e Cambé 99,82% → 97,26% (01, 02, 15 e 20/11); Nova Iguaçu e Segredo
+  descem quando a plataforma publicar as retroativas. **A AP. do Taboado** (no Fracttal, Aparecida do Taboado 3; o cliente segue vendo
   AP. do Taboado, o nome do Fracttal é só informação) entrou em `SEGUEM_O_COS` no mesmo dia: o inversor 1.3 está parado
   desde 19/10 na Ronda COS (ocorrência aberta, `THPN-ADT300-INVR1.3`, usina 263) e o BD_Thopen dava 100%. **Ela segue o
   COS novembro inteiro, sem o corte no dia 21** (02/12/2026, Levi: "tem um inversor o período inteiro desligado, sendo
