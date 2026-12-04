@@ -365,12 +365,6 @@ COMPLEMENTOS.update({
     ('Vertentes', _n(11)): ['Leitura da PV, não parada. A PV zerou os 10 inversores o dia todo com sol (640 W/m²), mas no supervisório 9 geraram normalmente; só o 1.8 está parado (aberto desde maio, OS 16495).'],
 })
 
-# 04/12/2026: Nova Iguaçu, 04/11 - sem relato do Nexus (a queda começa às 20:25, fora do período solar); só a nota.
-COMPLEMENTOS.update({
-    ("Nova Iguaçu", _n(4)): ["Sem trip ativo."],
-})
-
-
 # ── Santo Anastácio: leitura da PV, não parada (01/12/2026) ───────────────────────────────────────────────────────────
 # A PV zerava um ou dois inversores (1.1 e 1.3) por minutos a horas, quase todo dia. O dono, no Teams, em 30/11/2026: "O inversor
 # teve geração, no entanto, o logger dessa usina tava apresentando uma instabilidade e sinalizava como se o inversor tivesse
