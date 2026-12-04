@@ -172,6 +172,7 @@ COMPLEMENTOS.update({
 # A linha fixa do Nexus para a aberta, trocada pela que diz o que houve (só quando ela vem IGUAL; se o texto do Nexus mudar
 # ou a ocorrência for normalizada com relato, fica o que vier)
 _APR_1_2 = "Inversor 1.2 desligado desde 20/11 às 06:00 por furto de todas as 24 strings, em atendimento pelo COS (OS 20035)."
+_CAZ_ETM_CONT = "Continuação: Perda de comunicação com a usina de 03/05 às 11:00 a 26/11 às 15:45."
 TROCAS = {
     ("Aparecida 3", _n(19)): [("Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
                                "Inversor 1.7 não voltou a operar no religamento da usina, às 08:26, sem alarme no "
@@ -243,6 +244,16 @@ TROCAS = {
                                               "Continuação: Inversor 1.2 desligado desde 19/11 às 07:10; cabos substituídos e strings reconectadas, inversor em monitoramento (OS 19951).")] for d in range(1, 32)},
     **{("Aparecida 3", dt.date(2026, 12, d)): [("Continuação: Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
                                                  "Continuação: Inversor 1.7 desligado desde 19/11 às 08:26; inversor queimado, chamado de garantia aberto com a Huawei (OS 19974).")] for d in range(1, 32)},
+    # Céu Azul: a falha de comunicação 03/05–26/11 é só da ETM (estação meteorológica),
+    # não da usina — remover a linha em todos os dias do período (pedido do dono, 04/12/2026).
+    ("Céu Azul", dt.date(2026, 5, 3)): [("Perda de comunicação com a usina de 03/05 às 11:00 a 26/11 às 15:45 (207 dias e 4 h), sem impacto na geração. Causa: falha no equipamento de comunicação local da usina. Em 26/11 às 15:45, a comunicação foi restabelecida.", "")],
+    **{("Céu Azul", dt.date(2026, 5, d)): [(_CAZ_ETM_CONT, "")] for d in range(4, 32)},
+    **{("Céu Azul", dt.date(2026, 6, d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 31)},
+    **{("Céu Azul", dt.date(2026, 7, d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 32)},
+    **{("Céu Azul", dt.date(2026, 8, d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 32)},
+    **{("Céu Azul", dt.date(2026, 9, d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 31)},
+    **{("Céu Azul", _d(d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 32)},
+    **{("Céu Azul", _n(d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 27)},
 }
 
 
