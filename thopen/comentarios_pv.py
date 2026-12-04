@@ -288,6 +288,33 @@ SUBSTITUI = {
         "1.3: 6 quedas de 07:30 a 13:45; 1.4: 7 quedas de 07:45 a 13:45). "
         "Causa: tensão desbalanceada na rede elétrica, com chamados abertos com a concessionária (OS 19542)."
     ],
+    # 04/12/2026: Ouro Branco II, 28/11 - a OS 20796 foi apagada da plataforma, mas o comentario dela continua no
+    # fato_comentario_dia do Nexus (o Andamento nao devolve ocorrencia apagada na API de normalizacoes, entao o Nexus
+    # nunca fica sabendo da exclusao); a causa e os protocolos so existiam nela. O texto abaixo vale sozinho no dia.
+    ("Ouro Branco II", _n(28)): [
+        "Inversor 2.1, Inversor 2.6, Inversor 2.8 e Inversor 2.9 desligados de 28/11 às 09:40 a 28/11 às 15:05 "
+        "(5 h 25 min). Causa: oscilação na rede da concessionária, que provocou falhas de subtensão e funcionamento "
+        "intermitente dos inversores; foram abertos os protocolos nº 8009526126 e 8009527683."
+    ],
+    # 04/12/2026: o mesmo vale para as outras partes de Ouro Branco em 28/11 - a linha da OS 20796 apagada (que
+    # cobria tambem PECN3, CABN4 e PECN5) e a da OS 20790 apagada (CABN4) continuam no comentario do Nexus.
+    ("Ouro Branco III", _n(28)): [
+        "Inversor 3.2 e Inversor 3.3 desligados de 28/11 às 08:20 a 28/11 às 15:05 "
+        "(6 h 45 min). Causa: oscilação na rede da concessionária, que provocou falhas de subtensão e funcionamento "
+        "intermitente dos inversores; foram abertos os protocolos nº 8009526126 e 8009527683."
+    ],
+    ("Ouro Branco IV", _n(28)): [
+        "Cabine 4 desligada de 28/11 às 05:00 a 28/11 às 08:15 (3 h 15 min). Causa: oscilação na rede da "
+        "concessionária, que provocou falhas de subtensão e funcionamento intermitente dos inversores; foram abertos os "
+        "protocolos nº 8009526126 e 8009527683.",
+        "Inversor 4.1 desligado de 28/11 às 10:05 a 28/11 às 14:15 (4 h 10 min).",
+    ],
+    ("Ouro Branco V", _n(28)): [
+        "Inversor 5.1 e Inversor 5.2 desligados de 28/11 às 08:20 a 28/11 às 14:30 (6 h 10 min). Causa: "
+        "oscilação na rede da concessionária, que provocou falhas de subtensão e funcionamento intermitente dos "
+        "inversores; foram abertos os protocolos nº 8009526126 e 8009527683.",
+        "Inversor 5.4 desligado de 28/11 às 09:25 a 28/11 às 11:55 (2 h 30 min).",
+    ],
 }
 
 
