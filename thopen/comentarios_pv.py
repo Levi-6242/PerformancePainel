@@ -173,6 +173,8 @@ COMPLEMENTOS.update({
 # ou a ocorrência for normalizada com relato, fica o que vier)
 _APR_1_2 = "Inversor 1.2 desligado desde 20/11 às 06:00 por furto de todas as 24 strings, em atendimento pelo COS (OS 20035)."
 _CAZ_ETM_CONT = "Continuação: Perda de comunicação com a usina de 03/05 às 11:00 a 26/11 às 15:45."
+_SBT_MPA_CONT = "Continuação: Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52, intervenção planejada na usina. OS 19435."
+_SBT_MPA_CONT_NOVO = "Continuação: Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52. OS 19435."
 TROCAS = {
     ("Aparecida 3", _n(19)): [("Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
                                "Inversor 1.7 não voltou a operar no religamento da usina, às 08:26, sem alarme no "
@@ -254,6 +256,17 @@ TROCAS = {
     **{("Céu Azul", dt.date(2026, 9, d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 31)},
     **{("Céu Azul", _d(d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 32)},
     **{("Céu Azul", _n(d)): [(_CAZ_ETM_CONT, "")] for d in range(1, 27)},
+    # São Bento V: a MPA (OS 19435) alega parada total de 14 a 20/11, mas a usina gerou
+    # nesse período — as perdas reais foram o desligamento da concessionária em 16-17/11
+    # (OS 19658) e a atuação de proteção em 18-19/11 (OS 19901). Remover a linha da MPA
+    # em todos os dias do período (pedido do dono, 04/12/2026). As duas formas do relato
+    # (a antiga, que o Nexus já guardou, e a nova, depois da correção do impacto) são
+    # removidas; a que não estiver no dia é inerte. A chave "São Bento 5" é rede de
+    # segurança, caso o 5080 use o nome da plataforma.
+    ("São Bento V", _n(14)): [("Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52 (6 dias e 5 h). A usina voltou a gerar em 20/11 às 20:52, ao término da intervenção. OS 19435.", ""), ("Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52 (6 dias e 5 h). Normalizada em 20/11 às 20:52. OS 19435.", "")],
+    **{("São Bento V", _n(d)): [(_SBT_MPA_CONT, ""), (_SBT_MPA_CONT_NOVO, "")] for d in range(15, 21)},
+    ("São Bento 5", _n(14)): [("Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52 (6 dias e 5 h). A usina voltou a gerar em 20/11 às 20:52, ao término da intervenção. OS 19435.", ""), ("Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52 (6 dias e 5 h). Normalizada em 20/11 às 20:52. OS 19435.", "")],
+    **{("São Bento 5", _n(d)): [(_SBT_MPA_CONT, ""), (_SBT_MPA_CONT_NOVO, "")] for d in range(15, 21)},
 }
 
 
