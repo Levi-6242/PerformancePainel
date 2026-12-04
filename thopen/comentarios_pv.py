@@ -267,6 +267,19 @@ TROCAS = {
     **{("São Bento V", _n(d)): [(_SBT_MPA_CONT, ""), (_SBT_MPA_CONT_NOVO, "")] for d in range(15, 21)},
     ("São Bento 5", _n(14)): [("Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52 (6 dias e 5 h). A usina voltou a gerar em 20/11 às 20:52, ao término da intervenção. OS 19435.", ""), ("Manutenção programada de 14/11 às 14:55 a 20/11 às 20:52 (6 dias e 5 h). Normalizada em 20/11 às 20:52. OS 19435.", "")],
     **{("São Bento 5", _n(d)): [(_SBT_MPA_CONT, ""), (_SBT_MPA_CONT_NOVO, "")] for d in range(15, 21)},
+    # 04/12/2026: Nova Iguaçu, 03 a 09/11 - "Sem trip ativo" na MESMA linha do relato do Nexus
+    # (TROCAS: troca a linha do Nexus por ela mesma + a nota; sem pular linha). O 04/11 não tem relato
+    # do Nexus (a queda começa às 20:25, fora do período solar) e fica só no COMPLEMENTOS.
+    ("Nova Iguaçu", _n(3)): [("Usina desligada de 03/11 às 06:20 a 03/11 às 17:25 (11 h 05 min). A usina voltou a gerar em 03/11 às 17:25.",
+                               "Usina desligada de 03/11 às 06:20 a 03/11 às 17:25 (11 h 05 min). A usina voltou a gerar em 03/11 às 17:25. Sem trip ativo.")],
+    ("Nova Iguaçu", _n(5)): [("Usina desligada de 04/11 às 20:25 a 05/11 às 08:45 (12 h 20 min). A usina voltou a gerar em 05/11 às 08:45.",
+                               "Usina desligada de 04/11 às 20:25 a 05/11 às 08:45 (12 h 20 min). A usina voltou a gerar em 05/11 às 08:45. Sem trip ativo.")],
+    ("Nova Iguaçu", _n(7)): [("Usina desligada de 07/11 às 15:00 a 09/11 às 12:25 (1 dia e 21 h). A usina voltou a gerar em 09/11 às 12:25.",
+                               "Usina desligada de 07/11 às 15:00 a 09/11 às 12:25 (1 dia e 21 h). A usina voltou a gerar em 09/11 às 12:25. Sem trip ativo.")],
+    ("Nova Iguaçu", _n(8)): [("Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25.",
+                               "Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25. Sem trip ativo.")],
+    ("Nova Iguaçu", _n(9)): [("Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25.",
+                               "Continuação: Usina desligada de 07/11 às 15:00 a 09/11 às 12:25. Sem trip ativo.")],
 }
 
 
@@ -352,14 +365,9 @@ COMPLEMENTOS.update({
     ('Vertentes', _n(11)): ['Leitura da PV, não parada. A PV zerou os 10 inversores o dia todo com sol (640 W/m²), mas no supervisório 9 geraram normalmente; só o 1.8 está parado (aberto desde maio, OS 16495).'],
 })
 
-# 04/12/2026: Nova Iguaçu, 03 a 09/11 - as quedas não apresentaram trip (pedido do dono).
+# 04/12/2026: Nova Iguaçu, 04/11 - sem relato do Nexus (a queda começa às 20:25, fora do período solar); só a nota.
 COMPLEMENTOS.update({
-    ("Nova Iguaçu", _n(3)): ["As quedas não apresentaram trip."],
-    ("Nova Iguaçu", _n(4)): ["As quedas não apresentaram trip."],
-    ("Nova Iguaçu", _n(5)): ["As quedas não apresentaram trip."],
-    ("Nova Iguaçu", _n(7)): ["As quedas não apresentaram trip."],
-    ("Nova Iguaçu", _n(8)): ["As quedas não apresentaram trip."],
-    ("Nova Iguaçu", _n(9)): ["As quedas não apresentaram trip."],
+    ("Nova Iguaçu", _n(4)): ["Sem trip ativo."],
 })
 
 
