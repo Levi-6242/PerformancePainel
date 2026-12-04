@@ -421,6 +421,14 @@ SUBSTITUI = {
         "Inversor 1.5 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
         "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
     ],
+    # 04/12/2026: Ouro Branco III, 21 e 29/11 - o inversor 3.2 foi cadastrado retroativamente (ocorrências
+    # 8ca23a79 e 8b2a76a7, sem OS), mas o comentário não apareceu no dashboard. O texto abaixo vale sozinho no dia.
+    ("Ouro Branco III", _n(21)): [
+        "Inversor 3.2 desligado de 21/11 às 09:05 a 21/11 às 13:05 (4 h 00 min). O Inversor 3.2 voltou a gerar em 21/11 às 13:05."
+    ],
+    ("Ouro Branco III", _n(29)): [
+        "Inversor 3.2 desligado de 29/11 às 10:55 a 29/11 às 13:35 (2 h 40 min). O Inversor 3.2 voltou a gerar em 29/11 às 13:35."
+    ],
 }
 
 
