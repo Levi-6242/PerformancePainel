@@ -410,6 +410,17 @@ SUBSTITUI = {
         "temperatura do transformador. A usina voltou a gerar em 01/11 às 13:08, religada no local pela equipe de "
         "campo. OS 18245."
     ],
+    # 04/12/2026: Segredo, 01/11 - o comentário do Nexus ("relé sinalizando disjuntor aberto, sem trip; 01/11")
+    # vinha sem horário e sem solução; o dono pediu para tirar o comentário e deixar só a ocorrência, que foi
+    # normalizada com religamento local. O texto abaixo vale sozinho no dia.
+    ("Segredo", _n(1)): [
+        "Inversor 1.3 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
+        "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
+        "Inversor 1.4 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
+        "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
+        "Inversor 1.5 desligado de 01/11 às 10:20 a 01/11 às 13:30 (3 h 10 min). Causa: relé sinalizando disjuntor "
+        "aberto, sem trip. Normalizado com religamento local; voltou a gerar em 01/11 às 13:30.",
+    ],
 }
 
 
