@@ -315,6 +315,13 @@ SUBSTITUI = {
         "inversores; foram abertos os protocolos nº 8009526126 e 8009527683.",
         "Inversor 5.4 desligado de 28/11 às 09:25 a 28/11 às 11:55 (2 h 30 min).",
     ],
+    # 04/12/2026: Belo Jardim 1, 01/11 - o relato do Nexus dizia so "Causa: falha em equipamento da usina";
+    # a OS 18245 informa que foi desligamento do QGBT por temperatura do transformador.
+    ("Belo Jardim", _n(1)): [
+        "Usina desligada de 01/11 às 11:09 a 01/11 às 13:08 (1 h 59 min). Causa: desligamento do QGBT devido à "
+        "temperatura do transformador. A usina voltou a gerar em 01/11 às 13:08, religada no local pela equipe de "
+        "campo. OS 18245."
+    ],
 }
 
 
