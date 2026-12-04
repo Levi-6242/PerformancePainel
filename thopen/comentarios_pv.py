@@ -396,6 +396,12 @@ SUBSTITUI = {
         "temperatura do transformador. A usina voltou a gerar em 01/11 às 13:08, religada no local pela equipe de "
         "campo. OS 18245."
     ],
+    # 04/12/2026: Nova Iguaçu, 04/11 - a queda começa às 20:25 (fora do período solar); o Nexus não põe
+    # relato nesse dia, mas o desligamento foi em 04/11, então o comentário fica aqui e o impacto só em 05/11.
+    ("Nova Iguaçu", _n(4)): [
+        "Usina desligada de 04/11 às 20:25 a 05/11 às 08:45 (12 h 20 min) fora do período solar "
+        "(07h30 às 17h30), não afeta disponibilidade. Sem trip ativo."
+    ],
 }
 
 
