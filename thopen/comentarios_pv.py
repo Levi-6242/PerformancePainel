@@ -178,7 +178,18 @@ TROCAS = {
                                "supervisório; em atendimento pelo COS (OS 19974).")],
     ("Aparecida 3", _n(20)): [("Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.", _APR_1_2)],
     **{("Aparecida 3", _n(d)): [("Continuação: Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.",
-                                 "Continuação: " + _APR_1_2)] for d in range(21, 31)},
+                                 "Continuação: " + _APR_1_2 )] for d in range(21, 31)},
+    # 04/12/2026: Belo Jardim, novembro - todas as paradas do mes foram desligamento do QGBT (disjuntor
+    # religado in loco, conforme as notas das OS), mas o relato do Nexus dizia so "falha em equipamento
+    # da usina" nos dias 05, 06, 08 e 09/11. Troca so a linha do Nexus, sem tocar os outros comentarios do dia.
+    ("Belo Jardim", _n(5)): [("Usina desligada de 05/11 às 11:37 a 05/11 às 12:20 (43 min). Causa: falha em equipamento da usina. A usina voltou a gerar em 05/11 às 12:20, religada no local pela equipe de campo. OS 18623.",
+                               "Usina desligada de 05/11 às 11:37 a 05/11 às 12:20 (43 min). Causa: desligamento do QGBT. A usina voltou a gerar em 05/11 às 12:20, religada no local pela equipe de campo. OS 18623.")],
+    ("Belo Jardim", _n(6)): [("Usina desligada de 06/11 às 14:15 a 06/11 às 14:28 (13 min). Causa: falha em equipamento da usina. A usina voltou a gerar em 06/11 às 14:28. OS 18761.",
+                               "Usina desligada de 06/11 às 14:15 a 06/11 às 14:28 (13 min). Causa: desligamento do QGBT. A usina voltou a gerar em 06/11 às 14:28. OS 18761.")],
+    ("Belo Jardim", _n(8)): [("Usina desligada de 08/11 às 12:15 a 08/11 às 13:00 (45 min). Causa: falha em equipamento da usina. A usina voltou a gerar em 08/11 às 13:00. OS 18886.",
+                               "Usina desligada de 08/11 às 12:15 a 08/11 às 13:00 (45 min). Causa: desligamento do QGBT. A usina voltou a gerar em 08/11 às 13:00. OS 18886.")],
+    ("Belo Jardim", _n(9)): [("Usina desligada de 09/11 às 12:06 a 09/11 às 13:01 (55 min). Causa: falha em equipamento da usina. A usina voltou a gerar em 09/11 às 13:01, religada no local pela equipe de campo. OS 19001.",
+                               "Usina desligada de 09/11 às 12:06 a 09/11 às 13:01 (55 min). Causa: desligamento do QGBT. A usina voltou a gerar em 09/11 às 13:01, religada no local pela equipe de campo. OS 19001.")],
 }
 
 
