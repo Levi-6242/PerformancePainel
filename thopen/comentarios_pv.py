@@ -176,9 +176,13 @@ TROCAS = {
     ("Aparecida 3", _n(19)): [("Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
                                "Inversor 1.7 não voltou a operar no religamento da usina, às 08:26, sem alarme no "
                                "supervisório; em atendimento pelo COS (OS 19974).")],
-    ("Aparecida 3", _n(20)): [("Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.", _APR_1_2)],
+    ("Aparecida 3", _n(20)): [("Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.", _APR_1_2),
+                               ("Continuação: Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
+                                "Continuação: Inversor 1.7 desligado desde 19/11 às 08:26; inversor queimado, chamado de garantia aberto com a Huawei (OS 19974).")],
     **{("Aparecida 3", _n(d)): [("Continuação: Inversor 1.2 desligado desde 20/11 às 06:00, em atendimento pelo COS.",
-                                 "Continuação: " + _APR_1_2 )] for d in range(21, 31)},
+                                 "Continuação: " + _APR_1_2 ),
+                                ("Continuação: Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
+                                 "Continuação: Inversor 1.7 desligado desde 19/11 às 08:26; inversor queimado, chamado de garantia aberto com a Huawei (OS 19974).")] for d in range(21, 31)},
     # 04/12/2026: Belo Jardim, novembro - todas as paradas do mes foram desligamento do QGBT (disjuntor
     # religado in loco, conforme as notas das OS), mas o relato do Nexus dizia so "falha em equipamento
     # da usina" nos dias 05, 06, 08 e 09/11. Troca so a linha do Nexus, sem tocar os outros comentarios do dia.
@@ -190,18 +194,56 @@ TROCAS = {
                                "Usina desligada de 08/11 às 12:15 a 08/11 às 13:00 (45 min). Causa: desligamento do QGBT. A usina voltou a gerar em 08/11 às 13:00. OS 18886.")],
     ("Belo Jardim", _n(9)): [("Usina desligada de 09/11 às 12:06 a 09/11 às 13:01 (55 min). Causa: falha em equipamento da usina. A usina voltou a gerar em 09/11 às 13:01, religada no local pela equipe de campo. OS 19001.",
                                "Usina desligada de 09/11 às 12:06 a 09/11 às 13:01 (55 min). Causa: desligamento do QGBT. A usina voltou a gerar em 09/11 às 13:01, religada no local pela equipe de campo. OS 19001.")],
+    # 04/12/2026: abertas de desligamento com a linha fixa do Nexus ("..., em atendimento pelo COS") sem nenhuma
+    # informação — o dono: "esse em ATENDIMENTO PELO COS não é legal, cade as informações?". Cada texto novo é o
+    # que as notas da Ronda COS dizem (causa, OS, proteção, estado). Só troca a linha quando ela vem IGUAL.
+    **{("Vertentes", _n(d)): [("Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor, em atendimento pelo COS (OS original 7071).",
+                               "Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor (OS original 7071).")] for d in range(1, 30)},
+    ("Vertentes", _n(30)): [("Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor, em atendimento pelo COS (OS original 7071).",
+                             "Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor (OS original 7071)."),
+                            ("Usina desligada desde 30/11 às 08:00, em atendimento pelo COS.",
+                             "Usina desligada desde 30/11 às 08:00 por subtensão (proteção 27). Chave-faca com sinais de chamuscamento, suspeita de curto-circuito; chamado da concessionária 115983. OS 20869.")],
+    **{("Vertentes", dt.date(2026, 12, d)): [("Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor, em atendimento pelo COS (OS original 7071).",
+                                               "Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor (OS original 7071)."),
+                                              ("Continuação: Usina desligada desde 30/11 às 08:00, em atendimento pelo COS.",
+                                               "Continuação: Usina desligada desde 30/11 às 08:00 por subtensão (proteção 27). Chave-faca com sinais de chamuscamento, suspeita de curto-circuito; chamado da concessionária 115983. OS 20869.")] for d in range(1, 5)},
+    **{("Santarém", _n(d)): [("Continuação: Inversor 2.7 desligado desde 12/07 às 06:00, em atendimento pelo COS.",
+                              "Continuação: Inversor 2.7 desligado desde 12/07 às 06:00, sem comunicação via Fusion; inversor inoperante, aguardando peça (OS 16958).")] for d in range(1, 31)},
+    **{("Santarém", dt.date(2026, 12, d)): [("Continuação: Inversor 2.7 desligado desde 12/07 às 06:00, em atendimento pelo COS.",
+                                              "Continuação: Inversor 2.7 desligado desde 12/07 às 06:00, sem comunicação via Fusion; inversor inoperante, aguardando peça (OS 16958).")] for d in range(1, 5)},
+    **{("Ipixuna", _n(d)): [("Continuação: Inversor 1.4 desligado desde 17/10 às 06:45, em atendimento pelo COS.",
+                             "Continuação: Inversor 1.4 desligado desde 17/10 às 06:45, em curto; chamado de garantia aberto, aguardando garantia (OS 16726).")] for d in range(1, 31)},
+    **{("Ipixuna", dt.date(2026, 12, d)): [("Continuação: Inversor 1.4 desligado desde 17/10 às 06:45, em atendimento pelo COS.",
+                                             "Continuação: Inversor 1.4 desligado desde 17/10 às 06:45, em curto; chamado de garantia aberto, aguardando garantia (OS 16726).")] for d in range(1, 5)},
+    **{("AP. do Taboado", _n(d)): [("Continuação: Inversor 1.3 desligado desde 19/10 às 10:20, em atendimento pelo COS.",
+                                    "Continuação: Inversor 1.3 desligado desde 19/10 às 10:20 (sem OS).")] for d in range(1, 31)},
+    **{("AP. do Taboado", dt.date(2026, 12, d)): [("Continuação: Inversor 1.3 desligado desde 19/10 às 10:20, em atendimento pelo COS.",
+                                                    "Continuação: Inversor 1.3 desligado desde 19/10 às 10:20 (sem OS).")] for d in range(1, 5)},
+    **{("Aparecida do Taboado", _n(d)): [("Continuação: Inversor 1.3 desligado desde 19/10 às 10:20, em atendimento pelo COS.",
+                                          "Continuação: Inversor 1.3 desligado desde 19/10 às 10:20 (sem OS).")] for d in range(1, 31)},
+    **{("Aparecida do Taboado", dt.date(2026, 12, d)): [("Continuação: Inversor 1.3 desligado desde 19/10 às 10:20, em atendimento pelo COS.",
+                                                          "Continuação: Inversor 1.3 desligado desde 19/10 às 10:20 (sem OS).")] for d in range(1, 5)},
+    ("Guatambu", _n(14)): [("Inversor 4.6 desligado desde 14/11 às 06:00, em atendimento pelo COS.",
+                            "Inversor 4.6 desligado desde 14/11 às 06:00 devido a danos causados; inversores 4.7 e 4.8 em operação (OS 19551).")],
+    **{("Guatambu", _n(d)): [("Continuação: Inversor 4.6 desligado desde 14/11 às 06:00, em atendimento pelo COS.",
+                              "Continuação: Inversor 4.6 desligado desde 14/11 às 06:00 devido a danos causados; inversores 4.7 e 4.8 em operação (OS 19551).")] for d in range(15, 31)},
+    **{("Guatambu", dt.date(2026, 12, d)): [("Continuação: Inversor 4.6 desligado desde 14/11 às 06:00, em atendimento pelo COS.",
+                                              "Continuação: Inversor 4.6 desligado desde 14/11 às 06:00 devido a danos causados; inversores 4.7 e 4.8 em operação (OS 19551).")] for d in range(1, 5)},
+    ("Vargem Grande", _n(17)): [("Inversor 1.12 desligado desde 17/11 às 14:15, em atendimento pelo COS.",
+                                 "Inversor 1.12 desligado desde 17/11 às 14:15; inversor retirado e enviado para o fabricante, aguardando um novo (OS 19885).")],
+    **{("Vargem Grande", _n(d)): [("Continuação: Inversor 1.12 desligado desde 17/11 às 14:15, em atendimento pelo COS.",
+                                   "Continuação: Inversor 1.12 desligado desde 17/11 às 14:15; inversor retirado e enviado para o fabricante, aguardando um novo (OS 19885).")] for d in range(18, 31)},
+    **{("Vargem Grande", dt.date(2026, 12, d)): [("Continuação: Inversor 1.12 desligado desde 17/11 às 14:15, em atendimento pelo COS.",
+                                                   "Continuação: Inversor 1.12 desligado desde 17/11 às 14:15; inversor retirado e enviado para o fabricante, aguardando um novo (OS 19885).")] for d in range(1, 5)},
+    ("Céu Azul", _n(19)): [("Inversor 1.2 desligado desde 19/11 às 07:10, em atendimento pelo COS.",
+                            "Inversor 1.2 desligado desde 19/11 às 07:10; cabos substituídos e strings reconectadas, inversor em monitoramento (OS 19951).")],
+    **{("Céu Azul", _n(d)): [("Continuação: Inversor 1.2 desligado desde 19/11 às 07:10, em atendimento pelo COS.",
+                              "Continuação: Inversor 1.2 desligado desde 19/11 às 07:10; cabos substituídos e strings reconectadas, inversor em monitoramento (OS 19951).")] for d in range(20, 31)},
+    **{("Céu Azul", dt.date(2026, 12, d)): [("Continuação: Inversor 1.2 desligado desde 19/11 às 07:10, em atendimento pelo COS.",
+                                              "Continuação: Inversor 1.2 desligado desde 19/11 às 07:10; cabos substituídos e strings reconectadas, inversor em monitoramento (OS 19951).")] for d in range(1, 5)},
+    **{("Aparecida 3", dt.date(2026, 12, d)): [("Continuação: Inversor 1.7 desligado desde 19/11 às 08:26, em atendimento pelo COS.",
+                                                 "Continuação: Inversor 1.7 desligado desde 19/11 às 08:26; inversor queimado, chamado de garantia aberto com a Huawei (OS 19974).")] for d in range(1, 5)},
 }
-
-# 04/12/2026 (a Ana, "Ajuste de comentário"): a causa que o relato do COS não escreve. A Vertentes 1.8 está aberta na Ronda
-# COS desde 24/05 sem o motivo (a OS original é a 7071: comprometimento da isolação nas fases do inversor); vale em todo dia
-# de novembro e dezembro em que a linha do Nexus vier igual.
-_VRT_1_8 = ("Continuação: Inversor 1.8 desligado desde 24/05 às 10:45, em atendimento pelo COS.",
-            "Continuação: Inversor 1.8 desligado desde 24/05 às 10:45 por comprometimento da isolação nas fases do inversor, "
-            "em atendimento pelo COS (OS original 7071).")
-TROCAS.update({
-    **{("Vertentes", _n(d)): [_VRT_1_8] for d in range(1, 31)},
-    **{("Vertentes", dt.date(2026, 12, d)): [_VRT_1_8] for d in range(1, 32)},
-})
 
 
 # ── Novembro: clima e leitura da PV (02/12/2026) ──────────────────────────────────────────────────────────────────
