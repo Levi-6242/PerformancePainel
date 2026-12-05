@@ -116,6 +116,13 @@ de fontes que não batem no lugar da aba Conferir fontes, o de-para real, o PR d
 (o que caiu junto em 10 min, com gráfico e Criar OS), os comentários na ordem data, nome e texto, e o tema claro. A
 análise das requisições está em `docs/sala-de-controle-requisicoes.md`.
 
+## Sugestões do Levi entregues em 05/12/2026
+
+No fim das curvas dos inversores (Potência e Corrente das strings), a seta para o dia anterior e o próximo e o botão
+para escolher o dia; na aba Strings, as setas em volta do dia. Em Strings e trackers, o período livre (ex.: 15/10 a
+31/10), com as ocorrências que cruzaram o período e a parada que atravessa o mês numa linha só. Detalhe em
+`plataforma/CLAUDE.md`.
+
 ## Em aberto com o Levi
 
 - (Fechado em 17/11) A Athon voltou ao histórico de potência ("pode ligar a Athon na potência"). A Axis segue fora.

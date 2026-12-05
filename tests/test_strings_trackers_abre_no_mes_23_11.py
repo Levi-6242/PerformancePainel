@@ -11,4 +11,4 @@ HTML = open(os.path.join(RAIZ, "plataforma", "templates", "strings_trackers.html
 
 def test_a_tela_abre_com_todas_as_ocorrencias_do_mes():
     assert 'let ABA = "s", SO_AB = false,' in HTML
-    assert 'data-soab="1">${ag("Só parados agora", "Só em aberto no fim do mês")}</button>' in HTML   # o filtro segue
+    assert 'data-soab="1">${ag("Só parados agora", "Só em aberto no fim do mês", "Só os sem volta")}</button>' in HTML   # o filtro segue

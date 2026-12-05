@@ -45,7 +45,7 @@ def test_a_tela_de_antes_segue_com_antiga_1(cli):
 
 def test_le_so_o_que_ja_existia_e_grava_pelas_rotas_de_antes():
     # as mesmas duas leituras de sempre; dentro da Sala, a que ela já fez (`daSala`, 18/11/2026)
-    assert 'b ? b.ent : pega("/api/entrada/tempo-real", 90000), b ? b.fal : pega("/api/painel/falhas"' in HTML
+    assert 'b ? b.ent : pega("/api/entrada/tempo-real", 90000), P ? falPeriodo(P) : b ? b.fal : pega("/api/painel/falhas"' in HTML   # P: o período livre (05/12)
     for rota in ("/api/painel/falhas/desconsiderar", "/api/painel/falhas/exportar", "/os/performance/criar", "/api/spv/usina/", "/api/pg/curva/"):
         assert rota in HTML
     # a ocorrência de string leva todas as chaves dela; quem só lê não vê os botões
@@ -143,8 +143,8 @@ def test_dentro_da_sala_a_tela_usa_a_leitura_que_a_sala_ja_fez():
     import shutil
     import subprocess
     html = HTML
-    assert 'const b = daSala(MES);' in html and 'b ? b.fal : pega("/api/painel/falhas"' in html and 'b ? b.ent : pega("/api/entrada/tempo-real", 90000)' in html
-    assert 'if (d.gc === "st-dados") { const b = D && daSala(MES); if (b && (b.fal.gerado_em || "") !== D.gerado) carregar(true); return; }' in html
+    assert 'const b = P ? null : daSala(MES);' in html and 'b ? b.fal : pega("/api/painel/falhas"' in html and 'b ? b.ent : pega("/api/entrada/tempo-real", 90000)' in html
+    assert 'if (d.gc === "st-dados") { if (PER) return; const b = D && daSala(MES); if (b && (b.fal.gerado_em || "") !== D.gerado) carregar(true); return; }' in html
     if not shutil.which("node"):
         pytest.skip("sem o node nesta máquina")
     js = html[html.index("function daSala(mes) {"):html.index("// ── A carga: a Entrada (as fontes) e o pacote do mês.")]

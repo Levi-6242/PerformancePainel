@@ -192,6 +192,11 @@
   .osbox{margin-top:8px;border-top:1px solid var(--linha);padding-top:8px;font-size:12px;color:var(--mudo)}
   .osbox b{color:var(--tinta)}
   .btnl{border:1px solid var(--linha2);background:var(--fundo);color:#cbd5e1;font-size:11.5px;font-weight:600;padding:5px 11px;border-radius:7px;cursor:pointer}
+  .btnl[disabled]{opacity:.45;cursor:default;pointer-events:none}
+  /* a troca de dia no fim das curvas (navDia): no celular, o campo em cima e as duas setas embaixo, lado a lado */
+  .navdia{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin:18px 0 2px;padding-top:12px;border-top:1px solid var(--linha)}
+  .navdia .navsel{display:inline-flex;align-items:center;gap:6px}.navdia .campo{background:var(--fundo);padding:4px 8px}
+  @media (max-width:560px){.navdia{display:grid;grid-template-columns:1fr 1fr}.navdia .navsel{grid-column:1/-1;order:-1;justify-content:center}}
   .btnl.on{border-color:var(--verde);background:rgba(163,217,0,.16);color:var(--verde)}
   .legb{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid transparent;border-radius:7px;padding:3px 9px;cursor:pointer;font-size:12px;color:#cbd5e1}
   .legb.on{background:rgba(163,217,0,.15);border-color:var(--verde);color:var(--tinta);font-weight:600}
@@ -605,6 +610,32 @@ const CLI = {"2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia
 // que pegava todos os inversores por string e empilhava. Eu gostaria que tivesse essa opção também ao lado de potência"):
 // um gráfico por inversor, um embaixo do outro, com todas as strings dele no dia. A curva é a mesma da aba Strings
 // (`lerCurva`: nas fontes que entregam a usina inteira, um pedido só).
+// O DIA NO FIM DAS CURVAS (sugestão sc645fcf0d60, 24/11/2026, no Tempo real: "Adicionar ao final das páginas de curva
+// dos inversores uma seta para passar a data e um botão para selecionar o dia"; as curvas vieram para a Sala em 03/12):
+// quem desceu até o último inversor troca o dia ali mesmo, sem voltar ao alto. As setas andam o período inteiro (um dia,
+// quando é um dia só; 5 dias andam 5); "Escolher o dia" abre o calendário e o campo ao lado é digitável. Dentro do Nexus
+// a moldura é de outra origem e o navegador não deixa um botão abrir o calendário: aí o botão põe o cursor no campo.
+const nDias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
+function navDia(alvo, ini, fim, min) {
+  const n = nDias(ini, fim), rot = n === 1 ? ["Dia anterior", "Próximo dia"] : [n + " dias antes", n + " dias depois"];
+  return `<div class="navdia" role="group" aria-label="Trocar o dia das curvas">
+    <button class="btnl" data-navdia="${alvo}" data-passo="-1" ${min && ini <= min ? "disabled" : ""}>‹ ${rot[0]}</button>
+    <span class="navsel"><button class="btnl" data-navpick="1">Escolher o dia</button><input type="date" class="campo" data-navdia-campo="${alvo}" value="${fim}"${min ? ` min="${min}"` : ""} max="${HOJE}" aria-label="Dia das curvas"></span>
+    <button class="btnl" data-navdia="${alvo}" data-passo="1" ${fim >= HOJE ? "disabled" : ""}>${rot[1]} ›</button></div>`;
+}
+// alvo: "pot" (Potência, até 5 dias, 45 dias para trás), "str" (Corrente das strings, um dia) ou "sdia" (a aba Strings)
+function moverDia(alvo, passo, dia) {
+  if (alvo === "sdia") { const d = dia || addDia(DIA || HOJE, passo); DIA = d >= HOJE ? null : d; desenhar(); return; }
+  const min = alvo === "pot" ? addDia(HOJE, -45) : "", cap = d => d > HOJE ? HOJE : min && d < min ? min : d;
+  if (alvo === "pot" && !dia) { const n = nDias(POT.ini, POT.fim), teto = addDia(HOJE, 1 - n); let ini = addDia(POT.ini, passo * n);
+    if (ini > teto) ini = teto; if (ini < min) ini = min; POT.ini = ini; POT.fim = addDia(ini, n - 1); }
+  else if (alvo === "pot") POT.ini = POT.fim = cap(dia);
+  else { POT.fim = cap(dia || addDia(POT.fim, passo)); if (POT.fim < POT.ini) POT.ini = POT.fim; if (addDia(POT.fim, -4) > POT.ini) POT.ini = addDia(POT.fim, -4); }
+  desenhar();
+  // o clique foi no fim da página: volta ao começo do painel, onde está o primeiro gráfico do dia novo
+  const b = document.querySelector(`[data-navdia="${alvo}"]`), pn = b && b.closest(".painel"), fx = $("abasFix");
+  if (pn) { const t = pn.getBoundingClientRect().top - (fx ? fx.offsetHeight : 0) - 8; if (t < 0) scrollTo(0, scrollY + t); }
+}
 function correnteStrings(u, dr) {
   const dia = POT.fim, opt = SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}, nS = n => String(n).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
   const um = i => { const b = D.curvas[u.u + "|" + i.n + "|" + dia]; if (b === undefined) lerCurva(u, i.n, dia);
@@ -622,7 +653,7 @@ function correnteStrings(u, dr) {
       <button class="btnl" data-pv="usina">Por usina</button><button class="btnl" data-pv="inv">Por inversor</button><button class="btnl on" data-pv="str">Corrente das strings</button>
       <button class="btnl ${SOLAR ? "on" : ""}" data-solar="1">Período solar (06–18h)</button></div>
     <div class="mais" style="margin-top:8px">Um gráfico por inversor, um embaixo do outro, com todas as strings dele. Cinza = gerando · <b style="color:var(--severo)">laranja</b> = corrente baixa · <b style="color:var(--critico)">vermelho</b> = sem corrente (o estado é o da leitura de agora, quando o dia é hoje).</div>
-    ${dr.inv.slice().sort((a, b) => natural(a.n, b.n)).map(um).join("")}</div>`;
+    ${dr.inv.slice().sort((a, b) => natural(a.n, b.n)).map(um).join("")}${navDia("str", dia, dia, "")}</div>`;
 }
 // AS OCORRÊNCIAS DA USINA (Levi, 16/11/2026, 23h30: "Criar aba de ocorrências mostrando o que aconteceu e quando [...] em
 // formato de lista mostrando equipamento, o que foi, quando foi, clicando dá para plotar gráfico [...] um botão de criar OS
@@ -2220,7 +2251,7 @@ function detalhe(u, bx) {
     if (dr.cos) { const nNum = dr.inv.filter(i => i.cos === "numeracao").length, nCos = dr.inv.filter(i => !i.semCos).length;
       h += `<div class="aviso" style="border-left:3px solid var(--info)"><b>Strings pelo logger do COS</b>${dr.cos.lido ? " · lido às " + esc(dr.cos.lido) : ""}: ${FALHOU[u.u] ? "a API PV não respondeu (" + esc(FALHOU[u.u]) + ")" : "a API PV ainda não respondeu (leva de 10 a 60 s) e entra no lugar quando chegar"}. Nomes, esperadas, trancadas e OS são os da API PV; a corrente de cada string é a do logger, na string de mesmo número (${nCos} de ${dr.inv.length} inversores${nNum ? `, ${nNum} com a numeração conferida` : ""}).${dr.cos.fora.length ? " Fora: " + esc(dr.cos.fora.map(f => f.nome + " (" + f.motivo + ")").join("; ")) + "." : ""}${FALHOU[u.u] ? ' <button class="btnl" data-cosapi="1" style="margin-left:6px">Ler a API PV de novo</button>' : ""}</div>`; }
     if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}. As strings abaixo são as da última leitura que chegou e não entram na conta enquanto a fonte não voltar.</div>`;
-    h += `<div class="diasel barrafix" style="gap:8px"><span>Dia</span><input type="date" class="campo" style="background:var(--sup);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${hoje}" aria-label="Dia da curva das strings"><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
+    h += `<div class="diasel barrafix" style="gap:8px"><span>Dia</span><button class="btnl" data-navdia="sdia" data-passo="-1" title="Dia anterior" aria-label="Dia anterior">‹</button><input type="date" class="campo" style="background:var(--sup);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${hoje}" aria-label="Dia da curva das strings"><button class="btnl" data-navdia="sdia" data-passo="1" title="Próximo dia" aria-label="Próximo dia" ${dia >= hoje ? "disabled" : ""}>›</button><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
       <span style="color:var(--mudo);font-size:12.5px;margin-left:8px" title="Clique no inversor para abrir a curva dele embaixo da linha; dá para abrir vários">OS de performance <b style="color:var(--tinta)">${osAgrupadas(oss).length}</b> ${oss.length ? esc(osAgrupadas(oss).join(" · ")) : D.estado.osErro[u.u] ? "· não consegui ler agora" : !(u.u in D.estado.os) ? "· lendo…" : "· nenhuma em aberto"}</span>
       ${(() => { if (!COSU[u.g + "|" + u.u] || !ehApiPv(SKEY[u.g], u.pid) || dr.cos) return ""; const pr = paresCos(u, dr), l = pr && pr.pares ? pr.pares.map(p => ({n: p.iv.n, v: confereCos(p)})) : [], ok = l.filter(x => x.v.ok).length;
         return `<span class="tag ${ok ? "i" : "n"}" style="margin-left:8px" title="${!COSI ? "Lendo os inversores no logger do COS…" : !pr || !pr.pares ? "Nenhum inversor do logger do COS tem o nome de um inversor desta usina" : esc([l.filter(x => !x.v.ok).map(x => x.n + ": " + x.v.motivo).join(" · "), dr.inv.length > l.length ? (dr.inv.length - l.length) + " sem inversor de mesmo nome no logger" : "",
@@ -2391,7 +2422,7 @@ function detalhe(u, bx) {
           <button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
           <span style="flex:1"></span>${temTrk ? `<button class="btnl ${POT.corr ? "on" : ""}" data-potcorr="1" title="Abre, embaixo de cada dia, o ângulo dos trackers no mesmo período">Correlação com trackers</button>` : ""}<button class="btnl" data-exp="pot" title="O dia final do período">Exportar Excel</button></div>
         <div class="lin" style="margin-top:8px"><span><i style="background:var(--c-ger)"></i>${PV === "usina" ? "Potência da usina" : "Potência de cada inversor (o mouse no nome destaca)"} (kW, à esquerda)</span><span><i style="background:var(--c-poa)"></i>POA</span><span><i style="background:var(--c-ghi)"></i>GHI (W/m², à direita)</span></div>
-        ${dias.map(umDia).join("")}</div>`;
+        ${dias.map(umDia).join("")}${navDia("pot", POT.ini, POT.fim, addDia(HOJE, -45))}</div>`;
     }
     }
   } else if (ABA === "oc") {
@@ -2582,6 +2613,7 @@ document.addEventListener("change", e => { const x = e.target;
     grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null}).then(() => toast("Em acompanhamento: " + v + " de " + u.sf + " fora"))
       .catch(e => { poeAcomp(u, ant); desenhar(); toast("Não gravou o acompanhamento: " + e.message); }); }
   if (x.dataset.sdiaCampo && x.value) { DIA = x.value === HOJE ? null : x.value; desenhar(); }
+  if (x.dataset.navdiaCampo && x.value) moverDia(x.dataset.navdiaCampo, 0, x.value);
   if (x.dataset.etmh === "ini" && x.value) { ETMH.ini = x.value; if (ETMH.fim < x.value) ETMH.fim = x.value; if (addDia(ETMH.ini, ETM_DIAS_MAX - 1) < ETMH.fim) ETMH.fim = addDia(ETMH.ini, ETM_DIAS_MAX - 1); desenhar(); }
   if (x.dataset.etmh === "fim" && x.value) { ETMH.fim = x.value; if (x.value < ETMH.ini) ETMH.ini = x.value; if (addDia(ETMH.fim, -(ETM_DIAS_MAX - 1)) > ETMH.ini) ETMH.ini = addDia(ETMH.fim, -(ETM_DIAS_MAX - 1)); desenhar(); }
   if (x.dataset.pot === "ini" && x.value) { POT.ini = x.value; if (POT.fim < x.value) POT.fim = x.value; if (addDia(POT.ini, 4) < POT.fim) POT.fim = addDia(POT.ini, 4); desenhar(); }
@@ -2621,6 +2653,8 @@ document.addEventListener("click", e => {
     desenhar(); return; }
   if ((x = q(".chip[data-q]"))) { MODO[x.dataset.q] = x.dataset.m; visaoGeral.aberto = true; desenhar(); return; }
   if ((x = q("[data-sdia]"))) { DIA = x.dataset.sdia; desenhar(); return; }
+  if ((x = q("[data-navdia]"))) { moverDia(x.dataset.navdia, +x.dataset.passo); return; }
+  if ((x = q("[data-navpick]"))) { const c = x.parentNode.querySelector("input[type=date]"); try { c.showPicker(); } catch (e2) { c.focus(); } return; }
   if ((x = q("[data-tdia]"))) { TDIA = x.dataset.tdia; desenhar(); return; }
   if ((x = q("[data-tsel]"))) { TSEL = null; desenhar(); return; }
   if ((x = q("[data-fechar-os]")) && (e.target === x || x.tagName === "BUTTON")) { fecharJanela(); return; }

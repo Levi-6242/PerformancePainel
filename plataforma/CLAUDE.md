@@ -3368,6 +3368,16 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     no histórico da SunOp, 1 pedido da cota por usina e dia, com a pausa e o teto de sempre (a SunOp pausada vira "não
     respondeu" com o motivo, não "sem dado"); vale na Sala, no ··· do Tempo real e no relatório (um teste amarra os
     três). O gestor pelo Nexus não abre a SunOp, como a API PV. A Axis continua FORA, e a tela diz isso.
+  - **A troca de dia no fim das curvas (05/12/2026, sugestão sc645fcf0d60 do Levi):** "uma seta para passar a data e
+    um botão para selecionar o dia" no fim das páginas de curva dos inversores (vieram do Tempo real em 03/12). No fim
+    da **Potência** e da **Corrente das strings** (`navDia`, `moverDia`): `‹ Dia anterior`, **Escolher o dia** (o campo
+    de data, digitável; o botão abre o calendário e, dentro do Nexus, onde a moldura de outra origem recusa o
+    `showPicker`, põe o cursor no campo) e `Próximo dia ›`. Com 2 a 5 dias na Potência, as setas andam o período inteiro
+    ("5 dias antes"); a Potência não passa dos 45 dias, nada passa de hoje, e a seta do limite desliga. A Corrente das
+    strings anda o dia final e segura a janela em até 5 dias. Depois da troca a tela volta ao topo do painel (debaixo das
+    abas fixas), para não deixar a pessoa no meio do gráfico novo. Na aba Strings a barra fixa do dia ganhou `‹` e `›`
+    em volta do campo. No celular (até 560 px) o campo fica em cima e as setas embaixo, lado a lado. Prova:
+    `tests/test_sala_dia_e_periodo_05_12.py` (as setas rodam no node).
   - **Cores** (tokens `--c-ger`, `--c-poa`, `--c-ghi`, com par no tema claro): geração azul, **POA amarelo, GHI
     azul-violeta** (Levi, 26/11/2026: "POA eu quero amarelo, GHI eu quero azul"; o GHI fora do azul da geração para não
     se confundirem na Potência), na Potência e na ETM; por inversor as linhas são todas azuis e o mouse no nome destaca.
@@ -3799,6 +3809,25 @@ link "Tela anterior"; sem rota nova, porque o mapa do Nexus é cópia assinada),
 que está em aberto no momento. É necessário que haja essa visualização". O histórico do mês já estava lá, mas a tela
 abria com o "Só parados agora" ligado. O Levi escolheu abrir com todas as ocorrências do mês, as que voltaram e as
 abertas (`SO_AB = false`); o botão segue para filtrar. Prova: `tests/test_strings_trackers_abre_no_mes_23_11.py`.
+
+**Período livre (05/12/2026, sugestão se9df9f07d64 do Levi):** "filtro de período livre (ex. 15/10 a 31/10 mostra todas
+as ocorrências que cruzaram o período)", alcançando os meses passados. Ao lado do mês: `Período [de] a [até]` e **Ver o
+período** (Enter também); **Voltar ao mês** ou escolher qualquer mês no seletor sai dele. Nada novo no servidor: a tela
+pede o pacote de cada mês do período (`/api/painel/falhas?mes=`, o fechado fica guardado na página, o corrente se relê)
+e junta (`falPeriodo`, `juntar`), ficando com a ocorrência que **cruzou** o período (começou até o fim e voltou no
+início ou depois, ou segue sem volta). A OS segue cruzando: `strings_os` dos meses juntos, sem repetir.
+- **A parada que atravessa a virada do mês vira uma linha só, pela marca do worker**, "vem do mês anterior (desde
+  dd/mm hh:mm)" no pedaço do mês seguinte: soma perda e horas, junta os dias, guarda as chaves dos dois meses (Tirar da
+  conta leva todas) e diz "atravessou a virada de outubro para novembro". **Não junte por "começou no dia 1º"**: no
+  primeiro desenho juntou 71 trackers da 2C que paravam de novo no dia 1º sem a marca (para o worker, parada nova).
+  Conferido com os pacotes de produção de outubro a dezembro: 177 + 366 trackers e 28 strings juntados, exatamente os
+  marcados, e a perda dos meses inteiros fecha com a soma dos pacotes (outubro 887.824,2 kWh; out a dez 2.158.314,2).
+- **"Em aberto" no período:** a ocorrência cujo último pedaço é do mês corrente diz "Parada agora"; a de mês passado diz
+  "Em aberto em 31/10" (o dia em que o pacote dela terminou). Os números do alto dizem "no período"; a perda é a da
+  ocorrência inteira, também fora do período (está escrito embaixo do número).
+- **O que muda junto:** dentro da Sala a releitura do mês (`st-dados`) não troca o período aberto; a leitura atrasada
+  não pinta por cima da nova (`CARGA`); o Excel sai com `ini_a_fim` no nome. Prova: `tests/test_sala_dia_e_periodo_05_12.py`
+  (o `juntar` roda no node com pacotes pequenos: junta o marcado, não junta o dia 1º sem marca, corta pelo período).
 
 **O caso que trouxe isso, para lembrar da trava** (23/11/2026): na Rodrigues 2 (API PV, planta 18749548), a Ipv22 dos
 inversores 2.1 e 2.2 caiu de 15,8 A de pico em 11/11 para 0,05 A em 12/11, o dia da recomposição de string, e assim
