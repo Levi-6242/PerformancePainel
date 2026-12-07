@@ -1089,7 +1089,7 @@ fazia parecer que a API PV não tinha o nome (Levi: "como assim sem nome na font
   Monitoramento pela página do de-para, e o editor (janela fixa) ficava preso no iframe, com rolagem dentro de rolagem.
   Agora o clique chama `gcAbrirDepara`: o Monitoramento embutido pede à Entrada (`postMessage {gc:'depara'}`, mesma
   origem, só `/admin/de-para`) e ela abre `gcDeparaJanela`, um iframe de 1.280 px que cobre a tela inteira com o fundo
-  desfocado; fora do embutido, a própria página abre. O de-para com `?janela=1` mostra só o editor; o Fechar e o Esc dele
+  desfocado; fora do embutido, a própria página abre. O de-para com `?janela=1` mostra só o editor (desde 07/12/2026 com `&usina=<nome>` vindo da janela "Ligar a..." do Nexus: o nome vai para a busca da lista e a usina fica escolhida quando o nome é de UMA usina do cadastro; Levi: "aparece uma janela pequena onde não tem nem o nome da UFV filtrado"; a lista ocupa a altura da janela); o Fechar e o Esc dele
   mandam `{gc:'depara-fechar'}` à tela de baixo, que fecha (o clique fora também). O href segue no link (botão do meio
   abre numa aba). Provado numa cópia de prova: a janela cobre 1600×950, o Fechar e o clique fora fecham. Prova:
   `tests/test_depara_janela.py`.

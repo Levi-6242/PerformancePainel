@@ -179,6 +179,8 @@
   /* só a usina (a conta principal da API PV, as fontes por nome): a escolha à direita, o estado e os botões à esquerda */
   .larga .lado{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:18px;align-items:start}
   .larga .plista{max-height:58vh}
+  /* na janela do Nexus a lista das usinas ocupa a altura (07/12/2026, Levi: "aparece uma janela pequena") */
+  html.janela .plista{max-height:calc(100vh - 260px);min-height:240px}
   @media (max-width:900px){ .larga .lado{grid-template-columns:1fr} }
   .dlg select{background:var(--card2);color:var(--txt);border:1px solid var(--linha2);border-radius:8px;padding:6px 9px;
     font:inherit;width:100%;min-width:200px}
@@ -486,6 +488,20 @@
     c.innerHTML = partes.join('');
     SEL = atual() || (ED.sem_depara && ED.sugestao && ED.sugestao.length && !ED.sugestao[0].confere ? ED.sugestao[0].chave : null);
     if($('uLista')){
+      // a usina aberta no Nexus (07/12/2026, Levi: "Você clica em ligar a e aparece uma janela pequena onde não tem nem o
+      // nome da UFV filtrado"): o ?usina= vem da janela "Ligar a..." de Base › Metas e equipamentos; vai para a busca e,
+      // quando o nome é o de UMA usina do cadastro (sem acento e sem caixa), ela já fica escolhida. A que já tem ligação
+      // não muda sozinha
+      var doNexus = (new URLSearchParams(location.search).get('usina') || '').trim();
+      if(doNexus && !atual()){
+        var nn = function(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+        var igual = ED.cadastro_usinas.filter(function(u){ return nn(u.nome) === nn(doNexus) || nn(u.chave) === nn(doNexus); });
+        $('uBusca').value = doNexus;
+        if(igual.length === 1){
+          SEL = igual[0].chave;
+          if(igual[0].ligada_a && igual[0].ligada_a.length) $('uTodas').checked = true;
+        }
+      }
       preencherUsinas();
       $('uBusca').addEventListener('input', preencherUsinas);
       $('uTodas').addEventListener('change', preencherUsinas);
