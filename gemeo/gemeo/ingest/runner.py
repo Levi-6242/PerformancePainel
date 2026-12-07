@@ -83,9 +83,11 @@ def laco(rotulo: str, ingestor, minutos: float, parar: threading.Event, fabrica_
             ingestor.ciclo(reconciliar=reconciliar) if "reconciliar" in ingestor.ciclo.__code__.co_varnames else ingestor.ciclo()
             if reconciliar:
                 ultimo_reconcilia = agora.date()
-                if fabrica_conn is not None:
-                    # ANALYZE junto da retencao: sem ele o otimizador fica cego e a Frota vai a 50 s (17/09/2026)
-                    print(f"[{rotulo}] {db.manutencao_diaria(ingestor.conn, 90)}", flush=True)
+                # ANALYZE junto da retencao: sem ele o otimizador fica cego e a Frota vai a 50 s (17/09/2026). Uma thread so
+                # por dia (07/12/2026): ate ali cada fonte rodava a sua, ate seis vezes
+                if fabrica_conn is not None and db.reivindicar_manutencao(ingestor.conn, agora.date()):
+                    dias = int(getattr(getattr(ingestor, "cfg", None), "retencao_dias", 60) or 60)
+                    print(f"[{rotulo}] {db.manutencao_diaria(ingestor.conn, dias)}", flush=True)
         except Exception:                                   # noqa: BLE001 — o laco nao morre
             print(f"[{rotulo}] ciclo falhou:\n{traceback.format_exc()}", flush=True)
             # 13/09/2026 12:33: a fonte plat falhou num INSERT e a conexao da thread ficou com a transacao ABERTA pelos 15 min

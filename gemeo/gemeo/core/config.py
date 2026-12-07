@@ -41,6 +41,10 @@ class Config:
     publicar_workbook: str = "gemeo_digital"
     publicar_dias: int = 90                     # cascata_dia, perda_dia e evento: so os ultimos N dias vao para o workbook
     publicar_intervalo_min: int = 60            # cada aba vai no maximo a cada N min, e so quando mudou (06/12/2026)
+    # as abas que vao ao workbook (07/12/2026, Levi: "Sinceramente? eu nem uso essa poha"): so o cadastro, que quase nao
+    # muda; as diarias (perda_dia, cascata_dia, evento) ainda mandavam ate ~1,6 milhao de versoes por dia ao banco da API
+    publicar_abas: tuple[str, ...] = ("usina", "equipamento", "alias", "modelo")
+    retencao_dias: int = 60                     # [retencao] leitura_dias: leitura bruta (07/12/2026; era 90 fixo no runner)
     usinas_detalhe: dict = field(default_factory=dict)   # [usinas.detalhe] CODIGO = {fonte, fonte_ref, tz, nome, inversores{}}; padrao sunop/America_Belem
     # API PV Operation (conta oem@, as tres da 2C — 11/09/2026): credenciais OPCIONAIS aqui e exigidas pelo runner quando ha usina apipv
     apipv_base: str = "https://apipv.pvoperation.com.br/api/v1"
@@ -98,6 +102,8 @@ def carregar(caminho_config: Path | None = None, secrets_dir: Path | None = None
         publicar_workbook=str(t.get("publicar", {}).get("workbook", "gemeo_digital")),
         publicar_dias=int(t.get("publicar", {}).get("dias", 90)),
         publicar_intervalo_min=int(t.get("publicar", {}).get("intervalo_min", 60)),
+        publicar_abas=tuple(t.get("publicar", {}).get("abas", ("usina", "equipamento", "alias", "modelo"))),
+        retencao_dias=int(t.get("retencao", {}).get("leitura_dias", 60)),
         usinas_detalhe={k: dict(v) for k, v in t["usinas"].get("detalhe", {}).items()},
         apipv_base=str(t.get("apipv", {}).get("base", Config.apipv_base)),
         pv_oem_usuario=env.get("PV_OEM_USERNAME", ""), pv_oem_senha=env.get("PV_OEM_PASSWORD", ""),

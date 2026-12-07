@@ -81,7 +81,7 @@ def test_sincronizar_cria_o_workbook_so_se_faltar_e_manda_replace_true():
 
 def test_publicar_registra_o_estado_e_nunca_derruba_o_modelar(monkeypatch):
     gravado = {}
-    monkeypatch.setattr(pub, "tabelas", lambda conn, dias: TABS)
+    monkeypatch.setattr(pub, "tabelas", lambda conn, dias, abas=None: TABS)
     monkeypatch.setattr(pub.db, "gravar_estado", lambda conn, chave, valor: gravado.update({chave: json.loads(valor)}))
     monkeypatch.setattr(pub.db, "ler_estado", lambda conn, chave: json.dumps(gravado[chave]) if chave in gravado else None)
 
@@ -124,7 +124,7 @@ def test_so_manda_a_aba_que_mudou_e_no_maximo_de_hora_em_hora(monkeypatch):
     este workbook mandava as 7 abas a cada 15 min (~4,9 milhoes de versoes por dia)."""
     gravado, enviados = {}, []
     tabs = {k: [list(l) for l in v] for k, v in TABS.items()}
-    monkeypatch.setattr(pub, "tabelas", lambda conn, dias: tabs)
+    monkeypatch.setattr(pub, "tabelas", lambda conn, dias, abas=None: tabs)
     monkeypatch.setattr(pub.db, "gravar_estado", lambda conn, chave, valor: gravado.update({chave: json.loads(valor)}))
     monkeypatch.setattr(pub.db, "ler_estado", lambda conn, chave: json.dumps(gravado[chave]) if chave in gravado else None)
 

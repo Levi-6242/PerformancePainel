@@ -124,5 +124,10 @@ ativo = true               # ao fim de cada `gemeo modelar`: sync-xlsx (replace)
 workbook = "gemeo_digital"
 dias = 90                  # cascata_dia, perda_dia e evento dos ultimos N dias; cadastro e modelo vao inteiros
 intervalo_min = 60         # cada aba no maximo a cada N min, e so a que mudou (06/12/2026: o banco da API encheu)
+# so o cadastro (07/12/2026, Levi: "eu nem uso"): as diarias perda_dia, cascata_dia e evento mandavam ate ~1,6 milhao de
+# versoes por dia ao banco da API; no workbook elas ficam como estavam em 07/12. Para voltar, acrescente-as aqui
+abas = ["usina", "equipamento", "alias", "modelo"]
+[retencao]
+leitura_dias = 60          # leitura bruta (07/12/2026, era 90); cascata, perdas, eventos e modelos ficam para sempre
 [caminhos]
 cache_dir = "cache"

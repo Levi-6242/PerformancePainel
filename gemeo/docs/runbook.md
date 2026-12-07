@@ -68,6 +68,35 @@ cabeçalho (criar aba/linha pela API deixa tudo como "Coluna N"). Precisa do `GR
 modelo: fica em `estado.publicar.ultimo` e aparece no `/healthz` como `publicar: ...`. Desligar: `[publicar] ativo = false`
 no `config.toml`. Não existe DELETE de workbook na API: o nome fica para sempre, então não troque `workbook` à toa.
 
+**Desde 07/12/2026 vão só as abas do cadastro** (`[publicar] abas`: usina, equipamento, alias, modelo). Mesmo de hora em
+hora, a `perda_dia` (~68 mil linhas) muda a cada rodada do modelo e ia inteira, até ~1,6 milhão de versões por dia no banco
+da API. O Levi: "Sinceramente? eu nem uso essa poha". O Nexus lê só o `alias` daqui (`nexus/dados/carga.py`). `perda_dia`,
+`cascata_dia` e `evento` ficam no workbook como estavam em 07/12 e seguem no banco do gêmeo; para voltarem, acrescente-as
+em `[publicar] abas`.
+
+## Espaço em disco (07/12/2026)
+
+Levi: "Queria uma revisão geral no gêmeo, pq caralhos ocupa tanto espaço?". Medido na cópia de setembro: um mês das 25 usinas
+= 3,3 GB de `leitura` (31 milhões de linhas, 61% corrente de string a cada 15 min), e **37,5% delas da noite**. Com 90 dias, o
+banco chegava a ~10 GB. Desde 07/12, a manutenção diária (03 UTC, **uma** thread da coleta por dia: até ali cada fonte rodava a
+sua, até seis vezes):
+
+- apaga o bruto com mais de `[retencao] leitura_dias` (**60**; a calibração usa 45), um dia por transação;
+- apaga **a noite** (das 20:00 às 04:30 na hora de cada usina) das medidas de equipamento (`i_string`, `p_ac`, `e_dia`,
+  `angulo`, `angulo_alvo`, `estado`) dos dias com mais de 4 dias: o modelar refaz só os últimos 3, e o modelo, os eventos e a
+  calibração só olham o sol. As **estações ficam 24 h**: a POA congelada a noite inteira é o que denuncia o sensor. A marca
+  `estado.noite.limpa_ate` guarda até onde foi;
+- e reanalisa (ANALYZE).
+
+Apagar **não diminui o arquivo**: o SQLite reaproveita as páginas, e o banco para de crescer. Para devolver o disco (de ~10 GB
+para ~4 GB), depois da primeira manutenção (o log da coleta diz "noite: N leituras da noite apagadas"), a T.I.:
+
+```bash
+sudo systemctl stop gemeo-ingest gemeo-app gemeo-modelar.timer
+sqlite3 /var/lib/gridco/gemeo/gemeo.sqlite "PRAGMA wal_checkpoint(TRUNCATE); VACUUM;"   # precisa de espaço livre do tamanho do banco; leva minutos
+sudo systemctl start gemeo-ingest gemeo-app gemeo-modelar.timer
+```
+
 ## Restaurar backup
 
 O backup é uma cópia consistente do arquivo (`backup.ps1`, API de backup do SQLite). Restaurar = parar as três tarefas, copiar o `.sqlite` de volta para o caminho configurado, iniciar de novo.

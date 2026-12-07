@@ -9,7 +9,12 @@ e caiu em 05/12: a API guarda uma versao de cada linha a cada troca, mesmo igual
 linhas de cada aba enviada. Este workbook mandava as 7 abas a cada 15 min (o `usina` de 25 linhas, que nunca muda, e o
 `perda_dia` de ~68 mil): ~4,9 milhoes de versoes por dia, o maior gerador do banco. O `replace=true` so troca as abas
 presentes no arquivo (medido em 31/08/2026 no Nexus, `tickets_diario.py`), entao a aba fora do arquivo fica como esta.
-O sha de cada aba enviada fica em `estado.publicar.abas`."""
+O sha de cada aba enviada fica em `estado.publicar.abas`.
+
+Desde 07/12/2026 vão só as abas de `[publicar] abas` (o cadastro: usina, equipamento, alias, modelo). Mesmo de hora em hora,
+a `perda_dia` (~68 mil linhas) muda a cada rodada do modelo e ia inteira: até ~1,6 milhão de versões por dia. Levi: "Sinceramente?
+eu nem uso essa poha" — o Nexus lê só o `alias` daqui (nexus/dados/carga.py); a perda por equipamento é ficha do catálogo,
+sem leitor. As diárias ficam no workbook como estavam em 07/12, e o gêmeo segue com elas no próprio banco."""
 from __future__ import annotations
 import datetime as dt
 import hashlib
@@ -65,8 +70,10 @@ def _celula(v):
     return v
 
 
-def tabelas(conn, dias: int = 90) -> dict[str, list[list]]:
-    """As sete tabelas do workbook, lidas do banco; as diarias limitadas aos ultimos `dias` (o replace apaga o resto)."""
+def tabelas(conn, dias: int = 90, abas=None) -> dict[str, list[list]]:
+    """As tabelas do workbook (todas, sem `abas`), lidas do banco; as diarias limitadas aos ultimos `dias` (o replace
+    apaga o resto). Aba fora de `abas` nem e lida: a `perda_dia` sao ~68 mil linhas a cada rodada do modelo."""
+    quer = (lambda nome: True) if abas is None else (lambda nome: nome in abas)
     desde = dt.date.today() - dt.timedelta(days=dias)
     desde_ts = dt.datetime.combine(desde, dt.time.min, tzinfo=dt.timezone.utc)
     q: dict[str, list[list]] = {}
@@ -84,20 +91,23 @@ def tabelas(conn, dias: int = 90) -> dict[str, list[list]]:
         cur.execute("SELECT u.codigo, m.versao, m.parametros, m.tolerancia, m.calibrado, m.ativo, m.calibrado_em, m.metrica FROM modelo m "
                     "JOIN usina u ON u.id=m.usina_id ORDER BY u.codigo, m.criado_em")
         q["modelo"] = [list(r) for r in cur.fetchall()]
-        cur.execute("SELECT u.codigo, c.dia, m.versao, c.e_esperado, c.e_medido, c.delta, c.inv_parado, c.tracker, c.string, c.residuo, "
-                    "c.cobertura_gate, c.trackers_sem_inversor FROM cascata_dia c JOIN usina u ON u.id=c.usina_id "
-                    "JOIN modelo m ON m.id=c.modelo_id WHERE c.dia >= %s ORDER BY c.dia DESC, u.codigo", (desde,))
-        q["cascata_dia"] = [list(r) for r in cur.fetchall()]
-        cur.execute("SELECT u.codigo, p.dia, coalesce(e.nome_exibicao, e.codigo_fonte), e.tipo, p.parcela, p.kwh, m.versao FROM perda_dia p "
-                    "JOIN equipamento e ON e.id=p.equipamento_id JOIN usina u ON u.id=e.usina_id JOIN modelo m ON m.id=p.modelo_id "
-                    "WHERE p.dia >= %s ORDER BY p.dia DESC, u.codigo, p.kwh DESC", (desde,))
-        q["perda_dia"] = [list(r) for r in cur.fetchall()]
-        cur.execute("SELECT u.codigo, ev.tipo, coalesce(e.nome_exibicao, e.codigo_fonte, 'usina'), ev.ini, ev.fim, "
-                    "ev.kwh, ev.severidade, ev.detalhe, u.tz FROM evento ev JOIN usina u ON u.id=ev.usina_id "
-                    "LEFT JOIN equipamento e ON e.id=ev.equipamento_id WHERE ev.ini >= %s ORDER BY ev.ini DESC, ev.kwh DESC", (desde_ts,))
-        # hora local em Python: SQLite nao tem AT TIME ZONE
-        q["evento"] = [[r[0], ROTULO_EVENTO.get(r[1], r[1]), r[2], r[3].astimezone(ZoneInfo(r[8])).replace(tzinfo=None),
-                        r[4].astimezone(ZoneInfo(r[8])).replace(tzinfo=None) if r[4] else "aberto", r[5], r[6], r[7]] for r in cur.fetchall()]
+        if quer("cascata_dia"):
+            cur.execute("SELECT u.codigo, c.dia, m.versao, c.e_esperado, c.e_medido, c.delta, c.inv_parado, c.tracker, c.string, c.residuo, "
+                        "c.cobertura_gate, c.trackers_sem_inversor FROM cascata_dia c JOIN usina u ON u.id=c.usina_id "
+                        "JOIN modelo m ON m.id=c.modelo_id WHERE c.dia >= %s ORDER BY c.dia DESC, u.codigo", (desde,))
+            q["cascata_dia"] = [list(r) for r in cur.fetchall()]
+        if quer("perda_dia"):
+            cur.execute("SELECT u.codigo, p.dia, coalesce(e.nome_exibicao, e.codigo_fonte), e.tipo, p.parcela, p.kwh, m.versao FROM perda_dia p "
+                        "JOIN equipamento e ON e.id=p.equipamento_id JOIN usina u ON u.id=e.usina_id JOIN modelo m ON m.id=p.modelo_id "
+                        "WHERE p.dia >= %s ORDER BY p.dia DESC, u.codigo, p.kwh DESC", (desde,))
+            q["perda_dia"] = [list(r) for r in cur.fetchall()]
+        if quer("evento"):
+            cur.execute("SELECT u.codigo, ev.tipo, coalesce(e.nome_exibicao, e.codigo_fonte, 'usina'), ev.ini, ev.fim, "
+                        "ev.kwh, ev.severidade, ev.detalhe, u.tz FROM evento ev JOIN usina u ON u.id=ev.usina_id "
+                        "LEFT JOIN equipamento e ON e.id=ev.equipamento_id WHERE ev.ini >= %s ORDER BY ev.ini DESC, ev.kwh DESC", (desde_ts,))
+            # hora local em Python: SQLite nao tem AT TIME ZONE
+            q["evento"] = [[r[0], ROTULO_EVENTO.get(r[1], r[1]), r[2], r[3].astimezone(ZoneInfo(r[8])).replace(tzinfo=None),
+                            r[4].astimezone(ZoneInfo(r[8])).replace(tzinfo=None) if r[4] else "aberto", r[5], r[6], r[7]] for r in cur.fetchall()]
     return q
 
 
@@ -112,6 +122,8 @@ def abas_a_enviar(tabs: dict[str, list[list]], anteriores: dict, agora: dt.datet
     espera o intervalo vai numa rodada seguinte (o sha guardado segue o antigo ate ela ir)."""
     fora = []
     for nome in CABECALHOS:
+        if nome not in tabs:                                 # fora de [publicar] abas: nao vai (07/12/2026)
+            continue
         ant = anteriores.get(nome) or {}
         if ant.get("sha") == sha_aba(tabs.get(nome, [])):
             continue
@@ -165,7 +177,8 @@ def publicar(conn, cfg, agora: dt.datetime | None = None) -> dict:
     agora = agora or dt.datetime.now(dt.timezone.utc)
     t0 = time.time()
     try:
-        tabs = tabelas(conn, cfg.publicar_dias)
+        abas = tuple(getattr(cfg, "publicar_abas", None) or CABECALHOS)
+        tabs = tabelas(conn, cfg.publicar_dias, abas)
         try:
             anteriores = json.loads(db.ler_estado(conn, "publicar.abas") or "{}")
         except Exception:                                    # noqa: BLE001 — sem o estado, manda tudo (como antes)

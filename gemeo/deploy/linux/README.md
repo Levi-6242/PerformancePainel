@@ -52,8 +52,9 @@ O usuário do serviço precisa escrever em `gemeo/cache/` dentro do clone (é on
 
 ## 3. O banco
 
-**Com histórico** (recomendado — o gêmeo guarda 90 dias; reserve **15 GB**: em 28/09/2026 o banco tinha 3,0 GB e
-cresce ~110 MB/dia até completar os 90 dias, ~10 GB no fim de novembro, quando a limpeza diária da coleta o estabiliza):
+**Com histórico** (recomendado — em 28/09/2026 o banco tinha 3,0 GB e crescia ~110 MB/dia; com os 90 dias de então
+chegou a ~10 GB no fim de novembro. Desde 07/12/2026 guarda 60 dias e apaga a noite dos equipamentos: ~4 GB depois do
+VACUUM, ver `docs/runbook.md`, "Espaço em disco"; reserve **15 GB** para o VACUUM, que copia o banco):
 
 1. Na máquina do Levi, **pare o gêmeo** — as três tarefas "Gemeo App", "Gemeo Ingest" e "Gemeo
    Modelar" (Agendador de Tarefas → Desabilitar) — e encerre o `pythonw` do gêmeo que sobrar (ele não morre com a
