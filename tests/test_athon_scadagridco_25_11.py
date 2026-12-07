@@ -118,10 +118,14 @@ def test_a_curva_das_strings_pelo_scadagridco_sem_a_trancada(athon, monkeypatch)
 
 
 def test_a_lista_das_athon_no_scadagridco_e_o_de_para_pelo_valor():
-    """As quatro que fecharam pelo valor em 23 e 24/11/2026; um equipamento por inversor, sem repetir."""
+    """As quatro que fecharam pelo valor em 23 e 24/11/2026 e a JCD100 (04 a 06/12/2026); um equipamento por inversor,
+    sem repetir."""
     us = {c["usina"]: c for c in sg.FONTES["athonscada"]["usinas"]}
-    assert set(us) == {"CPP100", "SMP100", "TIM200", "MAB200"}
-    assert {u: len(c["inversores"]) for u, c in us.items()} == {"CPP100": 14, "SMP100": 20, "TIM200": 20, "MAB200": 50}
+    assert set(us) == {"CPP100", "SMP100", "TIM200", "MAB200", "JCD100"}
+    assert {u: len(c["inversores"]) for u, c in us.items()} == {"CPP100": 14, "SMP100": 20, "TIM200": 20, "MAB200": 50, "JCD100": 20}
+    # JCD100: o 19 e o 20 trocados em relação à SunOp (pelo valor), o 13 e o 14 pela ordem (o BD copia o 6.1 e o 6.2)
+    assert us["JCD100"]["inversores"]["19"] == "Inversor 9.2" and us["JCD100"]["inversores"]["20"] == "Inversor 9.1"
+    assert us["JCD100"]["inversores"]["13"] == "Inversor 6.3" and "pela ordem" in us["JCD100"]["provisorio"]
     for c in us.values():
         assert len(set(c["inversores"].values())) == len(c["inversores"])
     assert us["TIM200"]["inversores"]["5"] == "Inversor 2.4" and us["TIM200"]["inversores"]["8"] == "Inversor 2.1"

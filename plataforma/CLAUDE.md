@@ -1909,9 +1909,19 @@ de utilizar".
   VALOR (a energia do dia de cada equipamento contra o kWh do inversor na aba do BD_Performance, 23 e 24/11/2026, ao
   centavo); o inversor do cadastro → INV_N da SunOp pelo `EQUIP_NAMES`. O decidido na tela De-para vence
   (`_sg.nome_inversor`). Entraram CPP100 (14), SMP100 (20), TIM200 (20; o 5 é o 2.4 e o 8 é o 2.1, fora da ordem da SunOp)
-  e MAB200 (50; 11, 19 e 26 desligados, pela ordem). Ficam na SunOp: JCD100 (o 14 não fecha), MRO100 (22 equipamentos
-  para 25, só 10 com dado), TIM100 (19 para 50, sem dado), MAB100, MTS100 e MTS200 (fora do supervisório). Entram quando
-  fecharem pelo valor: rodar a conta de novo (o roteiro está na conversa de 25/11/2026) e acrescentar a usina na lista.
+  e MAB200 (50; 11, 19 e 26 desligados, pela ordem). **JCD100 entrou em 07/12/2026** (Levi: "No SCADA gridco já temos 6
+  usinas no tempo real, o que falta para adicionarmos na sala de controle?"): 18 de 20 ao centavo em 04, 05 e 06/12, o 19
+  = Inversor 9.2 e o 20 = Inversor 9.1 (fora da ordem da SunOp); o 13 e o 14 pela ordem (6.3 e 6.4), porque **o
+  BD_Performance da JCD100 repete no 6.3 o kWh do 6.1 e no 6.4 o do 6.2, ao centavo, desde junho/2026** (no supervisório
+  os dois geram com valor próprio; os dois leem 17 strings, como os outros da UG 06). Ao vivo às 17:3x de 07/12: 20 de 20
+  inversores e as 356 strings esperadas com corrente, a usina em 1,3 s. Ficam na SunOp: MRO100 (o supervisório tem 22
+  equipamentos para os 25 do cadastro; o 1 a 12 nunca tiveram leitura boa, `communication_fault` 28, e os 10 que leem são
+  o 1.1 a 1.10; faltam o 1.11 a 1.13 e a UG 02: pedido à Automação em 07/12), TIM100 (19 para 50, sem dado), MAB100, MTS100 e MTS200 (fora do supervisório). Entram quando
+  fecharem pelo valor: **`python plataforma/athon_depara_valor.py <USINA> --bd <BD_Performance.xlsx>`** (07/12/2026) faz a
+  conta (o supervisório contra a aba da usina no BD, 3 dias, ao centavo, o mesmo par em todos), diz o que falta (sem
+  leitura, sem par, ambíguo, coluna do BD que repete outra) e devolve o bloco para colar na lista; sai 0 só quando a
+  usina cobre todos os inversores. A API do BD (`/db_performace`) agora só responde na rede interna: o script lê o
+  .xlsx, copiado para uma pasta temporária antes de abrir.
 - **A reserva:** a usina vai pela SunOp, no mesmo pedido, quando o de-para não cobre TODOS os inversores da metadata, o
   scadaGridco não respondeu (o 502 de 25/11/2026 à tarde), ou não há leitura boa de nenhum inversor nos últimos 30 min.
   `ATHON_SCADA=0` no ambiente desliga tudo (volta a SunOp inteira).
@@ -2858,9 +2868,9 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   antes ia pelo Info Geral, que não casa 'Piracicaba I'.
 - `GET /api/analise/curvas?usina=&dia=`: só no clique (o Comparar inversores e o dia sem explicação): a potência de cada
   inversor e a POA, e as strings (banco da Thopen e scadaGridco). **Só fonte gratuita** (`_AU_FONTES_CURVA`: o banco e
-  o scadaGridco). **A Athon que já está no SCADA da Grid** (CPP100, SMP100, TIM200 e MAB200, `_athon_sg_cfg`, fonte
+  o scadaGridco). **A Athon que já está no SCADA da Grid** (CPP100, SMP100, TIM200, MAB200 e, desde 07/12/2026, JCD100, `_athon_sg_cfg`, fonte
   `athonscada`) lê de lá (Levi, 26/11/2026: "fui nas da Athon e está dizendo que é uma fonte paga, sendo que é a própria
-  [SCADA] da Grid"); a Athon que só está na SunOp (JCD100, MRO100, TIM100, MAB100, MTS100, MTS200) diz que a SunOp tem cota
+  [SCADA] da Grid"); a Athon que só está na SunOp (MRO100, TIM100, MAB100, MTS100, MTS200) diz que a SunOp tem cota
   e a tela não a gasta; a da API PV diz que é paga. O scadaGridco não traz a POA: a tela diz. A queda pela curva só se
   calcula no banco (ela precisa da POA). A usina se acha pelo Tempo real da fonte e, sem ele, pelo catálogo do gêmeo
   (`fonte_ref` = o plant_id do banco).

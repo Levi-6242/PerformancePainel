@@ -157,9 +157,17 @@ FONTES["axisscada"] = {
 # cada inversor na aba do BD_Performance, em 23 e 24/11/2026, ao centavo nos dois dias. CPP100 14 de 14 e SMP100 20 de 20
 # (= a ordem da SunOp); TIM200 20 de 20, com o 5 = Inversor 2.4 e o 8 = Inversor 2.1 (FORA da ordem da SunOp); MAB200 47
 # de 50 pelo valor e os três desligados nos dois dias (11, 19 e 26 no 23/11) pela ordem, que bateu nos outros 47.
-# Ficam na SunOp, por ora: JCD100 (o equipamento 14 não fecha com nenhum inversor nos dois dias; o 19 e o 20 trocados
-# em relação à SunOp), MRO100 (22 equipamentos para 25 inversores, só 10 com dado), TIM100 (19 equipamentos para 50, sem
-# dado) e MAB100, MTS100 e MTS200 (fora do supervisório). Entram quando fecharem pelo valor.
+# JCD100 entrou em 07/12/2026 (Levi: "No SCADA gridco já temos 6 usinas no tempo real, o que falta para adicionarmos na
+# sala de controle?"): 18 de 20 ao centavo em 04, 05 e 06/12/2026, com o 19 = Inversor 9.2 e o 20 = Inversor 9.1 (fora da
+# ordem da SunOp, como em 23/11). O 13 e o 14 vão PELA ORDEM (6.3 e 6.4) porque o BD_Performance não serve de régua para
+# eles: desde junho/2026 a aba repete no 6.3 o kWh do 6.1 e no 6.4 o do 6.2, ao centavo, todo dia; no supervisório os
+# dois geram com valor próprio (1.461,4 e 1.455,6 kWh em 05/12). Era o "14 não fecha" de 25/11.
+# Ficam na SunOp, por ora: MRO100 (o supervisório tem 22 equipamentos para os 25 inversores do cadastro; o 1 a 12 nunca
+# tiveram leitura boa, communication_fault 28, e faltam o 1.11, 1.12 e 1.13; pedido à Automação em 07/12/2026. Os 10 que
+# leem já casam ao centavo em 04-06/12: 13=1.1, 14=1.3, 15=1.5, 16=1.6, 17=1.7, 18=1.9, 19=1.10, 20=1.8, 21=1.4, 22=1.2),
+# TIM100 (19 equipamentos para 50, sem dado) e MAB100, MTS100 e MTS200 (fora do supervisório). Entram quando fecharem
+# pelo valor: `python plataforma/athon_depara_valor.py MRO100 --bd <BD_Performance.xlsx>` diz se a usina está pronta e
+# devolve o bloco para colar aqui (Levi, 07/12/2026: "já preparo todo o background para a gente só executar").
 FONTES["athonscada"] = {
     "rotulo": "Athon",
     "via": "mqtt",
@@ -181,6 +189,13 @@ FONTES["athonscada"] = {
         {"id": "mab_200", "usina": "MAB200",
          "inversores": {str(i): f"Inversor {(i - 1) // 10 + 1}.{(i - 1) % 10 + 1}" for i in range(1, 51)},
          "provisorio": "MAB200: 11, 19 e 26 desligados em 23/11/2026, pela ordem (os outros 47 fecharam pelo valor)"},
+        {"id": "jcd_100", "usina": "JCD100",
+         "inversores": {"1": "Inversor 1.1", "2": "Inversor 1.2", "3": "Inversor 2.1", "4": "Inversor 2.2",
+                        "5": "Inversor 3.1", "6": "Inversor 3.2", "7": "Inversor 4.1", "8": "Inversor 4.2",
+                        "9": "Inversor 5.1", "10": "Inversor 5.2", "11": "Inversor 6.1", "12": "Inversor 6.2",
+                        "13": "Inversor 6.3", "14": "Inversor 6.4", "15": "Inversor 7.1", "16": "Inversor 7.2",
+                        "17": "Inversor 8.1", "18": "Inversor 8.2", "19": "Inversor 9.2", "20": "Inversor 9.1"},
+         "provisorio": "JCD100: 13 e 14 pela ordem (o BD_Performance repete o 6.1 e o 6.2 no 6.3 e no 6.4 desde junho/2026; os outros 18 fecharam pelo valor em 04, 05 e 06/12/2026)"},
     ],
 }
 
