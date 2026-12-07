@@ -2,9 +2,17 @@
 """Publica o resultado do modelo no workbook `gemeo_digital` da API SQL da Performance, ao fim de cada `gemeo modelar`.
 Caminho que grava cabecalho na API (aprendido em 03/09/2026): gerar um xlsx (linha 1 = cabecalho, celula vazia = None,
 nunca "") e POST /api/workbooks/{key}/sync-xlsx?replace=true — criar aba/linha pela API deixa tudo como 'Coluna N'.
-Nunca derruba o modelar: falha vira `estado.publicar.ultimo` com ok=false e aparece no /healthz."""
+Nunca derruba o modelar: falha vira `estado.publicar.ultimo` com ok=false e aparece no /healthz.
+
+So vai a aba que mudou, e cada aba no maximo a cada `publicar_intervalo_min` (06/12/2026). O banco da API encheu o disco
+e caiu em 05/12: a API guarda uma versao de cada linha a cada troca, mesmo igual, e o `replace=true` reinsere todas as
+linhas de cada aba enviada. Este workbook mandava as 7 abas a cada 15 min (o `usina` de 25 linhas, que nunca muda, e o
+`perda_dia` de ~68 mil): ~4,9 milhoes de versoes por dia, o maior gerador do banco. O `replace=true` so troca as abas
+presentes no arquivo (medido em 31/08/2026 no Nexus, `tickets_diario.py`), entao a aba fora do arquivo fica como esta.
+O sha de cada aba enviada fica em `estado.publicar.abas`."""
 from __future__ import annotations
 import datetime as dt
+import hashlib
 import io
 import json
 import time
@@ -93,10 +101,36 @@ def tabelas(conn, dias: int = 90) -> dict[str, list[list]]:
     return q
 
 
-def xlsx_bytes(tabs: dict[str, list[list]]) -> bytes:
+def sha_aba(linhas: list[list]) -> str:
+    """O sha do que a aba manda (as celulas como vao no xlsx): igual = nao manda de novo."""
+    corpo = json.dumps([[_celula(v) for v in lin] for lin in linhas], ensure_ascii=False, default=str)
+    return hashlib.sha1(corpo.encode("utf-8")).hexdigest()
+
+
+def abas_a_enviar(tabs: dict[str, list[list]], anteriores: dict, agora: dt.datetime, intervalo_min: int) -> list[str]:
+    """As abas que mudaram desde o ultimo envio e cujo ultimo envio tem `intervalo_min` ou mais. A aba que mudou e ainda
+    espera o intervalo vai numa rodada seguinte (o sha guardado segue o antigo ate ela ir)."""
+    fora = []
+    for nome in CABECALHOS:
+        ant = anteriores.get(nome) or {}
+        if ant.get("sha") == sha_aba(tabs.get(nome, [])):
+            continue
+        try:
+            desde = (agora - dt.datetime.fromisoformat(ant["em"])).total_seconds() / 60 if ant.get("em") else None
+        except (TypeError, ValueError):
+            desde = None
+        if desde is None or desde >= intervalo_min:
+            fora.append(nome)
+    return fora
+
+
+def xlsx_bytes(tabs: dict[str, list[list]], abas: list[str] | None = None) -> bytes:
+    """O xlsx com as abas pedidas (todas, sem `abas`), na ordem de CABECALHOS."""
     wb = Workbook()
     wb.remove(wb.active)
     for nome, cab in CABECALHOS.items():
+        if abas is not None and nome not in abas:
+            continue
         ws = wb.create_sheet(nome)
         ws.append(cab)
         for lin in tabs.get(nome, []):
@@ -132,9 +166,22 @@ def publicar(conn, cfg, agora: dt.datetime | None = None) -> dict:
     t0 = time.time()
     try:
         tabs = tabelas(conn, cfg.publicar_dias)
-        res = sincronizar(cfg, xlsx_bytes(tabs))
-        out = {"ok": True, "em": agora.isoformat(), "workbook": cfg.publicar_workbook, "linhas": {k: len(v) for k, v in tabs.items()},
-               "api": res, "duracao_s": round(time.time() - t0, 1)}
+        try:
+            anteriores = json.loads(db.ler_estado(conn, "publicar.abas") or "{}")
+        except Exception:                                    # noqa: BLE001 — sem o estado, manda tudo (como antes)
+            anteriores = {}
+        enviar = abas_a_enviar(tabs, anteriores, agora, int(getattr(cfg, "publicar_intervalo_min", 60)))
+        linhas = {k: len(v) for k, v in tabs.items()}
+        if not enviar:
+            out = {"ok": True, "em": agora.isoformat(), "workbook": cfg.publicar_workbook, "linhas": linhas, "abas": [],
+                   "pulado": "nenhuma aba mudou (ou a que mudou espera o intervalo)", "duracao_s": round(time.time() - t0, 1)}
+        else:
+            res = sincronizar(cfg, xlsx_bytes(tabs, enviar))
+            for nome in enviar:
+                anteriores[nome] = {"sha": sha_aba(tabs.get(nome, [])), "em": agora.isoformat()}
+            db.gravar_estado(conn, "publicar.abas", json.dumps(anteriores, ensure_ascii=False))
+            out = {"ok": True, "em": agora.isoformat(), "workbook": cfg.publicar_workbook, "linhas": linhas, "abas": enviar,
+                   "api": res, "duracao_s": round(time.time() - t0, 1)}
     except Exception as e:                                   # noqa: BLE001 — registra e segue
         try:
             conn.rollback()

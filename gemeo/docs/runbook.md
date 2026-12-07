@@ -58,8 +58,12 @@ Imprime `calibrado: true/false`. Só a versão calibrada vira ativa (tolerância
 
 ## Vitrine: workbook `gemeo_digital` na API da Performance
 
-Ao fim de cada `gemeo modelar`, o gêmeo gera um xlsx com as sete tabelas (cadastro e modelo inteiros; cascata, perdas e eventos
-dos últimos 90 dias) e chama `POST /api/workbooks/gemeo_digital/sync-xlsx?replace=true`. É o único caminho da API que grava
+Ao fim de cada `gemeo modelar`, o gêmeo monta as sete tabelas (cadastro e modelo inteiros; cascata, perdas e eventos dos
+últimos 90 dias) e manda num xlsx, por `POST /api/workbooks/gemeo_digital/sync-xlsx?replace=true`, **só as abas que mudaram,
+cada uma no máximo a cada `[publicar] intervalo_min`** (60 min). O sha de cada aba enviada fica em `estado.publicar.abas`;
+sem ele (ou quebrado), vai tudo. Motivo (06/12/2026): o banco da API encheu o disco e caiu em 05/12. A API grava uma versão
+de cada linha de cada aba enviada, mesmo igual, e as sete abas a cada 15 min davam ~4,9 milhões de versões por dia. O
+`replace=true` só troca as abas presentes no arquivo; a que fica de fora segue como está. É o único caminho da API que grava
 cabeçalho (criar aba/linha pela API deixa tudo como "Coluna N"). Precisa do `GRIDCO_SQL_TOKEN`. Falha **não** derruba o
 modelo: fica em `estado.publicar.ultimo` e aparece no `/healthz` como `publicar: ...`. Desligar: `[publicar] ativo = false`
 no `config.toml`. Não existe DELETE de workbook na API: o nome fica para sempre, então não troque `workbook` à toa.

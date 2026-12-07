@@ -123,5 +123,6 @@ caminho = ""
 ativo = true               # ao fim de cada `gemeo modelar`: sync-xlsx (replace) no workbook da API da Performance
 workbook = "gemeo_digital"
 dias = 90                  # cascata_dia, perda_dia e evento dos ultimos N dias; cadastro e modelo vao inteiros
+intervalo_min = 60         # cada aba no maximo a cada N min, e so a que mudou (06/12/2026: o banco da API encheu)
 [caminhos]
 cache_dir = "cache"

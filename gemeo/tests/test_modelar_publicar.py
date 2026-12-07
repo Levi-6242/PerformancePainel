@@ -83,6 +83,7 @@ def test_publicar_registra_o_estado_e_nunca_derruba_o_modelar(monkeypatch):
     gravado = {}
     monkeypatch.setattr(pub, "tabelas", lambda conn, dias: TABS)
     monkeypatch.setattr(pub.db, "gravar_estado", lambda conn, chave, valor: gravado.update({chave: json.loads(valor)}))
+    monkeypatch.setattr(pub.db, "ler_estado", lambda conn, chave: json.dumps(gravado[chave]) if chave in gravado else None)
 
     def quebra(cfg, conteudo, sessao=None):
         raise RuntimeError("HTTP 500")
@@ -116,3 +117,38 @@ def test_tabelas_do_banco_semeado(conn):
         assert pub.tabelas(conn, dias=0)["cascata_dia"] == []                                        # janela: so o que cabe nos dias
     finally:
         limpar_tudo(conn)
+
+
+def test_so_manda_a_aba_que_mudou_e_no_maximo_de_hora_em_hora(monkeypatch):
+    """06/12/2026: o banco da API encheu o disco. A API grava uma versao de cada linha de cada aba enviada, mesmo igual, e
+    este workbook mandava as 7 abas a cada 15 min (~4,9 milhoes de versoes por dia)."""
+    gravado, enviados = {}, []
+    tabs = {k: [list(l) for l in v] for k, v in TABS.items()}
+    monkeypatch.setattr(pub, "tabelas", lambda conn, dias: tabs)
+    monkeypatch.setattr(pub.db, "gravar_estado", lambda conn, chave, valor: gravado.update({chave: json.loads(valor)}))
+    monkeypatch.setattr(pub.db, "ler_estado", lambda conn, chave: json.dumps(gravado[chave]) if chave in gravado else None)
+
+    def sync(cfg, conteudo, sessao=None):
+        enviados.append(load_workbook(io.BytesIO(conteudo)).sheetnames)
+        return {"sheets": len(enviados[-1])}
+
+    monkeypatch.setattr(pub, "sincronizar", sync)
+    conn = types.SimpleNamespace(rollback=lambda: None)
+    t0 = dt.datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+    assert pub.publicar(conn, CFG, agora=t0)["abas"] == list(pub.CABECALHOS)        # a 1a vez: todas
+    res = pub.publicar(conn, CFG, agora=t0 + dt.timedelta(minutes=15))                # nada mudou: nada vai
+    assert res["ok"] is True and res["abas"] == [] and "pulado" in res and len(enviados) == 1
+    tabs["cascata_dia"][0][4] = 41000.0                                               # mudou dentro da hora: espera
+    assert pub.publicar(conn, CFG, agora=t0 + dt.timedelta(minutes=30))["abas"] == []
+    res = pub.publicar(conn, CFG, agora=t0 + dt.timedelta(minutes=60))                # passou a hora: so ela vai
+    assert res["abas"] == ["cascata_dia"] and enviados[-1] == ["cascata_dia"]
+    assert pub.publicar(conn, CFG, agora=t0 + dt.timedelta(minutes=75))["abas"] == []  # e nao vai de novo igual
+
+
+def test_abas_a_enviar_sem_estado_ou_com_estado_quebrado_manda_tudo():
+    agora = dt.datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+    assert pub.abas_a_enviar(TABS, {}, agora, 60) == list(pub.CABECALHOS)
+    quebrado = {k: {"sha": "x", "em": "nao-e-data"} for k in pub.CABECALHOS}
+    assert pub.abas_a_enviar(TABS, quebrado, agora, 60) == list(pub.CABECALHOS)
+    iguais = {k: {"sha": pub.sha_aba(TABS[k]), "em": agora.isoformat()} for k in pub.CABECALHOS}
+    assert pub.abas_a_enviar(TABS, iguais, agora, 60) == []
