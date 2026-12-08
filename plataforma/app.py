@@ -1436,6 +1436,36 @@ def _cob_log(texto):
         print(f"[cobertura] log: {e}")
 
 
+def _cob_fora_do_tempo_real() -> list:
+    """[{fonte, fonte_nome, chave, nome, situacao, decidida_em}] das usinas que a fonte devolve e o tempo real deixa de
+    fora ("excluida" pela decisão, "nova" esperando decisão). Vai no `/api/admin/de-para` para o Nexus dizer POR QUE
+    nenhuma fonte chega a uma usina (08/12/2026, Levi, na Sapopema: "Nenhuma fonte de dados chega a esta usina [...]
+    porquê está aparecendo só três opções de fonte?"): ela estava na API PV, excluída pela foto da migração de 11/10, e
+    o de-para só lista o que está no tempo real. Sem as decisões lidas, vazia (nada se afirma)."""
+    linhas = _cob_linhas()
+    if linhas is None:
+        return []
+    vig, gov = _cob.vigente(linhas), _cob.governadas(linhas)
+    quando = {}
+    for lin in linhas:
+        d = dict(zip(_cob.CAB, lin)) if isinstance(lin, (list, tuple)) else dict(lin)
+        k, q = (str(d.get("fonte")), str(d.get("chave")).strip()), str(d.get("decidida_em") or "")
+        if q >= quando.get(k, ""):
+            quando[k] = q
+    inv = _COB_INV.ler()
+    out = []
+    for fid, rotulo in _cob.FONTES.items():
+        if fid not in gov:
+            continue
+        for c, v in (inv["fontes"].get(fid) or {}).items():
+            dec = vig.get((fid, c))
+            if dec == "incluir":
+                continue
+            out.append({"fonte": fid, "fonte_nome": rotulo, "chave": c, "nome": (v or {}).get("nome") or "",
+                        "situacao": "excluida" if dec == "excluir" else "nova", "decidida_em": quando.get((fid, c)) or None})
+    return out
+
+
 @app.route("/api/admin/tempo-real/fontes")
 def api_cob_fontes():
     linhas = _cob_linhas()
@@ -2147,6 +2177,7 @@ def api_depara():
     d = depara_diag.diagnostico(tabelas, ctx)
     d["rotulos"] = depara_diag.ROTULOS
     d["decisoes"] = _dp_situacao()
+    d["fora_do_tempo_real"] = _cob_fora_do_tempo_real()
     return jsonify(d)
 
 

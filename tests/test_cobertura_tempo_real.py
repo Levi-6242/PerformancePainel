@@ -284,3 +284,32 @@ def test_sunop_lista_em_cache_tambem_registra_o_inventario(ligado, monkeypatch):
     monkeypatch.setitem(app._sunop_plants_lista, "gridco", {"nomes": ["MRO100", "MAB100"], "ts": _t.time()})
     app.ensure_sunop_meta("gridco")
     assert sorted(app._COB_INV.ler()["fontes"]["sunop"]) == ["MAB100", "MRO100"]
+
+
+def test_o_de_para_diz_quem_esta_fora_do_tempo_real(ligado):
+    """08/12/2026, Levi, na Sapopema do Nexus: "Nenhuma fonte de dados chega a esta usina [...] porquê está aparecendo só
+    três opções de fonte?". Ela estava na API PV, excluída pela foto de 11/10: o de-para só lista o tempo real, e o Nexus
+    não tinha como dizer o porquê. A lista vai no `/api/admin/de-para` (o único caminho que a ponte do Nexus lê)."""
+    app._pv_plantas_da_fonte(PLANTAS + [{"id": 14, "nome": "Usina Nova"}], None)       # a coleta leu a fonte
+    assert app._cob_fora_do_tempo_real() == []                                          # fonte não governada: nada se afirma
+    ligado.linhas = cb.semente("pv", ["11", "12", "13"], ["11", "12"], Q1) + [cb.linha("pv", 12, "excluir", "tela", Q2)]
+    fora = {f["chave"]: f for f in app._cob_fora_do_tempo_real()}
+    assert sorted(fora) == ["12", "13", "14"]
+    assert (fora["13"]["nome"], fora["13"]["situacao"], fora["13"]["fonte_nome"]) == ("Sem Full OM", "excluida",
+                                                                                       "Thopen · API PV")
+    assert fora["12"]["decidida_em"] and fora["12"]["decidida_em"] >= fora["13"]["decidida_em"]  # vale a última decisão
+    assert fora["14"]["situacao"] == "nova" and fora["14"]["decidida_em"] is None
+    ligado.linhas = None
+    app._COB_DECISOES = cb.Decisoes("https://x/db", "tok", None, ttl=0, sessao=ligado)    # banco sem leitura nenhuma
+    assert app._cob_fora_do_tempo_real() == []
+
+
+def test_a_rota_do_de_para_leva_a_lista(cli, ligado, monkeypatch):
+    import depara_diag
+    entrar_com_senha(cli)
+    monkeypatch.setattr(app, "_depara_tabelas", lambda: {})
+    monkeypatch.setattr(depara_diag, "diagnostico", lambda tabelas, ctx: {"fontes": [], "contagem": {}})
+    monkeypatch.setattr(app, "_cob_fora_do_tempo_real", lambda: [{"fonte": "pv", "chave": "18750016",
+                                                                  "nome": "Sapopema (39)", "situacao": "excluida"}])
+    d = cli.get("/api/admin/de-para").get_json()
+    assert d["fora_do_tempo_real"][0]["nome"] == "Sapopema (39)"
