@@ -3515,6 +3515,37 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
 - **"Em tratamento" da estação:** não existe no Tempo real (o `/api/etm/ticket` de antes não é usado pela tela nova);
   o botão do mockup não foi feito.
 
+**Chamados de tracker na aba Trackers (08/12/2026).** Levi: "ao abrir o gráfico de trackers abaixo dos gráficos ter a
+lista de chamados de trackers abertos para aquela usina de forma que seja possível relacionar um chamado a um tracker e a
+linha do tracker ficar em azul" ("é a linha no gráfico"). Regra pura em `sala_chamados.py`, rota `/api/sala/chamados-trk`.
+- **De onde vem:** o livro `nexus_chamados · fato_chamado` (o Acompanhamento de chamados do Nexus), o MESMO leitor do
+  Diagnóstico (`_dtr_chamados_livro`, cópia de 10 min); nenhuma chamada ao Fracttal. Aberto = `aberto` ou `verificacao`;
+  de tracker = componente com Tracker/TCU/NCU/RSU OU código com ETKR/TCU/NCU/RSU (a OS 17307 veio com o componente "Sem
+  OS de abertura"). O `CAB_CHAMADO` do `diag_tratamento` ganhou `status` e `status_por` (o Nexus já publicava; a lista
+  mostra de quem o chamado espera). Em 08/12: 169 abertos em 50 usinas.
+- **De que usina:** o código exato de um tracker da usina no de-para; senão o site do Fracttal (`_frac_fractall_map` pelo
+  nome físico e pelo nome do cadastro, e a "UFV Fracttal" do de-para) ou o code-base ("ALT100" de "ALT100-ETKR5.101")
+  igual ao dos códigos da usina. O código exato de OUTRA usina do de-para fica fora mesmo com o site igual: Altair 1 a 5
+  dividem o site e o code-base.
+- **Ligação automática:** a tela manda os ids dos trackers (`ids`, os do gráfico e os da leitura de agora); o servidor acha
+  o código de cada um pela régua do Criar OS de tracker (`_falhas_os_trk_par`, sem chute) e liga o chamado do mesmo
+  código. O código que o de-para conhece mas a fonte não lista hoje sai como "TRKn no de-para, fora do gráfico".
+- **Ligação manual:** o resto (o ETKR1 da estrutura, RSU, NCU, código fora do de-para) se liga no campo digitável (nome
+  ou só o número, vários por vírgula); grava em `sala_chamados_trk.json` (`_p_dado`) por `fonte|plant_id` e OS, com
+  quem e quando. POST só com o `grava` do `gcEu` (gestor e chave de leitura só leem).
+- **Na tela:** a linha do tracker ligado fica AZUL (`COR_CH`), desenhada por cima das outras (fina como toda linha, a
+  regra de 26/11; o mouse engrossa), a borda do cartão azul (a cor
+  do texto segue a situação), a legenda "Com chamado" filtra, a contagem soma "N com chamado", a dica da linha diz a
+  situação e a OS, o "Agora" troca o "sem OS nem ticket" pela etiqueta do chamado; passar o mouse no tracker da lista
+  acende a linha. A resposta chega pelo `redesenhar` (quem digita no Ligar não perde o texto).
+- **A lista** (refeita no mesmo dia, Levi: "Ficou feio hein, melhore o design"): uma linha por chamado no desenho das
+  Ocorrências (grade, sem tabela), borda da esquerda AZUL com tracker e AMARELA sem (esses primeiro), o resumo "N com
+  tracker · N sem tracker" no título, a situação curta ("Aguarda Fabricante"; a inteira na dica) e o campo de ligar só
+  na linha do clique (`CHED`: "Ligar" ou "+", Esc cancela). O cabeçalho é `.chh`, não `.cab`: o `.cab span:not(:first-child)`
+  da página centraliza tudo.
+- **Prova:** `tests/test_sala_chamados_trk_08_12.py` (regra pura, ligações, rota com o livro e o de-para dublados, 403 de
+  quem só lê).
+
 **O que o Monitoramento do COS lê (16/11/2026, noite).** Levi: "A lista de usinas do Monitoramento do COS [...] puxe a
 lista". O Monitoramento do COS NÃO lê a API do scadaGridco (a da Automação, 21 usinas): lê a Ronda COS (as usinas com
 logger e as do SunOP), pelo Andamento, com uma chave de máquina que só o servidor do Nexus tem. A Sala lê do Nexus, pela

@@ -377,6 +377,36 @@
   /* o que vai para a OS fica verde (Levi, 19/11/2026: "quando eu seleciono o inversor, ele vai ficar verde") */
   .il.marc{background:rgba(163,217,0,.13);box-shadow:inset 3px 0 0 var(--verde)}
   .tc.marc{background:rgba(163,217,0,.2);box-shadow:0 0 0 2px var(--verde)}
+  /* os chamados de tracker (08/12/2026): o tracker ligado a um chamado tem a borda azul no cartão e a etiqueta azul; a
+     lista segue o desenho das Ocorrências (linhas em grade, a borda da esquerda diz se já tem tracker) */
+  .tc.ch{border-width:2px}
+  .tag.ch{background:rgba(61,139,255,.16);color:#8dbaff;box-shadow:inset 0 0 0 1px rgba(61,139,255,.4);display:inline-flex;align-items:center;gap:3px;cursor:default}
+  .chcab{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .chcab small{color:var(--fraco);font-size:11.5px;cursor:help}
+  .chnum{background:rgba(148,163,184,.14);color:var(--tinta);border-radius:9px;padding:0 8px;font-size:12px;font-weight:700}
+  .chres{display:inline-flex;align-items:center;gap:5px;color:var(--mudo);font-size:12px}
+  .chres i{display:inline-block;width:8px;height:8px;border-radius:2px}
+  .chl{margin-top:10px;border-top:1px solid var(--linha)}
+  .chr{display:grid;grid-template-columns:76px minmax(0,1.1fr) minmax(0,1fr) 90px minmax(300px,1.5fr);align-items:center;gap:12px;padding:9px 12px;border-bottom:1px solid var(--linha);border-left:3px solid var(--alerta);font-size:12.5px}
+  .chr.lig{border-left-color:#3d8bff}
+  .chr.chh{border-left-color:transparent;color:var(--fraco);font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding-top:7px;padding-bottom:7px}
+  .chr:not(.chh):hover{background:rgba(148,163,184,.06)}
+  .chr>span{min-width:0;text-align:left}
+  .chr>span.chid,.chr.chh>span:nth-child(4){text-align:right}
+  .chr small{display:block;color:var(--fraco);font-size:11px;margin-top:2px}
+  .chat code{font-size:12px;color:var(--tinta);overflow-wrap:anywhere}
+  .chid{text-align:right;font-variant-numeric:tabular-nums}
+  .chv{color:var(--info)!important}
+  .chs{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+  .chfora{color:var(--alerta);font-size:12px}
+  .chmais{border:1px dashed var(--linha2);background:transparent;color:var(--mudo);font-size:11.5px;font-weight:600;padding:1px 9px;border-radius:6px;cursor:pointer}
+  .chmais:hover{border-color:#3d8bff;color:#8dbaff}
+  .chlig{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+  .chlig .campo{width:150px;padding:4px 8px;background:var(--fundo)}
+  .chos{color:var(--tinta);font-weight:700;text-decoration:underline;text-decoration-color:var(--linha2);text-underline-offset:3px}
+  .chos:hover{text-decoration-color:var(--tinta)}
+  .xch{background:none;border:0;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:13px;line-height:1;opacity:.7}
+  .xch:hover{opacity:1;color:var(--critico)}
   tr.marc>td{background:rgba(163,217,0,.11)}tr.marc>td:first-child{box-shadow:inset 3px 0 0 var(--verde)}
   html[data-tema="claro"] .il.marc,html[data-tema="claro"] tr.marc>td{background:rgba(86,102,16,.13)}
   .dica{color:var(--mudo);font-size:12px;margin:10px 0 2px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1680,6 +1710,79 @@ const TRK = {soUm: null, ini: null, fim: null, red: true, filtro: "todos", hide:
 const REC = new Set();
 const COR_T = {parado: "#ff5b6e", severo: "#ff8f3c", medio: "#ffb43d", leve: "#ffd83d", sem_comunicacao: "#c9b6ff", normal: "#4ade80"};
 const RUIM = s => ["parado", "severo", "medio", "leve", "sem_comunicacao"].includes(s);
+// OS CHAMADOS DE TRACKER EM ABERTO (08/12/2026, Levi: "ter a lista de chamados de trackers abertos para aquela usina de
+// forma que seja possível relacionar um chamado a um tracker e a linha do tracker ficar em azul"; "é a linha no
+// gráfico"). O chamado vem do Acompanhamento de chamados do Nexus (`/api/sala/chamados-trk`); o tracker ligado a ele
+// (pelo de-para ou à mão) fica com a linha AZUL no gráfico e a borda azul no cartão. A cor do texto do cartão e o nome
+// na dica seguem dizendo a situação.
+const COR_CH = "#3d8bff";
+let CHT = {k: null, u: null, d: null, erro: null}, CHLIG = new Set();
+const chamadosDe = id => ((CHT.d && CHT.d.por_tracker) || {})[id] || [];
+function serieTrk(x, xs, ys) {
+  const ch = CHLIG.has(x.id), b = RUIM(x.st), forte = ch || b;
+  return {nome: x.id + (ch ? " · " + x.st.replace("_", " ") + " · chamado OS " + chamadosDe(x.id).join(", ") : ""), sn: x.id, x: xs, y: ys,
+    cor: ch ? COR_CH : COR_T[x.st] || COR_T.normal, larg: forte ? 1.7 : 0.9, op: forte ? .95 : .5, forte};
+}
+async function lerChamadosTrk(u, ids, forca) {
+  const k = u.g + "|" + u.u + "|" + ids.join("|");
+  if (!forca && CHT.k === k) return;
+  if (CHT.u !== u.g + "|" + u.u) { CHT.d = null; CHLIG = new Set(); }
+  CHT.k = k; CHT.u = u.g + "|" + u.u; CHT.erro = null;
+  const p = new URLSearchParams({fonte: SKEY[u.g] || u.g, pid: u.pid, usina: fisU(u), ids: ids.join("|")});
+  try { const j = await pega("/api/sala/chamados-trk?" + p, 60000); if (CHT.k !== k) return;
+    CHT.d = j; CHLIG = new Set(Object.keys(j.por_tracker || {}));
+    if (j.carregando) setTimeout(() => { if (CHT.k === k && SEL.u === u.u && ABA === "trk") lerChamadosTrk(u, ids, true); }, 8000); }
+  catch (e) { if (CHT.k !== k) return; CHT.erro = String(e && e.message || e); }
+  if (SEL.u === u.u && ABA === "trk") redesenhar();      // quem está digitando no Ligar não perde o que digitou
+}
+// a lista embaixo do gráfico, no formato das listas da Sala (a das Ocorrências): uma linha por chamado, a borda AZUL no que
+// já tem tracker e AMARELA no que falta ligar (esses primeiro). O campo de ligar só abre na linha do clique (`CHED`).
+let CHED = null;
+const chStatus = s => String(s || "").replace(/^Aguardando retorno (do|da|de) /i, "Aguarda ").replace(/^Aguardando /i, "Aguarda ");
+function blocoChamadosTrk(ids) {
+  const d = CHT.d, l0 = d && d.chamados_ok ? d.chamados || [] : [], dm2 = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + (s.slice(0, 4) !== HOJE.slice(0, 4) ? "/" + s.slice(2, 4) : "") : "";
+  const l = l0.filter(c => !c.trackers.length).concat(l0.filter(c => c.trackers.length)), nLig = l0.length - l0.filter(c => !c.trackers.length).length;
+  const cab = `<div class="chcab"><h3>Chamados de tracker abertos</h3>${d && d.chamados_ok ? `<span class="chnum">${l0.length}</span>${l0.length ? `<span class="chres"><i style="background:${COR_CH}"></i>${nLig} com tracker<i style="background:var(--alerta);margin-left:10px"></i>${l0.length - nLig} sem tracker</span>` : ""}` : ""}<span style="flex:1"></span><small title="O livro de chamados que o Nexus publica (situação aberto e em verificação). O tracker do código do ativo liga sozinho pelo de-para dos trackers; o resto se liga à mão.">Acompanhamento de chamados do Nexus${d && d.lido_em ? " · lido às " + esc(String(d.lido_em).slice(11, 16)) : ""}</small></div>`;
+  if (!d) return `<div class="painel">${cab}${CHT.erro ? `<div class="erro">Não consegui ler os chamados desta usina: ${esc(CHT.erro)}</div>` : '<div class="carrega" style="padding:8px 0">Lendo os chamados de tracker desta usina…</div>'}</div>`;
+  if (!d.chamados_ok) return `<div class="painel">${cab}<div class="aviso">${esc(d.motivo || "O livro de chamados do Nexus não foi lido.")}</div></div>`;
+  if (!l.length) return `<div class="painel">${cab}<p class="zero" style="margin:10px 0 2px">Nenhum chamado de tracker em aberto para esta usina.</p></div>`;
+  const chip = (c, t, manual) => `<span class="tag ch" data-hl="${esc(t)}" data-hlc="var(--tinta)" title="${manual ? "Ligado à mão por " + esc(c.por || "—") + (c.em ? " em " + esc(c.em.slice(8, 10) + "/" + c.em.slice(5, 7) + " às " + c.em.slice(11)) : "") : "Ligado pelo de-para dos trackers: o código do ativo do chamado é o deste tracker"}">${esc(t.replace(/^Tracker\s*/i, "T"))}${manual && PODE ? `<button class="xch" data-chdes="${esc(c.os)}" data-cht="${esc(t)}" title="Desligar o ${esc(t)} deste chamado">×</button>` : ""}</span>`;
+  const trk = c => CHED === String(c.os) && PODE
+    ? `<span class="chlig"><input class="campo" list="chtl" data-chin="${esc(c.os)}" placeholder="Tracker (nome ou número)" title="Vários separados por vírgula; Enter liga, Esc cancela"><button class="btnl on" data-chlig="${esc(c.os)}">Ligar</button><button class="btnl" data-chabre="">Cancelar</button></span>`
+    : `${c.auto.map(t => chip(c, t, false)).join("")}${c.manual.map(t => chip(c, t, true)).join("")}${c.trackers.length ? "" : c.depara ? `<span class="chfora" title="O de-para dos trackers liga este ativo ao ${esc(c.depara)}, que a fonte não lista hoje">${esc(c.depara)} fora do gráfico</span>` : '<span class="chfora">sem tracker</span>'}${PODE ? `<button class="chmais" data-chabre="${esc(c.os)}" title="Ligar este chamado a um tracker do gráfico">${c.trackers.length ? "+" : "Ligar"}</button>` : ""}`;
+  return `<div class="painel">${cab}${PODE ? `<datalist id="chtl">${ids.map(t => `<option value="${esc(t)}">`).join("")}</datalist>` : ""}<div class="chl"><div class="chr chh"><span>OS</span><span>Ativo</span><span>Situação</span><span style="text-align:right">Aberto há</span><span>Tracker</span></div>` +
+    l.map(c => `<div class="chr ${c.trackers.length ? "lig" : ""}"${c.trackers.length === 1 ? ` data-hl="${esc(c.trackers[0])}" data-hlc="var(--tinta)"` : ""}>` +
+      `<span>${c.link ? `<a class="chos" href="${esc(c.link)}" target="_blank" rel="noopener" title="Abre a OS de acompanhamento no OS Creator">${esc(c.os)}</a>` : `<b>${esc(c.os)}</b>`}${c.situacao === "verificacao" ? '<small class="chv">em verificação</small>' : ""}</span>` +
+      `<span class="chat"><code>${esc(c.codigo) || "—"}</code><small>${esc([c.fabricante, c.componente].filter(Boolean).join(" · "))}</small></span>` +
+      `<span title="${esc(c.status)}">${c.status ? esc(chStatus(c.status)) : T}</span>` +
+      `<span class="chid"><b>${c.dias == null ? "—" : nf(c.dias) + (c.dias === 1 ? " dia" : " dias")}</b>${c.desde ? `<small>desde ${dm2(c.desde)}</small>` : ""}</span>` +
+      `<span class="chs">${trk(c)}</span></div>`).join("") + "</div></div>";
+}
+// o que foi digitado → os ids do gráfico: o nome igual (sem caixa e sem espaço) ou, só com o número, o ÚNICO tracker com ele
+function idsDigitados(txt, ids) {
+  const cru = s => String(s).replace(/\s+/g, "").toLowerCase(), num = s => { const m = String(s).match(/\d+/g); return m ? Math.max(...m.map(Number)) : null; };
+  const ok = [], ruins = [];
+  String(txt || "").split(/[,;]/).map(s => s.trim()).filter(Boolean).forEach(s => {
+    let a = ids.find(t => cru(t) === cru(s));
+    if (!a && /^[\d.\s]+$/.test(s)) { const c = ids.filter(t => num(t) === num(s)); if (c.length === 1) a = c[0]; }
+    (a ? ok : ruins).push(a || s); });
+  return {ok, ruins};
+}
+function ligarDigitado(os) {
+  const campo = document.querySelector(`input[data-chin="${CSS.escape(String(os))}"]`), ids = [...document.querySelectorAll("#chtl option")].map(o => o.value);
+  if (!campo || !campo.value.trim()) { if (campo) campo.focus(); toast("Digite o tracker (o nome ou o número)"); return; }
+  const r = idsDigitados(campo.value, ids);
+  if (r.ruins.length) { toast(`${r.ruins.join(", ")}: não está entre os trackers desta usina`); campo.focus(); return; }
+  ligarChamado(os, r.ok);
+}
+async function ligarChamado(os, novos, tira) {
+  const u = usinas()[0], c = ((CHT.d && CHT.d.chamados) || []).find(x => String(x.os) === String(os)); if (!u || !c || !PODE) return;
+  const lista = [...new Set(c.manual.concat(novos || []))].filter(t => t !== tira && !c.auto.includes(t));
+  try { await grava("/api/sala/chamados-trk", {fonte: SKEY[u.g] || u.g, pid: u.pid, os, trackers: lista});
+    toast(tira ? `${tira} desligado do chamado ${os}` : `Chamado ${os} ligado a ${novos.join(", ")}`); }
+  catch (e) { toast("Não liguei: " + (e && e.message || e)); return; }
+  CHED = null; CHT.k = null; desenhar();
+}
 const addDia = (iso, n) => { const x = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8) + n)); return x.toISOString().slice(0, 10); };
 const TRANCA = {}, VISTO = new Set(), FECHADAS = new Set();
 // a quantidade em acompanhamento vale na hora na lateral e nos números (a Entrada só relê em 5 min): sem acompanhamento = fora - acompanhadas
@@ -2358,6 +2461,9 @@ function detalhe(u, bx) {
     const temC = !!EPT[SKEY[u.g]] && !dr.trk.fora, hoje = HOJE;
     if (temC) { if (!TRK.ini) TRK.ini = TRK.fim = hoje; for (let k = 0, d0 = TRK.ini; k < 5 && d0 <= TRK.fim; k++, d0 = addDia(d0, 1)) lerTrk(u, d0); }
     const ds = temC && D.trkc.usina === u.u ? Object.keys(D.trkc.dias).filter(k => D.trkc.dias[k]).sort() : [];
+    // os trackers que a usina tem (os do gráfico e os da leitura de agora): o servidor acha o código de cada um no de-para
+    const idsT = [...new Set([...Object.values(D.trkc.usina === u.u ? D.trkc.dias : {}).flatMap(v => v && v.t ? Object.keys(v.t) : []), ...(dr.trk.l || []).map(x => String(x[0]))])].sort(natural);
+    lerChamadosTrk(u, idsT);
     const trkp = D.trkRows.filter(r => r.usina === u.u).map(r => [r.tracker, r.inicio, r.fim || "", r.h_sol, Math.round(r.perda_kwh || 0), !!r.cronico]).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
     const rec = (id, tit, sub, corpo) => `<div class="sec"><details class="rec" data-rec="${id}" ${REC.has(id) ? "open" : ""}><summary>${tit} <small>${sub}</small></summary><div>${corpo}</div></details></div>`;
     const nvt = NOVT[u.u] || [], nvSet = new Set(nvt.map(x => x.tk));
@@ -2374,26 +2480,27 @@ function detalhe(u, bx) {
       // VÁRIOS DIAS = UM GRÁFICO SÓ, contínuo (Levi, 17/11/2026, com o print do portal: "ficou uma coluna y para cada dia a
       // ideia é vir tudo junto se ligando"): o eixo das horas vira o dos dias, e cada tracker é uma linha do 1º ao último.
       const grafJunto = () => { const junta = pega1 => { const xs = [], ys = []; dias.forEach((dia, k) => { const p = pega1(D.trkc.dias[dia]) || []; if (!p.length) { if (xs.length) { xs.push(k * 1440); ys.push(null); } return; } p.forEach(q => { xs.push(k * 1440 + q[0]); ys.push(q[1]); }); }); return [xs, ys]; };
-        const ser = shown.map(x => { const [xs, ys] = junta(c => c && c.t[x.id] && c.t[x.id].p); if (!xs.length) return null; const b = RUIM(x.st); return {nome: x.id, x: xs, y: ys, cor: COR_T[x.st] || COR_T.normal, larg: b ? 1.7 : 0.9, op: b ? .95 : .5, forte: b}; }).filter(Boolean);
+        const ser = shown.map(x => { const [xs, ys] = junta(c => c && c.t[x.id] && c.t[x.id].p); if (!xs.length) return null; return serieTrk(x, xs, ys); }).filter(Boolean);
         if (!TRK.semAlvo) { const [xs, ys] = junta(c => c && c.alvo); ser.push({nome: "Alvo", x: xs, y: ys, cor: "var(--tinta)", larg: 1.8, dash: "7 5", op: .9, forte: true}); }
         return linhas(ser, "Ângulo dos trackers de " + dm(dias[0]) + " a " + dm(dias[dias.length - 1]), "Ângulo (°)", {x0: 0, x1: dias.length * 1440, dias, alto: TRK.exp ? 420 : 300}); };
-      const graf = dia => { const c = D.trkc.dias[dia]; const ser = shown.map(x => { const v = c.t[x.id]; if (!v || !v.p.length) return null; const b = RUIM(x.st); return {nome: x.id, x: v.p.map(q => q[0]), y: v.p.map(q => q[1]), cor: COR_T[x.st] || COR_T.normal, larg: b ? 1.7 : 0.9, op: b ? .95 : .5, forte: b}; }).filter(Boolean);
+      const graf = dia => { const c = D.trkc.dias[dia]; const ser = shown.map(x => { const v = c.t[x.id]; if (!v || !v.p.length) return null; return serieTrk(x, v.p.map(q => q[0]), v.p.map(q => q[1])); }).filter(Boolean);
         if (!TRK.semAlvo) ser.push({nome: "Alvo", x: c.alvo.map(q => q[0]), y: c.alvo.map(q => q[1]), cor: "var(--tinta)", larg: 1.8, dash: "7 5", op: .9, forte: true});
         return (dias.length > 1 ? `<div class="lt" style="margin:10px 0 2px">Trackers · ${dm(dia)}${dia === HOJE ? " (hoje)" : ""}</div>` : "") + linhas(ser, "Ângulo dos trackers em " + dm(dia), "Ângulo (°)", opt); };
       h += `<div class="painel"><h3>Ângulo dos trackers · ${TRK.ini === TRK.fim ? dm(TRK.ini) : dm(TRK.ini) + " – " + dm(TRK.fim)}</h3>
         <div class="diasel" style="gap:8px"><span>De</span><input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-tk="ini" value="${TRK.ini}" min="${addDia(hoje, -45)}" max="${hoje}"><span>Até</span><input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-tk="fim" value="${TRK.fim}" min="${addDia(hoje, -45)}" max="${hoje}"><span>até 5 dias</span>
           ${sb(TRK.red ? "Visão reduzida (06–18h)" : "Dia inteiro", TRK.red, "red")}<span style="margin-left:2px">Filtrar:</span>${sb("Ruins", F === "ruins", "filtro", "ruins")}${sb("Bons", F === "bons", "filtro", "bons")}${sb("Todos", F === "todos", "filtro", "todos")}<a class="btnl" style="text-decoration:none" download href="${EPT[SKEY[u.g]]}/${encodeURIComponent(u.pid)}/chart.csv?ini=${TRK.ini}&fim=${TRK.fim}">Baixar CSV</a>${sb(TRK.exp ? "Reduzir" : "Expandir", TRK.exp, "exp")}</div>
-        <div style="font-size:12.5px;margin:4px 0 8px"><b style="color:#ff5b6e">${qt("parado")} parado</b> · <b style="color:#ff8f3c">${qt("severo")} severo</b> · <b style="color:#ffb43d">${qt("medio")} médio</b> · <b style="color:#ffd83d">${qt("leve")} leve</b>${qt("sem_comunicacao") ? ` · <b style="color:#c9b6ff">${qt("sem_comunicacao")} sem comunicação</b>` : ""} · <span style="color:var(--mudo)">mostrando ${shown.length} de ${all.length}${(n0 => n0 ? ` · <span title="Estão na lista da fonte e não mandaram nenhuma leitura no dia: entram como sem comunicação e ficam fora do gráfico">${n0} sem leitura no dia</span>` : "")(all.filter(x => ref.t[x.id] && !ref.t[x.id].p.length).length)}${shown.length ? "" : ' · <b style="color:#ffb43d">nenhum selecionado: clique nos cartões ou em Todos</b>'}</span></div>
-        <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:6px">${legb(COR_T.parado, "Parado", "parado")}${legb(COR_T.severo, "Severo", "severo")}${legb(COR_T.medio, "Médio", "medio")}${legb(COR_T.leve, "Leve", "leve")}${legb(COR_T.sem_comunicacao, "Sem comunicação", "sem_comunicacao")}${legb(COR_T.normal, "Normal", "normal")}${legb("#e2e8f0", "Alvo", "alvo", true)}</div>
+        <div style="font-size:12.5px;margin:4px 0 8px"><b style="color:#ff5b6e">${qt("parado")} parado</b> · <b style="color:#ff8f3c">${qt("severo")} severo</b> · <b style="color:#ffb43d">${qt("medio")} médio</b> · <b style="color:#ffd83d">${qt("leve")} leve</b>${qt("sem_comunicacao") ? ` · <b style="color:#c9b6ff">${qt("sem_comunicacao")} sem comunicação</b>` : ""}${(n => n ? ` · <b style="color:${COR_CH}">${n} com chamado</b>` : "")(all.filter(x => CHLIG.has(x.id)).length)} · <span style="color:var(--mudo)">mostrando ${shown.length} de ${all.length}${(n0 => n0 ? ` · <span title="Estão na lista da fonte e não mandaram nenhuma leitura no dia: entram como sem comunicação e ficam fora do gráfico">${n0} sem leitura no dia</span>` : "")(all.filter(x => ref.t[x.id] && !ref.t[x.id].p.length).length)}${shown.length ? "" : ' · <b style="color:#ffb43d">nenhum selecionado: clique nos cartões ou em Todos</b>'}</span></div>
+        <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:6px">${legb(COR_T.parado, "Parado", "parado")}${legb(COR_T.severo, "Severo", "severo")}${legb(COR_T.medio, "Médio", "medio")}${legb(COR_T.leve, "Leve", "leve")}${legb(COR_T.sem_comunicacao, "Sem comunicação", "sem_comunicacao")}${legb(COR_T.normal, "Normal", "normal")}${all.some(x => CHLIG.has(x.id)) ? legb(COR_CH, "Com chamado", "chamado") : ""}${legb("#e2e8f0", "Alvo", "alvo", true)}</div>
         ${dias.length ? (dias.length > 1 ? grafJunto() : graf(dias[0])) : `<p style="margin:14px 0">${Object.values(D.trkc.dias).some(v => v && v.erro) ? "Não consegui ler a curva dos trackers neste período." : "Lendo a curva dos trackers…"}</p>`}
-        <div class="tcs">${all.map(x => `<button class="tc ${TRK.hide[x.id] ? "off" : ""}${nvSet.has(String(x.id)) ? " nvt" : ""}${MARCT.has(String(x.id)) ? " marc" : ""}" data-tc="${esc(x.id)}" data-trkm="${esc(x.id)}" data-hl="${esc(x.id)}" data-hlc="var(--tinta)" style="border-color:${COR_T[x.st] || COR_T.normal};color:${COR_T[x.st] || COR_T.normal}" title="${esc(x.id)} · ${ref.t[x.id] && !ref.t[x.id].p.length ? "sem leitura no dia (sem comunicação)" : x.st.replace("_", " ")} · clique para ${TRK.hide[x.id] ? "pôr no" : "tirar do"} gráfico">${esc(x.id.replace(/^Tracker\s*/, ""))}</button>`).join("")}</div></div>`;
+        <div class="tcs">${all.map(x => `<button class="tc ${TRK.hide[x.id] ? "off" : ""}${nvSet.has(String(x.id)) ? " nvt" : ""}${MARCT.has(String(x.id)) ? " marc" : ""}${CHLIG.has(x.id) ? " ch" : ""}" data-tc="${esc(x.id)}" data-trkm="${esc(x.id)}" data-hl="${esc(x.id)}" data-hlc="var(--tinta)" style="border-color:${CHLIG.has(x.id) ? COR_CH : COR_T[x.st] || COR_T.normal};color:${COR_T[x.st] || COR_T.normal}" title="${esc(x.id)} · ${ref.t[x.id] && !ref.t[x.id].p.length ? "sem leitura no dia (sem comunicação)" : x.st.replace("_", " ")}${CHLIG.has(x.id) ? " · chamado aberto: OS " + esc(chamadosDe(x.id).join(", ")) : ""} · clique para ${TRK.hide[x.id] ? "pôr no" : "tirar do"} gráfico">${esc(x.id.replace(/^Tracker\s*/, ""))}</button>`).join("")}</div></div>`;
     } else h += dr.trk.lendo ? '<div class="carrega" style="padding:18px 0">Lendo os trackers desta usina…</div>'
       : `<div class="aviso">${dr.trk.erro ? "Não consegui ler os trackers desta usina na fonte dela agora." : "A fonte desta usina no Tempo real não tem trackers dela."}</div>` + scadaBloco(u, "trk");
+    h += blocoChamadosTrk(idsT);
     if (!dr.trk.fora) { const cor = {parado: "c", severo: "s", medio: "a", leve: "i"}, nome = {parado: "Parado", severo: "Desvio severo", medio: "Desvio médio", leve: "Desvio leve"}, ord = "parado severo medio leve".split(" ");
       h += (dr.trk.semHist ? `<div class="aviso">O histórico de hoje dos trackers não respondeu no supervisório. ${dr.trk.propDesde ? `A curva do dia é a que a plataforma juntou com as próprias leituras, desde as <b>${esc(dr.trk.propDesde)}</b> (uma a cada ciclo, das 05h às 19h).` : "Ainda só há a leitura de agora: a curva do dia começa a ser juntada pela plataforma a partir daqui."} Quem aparece parado sem curva vem do último dia classificado.</div>` : "") + rec("agora", "Agora", `${dr.trk.parados} parados (${dr.trk.com} com ticket, ${dr.trk.sem} sem) · ${dr.trk.severos} com desvio severo · de ${dr.trk.total} trackers · lido às ${esc((dr.trk.lido || "").slice(11))}`,
         `<div class="rol"><table><thead><tr><th>Tracker</th><th>Situação</th><th>Ângulo atual</th><th>Alvo</th><th>Desvio</th><th>Acompanhamento</th></tr></thead><tbody>` +
         (dr.trk.l.slice().sort((a, b) => ord.indexOf(a[4]) - ord.indexOf(b[4]) || (b[3] || 0) - (a[3] || 0)).map(x =>
-          `<tr data-trkm="${esc(x[0])}" class="${MARCT.has(String(x[0])) ? "marc" : ""}"><td><b>${esc(x[0])}</b>${nvSet.has(String(x[0])) ? '<span class="nv">novo</span>' : ""}</td><td><span class="tag ${cor[x[4]] || "n"}">${nome[x[4]] || esc(x[4])}</span>${x[6] ? ' <span class="tag n">sem comunicação</span>' : ""}</td><td>${x[1] == null ? "—" : nf(x[1], 1) + "°"}</td><td>${x[2] == null ? "—" : nf(x[2], 1) + "°"}</td><td>${x[3] == null ? "—" : nf(x[3], 1) + "°"}</td><td>${x[5] ? `<span class="tag o">ticket: ${esc(x[5])}</span>` : (x[4] === "parado" ? '<span class="tag s">sem OS nem ticket</span>' : T)}</td></tr>`).join("") ||
+          `<tr data-trkm="${esc(x[0])}" class="${MARCT.has(String(x[0])) ? "marc" : ""}"><td><b>${esc(x[0])}</b>${nvSet.has(String(x[0])) ? '<span class="nv">novo</span>' : ""}</td><td><span class="tag ${cor[x[4]] || "n"}">${nome[x[4]] || esc(x[4])}</span>${x[6] ? ' <span class="tag n">sem comunicação</span>' : ""}</td><td>${x[1] == null ? "—" : nf(x[1], 1) + "°"}</td><td>${x[2] == null ? "—" : nf(x[2], 1) + "°"}</td><td>${x[3] == null ? "—" : nf(x[3], 1) + "°"}</td><td>${x[5] ? `<span class="tag o">ticket: ${esc(x[5])}</span>` : ""}${CHLIG.has(String(x[0])) ? ` <span class="tag ch">chamado: OS ${esc(chamadosDe(String(x[0])).join(", "))}</span>` : ""}${x[5] || CHLIG.has(String(x[0])) ? "" : (x[4] === "parado" ? '<span class="tag s">sem OS nem ticket</span>' : T)}</td></tr>`).join("") ||
          `<tr><td colspan="6" class="zero">Todos os trackers seguindo o alvo.</td></tr>`) + "</tbody></table></div>"); }
     if (trkp.length) h += rec("quando", "Quando parou", `${trkp.length} paradas no mês · clique na linha para abrir o gráfico no dia`,
         `<div class="rol"><table><thead><tr><th>Tracker</th><th>Quando parou</th><th>Voltou</th><th>Horas de sol parado</th><th>Perda estimada</th><th>Gráfico</th></tr></thead><tbody>` +
@@ -2611,7 +2718,7 @@ const verT = u => { const l = D.novas.t.filter(x => x.u === u && !VISTO.has(x.k)
 const quemViu = (u, i) => { const l = (D.eps[u + "|" + i] || []).filter(e => e.aberta).flatMap(e => D.vis.vistos[e.k] || []); if (!l.length) return "";
   const q = x => dm(x.quando.slice(0, 10)) + " às " + x.quando.slice(11, 16), eu = l.filter(x => x.eu).sort((a, b) => b.quando.localeCompare(a.quando))[0], ou = [...new Set(l.filter(x => !x.eu).map(x => x.nome))];
   return [eu ? "visto por <b>você</b> em " + q(eu) : "", ou.length ? "visto por <b>" + esc(lst(ou)) + "</b>" : ""].filter(Boolean).join(" · "); };
-const abrirUsina = (g, u) => { SEL = {g, u}; ABERTOS.add(g); FOCO.u = null; FOCO.inv = new Set(); FOCO.trk = false; INV = null; GRAF.clear(); DIA = null; TDIA = null; TSEL = null; BXA = null; OSINV = null; GI = null; MARC.clear(); MARCT.clear(); MARCB.clear(); SELS.clear(); TRK.soUm = null; TRK.ini = TRK.fim = null; TRK.hide = {}; TRK.filtro = "todos"; POT.ini = POT.fim = null; POT.corr = false; ETMH.ini = ETMH.fim = null; ETMD.usina = null; ETMD.dias = {}; };
+const abrirUsina = (g, u) => { CHED = null; SEL = {g, u}; ABERTOS.add(g); FOCO.u = null; FOCO.inv = new Set(); FOCO.trk = false; INV = null; GRAF.clear(); DIA = null; TDIA = null; TSEL = null; BXA = null; OSINV = null; GI = null; MARC.clear(); MARCT.clear(); MARCB.clear(); SELS.clear(); TRK.soUm = null; TRK.ini = TRK.fim = null; TRK.hide = {}; TRK.filtro = "todos"; POT.ini = POT.fim = null; POT.corr = false; ETMH.ini = ETMH.fim = null; ETMD.usina = null; ETMD.dias = {}; };
 
 function desenhar() {
   recontaSd();
@@ -2693,12 +2800,13 @@ function trkFiltro(f) {
   const antes = TRK.filtro, all = Object.entries((D.trkc.dias[TRK.fim] || {}).t || {}).map(([id, v]) => ({id, st: v.st}));
   TRK.filtro = f; TRK.hide = {};
   if (f === "todos" && antes === "todos") { all.forEach(x => { TRK.hide[x.id] = 1; }); TRK.filtro = "nenhum"; return; }
-  const dentro = x => f === "todos" ? true : f === "ruins" ? RUIM(x.st) : (f === "bons" || f === "normal") ? !RUIM(x.st) : x.st === f;
+  const dentro = x => f === "todos" ? true : f === "chamado" ? CHLIG.has(x.id) : f === "ruins" ? RUIM(x.st) : (f === "bons" || f === "normal") ? !RUIM(x.st) : x.st === f;
   if (f !== "todos") all.forEach(x => { if (!dentro(x)) TRK.hide[x.id] = 1; });
 }
 document.addEventListener("toggle", e => { const c = e.target; if (c.classList && c.classList.contains("cabine") && SEL.u) { const k = SEL.u + "|" + c.dataset.cab; if (c.open) FECHADAS.delete(k); else FECHADAS.add(k); } }, true);
 const nickGuardado = () => { try { return localStorage.getItem("gcAnalistaNick") || ""; } catch (e) { return ""; } };
-document.addEventListener("keydown", e => { if (e.key === "Escape") { fecharJanela(); return; }
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (CHED) { CHED = null; desenhar(); return; } fecharJanela(); return; }
+  if (e.key === "Enter" && e.target.dataset && e.target.dataset.chin) { e.preventDefault(); ligarDigitado(e.target.dataset.chin); return; }
   if (e.key !== "Enter" || e.target.id !== "novoComent" || !e.target.value.trim() || !PODE) return;
   const u = usinas()[0], campo = e.target, texto = campo.value.trim(), ni = $("nickComent"), nick = EU.identificado ? EU.nome : ((ni && ni.value) || "").trim();
   if (!EU.identificado && !nick) { toast("Escreva o seu nome ao lado do comentário"); if (ni) ni.focus(); return; }
@@ -2711,6 +2819,9 @@ document.addEventListener("click", e => {
   let x;
   if ((x = q("[data-criaros-topo]"))) { criarOSTopo(); return; }
   if ((x = q("[data-entrar]"))) { abrirEntrar(); return; }
+  if ((x = q("[data-chdes]"))) { ligarChamado(x.dataset.chdes, [], x.dataset.cht); return; }
+  if ((x = q("[data-chlig]"))) { ligarDigitado(x.dataset.chlig); return; }
+  if ((x = q("[data-chabre]"))) { CHED = x.dataset.chabre || null; desenhar(); if (CHED) { const i = document.querySelector(`input[data-chin="${CSS.escape(CHED)}"]`); if (i) i.focus(); } return; }
   if ((x = q("[data-limpam]"))) { ({trk: MARCT, bx: MARCB}[x.dataset.limpam] || MARC).clear(); desenhar(); return; }
   if ((x = q(".nt[data-nu]"))) { const u = x.dataset.nu;      // todos os inversores e trackers que o aviso cita, não só o 1º
     irParaNovo(x.dataset.ng, u, x.dataset.na, [...new Set(novasS(u).map(n => n.i))], novasT(u).map(n => String(n.tk)));

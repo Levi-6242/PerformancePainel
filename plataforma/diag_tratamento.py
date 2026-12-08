@@ -35,7 +35,7 @@ LIVRO_CHAMADO, ABA_CHAMADO = "nexus_chamados", "fato_chamado"
 NOME_LIVRO_CHAMADO = "Nexus · chamados de garantia (OS de acompanhamento de chamado do Fracttal)"
 CAB_CHAMADO = ("os", "data_id_abertura", "data_id_fim", "usina_id", "usina_ligada_por", "site_fracttal",
                "equipamento_id", "equipamento_ligado_por", "codigo_ativo", "situacao", "fabricante", "componente",
-               "duracao_min", "abertura_por")
+               "duracao_min", "abertura_por", "status", "status_por")   # status: de quem o chamado espera (08/12/2026, a Sala)
 # a OS de acompanhamento em processo e a em verificação: o chamado não fechou (a concluída sai)
 CHAMADO_EM_ABERTO = ("aberto", "verificacao")
 

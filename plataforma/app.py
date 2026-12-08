@@ -32993,6 +32993,91 @@ def api_sala_arranjo():
         return jsonify({"ok": False, "motivo": f"o arquivo dos nomes e grupos não abriu ({type(e).__name__})"}), 500
 
 
+# ── Os chamados de tracker na aba Trackers (08/12/2026) ─────────────────────────────────────────────────────────────
+#   Levi: "abaixo dos gráficos ter a lista de chamados de trackers abertos para aquela usina de forma que seja possível
+#   relacionar um chamado a um tracker e a linha do tracker ficar em azul". O chamado é o do livro do Nexus que a
+#   plataforma já lê (`_dtr_chamados_livro`, nenhuma chamada ao Fracttal); o par tracker → código é o do Criar OS de
+#   tracker (`_falhas_os_trk_par`). A regra: `sala_chamados.py`.
+import sala_chamados as _sala_ch  # noqa: E402
+_SALA_CHAMADOS_TRK = _sala_ch.Ligacoes(_p_dado("sala_chamados_trk.json"), _replace_atomico)
+# a fonte da Sala → a do de-para dos trackers: a SEMP e a Alves Lima vêm pela API PV (o `EPT` da tela)
+_SALA_CH_FONTE = {"semp": "pv", "alveslima": "pv"}
+
+
+def _sala_ch_contexto(fonte, pid, usina, ids) -> dict:
+    """O que a regra precisa desta usina: os sites no Fracttal, o código de cada tracker do gráfico, os códigos do de-para
+    desta usina e os das outras. Sem de-para a usina segue pelo site (a ligação fica só a manual)."""
+    f = _SALA_CH_FONTE.get(fonte, fonte)
+    nome = _falhas_trk_nome_cadastro(pid)
+    dp = _trk_depara_usina(f, nome or usina) or {}
+    codes_tracker = {}
+    for t in ids:
+        try:
+            par, _ = _falhas_os_trk_par(f, pid, usina, t)
+        except Exception:                                    # noqa: BLE001 — o de-para nunca derruba a lista
+            par = None
+        if par and par.get("code"):
+            codes_tracker.setdefault(_sala_ch.cod(par["code"]), []).append(t)
+    codes_depara = {_sala_ch.cod(x["code"]): x.get("tracker") for x in dp.get("trackers") or () if x.get("code")}
+    todos = {_sala_ch.cod(x.get("code")) for u in (_trk_depara_carregar().get("por_usina") or {}).values()
+             for x in u.get("trackers") or () if x.get("code")}
+    try:
+        fr = _frac_fractall_map() or {}
+    except Exception:                                        # noqa: BLE001
+        fr = {}
+    sites = {s for s in (fr.get(str(usina).lower()), fr.get(str(nome or "").lower()), dp.get("usina_fracttal")) if s}
+    return {"sites": sites, "codes_tracker": codes_tracker, "codes_depara": codes_depara,
+            "codes_outras": todos - set(codes_depara), "usinas_depara": dp.get("usinas") or []}
+
+
+@app.route("/api/sala/chamados-trk", methods=["GET", "POST"])
+def api_sala_chamados_trk():
+    """GET ?fonte=<chave da fonte na Sala>&pid=<plant_id>&usina=<nome físico>&ids=<trackers do gráfico, separados por
+    "|">: os chamados de tracker em aberto desta usina, cada um com os trackers ligados (pelo de-para e à mão), e
+    `por_tracker` (o que a tela pinta de azul). POST {fonte, pid, os, trackers}: troca a ligação manual do chamado
+    (lista vazia desliga); só quem cria OS na Sala (o `grava` do `gcEu`: o gestor e a chave de leitura só leem)."""
+    try:
+        if flask_request.method == "POST":
+            if not session.get("auth") or not _eu_para_a_tela()["grava"]:
+                return jsonify({"ok": False, "motivo": "o seu perfil é só de leitura"}), 403
+            b = flask_request.get_json(force=True, silent=True) or {}
+            fonte, pid = str(b.get("fonte") or "").strip().lower(), str(b.get("pid") or "").strip()
+            if not fonte or not pid:
+                return jsonify({"ok": False, "motivo": "informe a fonte e o plant_id da usina"}), 400
+            pessoa = _sala_pessoa()
+            try:
+                lig = _SALA_CHAMADOS_TRK.ligar(f"{fonte}|{pid}", b.get("os"), b.get("trackers"), pessoa[1] or pessoa[0],
+                                               datetime.now())
+            except ValueError as e:
+                return jsonify({"ok": False, "motivo": str(e)}), 400
+            return jsonify({"ok": True, "ligacao": lig})
+        a = flask_request.args
+        fonte, pid = (a.get("fonte") or "").strip().lower(), (a.get("pid") or "").strip()
+        usina = (a.get("usina") or "").strip()
+        ids = [x for x in (a.get("ids") or "").split("|") if x.strip()][:2000]
+        if not fonte or not pid or not usina:
+            return jsonify({"ok": False, "motivo": "informe ?fonte=&pid=&usina="}), 400
+        out = {"ok": True, "chamados_ok": True, "chamados": [], "por_tracker": {}}
+        linhas, carregando, lido = _dtr_chamados_livro().linhas()
+        if linhas is None:
+            out.update(chamados_ok=False, carregando=bool(carregando),
+                       motivo=("lendo o Acompanhamento de chamados no banco" if carregando
+                               else "o livro de chamados do Nexus não foi lido"))
+            return jsonify(out)
+        cab = list(_dtr.CAB_CHAMADO)
+        dic = [dict(zip(cab, x)) if isinstance(x, (list, tuple)) else dict(x) for x in linhas]
+        ctx = _sala_ch_contexto(fonte, pid, usina, ids)
+        itens = _sala_ch.chamados_da_usina(
+            dic, sites=ctx["sites"], codes_tracker=ctx["codes_tracker"], codes_depara=ctx["codes_depara"],
+            codes_outras=ctx["codes_outras"], ligacoes=_SALA_CHAMADOS_TRK.da_usina(f"{fonte}|{pid}"),
+            agora=datetime.now())
+        out.update(chamados=itens, por_tracker=_sala_ch.por_tracker(itens), lido_em=lido,
+                   sites=sorted(ctx["sites"]), usinas_depara=ctx["usinas_depara"])
+        return jsonify(out)
+    except (OSError, ValueError) as e:
+        return jsonify({"ok": False, "motivo": f"o arquivo das ligações dos chamados não abriu ({type(e).__name__})"}), 500
+
+
 # ── As strings pelo logger do COS no formato da API PV (26/11/2026) ─────────────────────────────────────────────────
 #   Levi, na Santo Anastácio com a API PV fora: o quadro cru do logger "completamente fora do padrão criado"; e "sim" à
 #   proposta de fazer do COS a reserva por dentro da Sala. A tela manda a leitura de agora do logger (a `/cos/inversores`
