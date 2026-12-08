@@ -1923,7 +1923,7 @@ de utilizar".
   usinas no tempo real, o que falta para adicionarmos na sala de controle?"): 18 de 20 ao centavo em 04, 05 e 06/12, o 19
   = Inversor 9.2 e o 20 = Inversor 9.1 (fora da ordem da SunOp); o 13 e o 14 pela ordem (6.3 e 6.4), porque **o
   BD_Performance da JCD100 repete no 6.3 o kWh do 6.1 e no 6.4 o do 6.2, ao centavo, desde junho/2026** (no supervisório
-  os dois geram com valor próprio; os dois leem 17 strings, como os outros da UG 06). Ao vivo às 17:3x de 07/12: 20 de 20
+  os dois geram com valor próprio; os dois leem 17 strings, como os outros da UG 06). Ao vivo às 14:3x de 07/12: 20 de 20
   inversores e as 356 strings esperadas com corrente, a usina em 1,3 s. Ficam na SunOp: MRO100 (o supervisório tem 22
   equipamentos para os 25 do cadastro; o 1 a 12 nunca tiveram leitura boa, `communication_fault` 28, e os 10 que leem são
   o 1.1 a 1.10; faltam o 1.11 a 1.13 e a UG 02: pedido à Automação em 07/12), TIM100 (19 para 50, sem dado), MAB100, MTS100 e MTS200 (fora do supervisório). Entram quando
@@ -2021,6 +2021,13 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
   PE II manda o `serial_number` de cada inversor (25 de 25; a PE III, 0 de 10); o cadastro não tem número de série, então
   ele ainda não serve ao de-para. O drill do Monitoramento mostra o SN ao lado do nome do inversor (`serial` do drill do
   scadaGridco; Levi, 12/11/2026: "mostre o SN do inversor no drill da Axis"), em toda fonte que o mandar.
+  **Linhares 1, 08/12/2026** (Levi: "Inclua Linhares da Axis na sala de controle!"): o supervisório escreve "Linhares"
+  e o cadastro "Linhares 1", e a descoberta não casa (nem pela chave solta nem sem espaços): entrou na lista fixa da
+  `axisscada`, como a Macaíba na GreenYellow. Equipamento N = Inversor 1.N, PROVISÓRIO: o BD_Performance da Linhares 1
+  parou em 24/11 e o histórico do supervisório começa em ~25/11, sem dia em comum para fechar pelo valor (quando houver,
+  `athon_depara_valor.casar` faz a conta). O que confere: as strings por grupo, o 1 a 4 com 17 e o 5 a 10 com 16, como o
+  cadastro. Ao vivo às 10:12 de 08/12: 10 de 10 inversores e as 164 strings esperadas com corrente, a leitura em 0,06 s. A
+  fonte Axis não é governada na tela Fontes do tempo real: entra sem o "incluir".
 - **Gravatá II, Iramaia II (Apolo) e Macaíba (GreenYellow), 10/11/2026** (Levi: "Usinas da Apolo no tempo real, na nossa
   API já temos Iramaia e Gravata, por gentileza inserir"; "Em greenyellow também temos macaíba"). A descoberta casa pelo
   NOME e o supervisório escreve "Gravata II Apolo", "Iramaia II apolo" e "Macaíba", contra "Gravatá II", "Iramaia II" e

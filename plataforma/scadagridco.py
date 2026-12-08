@@ -142,6 +142,13 @@ FONTES["axisscada"] = {
     "usinas": [
         {"id": "marialva", "usina": "Marialva", "inversores": {str(i): f"Inversor 1.{i}" for i in range(1, 9)},
          "provisorio": "Marialva: de-para pela ordem (equipamento N = Inversor 1.N); fechar pelo valor"},
+        # Linhares 1, 08/12/2026 (Levi: "Inclua Linhares da Axis na sala de controle!"). O supervisório escreve "Linhares"
+        # e o cadastro "Linhares 1": a descoberta não casa, e ela fica na lista fixa (como a Macaíba). Pela ordem, como a
+        # Marialva: o BD_Performance da Linhares 1 parou em 24/11 e o histórico do supervisório começa em ~25/11, sem dia em
+        # comum para fechar pelo valor (`athon_depara_valor.casar` quando houver). O que já confere: as strings por grupo,
+        # o 1 a 4 com 17 e o 5 a 10 com 16, como o cadastro (1.1 a 1.4 e 1.5 a 1.10).
+        {"id": "linhares", "usina": "Linhares 1", "inversores": {str(i): f"Inversor 1.{i}" for i in range(1, 11)},
+         "provisorio": "Linhares 1: de-para pela ordem (equipamento N = Inversor 1.N; as strings batem por grupo, 17 no 1 a 4 e 16 no 5 a 10); fechar pelo valor quando o BD tiver dia depois de 24/11"},
     ],
 }
 

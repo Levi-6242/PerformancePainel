@@ -31,6 +31,9 @@ def cli(monkeypatch):
             return {"usina": "marialva", "gateway": {"online": True}, "equipamentos": [_eq(i) for i in range(1, 9)]}
         raise AssertionError(rota)
     monkeypatch.setattr(sg, "get", get)
+    # só a Marialva: a Linhares 1 entrou na mesma fonte em 08/12/2026 e tem o próprio teste
+    monkeypatch.setitem(sg.FONTES["axisscada"], "usinas",
+                        [u for u in sg.FONTES["axisscada"]["usinas"] if u["id"] == "marialva"])
     monkeypatch.setattr(sg, "EXTRAS", {})
     monkeypatch.setattr(app, "_cob_filtra", lambda fonte, itens, chave, nome: list(itens))
     monkeypatch.setattr(app, "_sg_descobre_se_preciso", lambda agora=None: None)
