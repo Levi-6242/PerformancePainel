@@ -6221,19 +6221,48 @@ def _entrada_trk_fonte(fonte: str):
 ENTRADA_TRK_RESUMO_MAX_S = 1800
 
 
+def _sunop_parados_compactos(lst) -> list:
+    """Os trackers PARADOS de uma usina, só com o que a Entrada e o App de Campo usam, para viajarem no resumo do worker
+    (o overview não leva a lista completa). O ticket segue a régua do `parados_com` (`_trk_cruza_tickets`): na planilha
+    ou coberto pelo ticket da usina/skid inteira."""
+    out = []
+    for t in lst or []:
+        if t.get("status") != "parado":
+            continue
+        com = bool(t.get("na_planilha") or t.get("ticket_usina"))
+        out.append({"id": t.get("id"), "atual": t.get("atual"), "alvo": t.get("alvo"),
+                    "sem_comunicacao": bool(t.get("sem_comunicacao")), "disparidade": t.get("disparidade"),
+                    "ticket_status": (t.get("ticket_status") or "ticket") if com else ""})
+    return out
+
+
 def _entrada_trk_do_resumo(inst: str):
     """Os parados da Athon/Axis a partir do RESUMO de trackers que o worker já publicou (`_sunop_trk_cache`): uma
     linha por tracker parado, com ticket nos `parados_com` primeiros — a Entrada só conta. O processo web montava as
     curvas de tracker de novo a cada 30 min (o cache de curva dele nasce vazio) só para contar o que o worker já
     contou. Conferido no servidor em 29/09/2026: parados iguais nas 9 usinas (97); "com ticket" difere em 1 (MAB200,
     10 × 9), e o resumo é o que a coluna Tickets da aba Trackers mostra. None se o resumo não existe ou passou de 30 min
-    — aí busca como antes."""
+    — aí busca como antes.
+    O TRACKER de cada linha (08/12/2026, Levi: "quando tem tracker parado mostra o tracker 999, o que tá faltando?"):
+    desde 05/11 estas linhas também vão ao App de Campo (/api/campo/parados), e só com a contagem iam sem o `tracker`; o
+    `_pv_trk_num(None)` dava 999 e o App juntava todos os parados da usina num item, "Tracker 999 · N registros". Com a
+    `parados_lista` do resumo, uma linha por tracker, como a `_sunop_parados_rows` monta. O resumo de antes do deploy
+    (sem a lista) segue só contando até o worker publicar o novo (2 min)."""
     c = _si(inst)["trk_cache"]
     pl = c.get("payload") or {}
     if not pl.get("rows") or (time.time() - float(c.get("ts") or 0)) > ENTRADA_TRK_RESUMO_MAX_S:
         return None
     out = []
     for r in pl["rows"]:
+        lista = r.get("parados_lista")
+        if isinstance(lista, list):
+            for t in lista:
+                out.append({"usina": r.get("usina"), "plant_id": r.get("plant_id"), "tracker": t.get("id"),
+                            "inversor": "", "atual": t.get("atual"), "alvo": t.get("alvo"),
+                            "sem_comunicacao": bool(t.get("sem_comunicacao")), "disparidade": t.get("disparidade"),
+                            "ticket_status": t.get("ticket_status") or "",
+                            "parado_desde": _trk_parado_desde_hist(r.get("plant_id"), t.get("id"), parado_agora=True)})
+            continue
         n, com = int(r.get("parados") or 0), int(r.get("parados_com") or 0)
         out.extend({"usina": r.get("usina"), "plant_id": r.get("plant_id"),
                     "ticket_status": "ticket" if i < com else ""} for i in range(n))
@@ -10448,6 +10477,9 @@ def _build_sunop_trk_payload(inst: str = "gridco"):
         futures = {ex.submit(_sunop_trackers_plant_curva, p, inst): p for p in plantas}
         for f in as_completed(futures):
             r = f.result()
+            # só os PARADOS, compactos, ficam: a Entrada manda ao App de Campo um tracker por linha, com o número
+            # (Levi, 08/12/2026: a ronda mostrava "Tracker 999"; ver _entrada_trk_do_resumo)
+            r["parados_lista"] = _sunop_parados_compactos(r.get("trackers"))
             r.pop("trackers", None)   # overview não carrega a lista completa
             rows.append(r)
     rows.sort(key=lambda x: (_trk_severidade(x), x["usina"]))

@@ -2748,6 +2748,14 @@ endereço público `https://app.gridco.com.br/api/campo/parados` (o Caddy já ma
   zero no lugar de "não li". Fonte que atrasou usa a lista da última montagem boa com a hora dela (`atrasado: true`), até
   3 h (`_ENTRADA_TRK_ULTIMO_MAX_S`, o mesmo teto da contagem do card). Processo recém-subido, antes da 1ª montagem: 503
   com `"aquecendo": true`.
+- **Todo parado vai com o tracker dele** (08/12/2026, Levi: "quando tem tracker parado mostra o tracker 999, o que tá
+  faltando?"). A Athon/Axis entra na Entrada pelo RESUMO do worker (`_entrada_trk_do_resumo`), e o resumo só trazia a
+  contagem: cada parado ia sem `tracker`, o `_pv_trk_num(None)` dava 999 e o App juntava todos num item ("Tracker 999 · N
+  registros", 119 parados em 7 usinas da Athon às 17:07 de 08/12). Agora o `_build_sunop_trk_payload` guarda em cada
+  linha a `parados_lista` (só os parados: id, ângulo, alvo, ticket; `_sunop_parados_compactos`) e a Entrada monta uma
+  linha por tracker, com o `desde` da curva. A contagem e o "com OS" do card não mudam (a mesma régua do `parados_com`).
+  Fonte nova de trackers na Entrada: a linha TEM de trazer o `tracker`; só contagem dá 999 no App. GreenYellow e Apolo
+  (SCADA) já trazem (`tracker-ncu1-002`, `62`). Prova: `tests/test_campo_parados_athon_numero.py`.
 - **`cabine`** (17/11/2026, Levi: na ronda do App, os trackers da API PV "venha com qual a cabine antes"): em cada
   tracker, "Cabine N" pelo N do "Inversor N.M" a que o BD_Trackers o liga; sem inversor ou com nome fora do padrão,
   vazio. O App só precisa mostrar o campo.
