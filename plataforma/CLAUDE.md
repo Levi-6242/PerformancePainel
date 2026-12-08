@@ -3177,7 +3177,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
        `/t/performance/sala-de-controle/cos/entradas?inv=<logger>:<modbus>&dia=`). A ligação do inversor é a do Conferir
        fontes (`paresCos`: pelo nome; senão pela ordem, e aí só quando o inversor tem a mesma quantidade de strings dos
        dois lados). O gráfico diz de onde veio e tem "Ver pela API PV". Qualquer falha (sem sessão do Nexus, sem logger,
-       sem par, sem ponto) cai na fonte da usina, como antes. A usina do SCADA da Grid nunca passa pelo COS (a regra).
+       sem par, sem ponto) cai na fonte da usina, e o "sem curva" diz o porquê dos DOIS lados (`semCurvaPorque`: a cota
+       histórica da API PV, o token da reserva em potência, o que faltou no COS). A usina do SCADA da Grid nunca passa
+       pelo COS (a regra).
     3. **Uma usina = vários loggers no COS** (`trDoCos`): a Guatambu da API PV são a "Guatambú 1" a "Guatambú 4" no
        Monitoramento, e a Sala dizia "o COS também não tem esta usina". Sem usina do Tempo real com o nome inteiro do COS,
        vale o nome sem o número do fim; com o nome inteiro (a Ipixuna 1), nunca.
@@ -3259,8 +3261,16 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     supervisório (nenhum equipamento `tracker`).
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
-    "Guatambú 2" = "Inversor 2.3"), nunca pela ordem, e a curva só vem do logger depois de `confereCos` (as strings com
-    e sem corrente iguais nas duas leituras; menos de 4 comparáveis ou de noite = não confere, fica a fonte). A rota do
+    "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **HOJE** a curva só vem do logger depois de `confereCos` (as
+    strings com e sem corrente iguais nas duas leituras; menos de 4 comparáveis ou de noite = não confere, fica a fonte).
+    **O DIA QUE PASSOU (08/12/2026)** vem do logger com a ligação pelo nome, e só fica fora quando as duas leituras
+    DISCORDARAM (agora, `discorda`, ou na última comparação conclusiva guardada, `/api/sala/cos/conferencia`). Caso: a
+    Morada Nova de 07/12 com "Sem curva" em todo inversor (Levi: "Os dados de strings do COS ficam guardados por até 90
+    dias!"). Medido às 10:23: a API PV respondeu `motivo_api` "cota_api" (800 consultas históricas por dia na conta, e a
+    curva para na reserva de 300) e a reserva em potência com token vencido em 30/11; das 141 usinas da API PV só 15
+    tinham conferência guardada, então o logger quase nunca entrava no dia passado. A curva do dia passado sem conferência
+    diz "numeração das entradas do logger, não conferida agora". Prova: `tests/test_sala_curva_dia_passado_cos_08_12.py`
+    (roda o JS no node). Quanto o logger guarda é da Ronda COS (o Nexus fala em 45 dias; o Levi, em até 90). A rota do
     Nexus `/cos/inversores` passou a mandar `ss` (índice e corrente de agora de cada string). A lateral marca **COS** na
     usina da API PV com logger, e a linha de botões diz "COS: N de M inversores conferidos" (o mouse diz por que os
     outros não). Os cartões das strings seguem com a leitura da fonte: do COS vem a curva. **A conferência tem

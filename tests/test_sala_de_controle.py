@@ -637,16 +637,18 @@ def test_a_curva_vem_do_logger_do_cos_so_onde_a_fonte_e_lenta():
     html = _html()
     assert "if (COS_CURVA_LIGADA && ehApiPv(sk, pid) && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia);" in html
     # DESLIGADA desde 17/11 (15:50): na Rodrigues 1 a ligação pela ordem punha a curva de uma entrada no nome de outra
-    assert "const COS_CURVA_LIGADA = true;" in html and "const cf = confereCos(p); if (!cf.ok) return null;" in html
+    # 08/12/2026: hoje só com as strings conferidas agora; o dia que passou vale com a ligação pelo nome (ver
+    # test_sala_curva_dia_passado_cos_08_12.py)
+    assert "const COS_CURVA_LIGADA = true;" in html and "if (!cf.ok && (!passado || cf.discorda)) return {porque:" in html
     cc = html[html.index("async function curvaCos(u, dr, invNome, dia) {"):]
     cc = cc[:cc.index("\n}\n")]
     assert 'nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia)' in cc
-    assert "if (!cf.ok) return null;" in cc                                                           # sem a conferência das strings, a curva é a da fonte
-    assert "const c = cosCurvaDe(r); if (!c) return null;" in cc                                  # a conversão é a mesma do quadro do logger
+    assert "const cf = confereCos(p), passado = dia < HOJE;" in cc                                      # hoje, sem a conferência das strings, a curva é a da fonte
+    assert "const c = cosCurvaDe(r); if (!c) return {porque:" in cc                               # a conversão é a mesma do quadro do logger
     cd = html[html.index("function cosCurvaDe(r) {"):]
     cd = cd[:cd.index("\n}\n")]
     assert "pt.s[k] / 100" in cd and "buraco" in cd                                               # centésimos de A; o buraco não se liga
-    assert "} catch (e) { return null; }" in cc                                                   # qualquer falha: vale a fonte
+    assert "} catch (e) { return {porque: \"COS: não respondeu (\"" in cc                         # qualquer falha: vale a fonte, com o porquê
     assert 'const n = normN(x.nome), b = n.replace(/\\s+(\\d+|i{1,3}|iv|v)$/, ""); return b !== n ? tr.filter(u => normN(u.u) === b || (u.fis && u.fis !== u.u && normN(u.fis) === b)) : [];' in html
     assert "if (ex.length) return ex;" in html                                                    # com o nome inteiro, nunca pelo nome curto
     assert 'data-curvafonte="${esc(i.n)}"' in html and "SEM_COS[k] = 1; delete D.curvas[k];" in html        # e dá para ver pela fonte

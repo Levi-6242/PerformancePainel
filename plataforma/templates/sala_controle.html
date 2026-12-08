@@ -640,14 +640,15 @@ function correnteStrings(u, dr) {
   const dia = POT.fim, opt = SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}, nS = n => String(n).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
   const um = i => { const b = D.curvas[u.u + "|" + i.n + "|" + dia]; if (b === undefined) lerCurva(u, i.n, dia);
     const cv = b && Object.keys(b.s).length ? b : null, tit = `<div class="lt" style="margin:14px 0 2px">${esc(i.n)}</div>`;
-    if (!cv) return tit + `<div class="mais">${!b ? "Lendo a curva…" : b.erro ? "Não consegui ler: " + esc(b.erro) : "Sem curva por string deste inversor neste dia."}</div>`;
+    if (!cv) return tit + `<div class="mais">${!b ? "Lendo a curva…" : b.erro ? "Não consegui ler: " + esc(b.erro) : "Sem curva por string deste inversor neste dia" + (b.porque ? ": " + esc(b.porque) + "." : ".")}</div>`;
+    const deCos = cv.cos ? `<div class="mais" style="margin:0 0 2px">Pelo logger do COS${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, de ${cv.cos.passo} em ${cv.cos.passo} min, com a numeração das entradas dele${cv.cos.semConf ? " (não conferida agora com a fonte: " + esc(cv.cos.semConf) + ")" : ""}</div>` : "";
     // A cor (Levi, 17/11/2026: "quando a string está nula ou com baixa performance não está destacando as cores"): o
     // estado da leitura de agora (com a tranca feita na tela), quando o dia é hoje; e, onde ela não diz, o que a própria
     // curva do dia diz (sem corrente no dia inteiro = vermelho; abaixo da referência do dia = laranja).
     const st = {}; if (dia === HOJE) i.s.forEach(s => { const k = u.u + "|" + i.n + "|" + s[0]; st[nS(s[0])] = k in TRANCA ? (TRANCA[k] ? "trancada" : (s[2] === "trancada" ? "ativa" : s[2])) : s[2]; });
     const ser = Object.keys(cv.s).map(n => { const v0 = st[nS(n)], c0 = cv.e[n], e = v0 === "sem_corrente" || v0 === "baixa_perf" ? v0 : v0 === "trancada" ? "" : c0 ? (c0[2] === false ? "sem_corrente" : c0[3] ? "baixa_perf" : "") : "", r = e === "sem_corrente" || e === "baixa_perf";
       return {nome: n, sn: nS(n), x: cv.s[n][0].map(mm), y: cv.s[n][1], cor: e === "sem_corrente" ? "var(--critico)" : e === "baixa_perf" ? "var(--severo)" : "var(--neutro)", forte: r, larg: r ? 2 : 1, op: r ? 1 : .55}; });
-    return `<div data-hlbox="1">${tit}${linhas(ser, "Corrente das strings · " + i.n, cv.un || "A", Object.assign({alto: 170}, opt))}</div>`; };
+    return `<div data-hlbox="1">${tit}${deCos}${linhas(ser, "Corrente das strings · " + i.n, cv.un || "A", Object.assign({alto: 170}, opt))}</div>`; };
   return `<div class="painel"><h3>Corrente das strings de cada inversor · ${dm(dia)}${dia === HOJE ? " (hoje)" : ""}</h3>
     <div class="diasel" style="gap:8px"><span>Dia</span><input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-pot="fim" value="${dia}" max="${HOJE}">
       <button class="btnl" data-pv="usina">Por usina</button><button class="btnl" data-pv="inv">Por inversor</button><button class="btnl on" data-pv="str">Corrente das strings</button>
@@ -1161,7 +1162,7 @@ function confereCos(p) {
     const m = st !== "sem_corrente", c = cos[n] > 0.1; comp++; if (m === c) bate++; if (m) ligM++; if (c) ligC++; if (!m && !c) zer++; });
   if (comp < 4) return {ok: false, comp, bate, motivo: "poucas strings para comparar"};
   if (!ligM || !ligC) return {ok: false, comp, bate, motivo: "sem corrente numa das leituras (de noite não dá para conferir)"};
-  return {ok: bate === comp, comp, bate, zer, motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
+  return {ok: bate === comp, discorda: bate !== comp, comp, bate, zer, motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
 }
 function invsCos(u) {
   if (!COS || COS.erro || !COSI || COSI.erro) return [];
@@ -1301,17 +1302,34 @@ function cosProv(u) {
 const COS_CURVA_LIGADA = true;
 const SEM_COS = {};
 const horaSP = em => new Date((typeof em === "number" ? em : Date.parse(em)) - 3 * 3600e3).toISOString().slice(11, 16);
+// O DIA QUE PASSOU PELO HISTÓRICO DO LOGGER (Levi, 08/12/2026, a Morada Nova de 07/12 com "Sem curva" em todo inversor:
+// "Os dados de strings do COS ficam guardados por até 90 dias! Precisamos conseguir puxar esse histórico"). A curva de um
+// dia passado pela API PV gasta a cota histórica da conta (800 consultas por dia, a mesma da coleta da noite), e às 10:23
+// ela já estava na reserva (`motivo_api` "cota_api") com a reserva em potência de token vencido: todo inversor vinha vazio.
+// O logger do COS grava as entradas de 5 em 5 min e não tem cota. HOJE segue a regra de 17/11 (só com as strings conferidas
+// agora). O DIA QUE PASSOU vale com a ligação pelo nome, a menos que as duas leituras tenham DISCORDADO: agora, ou na última
+// comparação conclusiva guardada no servidor (a Rodrigues 1 de 17/11). De noite, ou com poucas strings, a conferência de
+// agora não conclui nada e não segura o histórico. Sem a curva, volta {porque}: a tela diz por que não veio.
+const CONFG = {};           // a usina → {chave do inversor: "contradita"}, da conferência guardada no servidor
+function confGuardada(u) {
+  return CONFG[u.u] || (CONFG[u.u] = pega("/api/sala/cos/conferencia?plant_id=" + encodeURIComponent(u.pid), 20000).then(r => { const o = {};
+    Object.entries(r.conferencia || {}).forEach(([ch, e]) => { const f = (e && e.falhou_em) || ""; if (f && f > (e.ok_em || "") && f > (e.zer_em || "")) o[ch] = "contradita"; });
+    return o; }).catch(() => { delete CONFG[u.u]; return {}; }));
+}
 async function curvaCos(u, dr, invNome, dia) {
   try {
-    await lerCos(); if (!COS || COS.erro || !cosDe(u).some(m => m.fonte === "SCADA Grid")) return null;
+    await lerCos(); if (!COS || COS.erro) return {porque: "COS: o Monitoramento do COS não respondeu" + (COS && COS.erro ? " (" + COS.erro + ")" : "")};
+    if (!cosDe(u).some(m => m.fonte === "SCADA Grid")) return {porque: "COS: não há logger desta usina no Monitoramento do COS"};
     if (!COSI || COSI.erro) await lerCosInv();
     const pr = paresCos(u, dr), p = pr && pr.pares && pr.pares.find(z => z.iv.n === invNome);
-    if (!p || !p.s || !/^[\w-]+:\d+$/.test(p.s.id || "")) return null;
-    const cf = confereCos(p); if (!cf.ok) return null;          // sem a conferência das strings, a curva é a da fonte
+    if (!p || !p.s || !/^[\w-]+:\d+$/.test(p.s.id || "")) return {porque: "COS: o logger não tem um inversor com o nome deste"};
+    const cf = confereCos(p), passado = dia < HOJE;
+    if (!cf.ok && (!passado || cf.discorda)) return {porque: "COS: as strings do logger não conferem com as da fonte agora (" + cf.motivo + ")"};      // hoje, sem a conferência, a curva é a da fonte
+    if (!cf.ok && (await confGuardada(u))[chaveInv(invNome)] === "contradita") return {porque: "COS: na última comparação as strings do logger não bateram com as da fonte"};
     const r = await nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia);
-    const c = cosCurvaDe(r); if (!c) return null;
-    return {s: c.s, e: {}, un: "A", cos: {inv: p.s.nome || p.s.id, logger: p.s.logger || "", porNome: pr.porNome, passo: c.passo, comp: cf.comp, zer: cf.zer}};
-  } catch (e) { return null; }
+    const c = cosCurvaDe(r); if (!c) return {porque: "COS: o logger não tem leitura deste inversor neste dia" + (r && r.primeiro_dia ? " (o histórico dele começa em " + dm(String(r.primeiro_dia)) + ")" : "")};
+    return {s: c.s, e: {}, un: "A", cos: {inv: p.s.nome || p.s.id, logger: p.s.logger || "", porNome: pr.porNome, passo: c.passo, comp: cf.comp, zer: cf.zer, semConf: cf.ok ? "" : cf.motivo}};
+  } catch (e) { return {porque: "COS: não respondeu (" + String(e && e.message || e) + ")"}; }
 }
 // AS FONTES QUE NÃO BATEM (Levi, 16/11/2026, 23h30: "Não faz sentido esse botão conferir fonte [...] Se já pedi para você
 // mapear! O mínimo seria ter algum símbolo de aviso ao lado da UFV"). A conferência é da tela, não da pessoa: com a lista
@@ -1424,6 +1442,21 @@ function raioxHtml() {
     RAIOX.usinas.slice().sort((a, b) => (b.trackers + b.estacoes) - (a.trackers + a.estacoes) || a.nome.localeCompare(b.nome)).map(x => { const us = casa(x);
       return `<tr><td><b>${esc(x.nome)}</b></td><td>${x.inv_total == null ? "—" : x.inv_total}</td><td>${x.trackers ? `<span class="tag i">${x.trackers}</span>` : Z}</td><td>${x.estacoes ? `<span class="tag i">${x.estacoes}</span>` : Z}</td><td style="text-align:left">${us.map(u => `<button class="btnl" data-pu="${esc(u.u)}" data-pg="${u.g}" data-pa="${x.trackers ? "trk" : x.estacoes ? "etm" : "str"}">${esc(u.u)}</button> <small style="color:var(--fraco)">${esc(NOME[u.g] || "")}</small>`).join("<br>") || '<span class="tag s">não está no Tempo real com este nome</span>'}</td></tr>`; }).join("") + "</tbody></table></div>";
 }
+// O PORQUÊ DA CURVA VAZIA (08/12/2026): a Morada Nova de 07/12 dizia só "Sem curva por string deste inversor neste dia",
+// e a resposta da API PV trazia o motivo (a cota histórica na reserva e o token da reserva em potência vencido em 30/11).
+const SPV_PORQUE = {cota_api: "a cota de consultas históricas da conta está na reserva (800 por dia, o resto fica para a coleta da noite; volta à meia-noite)",
+  sem_dados_api: "não tem leitura de inversor desta usina neste dia", sem_strings_api: "não manda corrente por string desta usina",
+  erro_rede: "não respondeu", resposta_invalida: "respondeu fora do formato", data_invalida: "data inválida"};
+function semCurvaPorque(d, invNome, porqueCos) {
+  const p = [], m = d && d.motivo_api, f = ((d && d.faltando) || []).find(x => x && x.nome === invNome);
+  if (m) p.push("API PV: " + (SPV_PORQUE[m] || (/^http_\d+$/.test(m) ? "respondeu HTTP " + m.slice(5) : m)));
+  if (d && d.motivo === "token_vencido") p.push("a reserva em potência (PV Plataforma) está com o token vencido" + (d.token_exp ? " desde " + d.token_exp : "") + ": renove na tela Tokens");
+  else if (d && d.motivo === "sem_token") p.push("a reserva em potência (PV Plataforma) está sem token: cole um na tela Tokens");
+  else if (f && f.motivo === "sem_curva_na_fonte") p.push("a fonte respondeu sem curva deste inversor");
+  else if (d && d.msg && !m) p.push(String(d.msg).replace(/\.$/, ""));
+  if (porqueCos) p.push(porqueCos);
+  return p.join("; ");
+}
 // a curva por string do dia: o banco manda a usina inteira; as outras fontes, um inversor por vez
 const CURVAP = {}, EM_FILA = ["greenyellow", "salenergia", "apolo", "axis", "sunop"];
 let FILA_CURVA = Promise.resolve();
@@ -1431,7 +1464,8 @@ async function lerCurva(u, invNome, dia) {
   const sk = SKEY[u.g], pid = u.pid, dr = D.drill[u.u], iv = dr && dr.inv.find(i => i.n === invNome), k = u.u + "|" + invNome + "|" + dia;
   if (!iv || D.curvas[k] !== undefined) return;
   D.curvas[k] = null;
-  if (COS_CURVA_LIGADA && ehApiPv(sk, pid) && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia); if (c) { D.curvas[k] = c; if (SEL.u === u.u) desenhar(); return; } }
+  let porqueCos = "";
+  if (COS_CURVA_LIGADA && ehApiPv(sk, pid) && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia); if (c && c.s) { D.curvas[k] = c; if (SEL.u === u.u) desenhar(); return; } porqueCos = (c && c.porque) || ""; }
   const br = dia.slice(8, 10) + "/" + dia.slice(5, 7) + "/" + dia.slice(0, 4);
   let url = null;
   if (ehApiPv(sk, pid)) url = "/api/spv/usina/" + encodeURIComponent(pid) + "?full=1&data=" + br;
@@ -1445,8 +1479,8 @@ async function lerCurva(u, invNome, dia) {
     const guarda = (x, nome) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = [(c.x || []).slice(), (c.y || []).map(v => v == null ? null : +v)]; });
       D.curvas[u.u + "|" + nome + "|" + dia] = {s, e: Object.fromEntries((x.strings || []).map(z => [z.nome, [z.energia, z.pct, z.ativa, !!z.sub]])), un: x.unidade || d.unidade || "A"}; };
     lista.forEach(x => { const nome = (dr.inv.find(i => String(i.id) === String(x.id) || i.n === x.nome) || {}).n; if (nome) guarda(x, nome); });
-    if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (lista.length === 1 ? lista[0] : null); if (x) guarda(x, invNome); else D.curvas[k] = {s: {}, e: {}, vazia: true}; }
-  } catch (e) { D.curvas[k] = {s: {}, e: {}, erro: String(e && e.message || e)}; }
+    if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (lista.length === 1 ? lista[0] : null); if (x) guarda(x, invNome); else D.curvas[k] = {s: {}, e: {}, vazia: true, porque: semCurvaPorque(d, invNome, porqueCos)}; }
+  } catch (e) { D.curvas[k] = {s: {}, e: {}, erro: String(e && e.message || e) + (porqueCos ? "; " + porqueCos : "")}; }
   if (SEL.u === u.u) desenhar();
 }
 // a curva dos trackers de um dia (a mesma rota do gráfico do Monitoramento)
@@ -2233,7 +2267,7 @@ function detalhe(u, bx) {
     const graf = i => { const bruta = D.curvas[u.u + "|" + i.n + "|" + dia];
       if (bruta === undefined) lerCurva(u, i.n, dia);
       const cv = bruta && Object.keys(bruta.s).length ? bruta : null;
-      if (!cv) return `<div class="gi"><p>${!bruta ? "Lendo a curva…" : bruta.erro ? "Não consegui ler a curva: " + esc(bruta.erro) : "A fonte não trouxe curva por string deste inversor neste dia."}</p></div>`;
+      if (!cv) return `<div class="gi"><p>${!bruta ? "Lendo a curva…" : bruta.erro ? "Não consegui ler a curva: " + esc(bruta.erro) : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")}</p></div>`;
       const stDe = {}; i.s.forEach(s => { stDe[numS(s[0])] = est(i, s); });
       // a trancada sai do gráfico na hora em que é trancada (Levi, 23/11/2026: "assim que eu tranco já é para sumir do gráfico")
       const ser = Object.keys(cv.s).filter(n => stDe[numS(n)] !== "trancada").map(n => { const e = stDe[numS(n)] || (cv.e[n] && cv.e[n][2] === false ? "sem_corrente" : ""), ruim = e === "sem_corrente" || e === "baixa_perf";
@@ -2241,7 +2275,7 @@ function detalhe(u, bx) {
       // sem a legenda das strings no gráfico (elas estão logo abaixo, com a corrente): só o que as cores dizem
       return `<div class="gi">${linhas(ser, "Curva por string · " + i.n, cv.un || "A", Object.assign({alto: 210}, SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}))}
         <div class="mais" style="margin-top:2px">Cinza = gerando · <b style="color:var(--severo)">laranja</b> = corrente baixa · <b style="color:var(--critico)">vermelho</b> = sem corrente · o mouse na string abaixo destaca a dela em azul.</div>
-        ${cv.cos ? `<div class="mais">Curva do <b>logger do COS</b>${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, gravada de ${cv.cos.passo} em ${cv.cos.passo} min: este inversor é o <b>${esc(cv.cos.inv)}</b> de lá, ligado pelo nome${cv.cos.zer ? ` e conferido (${cv.cos.zer} ${cv.cos.zer === 1 ? "string parada é a mesma" : "strings paradas são as mesmas"} nas duas leituras)` : ` (as ${cv.cos.comp} strings têm corrente nas duas leituras: sem string parada, a numeração delas não tem como ser conferida agora)`}. <button class="btnl" data-curvafonte="${esc(i.n)}" style="margin-left:6px">Ver pela ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}</button></div>` : ""}</div>`; };
+        ${cv.cos ? `<div class="mais">Curva do <b>logger do COS</b>${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, gravada de ${cv.cos.passo} em ${cv.cos.passo} min: este inversor é o <b>${esc(cv.cos.inv)}</b> de lá, ligado pelo nome${cv.cos.semConf ? ` (a numeração das strings não foi conferida agora com a fonte: ${esc(cv.cos.semConf)}; o desenho é o das entradas do logger)` : cv.cos.zer ? ` e conferido (${cv.cos.zer} ${cv.cos.zer === 1 ? "string parada é a mesma" : "strings paradas são as mesmas"} nas duas leituras)` : ` (as ${cv.cos.comp} strings têm corrente nas duas leituras: sem string parada, a numeração delas não tem como ser conferida agora)`}. <button class="btnl" data-curvafonte="${esc(i.n)}" style="margin-left:6px">Ver pela ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}</button></div>` : ""}</div>`; };
     // os inversores por cabine (o N de "Inversor N.M"), cada cabine recolhe
     const cab = {}; dr.inv.forEach(i => { const c = (i.n.match(/(\d+)\.\d+\s*$/) || [0, "—"])[1]; (cab[c] = cab[c] || []).push(i); });
     const chips = i => `<div class="sts">${i.s.slice().sort((a, b) => natural(String(a[0]).replace(/^\D+/, ""), String(b[0]).replace(/^\D+/, ""))).map(s => { const e = est(i, s); return `<button class="st ${e}${SELS.has(i.n + "|" + s[0]) ? " sel" : ""}" data-st="${esc(s[0])}" data-sinv="${esc(i.n)}"${GRAF.has(u.u + "|" + i.n) ? ` data-hl="${esc(String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""))}"` : ""} title="String ${esc(s[0])}: ${e === "sem_leitura" ? "sem leitura · a fonte manda " + nf(s[1], 2) + " A, o teto do campo: o canal não mede (não é corrente)" : (e === "trancada" ? "trancada · " : "") + (s[1] == null ? "sem leitura" : nf(s[1], 2) + " A") + (e === "sem_corrente" ? " · sem corrente" : e === "baixa_perf" ? " · corrente baixa" : "")}">${esc(String(s[0]).replace(/^\D+/, ""))}<small>${s[1] == null || e === "sem_leitura" ? "—" : nf(s[1], 2) + " A"}</small></button>`; }).join("")}</div>`;
