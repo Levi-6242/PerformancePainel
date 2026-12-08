@@ -12,8 +12,8 @@ Segredos em `SECRETS_DIR/gemeo.env` (fora do OneDrive): SUNOP_API_TOKEN, GRIDCO_
 
 Fontes: `pg` (PostgreSQL da Thopen), `sunop` (Athon), `apipv` (as três da 2C), `plat` (trackers da 2C pela plataforma) e,
 desde 30/11/2026, `scada` — o SCADA da Grid **lido pela Plataforma de Performance** (`/api/gemeo/scada/<chave>`, com o
-`GEMEO_SENHA`; o gêmeo nunca fala com o supervisório): a Irecê 2 inteira e os inversores da CPP100 (`scada_ref` no
-`config.toml`; a estação, os trackers e as strings dela seguem na SunOp). A fonte `scada` pede a migração 0005: depois do `git pull`,
+`GEMEO_SENHA`; o gêmeo nunca fala com o supervisório): a Irecê 2 inteira e os inversores e as strings da CPP100
+(`scada_ref` no `config.toml`; a estação e os trackers dela seguem na SunOp). A fonte `scada` pede a migração 0005: depois do `git pull`,
 `gemeo migrate` ANTES de reiniciar o ingest (roteiro em `deploy/linux/README.md`, item 7).
 
 Banco: **SQLite embutido** (03/09/2026), um arquivo fora do OneDrive (`%LOCALAPPDATA%\GridCo\gemeo\gemeo.sqlite` por padrão). Sem servidor, sem DBA.

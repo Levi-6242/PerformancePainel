@@ -172,8 +172,9 @@ supervisório (`/api/gemeo/scada/<chave>`, com o `GEMEO_SENHA`). O gêmeo nunca 
 - "fonte devolveu vazio" de dia — a plataforma não gravou: o worker dela parado, a usina sem leitura na tabela da
   GreenYellow (a varredura só pergunta quem leu), o supervisório fora ou sem token, ou `ATHON_SCADA=0` (a CPP100). Os
   arquivos ficam em `plataforma/gemeo_sg/<chave>/<dia>.json` (ou sob `GRIDCO_DADOS_DIR`).
-- "N inversor(es) da plataforma sem par no gêmeo" — o de-para do `config.toml` (Irecê 2) não tem o nome que a plataforma
-  mandou; na CPP100, o INV_N que a SunOp criou não existe.
+- "N equipamento(s) da plataforma sem par no gêmeo" — o de-para do `config.toml` (Irecê 2) não tem o nome que a plataforma
+  mandou; na CPP100, o INV_N (ou a string INV_N.I_PVn) que a SunOp criou não existe.
 - Antes das 07h e depois das 19h a fonte não pergunta nem registra (a plataforma grava de 07h a 18:30): não é falha.
-- Na CPP100 as strings seguem pela SunOp (a rota do SCADA só leva a potência): só os inversores mudaram de fonte
-  (07/12/2026; até ali o plano era tirá-las, e a parcela de strings sumiria da cascata).
+- Na CPP100 os inversores E as strings vêm do SCADA (as strings desde 07/12/2026: a curva de cada inversor traz as
+  correntes, e a plataforma as guarda junto com a potência). Sem o SCADA, a CPP100 fica sem os dois no gêmeo (a SunOp não
+  é reserva aqui: as duas fontes gravariam o mesmo equipamento em carimbos diferentes).

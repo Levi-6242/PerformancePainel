@@ -121,13 +121,13 @@ class IngestorSunOp(Ingestor):
     # ── busca ─────────────────────────────────────────────────────────────────
     def _tipos(self, usina: UsinaRef) -> set[str]:
         """Os tipos que este grupo pede a SunOp NESTA usina. A usina com `scada_ref` no config (a CPP100, 30/11/2026, Levi:
-        "começa com Irecê 2 e CPP100") tem os inversores pelo SCADA da Grid (fonte `scada`): a SunOp deixa de pedir os
-        INVERSORES dela (14 x 3 medidas a menos por lote, na cota que e da plataforma tambem) e fica com a estacao (fino),
-        os trackers e as STRINGS (lento). As strings ficam na SunOp porque a rota do SCADA so leva a potencia: sem elas a
-        parcela de strings da CPP100 sumia da cascata (07/12/2026, ao subir: o gemeo nao perde o que ja tinha)."""
+        "começa com Irecê 2 e CPP100") tem os inversores E as strings pelo SCADA da Grid (fonte `scada`; as strings desde
+        07/12/2026, Levi: "Não tem string do CPP100 no SCADA?" — tem: a curva que a plataforma ja baixa de cada inversor traz
+        as correntes no mesmo pedido): a SunOp deixa de pedir os dois (14 x 3 medidas e ~250 correntes a menos por lote) e
+        fica so com a estacao (fino) e os trackers (lento)."""
         tipos = set(GRUPOS[self.grupo])
         if (getattr(self.cfg, "usinas_detalhe", {}) or {}).get(usina.codigo, {}).get("scada_ref"):
-            tipos -= {"inversor"}
+            tipos -= {"inversor", "string"}
         return tipos
 
     def _pathnames(self, usina: UsinaRef) -> dict[str, tuple[int, str]]:

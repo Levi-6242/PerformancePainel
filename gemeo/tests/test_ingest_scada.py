@@ -80,7 +80,8 @@ def cpp(conn):
         cur.execute("INSERT INTO usina (codigo, nome, fonte, fonte_ref, tz) VALUES ('CPP100','CPP100','sunop','CPP100','America/Belem') RETURNING id")
         uid = cur.fetchone()[0]
         ids = {}
-        for tipo, cod in (("inversor", "INV_1"), ("inversor", "INV_3"), ("estacao", "ESTM"), ("tracker", "TRK_1")):
+        for tipo, cod in (("inversor", "INV_1"), ("inversor", "INV_3"), ("estacao", "ESTM"), ("tracker", "TRK_1"),
+                          ("string", "INV_1.I_PV1"), ("string", "INV_3.I_PV2")):
             cur.execute("INSERT INTO equipamento (usina_id, tipo, codigo_fonte) VALUES (%s,%s,%s) RETURNING id", (uid, tipo, cod))
             ids[cod] = cur.fetchone()[0]
     conn.commit()
@@ -164,6 +165,27 @@ def test_a_hibrida_grava_so_inversores_nos_equipamentos_da_sunop(conn, cpp):
     assert http.pedidos[0]["url"].endswith("/api/gemeo/scada/cpp_100")
     assert sorted((e, m, v) for e, m, _t, v in b.leituras) == sorted([(ids["INV_1"], "p_ac", 300.0), (ids["INV_3"], "p_ac", 310.0)])
     # a estacao e o tracker seguem na SunOp: nada deles aqui, e o INV_14 que o gemeo nao tem fica contado, nao inventado
+
+
+def test_a_hibrida_grava_as_strings_nas_da_sunop(conn, cpp, capsys):
+    """07/12/2026, Levi: "Não tem string do CPP100 no SCADA?". A string n do supervisorio e o I_PVn da SunOp (o par da
+    tabela de strings da Athon): vai para a INV_N.I_PVn que a SunOp criou; a que o gemeo nao tem fica contada."""
+    u, ids = cpp
+    corpo = {"inversores": {"Inversor 1.1": [[_ts("2026-11-30", "12:00"), 300.0]]},
+             "codigos": {"Inversor 1.1": {"scada": "1", "sunop": "INV_1"}, "Inversor 2.1": {"scada": "3", "sunop": "INV_3"}},
+             "strings": {"Inversor 1.1": {"1": [[_ts("2026-11-30", "12:00"), 9.5], [_ts("2026-11-30", "12:05"), None]],
+                                          "2": [[_ts("2026-11-30", "12:00"), 9.4]]},
+                         "Inversor 2.1": {"2": [[_ts("2026-11-30", "12:00"), 8.0], [_ts("2026-11-30", "10:00"), 7.0]]}}}
+    ing = scada.IngestorScada(_cfg(), conn, [u], http=Http(Resp(200, corpo)))
+    b = ing.buscar(u, dt.datetime(2026, 11, 30, 14, 0, tzinfo=UTC), dt.datetime(2026, 11, 30, 16, 0, tzinfo=UTC))
+    sid = {cod: ids[cod] for cod in ("INV_1.I_PV1", "INV_3.I_PV2")}
+    assert sorted((e, m, v) for e, m, _t, v in b.leituras) == sorted([
+        (ids["INV_1"], "p_ac", 300.0), (sid["INV_1.I_PV1"], "i_string", 9.5), (sid["INV_3.I_PV2"], "i_string", 8.0)])
+    assert "INV_1.I_PV2" in capsys.readouterr().out          # a string que a SunOp nunca criou: contada, nao inventada
+    # na `scada` (a Irece 2) as strings nao entram: o gemeo nao tem string dela
+    leit, _ = scada.leituras_da_resposta(corpo, {"INV_1": 1}, {}, None, dt.datetime(2026, 11, 30, 14, 0, tzinfo=UTC),
+                                         dt.datetime(2026, 11, 30, 16, 0, tzinfo=UTC), False, por_string={"INV_1.I_PV1": 9})
+    assert all(m == "p_ac" for _e, m, _t, _v in leit)
 
 
 # ── o disjuntor e o corpo errado ────────────────────────────────────────────────────────────────────────────────────

@@ -74,6 +74,7 @@ def test_a_varredura_guarda_a_irece_2_sem_pedido_a_mais(supervisorio):
     i4 = d["inversores"]["Inversor 1.4"]
     assert i4["scada"] == "inversor-04" and i4["sunop"] is None                # o nome de hoje no supervisório
     assert i4["p_ac"] == [["10:00", 101.75], ["10:05", 107.0]]                 # 10:00-10:04 sem o nulo; 10:05-10:09
+    assert "strings" not in i4                                                  # só na Athon: a Irecê 2 não tem string no gêmeo
     assert "estacao" not in d
 
 
@@ -96,6 +97,8 @@ def test_a_athon_entra_so_pela_cpp100_e_aos_pedacos(supervisorio, monkeypatch):
     assert len(d["inversores"]) == 14 and d["fonte"] == "athonscada"
     assert d["inversores"]["Inversor 2.1"]["sunop"] == "INV_3" and d["inversores"]["Inversor 2.1"]["scada"] == "3"
     assert d["inversores"]["Inversor 7.2"]["sunop"] == "INV_14"
+    # as strings vêm na MESMA curva (07/12/2026, Levi: "Não tem string do CPP100 no SCADA?"): nenhum pedido a mais
+    assert d["inversores"]["Inversor 2.1"]["strings"] == {"1": [["10:00", 9.0], ["10:05", 9.0]]}
     # a volta seguinte (30 min depois): só o que chegou, com apos_ts, ainda 1 pedido por inversor
     monkeypatch.setattr(app._sg_curvas, "TTL_HOJE", 0)
     supervisorio.clear()
@@ -193,6 +196,18 @@ def test_a_rota_le_o_disco_com_o_fuso_explicito(rota):
     assert j["atualizado"]["2026-11-29"]["inversores"] == "2026-11-29T18:31:00-03:00"
     # o fuso é o do supervisório (`data_hora` = hora das usinas), não um texto solto
     assert datetime.fromisoformat(j["inversores"]["Inversor 1.1"][0][0]).utcoffset() == sg.TZ.utcoffset(None)
+
+
+def test_a_rota_leva_as_strings_da_athon(rota, monkeypatch):
+    monkeypatch.setitem(app.GEMEO_SG, "cpp_100", app.ATHON_SG_FONTE)
+    pasta = Path(app.GEMEO_SG_DIR) / "cpp_100"
+    pasta.mkdir(parents=True)
+    (pasta / "2026-11-30.json").write_text(json.dumps({"usina": "CPP100", "inversores": {"Inversor 2.1": {
+        "scada": "3", "sunop": "INV_3", "p_ac": [["12:00", 300.0]], "strings": {"7": [["12:00", 9.5], ["12:05", 9.4]]}}}}),
+        encoding="utf-8")
+    j = rota.get("/api/gemeo/scada/cpp_100?ini=2026-11-30", headers={"X-Gemeo-Senha": "segredo-de-teste"}).get_json()
+    assert j["strings"] == {"Inversor 2.1": {"7": [["2026-11-30T12:00:00-03:00", 9.5], ["2026-11-30T12:05:00-03:00", 9.4]]}}
+    assert j["codigos"]["Inversor 2.1"]["sunop"] == "INV_3"
 
 
 def test_a_rota_esta_fora_do_portao_da_sessao():

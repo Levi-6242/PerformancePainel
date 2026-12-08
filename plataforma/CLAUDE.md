@@ -1959,17 +1959,21 @@ que o worker JÁ lê e o gêmeo lê dela, como os trackers da 2C (`/api/gemeo/tr
   ACABOU de ler (`CurvasDoDia.guardada`: sem pedido, nem com a cópia vencida); a estação, da ETM (`_sg_etm_build`, 15 em
   15 min; a de mais leituras). `p_ac` em kW e POA/GHI em W/m², média de 5 min carimbada no começo do balde; cada inversor
   leva o nome no supervisório (`scada`, hoje "inversor-NN" na Irecê 2) e, na Athon, o INV_N da SunOp pelo EQUIP_NAMES
-  (`sunop`). Os inversores entram um a um (o que falhou numa volta fica com a curva da anterior).
+  (`sunop`). Os inversores entram um a um (o que falhou numa volta fica com a curva da anterior). **Na Athon, as strings
+  também** (`strings`: {"n": [[HH:MM, A]]}, desde 07/12/2026, Levi: "Não tem string do CPP100 no SCADA?"): a curva do
+  inversor traz as correntes no MESMO pedido; string n = I_PVn da SunOp (o par da tabela de strings da Athon).
 - **A CPP100 (Athon)**: não está no `_SG_CACHE`, e a varredura pede a curva dos 14 inversores aos pedaços
   (`_gemeo_sg_athon`: 14 pedidos incrementais por volta, a 1ª do dia traz o dia inteiro), só porque está no `GEMEO_SG`.
   `ATHON_SCADA=0` ou o supervisório sem token: nada. As outras da Athon não são perguntadas. No gêmeo ela é HÍBRIDA: os
-  inversores vêm daqui; a estação e os trackers seguem pela SunOp, que deixou de pedir os inversores e as strings dela.
+  inversores e as strings vêm daqui; a estação e os trackers seguem pela SunOp, que deixou de pedir os inversores e as
+  strings dela.
 - **Temperatura**: o `weather` do supervisório pode mandar `module_temperature` e `air_temperature` (a etm-01 da
   Araputanga manda; `ambient_temperature` também é lido); `scadagridco.serie_estacao` as leva e o arquivo as guarda quando
   vierem. A GreenYellow, pela doc de 11/11, manda POA, GHI, POA traseira e chuva.
 - `GET /api/gemeo/scada/<pid>?ini=&fim=` (AAAA-MM-DD, até 60 dias; padrão hoje): fora do portão da sessão (`/api/gemeo/`)
   e com o portão do gêmeo (`X-Gemeo-Senha` = `GEMEO_SENHA`, 401 sem ele; 404 fora do `GEMEO_SG`). Lê SÓ o disco.
-  `{"inversores": {"Inversor 1.1": [[ts, kW]]}, "codigos": {nome: {"scada", "sunop"}}, "estacao": {"poa", "ghi",
+  `{"inversores": {"Inversor 1.1": [[ts, kW]]}, "codigos": {nome: {"scada", "sunop"}}, "strings": {nome: {"n": [[ts,
+  A]]}} (só a Athon), "estacao": {"poa", "ghi",
   "temp_modulo", "temp_ar"}, "dias", "atualizado", "fuso"}`; carimbo com o fuso escrito (`GEMEO_SG_FUSO`, "-03:00", o de
   `scadagridco.TZ`) — a rota dos trackers manda um "Z" falso (`gemeo/gemeo/ingest/plat.py`), aqui não.
 - **Usina nova no gêmeo pelo SCADA**: entra no `GEMEO_SG` (aqui) E no `gemeo/config.toml` (piloto, `[usinas.detalhe]`

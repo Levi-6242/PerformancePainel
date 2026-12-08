@@ -24022,8 +24022,10 @@ def api_gemeo_trackers_chart(ref):
 # de 15 em 15 min) — num arquivo por usina e dia, e o gêmeo lê esse arquivo por `/api/gemeo/scada/<pid>`. O processo web
 # só lê o disco: nenhum pedido ao supervisório sai daqui por causa do gêmeo.
 # - Irecê 2 (GreenYellow): inversores e estação pelo SCADA da Grid (no gêmeo, fonte `scada`).
-# - CPP100 (Athon): HÍBRIDA. Só os inversores vêm daqui; a estação (ESTM) e os trackers seguem pela SunOp no gêmeo, que
-#   deixa de pedir à SunOp os inversores e as strings dela (a cota é a mesma da plataforma). A Athon não está no
+# - CPP100 (Athon): HÍBRIDA. Os inversores e as STRINGS vêm daqui (as strings desde 07/12/2026, Levi: "Não tem string do
+#   CPP100 no SCADA?": a curva de cada inversor traz as correntes no MESMO pedido; string n = I_PVn da SunOp, o par da
+#   tabela de strings da Athon); a estação (ESTM) e os trackers seguem pela SunOp no gêmeo, que deixa de pedir à SunOp
+#   os inversores e as strings dela (a cota é a mesma da plataforma). A Athon não está no
 #   `_SG_CACHE`: `_gemeo_sg_athon` pede a curva dos 14 inversores aos pedaços (apos_ts), na mesma volta da varredura —
 #   14 pedidos incrementais a cada 30 min, só porque ela está aqui.
 # Potência em kW e irradiância em W/m², de 5 em 5 min (a média do balde, carimbada no começo dele; o gêmeo trabalha em
@@ -24096,17 +24098,26 @@ def _gemeo_sg_grava(pid, dia, fonte, usina, inversores=None, estacao=None) -> bo
 
 
 def _gemeo_sg_inversor(fonte, cfg, equip, nome, dia):
-    """{"scada", "sunop", "p_ac"} de um inversor, da curva que a varredura ACABOU de ler (`guardada`: sem pedido). `scada`
-    = o nome do equipamento no supervisório hoje; `sunop` = o INV_N da Athon pelo EQUIP_NAMES (o código que o gêmeo já
-    tinha dela pela SunOp, para o histórico seguir no mesmo equipamento)."""
+    """{"scada", "sunop", "p_ac"[, "strings"]} de um inversor, da curva que a varredura ACABOU de ler (`guardada`: sem
+    pedido). `scada` = o nome do equipamento no supervisório hoje; `sunop` = o INV_N da Athon pelo EQUIP_NAMES (o código
+    que o gêmeo já tinha dela pela SunOp, para o histórico seguir no mesmo equipamento). `strings` = {"n": [[HH:MM, A]]},
+    só na Athon (a CPP100, 07/12/2026): é lá que o gêmeo tem as strings INV_N.I_PVn para receber (a Irecê 2 não tem)."""
     c = _sg_curvas.guardada(fonte, cfg["id"], equip, dia) or {}
     pts = _gemeo_sg_media(c.get("pot"))
-    if not pts:
-        return None
+    strs = {}
     sunop = None
     if fonte == ATHON_SG_FONTE:
         sunop = next((inv for inv, n in (EQUIP_NAMES.get(cfg["usina"]) or {}).items() if n == nome), None)
-    return {"scada": _sg.equip_no_supervisorio(fonte, cfg["id"], equip), "sunop": sunop, "p_ac": pts}
+        for n, serie in sorted((c.get("strings") or {}).items()):
+            m = _gemeo_sg_media(serie)
+            if m:
+                strs[str(n)] = m
+    if not pts and not strs:
+        return None
+    x = {"scada": _sg.equip_no_supervisorio(fonte, cfg["id"], equip), "sunop": sunop, "p_ac": pts}
+    if strs:
+        x["strings"] = strs
+    return x
 
 
 def _gemeo_sg_estacao(fonte, cfg, ests) -> bool:
@@ -24156,7 +24167,8 @@ def _gemeo_sg_athon(dia) -> int:
 def _gemeo_sg_ler(pid, ini, fim) -> dict:
     """Os arquivos de [ini, fim] (AAAA-MM-DD) no formato da rota. Só disco."""
     out = {"pid": pid, "fonte": GEMEO_SG.get(pid), "usina": None, "passo_min": GEMEO_SG_PASSO_MIN, "fuso": GEMEO_SG_FUSO,
-           "inversores": {}, "codigos": {}, "estacao": {m: [] for m in ("poa", "ghi", "temp_modulo", "temp_ar")},
+           "inversores": {}, "codigos": {}, "strings": {},
+           "estacao": {m: [] for m in ("poa", "ghi", "temp_modulo", "temp_ar")},
            "dias": [], "atualizado": {}}
     d, ate = datetime.strptime(ini, "%Y-%m-%d").date(), datetime.strptime(fim, "%Y-%m-%d").date()
     while d <= ate:
@@ -24172,6 +24184,9 @@ def _gemeo_sg_ler(pid, ini, fim) -> dict:
         for nome, iv in (x.get("inversores") or {}).items():
             out["inversores"].setdefault(nome, []).extend([f"{dia}T{h}:00{GEMEO_SG_FUSO}", v] for h, v in iv.get("p_ac") or [])
             out["codigos"][nome] = {"scada": iv.get("scada"), "sunop": iv.get("sunop")}
+            for n, serie in (iv.get("strings") or {}).items():
+                out["strings"].setdefault(nome, {}).setdefault(str(n), []).extend(
+                    [f"{dia}T{h}:00{GEMEO_SG_FUSO}", v] for h, v in serie or [])
         for m, serie in out["estacao"].items():
             serie.extend([f"{dia}T{h}:00{GEMEO_SG_FUSO}", v] for h, v in (x.get("estacao") or {}).get(m) or [])
     return out
@@ -24179,7 +24194,8 @@ def _gemeo_sg_ler(pid, ini, fim) -> dict:
 
 @app.route("/api/gemeo/scada/<pid>")
 def api_gemeo_scada(pid):
-    """A potência dos inversores e a estação da usina, de `ini` a `fim` (AAAA-MM-DD; padrão: hoje), para o gêmeo (ver o
+    """A potência dos inversores (e as strings, na Athon) e a estação da usina, de `ini` a `fim` (AAAA-MM-DD; padrão:
+    hoje), para o gêmeo (ver o
     bloco acima). Mesmo portão da rota dos trackers da 2C (`X-Gemeo-Senha`). Lê só o disco."""
     if not _gemeo_autorizado():
         return jsonify({"error": "não autenticado"}), 401

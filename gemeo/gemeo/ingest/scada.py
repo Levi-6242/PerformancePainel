@@ -13,8 +13,9 @@ DUAS FORMAS DE USINA:
   (`[usinas.detalhe.<codigo>.inversores]`: nome do equipamento no supervisorio -> nome do cadastro), como na API PV; o
   `nome_exibicao` e o do cadastro, e e por ele que o cadastro poe o kWp de cada um (a GreenYellow nao tem "Equipamento
   Supervisório" na aba);
-- HIBRIDA, `scada_ref` no config (a CPP100, Athon): so os inversores. A estacao (ESTM), os trackers e as strings seguem pela
-  SunOp, que deixa de pedir so os inversores (`sunop._pathnames`; as strings ficam porque a rota so leva a potencia). Os inversores sao os INV_N que a SunOp ja criou: a
+- HIBRIDA, `scada_ref` no config (a CPP100, Athon): os inversores e as strings (estas desde 07/12/2026). A estacao (ESTM) e
+  os trackers seguem pela SunOp, que deixa de pedir os inversores e as strings (`sunop._tipos`). Os inversores sao os INV_N
+  e as strings os INV_N.I_PVn que a SunOp ja criou: a
   plataforma manda o INV_N de cada um (o EQUIP_NAMES dela), e o historico segue no mesmo equipamento.
 
 O QUE VEM: `p_ac` (kW) de cada inversor e `poa`/`ghi` (W/m2) da estacao, de 5 em 5 min (a media do balde); a temperatura
@@ -91,8 +92,10 @@ def equipamento_do_inversor(nome: str, codigos: dict, por_codigo: dict, por_nome
 
 
 def leituras_da_resposta(payload, por_codigo: dict, por_nome: dict, estacao_id: int | None, ini: dt.datetime,
-                         fim: dt.datetime, hibrida: bool) -> tuple[list[tuple], list[str]]:
-    """-> (leituras em (ini, fim], nomes de inversor sem par no gemeo). A estacao so entra com `estacao_id`."""
+                         fim: dt.datetime, hibrida: bool, por_string: dict | None = None) -> tuple[list[tuple], list[str]]:
+    """-> (leituras em (ini, fim], equipamentos da plataforma sem par no gemeo). A estacao so entra com `estacao_id`.
+    As strings (`strings`: {inversor: {n: serie}}) so na hibrida, no `INV_N.I_PVn` que a SunOp ja criou (`por_string`):
+    a string n do supervisorio e o I_PVn da SunOp, o mesmo par da tabela de strings da Athon na plataforma (25/11/2026)."""
     if not isinstance(payload, dict):
         return [], []
     out: list[tuple] = []
@@ -104,6 +107,17 @@ def leituras_da_resposta(payload, por_codigo: dict, por_nome: dict, estacao_id: 
             nao.append(str(nome))
             continue
         out.extend((eid, "p_ac", ts, v) for ts, v in _serie(pontos, ini, fim))
+    if hibrida and por_string:
+        for nome, por_n in (payload.get("strings") or {}).items():
+            inv = (codigos.get(nome) or {}).get("sunop")
+            if not inv or not isinstance(por_n, dict):
+                continue
+            for n, pontos in por_n.items():
+                eid = por_string.get(f"{inv}.I_PV{n}")
+                if eid is None:
+                    nao.append(f"{inv}.I_PV{n}")
+                    continue
+                out.extend((eid, "i_string", ts, v) for ts, v in _serie(pontos, ini, fim) if valor_valido("i_string", v))
     if estacao_id is not None:
         for medida in MEDIDAS_ESTACAO:
             out.extend((estacao_id, medida, ts, v) for ts, v in _serie((payload.get("estacao") or {}).get(medida), ini, fim)
@@ -160,6 +174,12 @@ class IngestorScada(Ingestor):
         est = next((i for t, c, _n, i in rows if t == "estacao" and c == "ESTM"), None)
         return por_codigo, por_nome, est
 
+    def _strings(self, usina: UsinaRef) -> dict:
+        """As strings que a SunOp ja criou na hibrida ('INV_3.I_PV7' -> id). Na `scada` nao ha (a Irece 2 nao tem)."""
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT codigo_fonte, id FROM equipamento WHERE usina_id=%s AND ativo AND tipo='string'", (usina.id,))
+            return {c: i for c, i in cur.fetchall()}
+
     def descobrir(self, usina: UsinaRef) -> None:
         """Na `scada`: a estacao ('ESTM', como nas outras fontes) e os inversores do de-para do config, sem pedido nenhum.
         Na hibrida, nada: os inversores sao os da SunOp. Idempotente; o de-para que chegou depois preenche o nome."""
@@ -185,9 +205,10 @@ class IngestorScada(Ingestor):
         hibrida = self._hibrida(usina)
         dias = dias_da_janela(ini, fim)
         payload = self._get(usina, dias[0], dias[-1])
-        leituras, nao = leituras_da_resposta(payload, por_codigo, por_nome, None if hibrida else est, ini, fim, hibrida)
+        leituras, nao = leituras_da_resposta(payload, por_codigo, por_nome, None if hibrida else est, ini, fim, hibrida,
+                                             por_string=self._strings(usina) if hibrida else None)
         if nao:
-            print(f"[scada] {usina.codigo}: {len(nao)} inversor(es) da plataforma sem par no gemeo: {', '.join(nao[:5])}",
+            print(f"[scada] {usina.codigo}: {len(nao)} equipamento(s) da plataforma sem par no gemeo: {', '.join(nao[:5])}",
                   flush=True)
         self._veio = self._veio or bool(leituras)
         return Busca(leituras=leituras, n_requisicoes=1)
