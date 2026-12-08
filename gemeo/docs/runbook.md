@@ -175,5 +175,5 @@ supervisório (`/api/gemeo/scada/<chave>`, com o `GEMEO_SENHA`). O gêmeo nunca 
 - "N inversor(es) da plataforma sem par no gêmeo" — o de-para do `config.toml` (Irecê 2) não tem o nome que a plataforma
   mandou; na CPP100, o INV_N que a SunOp criou não existe.
 - Antes das 07h e depois das 19h a fonte não pergunta nem registra (a plataforma grava de 07h a 18:30): não é falha.
-- A CPP100 não tem mais strings no gêmeo (a SunOp parou de pedi-las e a rota só leva a potência): a parcela de strings dela
-  some da cascata e o que era dela cai em "sem causa".
+- Na CPP100 as strings seguem pela SunOp (a rota do SCADA só leva a potência): só os inversores mudaram de fonte
+  (07/12/2026; até ali o plano era tirá-las, e a parcela de strings sumiria da cascata).

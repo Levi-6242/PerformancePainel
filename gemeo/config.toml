@@ -21,10 +21,10 @@ MRO100 = { fonte = "sunop", tz = "America/Belem", nome = "MRO100" }
 MAB100 = { fonte = "sunop", tz = "America/Belem", nome = "MAB100" }
 MTS100 = { fonte = "sunop", tz = "America/Belem", nome = "MTS100" }
 # CPP100 HIBRIDA desde 30/11/2026: os INVERSORES vem do SCADA da Grid pela plataforma (fonte `scada`, `scada_ref` = a
-# chave dela no supervisorio); a estacao (ESTM) e os trackers seguem pela SunOp, que deixa de pedir os inversores e as
-# strings dela. O de-para equipamento -> "Inversor X.Y" -> INV_N e o da plataforma (scadagridco.FONTES["athonscada"], pelo
+# chave dela no supervisorio); a estacao (ESTM), os trackers e as STRINGS seguem pela SunOp, que deixa de pedir so os
+# inversores. O de-para equipamento -> "Inversor X.Y" -> INV_N e o da plataforma (scadagridco.FONTES["athonscada"], pelo
 # valor, 14 de 14 em 23-24/11, igual a ordem da SunOp): a rota manda o INV_N e o historico segue nos mesmos equipamentos.
-# As correntes de string NAO vem do SCADA (a rota so leva a potencia): a parcela de strings da CPP100 sai do gemeo.
+# As correntes de string NAO vem do SCADA (a rota so leva a potencia): por isso seguem na SunOp (07/12/2026).
 CPP100 = { fonte = "sunop", tz = "America/Belem", nome = "CPP100", scada_ref = "cpp_100" }
 "BOA ESPERANCA DO SUL 1" = { fonte = "pg", fonte_ref = "21", tz = "America/Sao_Paulo", nome = "(289) Boa Esperança do Sul 1" }
 "BOA ESPERANCA DO SUL 2" = { fonte = "pg", fonte_ref = "32", tz = "America/Sao_Paulo", nome = "(290) Boa Esperança do Sul 2" }

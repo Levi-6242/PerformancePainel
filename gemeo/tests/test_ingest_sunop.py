@@ -285,13 +285,15 @@ def _com_scada_ref(cfg):
     return type("C2", (type(cfg),), {"usinas_detalhe": {"MRO100": {"fonte": "sunop", "scada_ref": "mro_100"}}})()
 
 
-def test_usina_com_scada_ref_nao_pede_inversor_nem_string_a_sunop(conn, mro):
+def test_usina_com_scada_ref_nao_pede_inversor_a_sunop_mas_segue_com_as_strings(conn, mro):
     """A cota da SunOp e da plataforma tambem: na CPP100 os inversores vem do SCADA da Grid (fonte `scada`) e a SunOp
-    fica so com a estacao (fino) e os trackers (lento). Sem o `scada_ref`, tudo como antes."""
+    fica com a estacao (fino), os trackers e as strings (lento): a rota do SCADA so leva a potencia, e sem as strings a
+    parcela delas sumia da cascata (07/12/2026). Sem o `scada_ref`, tudo como antes."""
     u, cfg, _ = mro
     c2 = _com_scada_ref(cfg)
     assert sorted(sunop.IngestorSunOp(c2, conn, [u], grupo="fino")._pathnames(u)) == ["MRO100.ESTM.POA.IRAD"]
-    assert sorted(sunop.IngestorSunOp(c2, conn, [u], grupo="lento")._pathnames(u)) == ["MRO100.TRK_1.MEDIDAS.POSAT"]
+    assert sorted(sunop.IngestorSunOp(c2, conn, [u], grupo="lento")._pathnames(u)) == ["MRO100.INV_1.MEDIDAS.STR.I_PV1",
+                                                                                       "MRO100.TRK_1.MEDIDAS.POSAT"]
     assert sorted(sunop.IngestorSunOp(cfg, conn, [u], grupo="fino")._pathnames(u)) == ["MRO100.ESTM.POA.IRAD", "MRO100.INV_1.MEDIDAS.P"]
     assert sorted(sunop.IngestorSunOp(cfg, conn, [u], grupo="lento")._pathnames(u)) == ["MRO100.INV_1.MEDIDAS.STR.I_PV1",
                                                                                         "MRO100.TRK_1.MEDIDAS.POSAT"]

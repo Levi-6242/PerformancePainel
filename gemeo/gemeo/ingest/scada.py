@@ -13,8 +13,8 @@ DUAS FORMAS DE USINA:
   (`[usinas.detalhe.<codigo>.inversores]`: nome do equipamento no supervisorio -> nome do cadastro), como na API PV; o
   `nome_exibicao` e o do cadastro, e e por ele que o cadastro poe o kWp de cada um (a GreenYellow nao tem "Equipamento
   Supervisório" na aba);
-- HIBRIDA, `scada_ref` no config (a CPP100, Athon): so os inversores. A estacao (ESTM) e os trackers seguem pela SunOp, que
-  deixa de pedir os inversores e as strings dela (`sunop._pathnames`). Os inversores sao os INV_N que a SunOp ja criou: a
+- HIBRIDA, `scada_ref` no config (a CPP100, Athon): so os inversores. A estacao (ESTM), os trackers e as strings seguem pela
+  SunOp, que deixa de pedir so os inversores (`sunop._pathnames`; as strings ficam porque a rota so leva a potencia). Os inversores sao os INV_N que a SunOp ja criou: a
   plataforma manda o INV_N de cada um (o EQUIP_NAMES dela), e o historico segue no mesmo equipamento.
 
 O QUE VEM: `p_ac` (kW) de cada inversor e `poa`/`ghi` (W/m2) da estacao, de 5 em 5 min (a media do balde); a temperatura
