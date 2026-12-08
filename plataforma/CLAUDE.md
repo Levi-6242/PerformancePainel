@@ -90,7 +90,11 @@ caminho da requisição que travava todo mundo pelo GIL. (Isto resolveu o gargal
 **TTL por cache.** O padrão é `CACHE_TTL` (300s). Um cache pode ter validade própria pela chave
 `"_ttl"` — é o caso do SunOp/Axis, em `SUNOP_TTL` (600s, pedido do Levi: status de trackers e
 inversores a cada 10 min). O `_` no nome mantém a chave **fora do snapshot**: é configuração, não
-estado, e o `_cache_load` faz `update` sem apagá-la.
+estado, e o `_cache_load` faz `update` sem apagá-la. **ETM e trackers da SunOp: 2 min** (`SUNOP_RAPIDO_S`, 08/12/2026,
+Levi: "bora deixar os trackers e ETM mais rápidos"): saíram do ciclo do prewarm (que passa de 5 min esperando a API PV)
+para o laço próprio `_sunop_rapido_loop`, pelo mesmo filtro (`_prewarm_filtra_noturno`) e o mesmo `_prewarm_um_cache`;
+de noite só a ETM passa, de 10 em 10 min. Uma volta = ~4 POSTs de curva de tracker + 1 de last_values da ETM (~2.400
+por dia a mais). Prova: `tests/test_ciclo_nao_espera_trackers.py` e `tests/test_sunop_janela_noturna.py`.
 
 **Pausa noturna da SunOp.** Fora de 05:40–18:20 (`_sunop_janela_curva`), o `_prewarm_filtra_noturno`
 tira do ciclo as 6 tarefas que dependem de CURVA da SunOp/Axis e mantém as 3 baratas (last_values) —
@@ -107,7 +111,12 @@ reconciliar correção que a SunOp faça atrás. ~76% menos payload; a contagem 
 cheio. Ao mexer nisso, o teste que importa é o de EQUIVALÊNCIA — fusão errada não dá erro, ela deforma a curva, que é o
 insumo de "parado por amplitude".
 
-**Cota da SunOp: 100 mil requisições por mês (29/09/2026).** O extrato oficial (`GET {SUNOP_DATA}/v2/usage/me`, com o
+**Cota da SunOp: 1 milhão por mês NA CONTA desde 01/11/2026** (`SUNOP_COTA_MES`; plano "free-100000-2026-11" no
+`/v3/usage/me`: 100 mil por usina x 10, ~33 mil/dia, para TODOS os usuários juntos). O `/v3/usage/tenant` dá a conta
+inteira e o `/v3/usage/users` (de administrador; o nosso token responde) diz quem gastou: em dezembro/2026 outro usuário
+da conta passou do milhão de 01 a 04/12 (~478 mil/dia), e o extrato estima US$ 0,0005 por requisição acima dele (estimativa
+do extrato; fatura, só a SunOp confirma). Até outubro eram 100 mil/mês. **O histórico abaixo é de setembro (29/09/2026)**,
+com a cota velha. O extrato oficial (`GET {SUNOP_DATA}/v2/usage/me`, com o
 token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidado em lotes) deu **323.816 de 01 a 29/09** e
 ~22 mil/dia desde 24/09, para um teto de ~3.300/dia. Cortes, todos em `tests/test_sunop_cota_cortes.py`:
 - **Status em lotes que atravessam usinas** (`_sunop_last_values_multi`, `SUNOP_LV_LOTE = 1000`): a tabela ia em 19 POSTs
@@ -168,8 +177,9 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
 - **Teste não grava arquivo de estado** (`conftest.ARQUIVOS_DE_ESTADO`, conferido por `tests/test_isolamento_estado.py`):
   um teste da cota chamava o `_sunop_eventos_calc` de verdade e às 09:51 de 01/10 o `trk_eventos.json` do PC (11,7 MB)
   virou 388 bytes, até o worker regravar da memória. Arquivo de estado novo (`_p_dado`/`_p_cache`) entra na lista.
-- **Teto de 3.000 por dia e domingo sem SunOp (04/10/2026**, Levi: "domingo não faz requisições"; "só a ronda
-  poderá"). `_sunop_pausa()` → `None`/`"domingo"`/`"teto"`; teto por máquina (`SUNOP_TETO_DIA`: 2.700 servidor, 300 PC),
+- **Teto de 30 mil por dia (08/12/2026**, Levi: "conseguimos fazer até 30000 pelo SunOp por dia!"; era 3.000 desde
+  04/10) **e domingo sem SunOp (04/10/2026**, Levi: "domingo não faz requisições"; "só a ronda
+  poderá"). `_sunop_pausa()` → `None`/`"domingo"`/`"teto"`; teto por máquina (`SUNOP_TETO_DIA`: 29.700 servidor, 300 PC),
   contando a Axis e o serviço de configuração. Fecha `_sunop_req`, validação do token, `/plants` e o livro de trackers (só
   banco); o prewarm tira as tarefas da SunOp. A ronda abre a janela (`_sunop_libera_ronda`, em `_ronda_coleta_do_slot`) e
   a retentativa do mesmo horário reaproveita a coleta por 10 min. A retenção segura o último dado bom sem prazo e o topo

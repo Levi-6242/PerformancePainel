@@ -165,15 +165,42 @@ def test_ciclo_noturno_nao_pede_NENHUMA_curva_da_sunop(monkeypatch, freeze_now):
     assert vazou == [], f"curva da SunOp pedida de madrugada: {vazou}"
 
 
+def _roda_laco_rapido(monkeypatch, quando, freeze_now):
+    """UMA volta do laço de 2 min (ETM e trackers da SunOp, 08/12/2026) com o filtro de verdade: o que ele pediu e
+    quanto ia dormir."""
+    freeze_now(quando)
+    vistos, dormiu = [], []
+
+    def _falso_paralelo(tarefas, workers=4):
+        vistos.extend(n for n, _ in tarefas)
+
+    def _dorme(s):
+        dormiu.append(s)
+        raise _Parou
+    monkeypatch.setattr(app, "_ABA_PRINCIPAL_SAIU", type("E", (), {"wait": lambda self, timeout=None: True})())
+    monkeypatch.setattr(app, "_prewarm_paralelo", _falso_paralelo)
+    monkeypatch.setattr(app.time, "sleep", _dorme)
+    try:
+        app._sunop_rapido_loop()
+    except _Parou:
+        pass
+    return vistos, dormiu[0]
+
+
 def test_ciclo_noturno_MANTEM_o_status_barato(monkeypatch, freeze_now):
-    """Sem isto a economia viraria cegueira: é o last_values que acende falha de comunicação."""
+    """Sem isto a economia viraria cegueira: é o last_values que acende falha de comunicação. A ETM saiu do ciclo para
+    o laço de 2 min em 08/12/2026: de noite ela passa por ele de 10 em 10 min, e o tracker (curva) não."""
     pedidos = _roda_um_ciclo(monkeypatch, "2026-08-26 23:10:00", freeze_now)
-    for nome in ("SunOp", "Axis", "SunOp ETM"):
+    for nome in ("SunOp", "Axis"):
         assert nome in pedidos, f"{nome!r} sumiu do ciclo noturno"
+    rapido, dorme = _roda_laco_rapido(monkeypatch, "2026-08-26 23:10:00", freeze_now)
+    assert rapido == ["SunOp ETM"] and dorme > app.SUNOP_RAPIDO_S
 
 
 def test_ciclo_DIURNO_pede_a_curva_normalmente(monkeypatch, freeze_now):
-    """A contraprova: de dia nada foi perdido."""
+    """A contraprova: de dia nada foi perdido (os trackers, desde 08/12/2026, no laço de 2 min)."""
     pedidos = _roda_um_ciclo(monkeypatch, "2026-08-26 13:00:00", freeze_now)
-    for nome in ("SunOp disponibilidade", "SunOp trackers", "strings SunOp"):
+    for nome in ("SunOp disponibilidade", "strings SunOp"):
         assert nome in pedidos, f"{nome!r} não foi pedido no ciclo diurno"
+    rapido, dorme = _roda_laco_rapido(monkeypatch, "2026-08-26 13:00:00", freeze_now)
+    assert rapido == ["SunOp ETM", "SunOp trackers"] and dorme <= app.SUNOP_RAPIDO_S

@@ -145,9 +145,9 @@ def test_o_gasto_soma_os_dois_processos_o_anterior_e_a_axis(pausa_ligada, freeze
 
 
 def test_teto_por_maquina(monkeypatch):
-    """3.000 por dia na conta: 2.700 para o servidor (coleta completa) e 300 para o PC (só a ronda). Medido em 03/10:
-    PC 295 + 230 da Axis — com o token vencido fora da rede, sobra ~215."""
-    assert app._sunop_teto_de("completa", None) == 2700
+    """30 mil por dia (08/12/2026, Levi: "conseguimos fazer até 30000 pelo SunOp por dia!"; o plano da conta desde 01/11
+    é 1 milhão/mês): 29.700 para o servidor (coleta completa) e os mesmos 300 do PC (só a ronda). Era 2.700 + 300."""
+    assert app._sunop_teto_de("completa", None) == 29700
     assert app._sunop_teto_de("ronda", None) == 300
     assert app._sunop_teto_de("completa", "1500") == 1500
 

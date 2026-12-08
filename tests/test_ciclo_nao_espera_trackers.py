@@ -62,8 +62,33 @@ def test_o_ciclo_principal_nao_roda_a_varredura_de_trackers(monkeypatch, freeze_
 def test_o_resto_do_ciclo_continua_la(monkeypatch, freeze_now):
     """A contraprova: tirar a varredura não pode levar mais nada junto."""
     pedidos, _ = _roda_um_ciclo(monkeypatch, "2026-09-22 13:00:00", freeze_now)
-    for nome in ("SunOp", "PG trackers", "SunOp trackers", "2C API PV", "ETM", "parados PV"):
+    for nome in ("SunOp", "PG trackers", "2C API PV", "ETM", "parados PV"):
         assert nome in pedidos, f"{nome!r} sumiu do ciclo"
+    # ETM e trackers da SunOp saíram do ciclo em 08/12/2026 para o laço de 2 min (Levi: "bora deixar os trackers e ETM
+    # mais rápidos"): no ciclo, que passa de 5 min, eles não andariam mais rápido
+    assert "SunOp trackers" not in pedidos and "SunOp ETM" not in pedidos
+
+
+def test_etm_e_trackers_da_sunop_andam_de_2_em_2_min_no_laco_proprio(monkeypatch):
+    feitos, dormiu = [], []
+    monkeypatch.setattr(app, "_ABA_PRINCIPAL_SAIU", type("E", (), {"wait": lambda self, timeout=None: True})())
+    monkeypatch.setattr(app, "_prewarm_filtra_noturno", lambda t: t)
+    monkeypatch.setattr(app, "_sunop_janela_curva", lambda *a, **k: True)            # de dia (de noite: 10 min)
+    monkeypatch.setattr(app, "_prewarm_paralelo", lambda tarefas, workers=4: [f() for _n, f in tarefas])
+    monkeypatch.setattr(app, "_prewarm_um_cache", lambda cache, build: feitos.append(cache) or True)
+
+    class _Para(Exception):
+        pass
+
+    def dorme(s):
+        dormiu.append(s)
+        raise _Para
+    monkeypatch.setattr(app.time, "sleep", dorme)
+    with pytest.raises(_Para):
+        app._sunop_rapido_loop()
+    assert {id(c) for c in feitos} == {id(app._sunop_etm_cache), id(app._sunop_trk_cache)}
+    assert 0 < dormiu[0] <= app.SUNOP_RAPIDO_S == 120
+    assert app._sunop_etm_cache["_ttl"] == 120
 
 
 # ── o laço próprio ────────────────────────────────────────────────────────────

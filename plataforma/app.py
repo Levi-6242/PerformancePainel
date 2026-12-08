@@ -2262,6 +2262,12 @@ CACHE_TTL          = 300   # segundos — cache de 5 min
 # Quem lê isto: _swr e _prewarm_um_cache, pela chave "_ttl" do próprio cache (o "_" mantém a
 # chave FORA do snapshot — é configuração, não estado).
 SUNOP_TTL          = 600
+# Trackers e ETM da SunOp de 2 em 2 min (08/12/2026, Levi: "conseguimos fazer até 30000 pelo SunOp por dia! [...] bora
+# deixar os trackers e ETM mais rápidos"; perguntado, com a cota grátis de dezembro da CONTA já gasta por outro usuário,
+# "Acelerar já, pagando"). Uma volta = ~4 POSTs de curva de tracker (2.010 tags em lotes de 600) + 1 de last_values das
+# estações: das 06h às 19h, ~2.400 requisições/dia a mais. O ciclo do prewarm não serve para isso (passa de 5 min
+# esperando a API PV): as duas abas têm laço próprio, `_sunop_rapido_loop`. O resto da SunOp segue nos 10 min.
+SUNOP_RAPIDO_S     = 120
 
 _cache        = {"payload": None, "ts": 0.0}
 _last_known   = {}   # plant_id → último resultado com dados reais
@@ -2438,7 +2444,7 @@ AXIS_RT_KEY     = "axis"      # chave no tokens_runtime.json (era axis_token.txt
 _sunop_token     = {"token": _sunop_token_inicial("SUNOP_TOKEN", SUNOP_RT_KEY)}
 _sunop_meta      = {}        # plant_name → metadata dict
 _sunop_cache     = {"payload": None, "ts": 0.0, "_ttl": SUNOP_TTL}
-_sunop_etm_cache = {"payload": None, "ts": 0.0, "_ttl": SUNOP_TTL}
+_sunop_etm_cache = {"payload": None, "ts": 0.0, "_ttl": SUNOP_RAPIDO_S}   # 2 min (08/12/2026): ver SUNOP_RAPIDO_S
 
 _axis_token       = {"token": _sunop_token_inicial("AXIS_TOKEN", AXIS_RT_KEY)}
 _axis_meta        = {}
@@ -8251,7 +8257,10 @@ def _sunop_uso_conta(url: str, pathnames=None) -> None:
             pass
 
 
-SUNOP_COTA_MES = 100000          # 10 usinas x 10.000 (plano da conta, confirmado no /v2/usage/me)
+# O plano da CONTA desde 01/11/2026 ("free-100000-2026-11" no /v3/usage/me): 100 mil por usina x 10 = 1 milhão/mês,
+# ~33 mil/dia, para TODOS os usuários da conta juntos (o /v3/usage/tenant). Até outubro era 10 mil por usina. Passou da
+# cota, a SunOp estima US$ 0,0005 por requisição (dezembro/2026: outro usuário da conta gastou o milhão de 01 a 04/12).
+SUNOP_COTA_MES = 1000000
 
 
 def _sunop_uso_relatorio() -> dict:
@@ -8302,10 +8311,12 @@ SUNOP_RONDA_JANELA_S = 900       # a ronda coleta em ~1-3 min e a janela fecha n
 
 
 def _sunop_teto_de(coleta: str, valor) -> int:
+    """O teto do dia desta máquina. 08/12/2026, Levi: "conseguimos fazer até 30000 pelo SunOp por dia!" (o plano novo,
+    ver SUNOP_COTA_MES): 29.700 no servidor + os 300 do PC = 30 mil. Até ali, 2.700 + 300 = 3.000 (04/10/2026)."""
     try:
         return int(str(valor).strip())
     except (TypeError, ValueError):
-        return 300 if coleta == "ronda" else 2700
+        return 300 if coleta == "ronda" else 29700
 
 
 SUNOP_TETO_DIA = _sunop_teto_de(SUNOP_COLETA, os.environ.get("SUNOP_TETO_DIA"))
@@ -9911,7 +9922,7 @@ SUNOP_TRK_TTL_RONDA = 3600
 
 
 def _sunop_trk_ttl() -> int:
-    return SUNOP_TRK_TTL_RONDA if SUNOP_COLETA == "ronda" else SUNOP_TTL
+    return SUNOP_TRK_TTL_RONDA if SUNOP_COLETA == "ronda" else SUNOP_RAPIDO_S    # o servidor: 2 min (08/12/2026)
 
 
 _sunop_trk_cache = {"payload": None, "ts": 0.0, "_ttl": _sunop_trk_ttl()}
@@ -23898,6 +23909,26 @@ def _2c_trk_renova_dias(agora=None) -> list:
     return renovadas
 
 
+def _sunop_rapido_loop():
+    """ETM e trackers da SunOp de SUNOP_RAPIDO_S em SUNOP_RAPIDO_S (08/12/2026; o porquê em SUNOP_RAPIDO_S). Passa pelo
+    MESMO filtro do prewarm (`_prewarm_filtra_noturno`: domingo e teto do dia param tudo, o PC em modo ronda só faz os
+    trackers e de hora em hora, a curva só de dia) e pelo mesmo `_prewarm_um_cache` (o lock não deixa montar duas vezes
+    junto com o web). Espera a 1ª aba principal, como o laço da 2C, para não disputar a CPU do boot com ela."""
+    _ABA_PRINCIPAL_SAIU.wait(timeout=5 * 60)
+    while True:
+        t0 = time.time()
+        try:
+            _prewarm_paralelo(_prewarm_filtra_noturno([
+                ("SunOp ETM", lambda: _prewarm_um_cache(_sunop_etm_cache, _build_sunop_etm_payload)),
+                ("SunOp trackers", lambda: _prewarm_um_cache(_sunop_trk_cache, _build_sunop_trk_payload)),
+            ]), workers=2)
+        except Exception as e:                               # noqa: BLE001 — uma volta ruim não para o laço
+            print(f"[sunop/2min] volta falhou: {e}")
+        # de noite só a ETM barata passa pelo filtro (o status de comunicação): ela volta aos 10 min de antes
+        passo = SUNOP_RAPIDO_S if _sunop_janela_curva() else SUNOP_TTL
+        time.sleep(max(15, passo - (time.time() - t0)))
+
+
 def _2c_trk_loop():
     """Mantém quente o dia de trackers da 2C pela API (30/09/2026). Frio, os parados da 2C levam 51 s (o dia inteiro de
     6 plantas, de 8 a 64 MB cada); quente, 5 s. A Entrada dá 30 s a cada fonte e o dia da API vence de 30 em 30 min,
@@ -27032,9 +27063,7 @@ def _prewarm_loop():
             ("ETM análise",    _etm_analise_cache,   _build_etm_analise_payload),
             ("SunOp",          _sunop_cache,         _build_sunop_payload),
             ("Axis",           _axis_cache,          lambda: _build_sunop_payload("axis")),
-            ("SunOp ETM",      _sunop_etm_cache,     _build_sunop_etm_payload),
             ("SunOp ETM anál", _sunop_analise_cache, _build_sunop_analise_payload),
-            ("SunOp trackers", _sunop_trk_cache,     _build_sunop_trk_payload),
             ("SolarEdge",      _se_cache,            _build_se_payload),
             ("GreenYellow",    _gy_cache,            _build_gy_payload),      # scadaGridco: 1 pedido por usina
             ("Sal Energia",    _sal_cache,           _build_sal_payload),
@@ -27058,6 +27087,7 @@ def _prewarm_loop():
             ("2C API PV ETM anál.", _2capi_etm_analise_cache, _build_2capi_etm_analise_payload),
             ("PV PR",          _pv_pr_cache,         _build_pv_pr_payload),
         ]
+        # "SunOp ETM" e "SunOp trackers" NÃO entram aqui desde 08/12/2026: vão de 2 em 2 min no `_sunop_rapido_loop`
         if _sunop_espelho_ligado():           # o PC em modo ronda: a tabela da Athon vem do servidor (_build_sunop_espelho)
             outros.append(("SunOp espelho", _sunop_cache, _build_sunop_espelho))
         # "PV trackers" NÃO entra aqui desde 22/09/2026: tem laço próprio (`_pv_trk_loop`). Levava 15 min
@@ -27932,6 +27962,7 @@ def _iniciar_loops_de_fundo():
                  _prewarm_loop,
                  _pv_trk_loop,              # trackers da API PV: 15 min por varredura, fora do ciclo do prewarm
                  _2c_trk_loop,              # dia de trackers da 2C pela API sempre quente (Entrada e ronda: 5 s, não 51)
+                 _sunop_rapido_loop,        # ETM e trackers da SunOp de 2 em 2 min (08/12/2026)
                  _persist_loop,             # ÚNICO escritor do cache_snapshot.json
                  _trk_ev_hoje_loop,
                  _macro_prewarm_loop,

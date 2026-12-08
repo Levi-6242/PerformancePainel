@@ -255,7 +255,7 @@ def test_no_modo_ronda_a_curva_de_tracker_vale_1_h(monkeypatch):
     monkeypatch.setattr(app, "SUNOP_COLETA", "ronda")
     assert app._sunop_trk_ttl() == 3600
     monkeypatch.setattr(app, "SUNOP_COLETA", "completa")
-    assert app._sunop_trk_ttl() == app.SUNOP_TTL == 600               # o servidor segue a régua do Levi (10 min)
+    assert app._sunop_trk_ttl() == app.SUNOP_RAPIDO_S == 120          # o servidor: 2 min (08/12/2026, "mais rápidos")
 
 
 def test_a_ronda_busca_a_athon_mesmo_no_modo_ronda(monkeypatch):
