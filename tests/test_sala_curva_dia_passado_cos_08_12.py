@@ -77,8 +77,59 @@ def test_o_dia_que_passou_vem_do_logger_mesmo_sem_a_conferencia_de_agora():
     a, b, c = r["out"]
     assert a["curva"] is True and "de noite" in a["semConf"]
     assert b["curva"] is True and b["semConf"] == "" and b["zer"] == 1
-    assert c["curva"] is False and c["porque"].startswith("COS: as strings do logger não conferem")
+    assert c["curva"] is False and c["porque"].startswith("COS: este inversor ainda não foi conferido com a fonte")
     assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-07"] * 2
+
+
+@pytest.mark.skipif(not NODE, reason="node não instalado")
+def test_provado_uma_vez_vale_sempre_hoje_tambem():
+    """Levi, 08/12/2026: "Precisa comparar de hora em hora? tem que ser só uma vez e já era"."""
+    provado = {"1.3": {"ok_em": "2026-11-27T11:00:00", "zer_em": "2026-11-27T11:00:00"}}
+    so_inversor = {"1.3": {"ok_em": "2026-11-27T11:00:00"}}
+    r = _roda([{"dia": "2026-12-08", "ss": NOITE, "conf": provado},       # hoje, de noite, provado antes: vem do logger
+               {"dia": "2026-12-08", "ss": TROCADO, "conf": so_inversor},  # discordou agora, mas já provado: a prova fica
+               {"dia": "2026-12-08", "ss": NOITE}])                        # hoje sem prova nenhuma: fica a fonte
+    a, b, c = r["out"]
+    assert a["curva"] is True and a["semConf"] == "" and b["curva"] is True and b["semConf"] == ""
+    assert c["curva"] is False and "ainda não foi conferido" in c["porque"]
+    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-08"] * 2
+
+
+@pytest.mark.skipif(not NODE, reason="node não instalado")
+def test_so_vai_ao_servidor_o_que_ainda_nao_foi_provado():
+    js = (_trecho("const chaveInv = n =>", "function invsCos(u)") + "\n" + _trecho("const estadoConf = e =>", "\nfunction confGuardada(")
+          + "\n" + _trecho("function paresConclusivos(u, dr, est) {", "\n}\n") + "\n}\n")
+    ivs = [dict(IV, n="Inversor 1.1"), dict(IV, n="Inversor 1.2"), dict(IV, n="Inversor 1.3")]
+    script = ("const paresCos = (u, dr) => ({pares: dr.inv.map(iv => ({iv, s: {ss: " + json.dumps(CERTO) + "}}))});\n" + js
+              + "\nconsole.log(JSON.stringify([paresConclusivos({}, {inv: " + json.dumps(ivs) + "}, {'1.1': 'numeracao', '1.2': 'contradita'}).map(x => x.ch),"
+              + " estadoConf({ok_em: '2026-11-20', falhou_em: '2026-11-27'}), estadoConf({falhou_em: '2026-11-20', ok_em: '2026-11-27'}), estadoConf({zer_em: '2026-11-27', ok_em: '2026-11-27'}), estadoConf({})]));")
+    assert _node(script) == [["1.2", "1.3"], "contradita", "inversor", "numeracao", ""]
+
+
+def test_a_varredura_passa_uma_vez_pelas_usinas_sem_prova():
+    v = _trecho("async function conferirPendentes() {", "\n}\n")
+    assert "if (VARREU || h < 9 || h >= 16 || !COS || COS.erro) return;" in v                       # uma vez por carga, de dia
+    assert 'pega("/api/sala/cos/conferencia?todas=1", 30000)' in v
+    assert "doCos.every(s => !s.ch || PROVADA.includes(est[s.ch]))) continue;" in v                  # a provada nunca mais
+    assert '"?tabela=1&so_tabela=1"' in v and "(pl.idade_s || 0) > 1200) continue;" in v              # só a tabela, nada ao vivo
+    assert "calcDvg(); cosAviso(); conferirPendentes();" in SALA
+
+
+def test_o_servidor_nao_le_ao_vivo_na_varredura_e_lista_os_estados(monkeypatch, tmp_path):
+    import app
+    import sala_cos
+    monkeypatch.setattr(app, "_pv_det_da_tabela", lambda pid: None)
+    monkeypatch.setattr(app, "_pv_plant_inversores", lambda *a, **k: (_ for _ in ()).throw(AssertionError("leitura ao vivo")))
+    cf = sala_cos.Conferencias(str(tmp_path / "c.json"), os.replace)
+    cf.gravar(18766373, [{"ch": "1.1", "ok": True, "zer": 1, "comp": 6}], "2026-12-08T11:00:00")
+    monkeypatch.setattr(app, "_SALA_COS_CONF", cf)
+    monkeypatch.setattr(app, "DASH_PASSWORD", "", raising=False)
+    app.app.config["TESTING"] = True
+    with app.app.test_client() as c:
+        r = c.get("/api/plant/18766373?tabela=1&so_tabela=1").get_json()
+        e = c.get("/api/sala/cos/conferencia?todas=1").get_json()
+    assert r == {"plant_id": 18766373, "inversores": [], "da_tabela": False, "sem_tabela": True}
+    assert e == {"ok": True, "estados": {"18766373": {"1.1": "numeracao"}}}
 
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")

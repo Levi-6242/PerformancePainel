@@ -6006,6 +6006,9 @@ def api_plant_detail(plant_id):
             return jsonify({"plant_id": plant_id, "inversores": _pv_det_com_travas(plant_id, det["inversores"]), "da_tabela": True,
                             "idade_s": int(time.time() - float(det["ts"])),
                             "lido_em": time.strftime("%H:%M", time.localtime(float(det["ts"])))})
+        # `so_tabela=1` (a conferência da Sala com o logger do COS, 08/12/2026): sem o detalhe da tabela, nada ao vivo
+        if flask_request.args.get("so_tabela") == "1":
+            return jsonify({"plant_id": plant_id, "inversores": [], "da_tabela": False, "sem_tabela": True})
     try:
         invs = _pv_plant_inversores(plant_id, force=flask_request.args.get("force") == "1")
     except Exception as e:
@@ -33013,6 +33016,8 @@ def api_sala_cos_conferencia():
                 return jsonify({"ok": False, "motivo": "pares: uma lista"}), 400
             n = _SALA_COS_CONF.gravar(plant_id, pares, datetime.now().isoformat(timespec="seconds"))
             return jsonify({"ok": True, "mudou": n})
+        if flask_request.args.get("todas") == "1":         # {plant_id: {chave: estado}}: a varredura pula o provado
+            return jsonify({"ok": True, "estados": _SALA_COS_CONF.estados()})
         plant_id = _sala_cos_pid(flask_request.args)
         if plant_id is None:
             return jsonify({"ok": False, "motivo": "plant_id: o id da usina na API PV"}), 400

@@ -118,9 +118,18 @@ class Conferencias:
     def ler(self, pid) -> dict:
         return self._tudo().get(str(pid)) or {}
 
+    def estados(self) -> dict:
+        """{plant_id: {chave: estado}} de todas as usinas (a varredura da Sala pula o que já está provado)."""
+        return {pid: {ch: estado(us, ch) for ch in (us or {})} for pid, us in self._tudo().items() if isinstance(us, dict)}
+
     def gravar(self, pid, pares: list, agora_iso: str) -> int:
         """Guarda o que é CONCLUSIVO de cada par {ch, ok, zer, comp, motivo}: a prova (ok, e com `zer` a numeração) e a
-        discordância (comp >= COMP_MIN e não ok). O resto (pouca string, de noite) não muda nada. Devolve quantos mudou."""
+        discordância (comp >= COMP_MIN e não ok). O resto (pouca string, de noite) não muda nada. Devolve quantos mudou.
+
+        A PROVA É UMA VEZ SÓ (Levi, 08/12/2026: "Precisa comparar de hora em hora? tem que ser só uma vez e já era"): o
+        inversor provado fica provado; uma discordância depois não o tira (a leitura da tabela da API PV tem até 30 min e a
+        do logger é de agora: a string que caiu no meio parecia "não bate"). A numeração ainda pode subir de "inversor"
+        para "numeracao". Discordância só conta no que nunca foi provado."""
         n = 0
         with self._trava:
             d = self._tudo()
@@ -136,7 +145,7 @@ class Conferencias:
                     if int(p.get("zer") or 0) > 0:
                         e["zer_em"] = agora_iso
                     n += 1
-                elif p.get("ok") is False and comp >= COMP_MIN:
+                elif p.get("ok") is False and comp >= COMP_MIN and estado(us, ch) not in ("numeracao", "inversor"):
                     e["falhou_em"], e["motivo"] = agora_iso, str(p.get("motivo") or "")[:160]
                     n += 1
                 if not e:

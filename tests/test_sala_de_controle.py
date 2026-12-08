@@ -639,11 +639,11 @@ def test_a_curva_vem_do_logger_do_cos_so_onde_a_fonte_e_lenta():
     # DESLIGADA desde 17/11 (15:50): na Rodrigues 1 a ligação pela ordem punha a curva de uma entrada no nome de outra
     # 08/12/2026: hoje só com as strings conferidas agora; o dia que passou vale com a ligação pelo nome (ver
     # test_sala_curva_dia_passado_cos_08_12.py)
-    assert "const COS_CURVA_LIGADA = true;" in html and "if (!cf.ok && (!passado || cf.discorda)) return {porque:" in html
+    assert "const COS_CURVA_LIGADA = true;" in html and "if (!provado && !passado) return {porque:" in html
     cc = html[html.index("async function curvaCos(u, dr, invNome, dia) {"):]
     cc = cc[:cc.index("\n}\n")]
     assert 'nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia)' in cc
-    assert "const cf = confereCos(p), passado = dia < HOJE;" in cc                                      # hoje, sem a conferência das strings, a curva é a da fonte
+    assert "const cf = confereCos(p), passado = dia < HOJE, eg = (await confGuardada(u))[chaveInv(invNome)] || \"\", provado = cf.ok || PROVADA.includes(eg);" in cc                                      # hoje, sem a conferência das strings, a curva é a da fonte
     assert "const c = cosCurvaDe(r); if (!c) return {porque:" in cc                               # a conversão é a mesma do quadro do logger
     cd = html[html.index("function cosCurvaDe(r) {"):]
     cd = cd[:cd.index("\n}\n")]
@@ -1441,7 +1441,7 @@ def test_o_selo_do_cos_nao_some_calado_quando_o_nexus_falha():
     antes = """
 const el = {hidden: true, textContent: ''}, $ = id => id === 'cosfora' ? el : null, SEL = {};
 let COS = null, respostas = [], prazos = [], conta = {dvg: 0, arvore: 0, redesenhar: 0};
-const calcDvg = () => conta.dvg++, arvore = () => conta.arvore++, redesenhar = () => conta.redesenhar++, cabecalho = () => {};
+const calcDvg = () => conta.dvg++, arvore = () => conta.arvore++, redesenhar = () => conta.redesenhar++, cabecalho = () => {}, conferirPendentes = () => {};
 globalThis.setTimeout = (f, ms) => { prazos.push(ms); return prazos.length; }; globalThis.clearTimeout = () => {};
 async function nexusPega() { const r = respostas.shift(); if (r instanceof Error) throw r; return r; }
 """

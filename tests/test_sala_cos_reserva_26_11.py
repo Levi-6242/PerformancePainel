@@ -157,11 +157,15 @@ def test_estado_da_prova(tmp_path):
     assert sala_cos.estado(cf.ler(1), "1.1") == "inversor"
     cf.gravar(1, [{"ch": "1.1", "ok": True, "zer": 2, "comp": 6}], "2026-11-26T11:00:00")
     assert sala_cos.estado(cf.ler(1), "1.1") == "numeracao"
-    cf.gravar(1, [{"ch": "1.1", "ok": False, "comp": 6, "motivo": "2 de 6 strings não batem"}], "2026-11-26T12:00:00")
-    assert sala_cos.estado(cf.ler(1), "1.1") == "contradita"
-    # depois da discordância, a leitura que volta a bater com tudo ligado prova o inversor, não a numeração antiga
-    cf.gravar(1, [{"ch": "1.1", "ok": True, "zer": 0, "comp": 6}], "2026-11-26T13:00:00")
-    assert sala_cos.estado(cf.ler(1), "1.1") == "inversor"
+    # A PROVA É UMA VEZ SÓ (Levi, 08/12/2026: "tem que ser só uma vez e já era"): a discordância depois não tira a prova
+    assert cf.gravar(1, [{"ch": "1.1", "ok": False, "comp": 6, "motivo": "2 de 6 strings não batem"}], "2026-11-26T12:00:00") == 0
+    assert sala_cos.estado(cf.ler(1), "1.1") == "numeracao"
+    # o que nunca foi provado: a discordância conta, e a leitura que bate depois prova o inversor
+    cf.gravar(1, [{"ch": "1.2", "ok": False, "comp": 6, "motivo": "2 de 6 strings não batem"}], "2026-11-26T12:00:00")
+    assert sala_cos.estado(cf.ler(1), "1.2") == "contradita"
+    cf.gravar(1, [{"ch": "1.2", "ok": True, "zer": 0, "comp": 6}], "2026-11-26T13:00:00")
+    assert sala_cos.estado(cf.ler(1), "1.2") == "inversor"
+    assert cf.estados() == {"1": {"1.1": "numeracao", "1.2": "inversor"}}
 
 
 def test_registros_do_logger():

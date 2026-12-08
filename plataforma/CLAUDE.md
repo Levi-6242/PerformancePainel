@@ -3261,10 +3261,16 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     supervisório (nenhum equipamento `tracker`).
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
-    "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **HOJE** a curva só vem do logger depois de `confereCos` (as
-    strings com e sem corrente iguais nas duas leituras; menos de 4 comparáveis ou de noite = não confere, fica a fonte).
-    **O DIA QUE PASSOU (08/12/2026)** vem do logger com a ligação pelo nome, e só fica fora quando as duas leituras
-    DISCORDARAM (agora, `discorda`, ou na última comparação conclusiva guardada, `/api/sala/cos/conferencia`). Caso: a
+    "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **A PROVA É UMA VEZ SÓ (08/12/2026; Levi: "Precisa comparar de hora
+    em hora? tem que ser só uma vez e já era").** `confereCos` (as strings com e sem corrente iguais nas duas leituras;
+    menos de 4 comparáveis ou de noite = não conclui) prova o inversor UMA vez; o servidor guarda (`sala_cos.Conferencias`)
+    e a prova não cai mais (uma discordância depois não conta: a tabela da API PV tem até 30 min e o logger é de agora).
+    Provado, a curva vem do logger em QUALQUER dia, hoje também, sem conferir de novo. Sem prova: HOJE fica a fonte; **O
+    DIA QUE PASSOU** vem do logger com a ligação pelo nome, e só fica fora quando as leituras DISCORDARAM (agora,
+    `discorda`, ou guardado como contradita). **A varredura** (`conferirPendentes`): a Sala aberta das 9h às 16h, com o
+    COS lido, passa UMA vez por carga pelas usinas da API PV com logger que ainda têm inversor sem prova, uma por vez,
+    lendo o detalhe que a tabela já montou (`/api/plant/<id>?tabela=1&so_tabela=1`: sem ele, nada ao vivo) com até 20 min,
+    e manda só o conclusivo do que falta (`?todas=1` diz o que já está provado). Caso: a
     Morada Nova de 07/12 com "Sem curva" em todo inversor (Levi: "Os dados de strings do COS ficam guardados por até 90
     dias!"). Medido às 10:23: a API PV respondeu `motivo_api` "cota_api" (800 consultas históricas por dia na conta, e a
     curva para na reserva de 300) e a reserva em potência com token vencido em 30/11; das 141 usinas da API PV só 15
