@@ -6,9 +6,14 @@ dashboard passa a LER tudo do PostgreSQL. Um `sync_gridco_api.py` leva o arquivo
 banco; daqui para a frente o 5080 só conversa com o banco.
 
 COMO, SEM REESCREVER O DASHBOARD: em vez de trocar os ~20 pontos de leitura, monta-se um
-`openpyxl.Workbook` EM MEMORIA com o conteudo que a API devolve. `_range_rows`, `_header`,
-`_cols` e `_ref_da_aba` continuam operando sobre worksheets, exatamente como antes — nenhuma
-regra de negocio muda de lugar. Nao ha arquivo intermediario.
+LIVRO LEVE EM MEMORIA (`Livro`/`Aba`, abaixo) com as linhas que a API devolve, com a cara do
+workbook que os leitores esperam (`sheetnames`, `worksheets`, `wb[aba]`, `iter_rows`,
+`max_row`, `max_column`, `ws[linha]`, `ws["A2"]`). `_range_rows`, `_header`, `_cols` e
+`_ref_da_aba` continuam operando igual — nenhuma regra de negocio muda de lugar. Nao ha arquivo
+intermediario NEM PLANILHA: ate' 09/12/2026 o livro era um `openpyxl.Workbook`, 187 MB medidos
+para 106 abas e 844 mil celulas com valor, em CADA processo (web, worker e o 5080), contra 35 MB
+das mesmas linhas em tuplas. Levi, 09/12/2026: "BD Thopen inteiro montado em planilha, em
+openpyxl. Qual o sentido disso? Se a gente ja tem todos esses dados no PG (...) pode tirar".
 
 A POSICAO DA LINHA E' SAGRADA: a API devolve `row_number`, a posicao ORIGINAL no Excel, e a
 celula e' escrita nela. E' isso que mantem cabecalho na linha 2 ou 3 (Historico, Clientes,
@@ -20,7 +25,10 @@ DATA VOLTA A SER DATA: o banco guarda a data como TEXTO ISO ("2026-08-26") desde
 filtro de periodo passa a nao casar — e sem erro nenhum.
 
 DESEMPENHO: 99 abas / 41 mil linhas em ~4 s com 16 threads (contra 67 s em serie). Fica em
-cache por TTL; o `/api/t/reload` derruba o cache, como sempre fez com o arquivo.
+cache por TTL; o `/api/t/reload` derruba o cache, como sempre fez com o arquivo. Vencido o TTL,
+a recarga primeiro PERGUNTA se o banco mudou (`_marca`: 2 pedidos pequenos) e so' baixa as 106
+abas quando mudou, ou de `INTEIRO_S` em `INTEIRO_S` por seguranca (09/12/2026; ate' ali baixava
+tudo a cada 10 min, em cada processo, para descobrir que era igual).
 
 SE A API CAIR: (1) o workbook que ja' esta' na memoria; (2) o CACHE EM DISCO da ultima leitura
 boa (gzip, 1,7 MB). Nao ha' terceiro degrau — o dashboard nao abre arquivo nenhum. A tela mostra
@@ -39,13 +47,15 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-import openpyxl
-
 _AQUI = os.path.dirname(os.path.abspath(__file__))
 
 BASE = os.environ.get("GRIDCO_API_BASE", "https://app.gridco.com.br/db_performace").rstrip("/")
 WORKBOOK = os.environ.get("GRIDCO_API_WORKBOOK", "bd_thopen")
 TTL = int(os.environ.get("GRIDCO_API_TTL", "600"))          # s
+# De quanto em quanto tempo a recarga baixa TUDO mesmo com a marca do banco igual (`_marca`). A marca nao enxerga a linha
+# editada por PUT (a API nao mexe no `updated_at` do livro nem na contagem da aba; plataforma/bd_api.py, SEMPRE_REFAZ):
+# o BD_Thopen sobe por sync-xlsx, que mexe, mas o banco e' compartilhado. O Atualizar (`forcar`) baixa na hora.
+INTEIRO_S = int(os.environ.get("GRIDCO_API_INTEIRO", "7200"))
 THREADS = 16
 # timeout CURTO + retry, e nao um timeout longo: com 116 requisicoes em paralelo, uma conexao
 # que trava sozinha (ja' aconteceu na primeira carga) segurava a carga inteira por 3 min. Melhor
@@ -61,6 +71,8 @@ _lock = threading.Lock()
 COOLDOWN = 60      # s sem bater na API depois de uma falha
 _cache = {"ts": 0.0, "wb": None, "erro": None, "origem": None, "proxima": 0.0, "recarregando": False,
           "assinatura": None}
+# `_cache["marca"]` e `_cache["inteiro"]` (postos pelo `_baixa`): a marca do banco na ultima vez que veio tudo, e quando.
+# Sem eles (o processo que acabou de subir, o `_cache` trocado num teste) a recarga baixa tudo, como sempre fez.
 
 
 def _token():
@@ -157,15 +169,48 @@ _IGNORA = {s.strip().lower() for s in
            os.environ.get("GRIDCO_API_IGNORA", "").split(";") if s.strip()}
 
 
+def _abas_da_api(tok):
+    return [s for s in _get("/api/sheets", tok)
+            if s["workbook_key"] == WORKBOOK and not _ignorar(s["sheet_name"])]
+
+
+def _marca(tok, sheets=None):
+    """O que o banco diz do livro SEM baixar as linhas: a hora da ultima subida (`updated_at` do /api/workbooks) e, de
+    cada aba, id, contagem de linhas e de colunas e a linha do cabecalho (/api/sheets). 2 pedidos, ~200 KB, contra as
+    ~120 paginas de linhas do `_baixa`. Igual a da ultima baixa = o BD nao subiu de novo. None se a API nao disser a
+    hora do livro (sem ela nao ha' como afirmar que e' o mesmo)."""
+    sheets = _abas_da_api(tok) if sheets is None else sheets
+    livro = next((w for w in _get("/api/workbooks", tok) if w.get("key") == WORKBOOK), None)
+    if not livro or not livro.get("updated_at"):
+        return None
+    return (livro["updated_at"],
+            tuple(sorted((s["id"], s.get("row_count"), s.get("column_count"), s.get("header_row")) for s in sheets)))
+
+
+def _mesmo_banco(tok):
+    """True quando da' para pular a baixa: ha' marca da ultima baixa inteira, ela tem menos de INTEIRO_S e a do banco
+    agora e' igual. Qualquer duvida (sem marca, pergunta que falhou) = False, e a recarga baixa tudo como antes."""
+    visto = _cache.get("marca")
+    if visto is None or (time.time() - (_cache.get("inteiro") or 0.0)) >= INTEIRO_S:
+        return False
+    try:
+        return _marca(tok) == visto
+    except Exception:      # noqa: BLE001 — na duvida, baixa
+        return False
+
+
 def _baixa(tok):
     """Pacote cru da API: [{aba, header_row, headers, linhas: [[row_number, valores...]]}].
 
-    Separado da montagem do workbook porque e' ele que vai para o cache em disco — JSON puro,
-    sem openpyxl no meio."""
-    sheets = [s for s in _get("/api/sheets", tok)
-              if s["workbook_key"] == WORKBOOK and not _ignorar(s["sheet_name"])]
+    Separado da montagem do livro porque e' ele que vai para o cache em disco — JSON puro."""
+    sheets = _abas_da_api(tok)
     if not sheets:
         raise RuntimeError("workbook %r sem abas na API" % WORKBOOK)
+    try:
+        # a marca ANTES das linhas: se o BD subir no meio da baixa, a marca guardada e' a velha e a proxima recarga baixa
+        marca = _marca(tok, sheets)
+    except Exception:      # noqa: BLE001 — sem marca, a proxima recarga baixa tudo
+        marca = None
     tarefas = []
     for s in sheets:
         off = 0
@@ -192,6 +237,7 @@ def _baixa(tok):
             linhas.append([n] + list(r.get("values") or []))
         pacote.append({"aba": s["sheet_name"], "header_row": s.get("header_row") or 1,
                        "headers": hdr, "linhas": linhas})
+    _cache["marca"], _cache["inteiro"] = marca, time.time()
     return pacote
 
 
@@ -221,19 +267,110 @@ def _assinatura(pacote):
                         .encode("utf-8")).hexdigest()
 
 
+class _Celula:
+    """So' o `.value`: e' o que os leitores pedem de uma celula."""
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+
+_A1 = re.compile(r"^([A-Za-z]{1,3})(\d+)$")
+
+
+def _coluna(letras):
+    n = 0
+    for ch in letras.upper():
+        n = n * 26 + (ord(ch) - 64)
+    return n
+
+
+class Aba:
+    """Uma aba do BD como {linha do Excel: tupla de valores}, com o pedaco do worksheet do openpyxl que os leitores usam.
+    `max_row` e `max_column` sao os do openpyxl com as mesmas celulas: a ultima linha e a ultima coluna COM valor (e o
+    cabecalho inteiro, quando ele foi materializado). Linha que nao existe e' uma linha de None."""
+    __slots__ = ("title", "_linhas", "max_row", "max_column", "tables")
+
+    def __init__(self, title, linhas, max_row, max_column):
+        self.title, self._linhas = title, linhas
+        self.max_row, self.max_column = max(1, max_row), max(1, max_column)
+        self.tables = {}                 # a API nao tem tabela nomeada: o `_indexa` sintetiza pela propria aba
+
+    def iter_rows(self, min_row=None, max_row=None, min_col=None, max_col=None, values_only=False):
+        if not self._linhas and not any((min_row, max_row, min_col, max_col)):
+            return                       # aba vazia sem intervalo pedido: nada, como o openpyxl
+        r1, r2 = min_row or 1, max_row or self.max_row
+        c1, c2 = min_col or 1, max_col or self.max_column
+        largura, vazia = c2 - c1 + 1, (None,) * max(0, c2 - c1 + 1)
+        for r in range(r1, r2 + 1):
+            linha = self._linhas.get(r)
+            if linha is None:
+                vals = vazia
+            else:
+                vals = linha[c1 - 1:c2]
+                if len(vals) < largura:
+                    vals = vals + (None,) * (largura - len(vals))
+            yield vals if values_only else tuple(_Celula(v) for v in vals)
+
+    def cell(self, row, column):
+        linha = self._linhas.get(row) or ()
+        return _Celula(linha[column - 1] if 0 < column <= len(linha) else None)
+
+    def __getitem__(self, chave):
+        """`ws[3]` = as celulas da linha 3 (ate' max_column); `ws["C2"]` = a celula."""
+        if isinstance(chave, int):
+            return next(self.iter_rows(min_row=chave, max_row=chave, min_col=1, max_col=self.max_column))
+        m = _A1.match(str(chave))
+        if not m:
+            raise KeyError(chave)
+        return self.cell(int(m.group(2)), _coluna(m.group(1)))
+
+
+class Livro:
+    """O BD lido do banco: as abas na ordem em que vieram. Um objeto NOVO a cada BD novo — o dashboard sabe que o dado
+    mudou pela identidade dele (`dashboard_thopen._wb`)."""
+    __slots__ = ("_abas",)
+
+    def __init__(self, abas):
+        self._abas = {a.title: a for a in abas}
+
+    @property
+    def sheetnames(self):
+        return list(self._abas)
+
+    @property
+    def worksheets(self):
+        return list(self._abas.values())
+
+    def __getitem__(self, nome):
+        return self._abas[nome]
+
+    def __contains__(self, nome):
+        return nome in self._abas
+
+
 def _workbook_de(pacote):
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
-    abas = {s["aba"] for s in pacote}
+    abas, nomes = [], {s["aba"] for s in pacote}
     for s in pacote:
-        if NOMES_NOVOS.get(s["aba"]) in abas:
+        if NOMES_NOVOS.get(s["aba"]) in nomes:
             continue                    # a aba do nome velho, órfã no banco depois da troca: a nova vence
-        ws = wb.create_sheet(nome_novo(s["aba"])[:31])
+        linhas, max_row, max_col = {}, 0, 0
         for linha in s["linhas"]:
             n = linha[0]
-            for c, v in enumerate(linha[1:], start=1):
-                if v is not None and v != "":
-                    ws.cell(row=n, column=c, value=nome_novo(_valor(v)))
+            vals = [None if v is None or v == "" else nome_novo(_valor(v)) for v in linha[1:]]
+            while vals and vals[-1] is None:
+                vals.pop()              # o rabo vazio nao e' celula (e nao ocupa memoria)
+            if not vals:
+                continue                # linha sem valor nenhum nao existe, como no openpyxl
+            ant = linhas.get(n)
+            if ant:                     # a mesma linha em dois pedacos: o valor de cada coluna que veio vence
+                junta = list(ant) + [None] * (len(vals) - len(ant))
+                for i, v in enumerate(vals):
+                    if v is not None:
+                        junta[i] = v
+                vals = junta
+            linhas[n] = tuple(vals)
+            max_row, max_col = max(max_row, n), max(max_col, len(vals))
         # A API guarda o cabecalho A' PARTE (campo `headers`), fora das linhas de dado — entao
         # ele precisa ser materializado, e NA LINHA CERTA: `header_row`, nao a 1. Sete abas do
         # BD_Thopen tem uma linha de titulo acima do cabecalho (Historico, Clientes, Dados
@@ -241,11 +378,15 @@ def _workbook_de(pacote):
         # Escrever na linha 1 fazia o `_ref_da_aba` fechar o intervalo uma linha acima e a
         # primeira linha de dado virava cabecalho — 119 celulas fora do lugar na conferencia.
         hdr, hr = s.get("headers"), s.get("header_row") or 1
-        if hdr and not any(ws.cell(row=hr, column=c).value for c in range(1, len(hdr) + 1)):
-            for c, h in enumerate(hdr, start=1):
-                if h not in (None, ""):
-                    ws.cell(row=hr, column=c, value=h)
-    return wb
+        if hdr and not any((linhas.get(hr) or ())[:len(hdr)]):
+            ant = linhas.get(hr) or ()
+            ant = ant + (None,) * (len(hdr) - len(ant))
+            # so' a coluna com nome de cabecalho e' escrita; a outra fica com o que a linha tinha (um 0, por exemplo)
+            linhas[hr] = tuple(ant[i] if h in (None, "") else h for i, h in enumerate(hdr)) + ant[len(hdr):]
+            # como no openpyxl de antes, a aba vai ate' o cabecalho inteiro (a conferencia da linha criava as celulas)
+            max_row, max_col = max(max_row, hr), max(max_col, len(hdr))
+        abas.append(Aba(nome_novo(s["aba"])[:31], linhas, max_row, max_col))
+    return Livro(abas)
 
 
 def _grava_cache(pacote, ts):
@@ -280,7 +421,12 @@ def _recarrega_em_fundo():
     a nova entra quando fica pronta. Falha = a carencia de sempre (COOLDOWN), sem tocar no que esta em memoria."""
     t0 = time.time()
     try:
-        pacote = _baixa(_token())
+        tok = _token()
+        if _mesmo_banco(tok):           # o banco nao subiu de novo: nem baixa (09/12/2026)
+            with _lock:
+                _cache.update(ts=t0, erro=None, origem="api", proxima=0.0)
+            return
+        pacote = _baixa(tok)
         # O MESMO BD de antes não troca o workbook (09/12/2026, Levi: "Por que o dashboard tá demorando tanto para carregar
         # os dados?"). O BD_Thopen muda poucas vezes por dia (a subida da noite, uma edição), mas a recarga vem a cada
         # 10 min, e o workbook novo, mesmo igual, refazia o índice dentro do pedido e esfriava toda conta guardada sobre

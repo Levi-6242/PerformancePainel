@@ -11074,26 +11074,6 @@ def api_sunop_curva(plant_name):
         return jsonify({"error": str(e), "inversores": []}), 500
 
 
-@app.route("/api/axis/usinas")
-def api_axis_usinas():
-    """Usinas da instância Axis (PE III, Ponto Belo 1) + inversores — alimenta a aba Axis SunOp.
-    Lê só a metadata (lazy, cacheada); a curva de strings por inversor vem de /api/axis/curva."""
-    ensure_sunop_meta("axis")
-    meta = _si("axis")["meta"]
-
-    def _n(x):
-        try: return int(x.split("_")[1])
-        except Exception: return 999
-
-    rows = []
-    for pname in sorted(meta):
-        invs = sorted(meta[pname]["inv_strings"].keys(), key=_n)
-        rows.append({"id": pname, "usina": pname,
-                     "inversores": [{"id": iv, "nome": EQUIP_NAMES.get(pname, {}).get(iv, iv)}
-                                    for iv in invs]})
-    return jsonify({"rows": rows, "total": len(rows)})
-
-
 # ── SunOp (Athon): PR por inversor ─────────────────────────────────────────────
 #   PR_inv = geração_inv_dia (EPD, kWh) ÷ (IPOA_dia × potência_inv). EPD = MAX da
 #   energia diária do inversor no histórico; IPOA = integração trapezoidal do POA
@@ -11359,6 +11339,7 @@ def api_sunop_trackers_parados():
 
 
 _sunop_ev_cache = {"gridco": {}, "axis": {}}
+_sunop_ev_gridco = _sunop_ev_cache["gridco"]   # o MESMO dict, com nome próprio para o zelador (`_JANITOR_REG`) achar
 
 
 def _sunop_eventos_calc(inst, date_iso):
@@ -23883,8 +23864,14 @@ def _sunop_strings_eventos(date_iso, inst="gridco", force=False):
     # UMA baixa para todas as usinas, antes do laço: dentro dele cada usina pediria a sua e
     # desperdiçaria a borda do próprio lote. Se falhar, `hists` fica vazio e cada usina volta a
     # buscar sozinha — degrada para o comportamento anterior em vez de ficar sem curva.
+    # A Athon que o scadaGridco serve fica FORA desta baixa (09/12/2026): a curva da tela já vinha de lá desde 25/11, mas
+    # as ocorrências seguiam baixando da SunOp a corrente de todas as strings dessas usinas, a cada volta, só para a régua
+    # (cota gasta com um dado que o supervisório da Grid já tem). Levi, 09/12/2026: "as strings das usinas da SunOp, a
+    # maioria agora está sendo pelo SCADA da Grid", e "SIM" a passar as ocorrências delas para lá. Sem `hist`, o
+    # `_sunop_strings_curva` lê o scadaGridco e, se ele cair ou vier vazio, a SunOp, usina por usina (a reserva de sempre).
+    pela_sunop = [p for p in plants if not _athon_sg_cfg(p, inst)]
     try:
-        hists = _sunop_str_hist_varias(plants, date_iso, inst)
+        hists = _sunop_str_hist_varias(pela_sunop, date_iso, inst) if pela_sunop else {}
     except Exception as e:
         print(f"[SUNOP:{inst}] baixa conjunta de strings falhou ({e}); cada usina busca a sua")
         hists = {}
@@ -27668,6 +27655,12 @@ _JANITOR_REG = [
     ("SunOp PR",            "_sunop_pr_cache", 48, 400),
     ("PG eventos",          "_pg_ev_cache", 48, 400),
     ("2C eventos",          "_owen_ev_cache", 48, 400),
+    # A SunOp sem prazo (09/12/2026): os três só cresciam, um dia (ou uma usina e dia) por entrada, para sempre; as
+    # ocorrências de string ainda viajam inteiras no snapshot a cada minuto. O dia passado já está no arquivo
+    # (`_trk_eventos`, `_perdas_str`) e ninguém o relê daqui; se alguém pedir, é recalculado.
+    ("SunOp eventos trackers", "_sunop_ev_gridco", 48, 400),
+    ("SunOp ocorrências strings", "_sunop_str_ev_cache", 48, 20),
+    ("SunOp mediana strings", "_sunop_str_med_cache", 48, 2000),
     ("BD_Performance PR",   "_bdperf_pr_cache", 48, 600),
     ("Gerencial (histórico)", "_g_cache", 48, 200),
     ("Gerencial mês fechado", "_GER_HIST_CACHE", 24 * 7, 60),   # mês fechado é imutável
@@ -30901,15 +30894,17 @@ def _falhas_backfill_sunop(inst, hoje=None):
     for i, (iso, falta) in enumerate(sorted(dias, reverse=True)):
         if i and FALHAS_BF_PAUSA_DIA_S:
             time.sleep(FALHAS_BF_PAUSA_DIA_S)
-        hist, ok = _falhas_sunop_hist_api([x for p in falta for x in plantas[p]], iso, inst)
+        # a Athon do scadaGridco não vai à SunOp (09/12/2026, como nas ocorrências do dia: `_sunop_strings_eventos`)
+        pelo_sg = {p for p in falta if _athon_sg_cfg(p, inst)}
+        hist, ok = _falhas_sunop_hist_api([x for p in falta if p not in pelo_sg for x in plantas[p]], iso, inst)
         if not ok:
             parou = iso
             print(f"[falhas] backfill SunOp:{inst} parou em {iso} (lote falhou) — retoma na próxima passada")
             break
         novos = {}
         for p in falta:
-            h = {x: hist[x] for x in plantas[p] if x in hist}
-            if not h:
+            h = None if p in pelo_sg else {x: hist[x] for x in plantas[p] if x in hist}
+            if h is not None and not h:
                 continue                   # sem leitura no dia: registro vazio apagaria as quedas gravadas dela
             try:
                 pay = _sunop_strings_curva(p, iso, None, inst, hist=h)
@@ -30921,6 +30916,7 @@ def _falhas_backfill_sunop(inst, hoje=None):
                 ent = None
             finally:
                 _si(inst)["str_med_cache"].pop((p, iso), None)   # dia passado não fica em memória
+                _si(inst)["str_med_cache"].pop((p, iso, "scadaGridco"), None)
             if ent:
                 ent["origem"] = "backfill"
                 novos[p] = ent

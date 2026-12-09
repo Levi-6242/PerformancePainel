@@ -336,7 +336,7 @@ prova) vê tudo, como o `_e_grid`. Fechada hoje: `zeladoria`. Prova:
 
 **A fonte é o PostgreSQL** (Levi, 28/08/2026): a coleta continua ESCREVENDO no `BD_Thopen.xlsx`,
 o `sync_gridco_api.py` leva o arquivo para o banco, e o dashboard só LÊ do banco. `fonte_api.py`
-monta o mesmo workbook em memória a partir da Gridco Performance API (`row_number` = a linha original; data ISO volta
+monta em memória um **livro leve** (`fonte_api.Livro`/`Aba`: as linhas de cada aba em tuplas, com o pedaço do worksheet que os leitores usam; **não é mais um `openpyxl.Workbook`** desde 09/12/2026, quando ele ocupava 187 MB em cada processo contra ~35 MB em tuplas; provado igual ao de antes no BD de verdade, 1,08 milhão de células, 0 diferença; a recarga de 10 min primeiro pergunta ao banco se o livro mudou, `fonte_api._marca`, e só baixa tudo se mudou ou a cada `GRIDCO_API_INTEIRO`, 2 h; `tests/test_thopen_livro_leve.py`) a partir da Gridco Performance API (`row_number` = a linha original; data ISO volta
 a ser `date`) — por isso todos os leitores continuam sendo código de worksheet.
 
 - `GRIDCO_API_TTL` (600 s) é o intervalo de recarga; `/api/t/reload` (botão Atualizar) derruba o cache na hora.

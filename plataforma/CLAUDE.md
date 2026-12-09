@@ -381,7 +381,12 @@ presos em 24 h). O relatório de dentro do web só explicava ~550 MB (os eventos
   a cada 10 min no `_memoria_web_loop`, sobre `_JANITOR_REG_WEB`: a mesma lista do worker, inclusive os caches de trackers desde 09/12/2026 (de 02/12 a
   09/12 eles ficavam de fora pelo "não mexa nos trackers agora" de 20/10, e cada usina e dia aberto na Sala ficava no
   web até o reinício: 2,3 GB às 14:08 e 3,6 GB às 15:03 de 09/12). O que sai volta igual quando pedido de novo,
-  ao custo de uma leitura da fonte.
+  ao custo de uma leitura da fonte. Na mesma data entraram na lista três caches da SunOp que só cresciam, um dia por entrada
+  para sempre: os eventos de tracker (`_sunop_ev_gridco`, o dict de `_sunop_ev_cache["gridco"]`), as ocorrências de
+  string (`_sunop_str_ev_cache`, que ainda viajava inteiro no snapshot) e a mediana das strings (`_sunop_str_med_cache`),
+  com 48 h. A rota `/api/axis/usinas` (a aba "Axis SunOp", que não existe mais) saiu; as outras rotas `/api/axis/*` ficam:
+  estão presas a testes e à lista de leitura do Nexus e não ocupam memória (a instância "axis" da SunOp não tem
+  credencial; a Axis de verdade vem pelo scadaGridco).
 O efeito se mede no Raio-X do Nexus ("Quem ocupa a memória da máquina" e "Dentro do web da plataforma"), em horas de
 uso. Teste: `tests/test_web_memoria_02_12.py`.
 
@@ -1917,6 +1922,15 @@ de utilizar".
   supervisório não se compara com a da SunOp). As esperadas (`ESPERADO_INV`), as strings trancadas, os tickets e o
   acompanhamento seguem pela chave da Athon (INV_N, I_PVn). A linha, o drill e a curva levam `fonte_strings`
   ("scadaGridco" ou "SunOp"); o log diz quando uma usina troca de fonte (`[Athon] CPP100: strings pelo ...`).
+- **As ocorrências de string e o backfill da Falhas também (09/12/2026).** Até ali só a tela lia o scadaGridco: a régua
+  das ocorrências (`_sunop_strings_eventos`) e o backfill (`_falhas_backfill_sunop`) seguiam baixando da SunOp a corrente
+  de todas as strings dessas usinas, a cada volta (cota gasta com o que o supervisório já tem). Agora a usina do
+  `_athon_sg_cfg` fica fora da baixa única da SunOp e o `_sunop_strings_curva`, sem `hist`, lê o scadaGridco; caiu ou veio
+  vazio, a SunOp, usina por usina (Levi: "SIM"). A régua trabalha numa grade de 10 min: a amostra de 1 min não muda a
+  conta. O registro segue na chave `sunop`. **Ainda pela SunOp nessas usinas:** trackers, ETM, PR e a potência ativa da
+  Sala (`_pa_ler_sunop`). No supervisório, em 09/12, CPP100, JCD100, SMP100 e TIM200 já trazem os trackers
+  (`tracker_ncu`), MAB200 não, e nenhuma da Athon tem estação (sem ETM nem PR por lá); MRO100 e TIM100 apareceram com
+  inversores e ainda não estão na lista fixa. Prova: `tests/test_athon_ocorrencias_pelo_scada_09_12.py`.
 - **O de-para** (`scadagridco.FONTES["athonscada"]`): equipamento do supervisório → inversor do cadastro, fechado PELO
   VALOR (a energia do dia de cada equipamento contra o kWh do inversor na aba do BD_Performance, 23 e 24/11/2026, ao
   centavo); o inversor do cadastro → INV_N da SunOp pelo `EQUIP_NAMES`. O decidido na tela De-para vence
