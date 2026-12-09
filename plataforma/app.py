@@ -33179,6 +33179,7 @@ def api_sala_chamados_trk():
             except ValueError as e:
                 return jsonify({"ok": False, "motivo": str(e)}), 400
             _SALA_CH_LOTE.clear()                            # o feed de Ocorrências vê a ligação nova na próxima leitura
+            _CAMPO_CH["chave"] = None                        # e o App de Campo, na próxima puxada do /api/campo/parados
             return jsonify({"ok": True, "ligacao": lig})
         a = flask_request.args
         fonte, pid = (a.get("fonte") or "").strip().lower(), (a.get("pid") or "").strip()
@@ -33214,8 +33215,38 @@ def api_sala_chamados_trk():
 # tracker) e nada vai ao Fracttal. Guardado 2 min por mês, pacote e leitura do livro (a ligação manual nova limpa).
 _SALA_CH_LOTE: dict = {}
 _SALA_CH_LOTE_TTL = 120
-# a fonte do pacote de falhas → as chaves da Sala que gravam a ligação manual da mesma usina (`<fonte da Sala>|<pid>`)
-_SALA_CH_DA_FONTE = {"pv": ("pv", "semp", "alveslima")}
+# a fonte do pacote de falhas → as chaves da Sala que gravam a ligação manual da mesma usina (`<fonte da Sala>|<pid>`):
+# SEMP e Alves Lima são usinas da API PV (o mesmo plant_id)
+_SALA_CH_DA_FONTE = {"pv": ("pv", "semp", "alveslima"), "semp": ("semp", "pv", "alveslima"),
+                     "alveslima": ("alveslima", "pv", "semp")}
+
+
+def _sala_ch_grupos(grupos: dict, linhas, agora=None) -> dict:
+    """{(fonte, plant_id, usina na fonte): set(ids do gráfico)} → {mesma chave: (itens, ligações à mão)}: a regra da aba
+    Trackers (`chamados_da_usina`) para várias usinas de uma vez, com o que é igual para todas (os códigos do de-para e
+    o mapa de sites do Fracttal) calculado uma vez só. A usina que quebra é pulada (fica no log), as outras seguem.
+    Usada pelo feed de Ocorrências (`/api/sala/chamados-trk/todas`) e pelo App de Campo (`/api/campo/parados`)."""
+    lig_todas = _SALA_CHAMADOS_TRK.todas()
+    cab = list(_dtr.CAB_CHAMADO)
+    dic = [dict(zip(cab, x)) if isinstance(x, (list, tuple)) else dict(x) for x in linhas or ()]
+    agora = agora or datetime.now()
+    todos, fr = _sala_ch_todos_codes(), _sala_ch_fractall()
+    out = {}
+    for (f, pid, us), ids in sorted(grupos.items()):
+        manual = {}
+        for fs in _SALA_CH_DA_FONTE.get(f, (f,)):
+            for os_, v in (lig_todas.get(f"{fs}|{pid}") or {}).items():
+                manual.setdefault(os_, v)
+        try:
+            ctx = _sala_ch_contexto(f, pid, us, sorted(ids), todos=todos, fr=fr)
+            itens = _sala_ch.chamados_da_usina(
+                dic, sites=ctx["sites"], codes_tracker=ctx["codes_tracker"], codes_depara=ctx["codes_depara"],
+                codes_outras=ctx["codes_outras"], ligacoes=manual, agora=agora)
+        except Exception as e:                               # noqa: BLE001 — uma usina não derruba as outras
+            print(f"[sala] chamados de tracker, {us} ({f}|{pid}): {type(e).__name__}: {e}")
+            continue
+        out[(f, pid, us)] = (itens, manual)
+    return out
 
 
 @app.route("/api/sala/chamados-trk/todas")
@@ -33241,7 +33272,7 @@ def api_sala_chamados_trk_todas():
         return jsonify(memo["out"])
     try:
         rows = ((json.loads(b).get("trackers") or {}).get("rows")) or []
-        lig_todas = _SALA_CHAMADOS_TRK.todas()
+        _SALA_CHAMADOS_TRK.todas()                           # o arquivo das ligações abre (o erro vira 500 aqui)
     except (OSError, ValueError) as e:
         return jsonify({"ok": False, "motivo": f"não consegui ler o pacote ou as ligações ({type(e).__name__})"}), 500
     grupos = {}
@@ -33249,25 +33280,10 @@ def api_sala_chamados_trk_todas():
         f, pid, us, t = str(r.get("fonte") or ""), str(r.get("plant_id") or ""), str(r.get("usina") or ""), r.get("tracker")
         if f and pid and us and t not in (None, ""):
             grupos.setdefault((f, pid, us), set()).add(str(t))
-    cab = list(_dtr.CAB_CHAMADO)
-    dic = [dict(zip(cab, x)) if isinstance(x, (list, tuple)) else dict(x) for x in linhas]
-    agora = datetime.now()
     por_usina, chamados = {}, {}
-    todos, fr = _sala_ch_todos_codes(), _sala_ch_fractall()  # iguais para todas as usinas: uma vez só
     t0 = time.time()
-    for (f, pid, us), ids in sorted(grupos.items()):
-        manual = {}
-        for fs in _SALA_CH_DA_FONTE.get(f, (f,)):
-            for os_, v in (lig_todas.get(f"{fs}|{pid}") or {}).items():
-                manual.setdefault(os_, v)
-        try:
-            ctx = _sala_ch_contexto(f, pid, us, sorted(ids), todos=todos, fr=fr)
-            itens = _sala_ch.chamados_da_usina(
-                dic, sites=ctx["sites"], codes_tracker=ctx["codes_tracker"], codes_depara=ctx["codes_depara"],
-                codes_outras=ctx["codes_outras"], ligacoes=manual, agora=agora)
-        except Exception as e:                               # noqa: BLE001 — uma usina não derruba as outras
-            print(f"[sala] chamados do feed, {us} ({f}|{pid}): {type(e).__name__}: {e}")
-            continue
+    for (f, pid, us), (itens, _manual) in _sala_ch_grupos(grupos, linhas).items():
+        ids = grupos[(f, pid, us)]
         pt = {t: v for t, v in _sala_ch.por_tracker(itens).items() if t in ids}
         if pt:
             por_usina[f"{f}|{pid}"] = pt
@@ -37146,7 +37162,12 @@ def _campo_trk_linha(r: dict, partes: dict | None = None, fonte=None) -> dict:
             # "Inversor N.M" a que o BD_Trackers liga o tracker; sem inversor (ou nome fora do padrão), vazio, nunca chute
             "cabine": (lambda m: f"Cabine {int(m.group(1))}" if m else "")(re.search(r"(\d+)\.\d+\s*$", str(r.get("inversor") or ""))),
             "usina_fracttal": _campo_fracttal(parte) or _campo_fracttal(r.get("usina")),
-            **(_campo_trk_fracttal(fonte, r) if fonte else {})}
+            **(_campo_trk_fracttal(fonte, r) if fonte else {}),
+            # a chave do tracker na Sala (fonte, plant_id, usina na fonte, id do gráfico), para o chamado ligado lá
+            # (`_campo_parados_com_chamado`); não vai na resposta
+            "_ref": {"f": (lambda f: _TRK_DEPARA_FONTE.get(f, f))(str(fonte or "").strip().lower()),
+                     "pid": str(r.get("plant_id") or ""), "usina": str(r.get("usina") or ""),
+                     "id": str(r.get("tracker") or "")}}
 
 
 def _campo_fracttal_da_usina(nome: str, parados: list) -> str:
@@ -37218,7 +37239,76 @@ def api_campo_parados():
         return jsonify({"aquecendo": True, "usinas": [],
                         "error": "a lista ainda está sendo montada; tente de novo em alguns minutos"}), 503
     c = _ENTRADA_TR_CACHE
+    d = _campo_parados_com_chamado(d)
     return jsonify(dict(d, proxima_em_s=max(0, int(_entrada_tr_ttl() - (time.time() - c["ts"])))))
+
+
+# ── O chamado de cada tracker parado, para o App de Campo (09/12/2026) ──────────────────────────────────────────────
+#   Levi, depois do feed de Ocorrências: "se a performance linkou aquele chamado, aquele tracker do supervisório, quando
+#   chegar no app de campo, já vai aparecer que tem chamado aberto [...] não vai ter a opção dele ficar mexendo [...] bora
+#   fazer essa ponte aí, para não ser só uma visualização vazia". O App já para o tracker com chamado aberto na ronda
+#   (v333: aviso, sem os botões, fora das pendências), mas só sabia do chamado pelo código do ativo que o técnico escolhe
+#   e pelo livro de chamados abertos lido no banco (403 do Azure desde 04/12). Aqui vai, em cada tracker, o chamado que a
+#   Sala pinta de azul: a MESMA regra da aba Trackers (`_sala_ch_grupos`: o código do de-para e a ligação à mão).
+_CAMPO_CH: dict = {"chave": None, "ts": 0.0, "por": {}}
+_CAMPO_CH_TTL = 120
+
+
+def _campo_parados_com_chamado(d: dict) -> dict:
+    """A resposta do /api/campo/parados com `chamado` em cada tracker (o mais antigo ligado a ele; null = nenhum) e
+    `chamados` no topo ({ok, lido_em, motivo}). Sem o livro de chamados, os trackers saem SEM a chave `chamado` e
+    `chamados.ok` false: "não li" nunca vira "sem chamado". Guardado 2 min por montagem e leitura do livro; a ligação
+    feita na Sala limpa (`_CAMPO_CH["chave"] = None`)."""
+    usinas = d.get("usinas") or []
+    linhas, carregando, lido = _dtr_chamados_livro().linhas()
+    if linhas is None:
+        info = {"ok": False, "lido_em": None, "motivo": ("lendo o Acompanhamento de chamados no banco" if carregando
+                                                         else "o livro de chamados do Nexus não foi lido")}
+        por = None
+    else:
+        info = {"ok": True, "lido_em": lido}
+        chave = (d.get("atualizado"), lido)
+        if _CAMPO_CH["chave"] == chave and time.time() - _CAMPO_CH["ts"] < _CAMPO_CH_TTL:
+            por = _CAMPO_CH["por"]
+        else:
+            grupos = {}
+            for u in usinas:
+                for t in u.get("parados") or ():
+                    r = t.get("_ref") or {}
+                    if r.get("f") and r.get("pid") and r.get("id"):
+                        grupos.setdefault((r["f"], r["pid"], r.get("usina") or u.get("usina") or ""), set()).add(r["id"])
+            por = {}
+            for (f, pid, _us), (itens, manual) in _sala_ch_grupos(grupos, linhas).items():
+                for x in itens:                                  # os mais antigos primeiro
+                    so = str(x.get("os") or "")
+                    for t in x.get("trackers") or ():
+                        k = (f, pid, str(t))
+                        if k in por:
+                            por[k]["outros"].append(so)
+                            continue
+                        lig = manual.get(so) or {}
+                        a_mao = t in (x.get("manual") or ())
+                        por[k] = {"os": so, "codigo": x.get("codigo"), "situacao": x.get("situacao"),
+                                  "status": x.get("status"), "desde": x.get("desde"), "dias": x.get("dias"),
+                                  "fabricante": x.get("fabricante"), "componente": x.get("componente"),
+                                  "ligado": "performance" if a_mao else "de-para",
+                                  "por": (lig.get("por") or None) if a_mao else None,
+                                  "em": (lig.get("em") or None) if a_mao else None, "outros": []}
+            _CAMPO_CH.update(chave=chave, ts=time.time(), por=por)
+    out = []
+    for u in usinas:
+        if "parados" not in u:
+            out.append(u)
+            continue
+        ps = []
+        for t in u["parados"]:
+            r = t.get("_ref") or {}
+            x = {k: v for k, v in t.items() if k != "_ref"}
+            if por is not None:
+                x["chamado"] = por.get((r.get("f"), r.get("pid"), r.get("id")))
+            ps.append(x)
+        out.append(dict(u, parados=ps))
+    return dict(d, usinas=out, chamados=info)
 
 
 @app.route("/api/campo/ronda")

@@ -2802,6 +2802,18 @@ endereço público `https://app.gridco.com.br/api/campo/parados` (o Caddy já ma
   66 com o número repetido (Brodowski e as que juntam usinas; no servidor o cadastro resolve parte), 96 fora do de-para
   da usina (os 66 da Athon), 316 em usina sem de-para (GreenYellow 176, Thopen 52, 2C 50, Assis 30). O de-para inteiro:
   4.745 trackers de 104 usinas, 2.883 casados, 1.430 a confirmar, 432 sem par, atualizado em 21/09/2026.
+- **`chamado` e `chamados`** (09/12/2026, Levi, depois do feed de Ocorrências: "se a performance linkou aquele chamado,
+  aquele tracker do supervisório, quando chegar no app de campo, já vai aparecer que tem chamado aberto [...] não vai ter
+  a opção dele ficar mexendo [...] bora fazer essa ponte aí, para não ser só uma visualização vazia"): em cada tracker, o
+  chamado de tracker em aberto que a Sala pinta de azul, pela MESMA regra da aba Trackers (`_sala_ch_grupos`: o código do
+  de-para e a ligação feita à mão na Sala, com a chave `semp|`/`alveslima|` valendo para a linha `pv`): `{os, codigo,
+  situacao, status, desde, dias, fabricante, componente, ligado ("de-para" | "performance"), por, em, outros}` ou null; no
+  topo, `chamados: {ok, lido_em, motivo}`. Sem o livro de chamados, os trackers saem SEM a chave `chamado` e `ok` false
+  ("não li" nunca vira "sem chamado"). Calculado na leitura (não na montagem da Entrada), guardado 2 min por montagem e
+  leitura do livro; a ligação nova na Sala limpa (`_CAMPO_CH`). Cada linha guarda `_ref` (fonte do de-para, plant_id,
+  usina na fonte, id do gráfico), que não sai na resposta. O App (servidor, ramo `trk-chamado-perf` do `rb368`) põe esse
+  chamado como o "chamado aberto" da v333: o aviso, sem os botões, fora das pendências, mesmo sem ler o livro no banco
+  (403 do Azure desde 04/12). Prova: `tests/test_campo_parados_chamado_09_12.py`.
 - **De-para das usinas que faltavam** (22/11/2026, Levi: "pode fazer as duas, sobe"): 482 trackers novos em
   `trackers_depara.xlsx` (4.745 → 5.227), todos "(CONFIRMAR)", só onde a contagem da fonte bate com a do Fracttal (foto
   `nexus_ativos_fracttal` do banco, de 04/11; cada código conferido lá): Araputanga 59, Sete Lagoas 59, Macaíba 1 90 e
