@@ -44,7 +44,7 @@ def entrada(monkeypatch):
     monkeypatch.setattr(app, "_macro_cache", {"ts": 0.0, "warming": False, "data": {"usinas": linhas}})
     for f in ("_sunop_parados_rows", "_pg_parados_rows", "_owen_parados_rows"):
         monkeypatch.setattr(app, f, lambda *a, **k: [])
-    monkeypatch.setattr(app, "_pv_parados_rows", lambda errout=None: [
+    monkeypatch.setattr(app, "_pv_parados_rows", lambda errout=None, **k: [
         {"usina": "Sete Lagoa", "plant_id": 18771901, "cliente": None, "ticket_status": "Parado"},
         {"usina": "Sete Lagoa", "plant_id": 18771901, "cliente": None, "ticket_status": "Parado"},
         {"usina": "Outra Sem Dono", "plant_id": 999, "cliente": None, "ticket_status": None}])

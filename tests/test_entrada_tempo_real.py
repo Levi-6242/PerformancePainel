@@ -61,7 +61,7 @@ def _grupo(saida, cliente, fonte):
 def test_fonte_lenta_nao_segura_a_tela(entrada, monkeypatch):
     f = entrada["fonte"]
     monkeypatch.setattr(app, "_pg_parados_rows", f("pg", demora=6))        # o banco pendurado de 05/09
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None: [
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None, **k: [
         {"usina": "CPP100", "cliente": "Athon", "ticket_status": "Aberto"}] if inst == "gridco" else [])
     monkeypatch.setattr(app, "_pv_parados_rows", f("pv"))
     monkeypatch.setattr(app, "_owen_parados_rows", f("owen"))
@@ -85,7 +85,7 @@ def test_fonte_que_levanta_excecao_tambem_nao_derruba(entrada, monkeypatch):
         raise RuntimeError("sem token da Plataforma")
     monkeypatch.setattr(app, "_pv_parados_rows", _explode)
     monkeypatch.setattr(app, "_pg_parados_rows", f("pg"))
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None: [])
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None, **k: [])
     monkeypatch.setattr(app, "_owen_parados_rows", f("owen"))
     d = app._entrada_tempo_real_build()
     assert _grupo(d, "Thopen", "API PV")["trk_fonte_ok"] is False       # levantou → "fonte nao respondeu"
@@ -103,7 +103,7 @@ def test_todas_as_fontes_sao_consultadas_em_paralelo(entrada, monkeypatch):
     monkeypatch.setattr(app, "_pg_parados_rows", f("pg", demora=0.6))
     monkeypatch.setattr(app, "_pv_parados_rows", f("pv", demora=0.6))
     monkeypatch.setattr(app, "_owen_parados_rows", f("owen", demora=0.6))
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None: time.sleep(0.6) or [])
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None, **k: time.sleep(0.6) or [])
     t0 = time.time()
     d = app._entrada_tempo_real_build()
     gasto = time.time() - t0
@@ -180,7 +180,7 @@ def test_strings_nao_reconhecidas_descontam_o_acompanhamento(entrada, monkeypatc
     monkeypatch.setattr(app, "_load_state", lambda: {"tracking": {"so:MRO100": 17, "so:CPP100": 35, "pv:22860": 9}})
     for nome in ("_pg_parados_rows", "_pv_parados_rows", "_owen_parados_rows"):
         monkeypatch.setattr(app, nome, f(nome))
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None: [])
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None, **k: [])
     d = app._entrada_tempo_real_build()
     athon = _grupo(d, "Athon", "Athon")
     assert athon["strings_faltando"] == 77 and athon["strings_nao_rec"] == 25
@@ -264,7 +264,7 @@ def test_a_entrada_manda_as_plantas_da_usina_agrupada(entrada, monkeypatch):
         {"usina": "Barretos 2 (83)", "plant_id": 297415, "cliente": "Thopen", "tracker": "TRK7"}]))
     monkeypatch.setattr(app, "_pg_parados_rows", f("pg"))
     monkeypatch.setattr(app, "_owen_parados_rows", f("owen"))
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None: [])
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst=None, **k: [])
     monkeypatch.setattr(app, "_load_state", lambda: {"tracking": {"pv:297415": 3}})
     d = app._entrada_tempo_real_build()
     pv = _grupo(d, "Thopen", "API PV")

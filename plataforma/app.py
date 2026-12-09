@@ -6148,6 +6148,21 @@ _ENTRADA_TRK_PRAZO_S = 30      # prazo por fonte de trackers parados; quem estou
 # contagem mais velha que isso nao e reaproveitada — ai o traco volta a ser o honesto.
 _ENTRADA_TRK_ULTIMO = os.path.join(_AQUI, "entrada_trk_ultimo.json")
 _ENTRADA_TRK_ULTIMO_MAX_S = 3 * 3600
+# A lista que a fonte TERMINOU depois do prazo (08/12/2026). A thread que estoura os 30 s continua e termina, mas o
+# resultado dela ia para o `colhido` de uma montagem que já tinha acabado: ninguém o usava, e a montagem seguinte refazia
+# a mesma conta e estourava de novo. Medido no servidor às 17:55 de 08/12: a lista da API PV levava 46 s e a da Thopen 42
+# s; a Entrada ficava com a contagem das 14:15 e a ronda do App, passadas 3 h, sem a lista dessas usinas. Agora cada
+# fonte guarda a última lista que terminou, e a montagem que não a recebe no prazo usa essa (com a hora dela, "de tal
+# hora"), até _ENTRADA_TRK_TARDIO_MAX_S. Levi, 08/12: "são informações que [...] já tem, sendo passadas pro app de
+# campo, sem precisar de reprocessamento".
+_ENTRADA_TRK_TARDIO: dict = {}
+_ENTRADA_TRK_TARDIO_MAX_S = 2400
+# Card cujo tracker chega por OUTRA fonte de trackers da Entrada (09/12/2026). A SEMP (Tucano 1 e 2, 40 trackers cada) e
+# a Alves Lima (Morada Nova, hoje zero trackers) entram na varredura da conta principal da API PV (`_COMM_TRK`): o parado
+# delas vem na lista "API PV" e casa com o card pelo nome. O card contava, mas a lista do App só aceitava card de fonte
+# de trackers e pulava a SEMP inteira (Levi, 08/12: "o que tiver dado de tracker na fonte dos dados, a gente precisa
+# trazer"). Fonte nova que chega por outra: entra aqui.
+_ENTRADA_TRK_VIA = {"SEMP": "API PV", "Alves Lima": "API PV"}
 
 
 def _entrada_trk_ultimo_ler() -> dict:
@@ -6214,25 +6229,40 @@ def _entrada_trk_fonte(fonte: str):
         pausa = _sunop_pausa()                   # domingo / teto do dia: fica a última contagem, "de tal hora"
         if pausa:
             raise RuntimeError(f"SunOp pausada ({_SUNOP_PAUSA_TXT[pausa]})")
-        return _sunop_parados_rows(inst)
+        return _sunop_parados_rows(inst, com_sem_com=True)
     return _fn
 
 
 ENTRADA_TRK_RESUMO_MAX_S = 1800
 
 
+def _trk_vai_a_lista(t, com_sem_com=False):
+    """(entra, só sem comunicação) de um tracker da análise, para a lista de parados de qualquer fonte. Entra o PARADO;
+    com `com_sem_com`, também o SEM COMUNICAÇÃO que não está parado (08/12/2026, Levi: "sem comunicação pode aparecer
+    também, não precisa ser só status 100% parado"). O motor de trackers, o mesmo das fontes todas
+    (`_trk_status_from_curva`), já marca o `sem_comunicacao` de cada tracker; o mudo (sem ponto no dia com a frota lendo)
+    fica com status "normal" e não entrava: 48 trackers da Gravatá II (Apolo) às 17:50 de 08/12. Só a lista da Entrada
+    (que vai ao App) pede o `com_sem_com`; a linha dele leva `so_sem_com` e não entra na contagem de PARADOS do card."""
+    parado = t.get("status") == "parado"
+    if parado:
+        return True, False
+    return bool(com_sem_com and t.get("sem_comunicacao")), True
+
+
 def _sunop_parados_compactos(lst) -> list:
-    """Os trackers PARADOS de uma usina, só com o que a Entrada e o App de Campo usam, para viajarem no resumo do worker
-    (o overview não leva a lista completa). O ticket segue a régua do `parados_com` (`_trk_cruza_tickets`): na planilha
-    ou coberto pelo ticket da usina/skid inteira."""
+    """Os trackers parados e os sem comunicação de uma usina (`_trk_vai_a_lista`), só com o que a Entrada e o App de
+    Campo usam, para viajarem no resumo do worker (o overview não leva a lista completa). O ticket segue a régua do
+    `parados_com` (`_trk_cruza_tickets`): na planilha ou coberto pelo ticket da usina/skid inteira."""
     out = []
     for t in lst or []:
-        if t.get("status") != "parado":
+        entra, so_sc = _trk_vai_a_lista(t, com_sem_com=True)
+        if not entra:
             continue
         com = bool(t.get("na_planilha") or t.get("ticket_usina"))
         out.append({"id": t.get("id"), "atual": t.get("atual"), "alvo": t.get("alvo"),
                     "sem_comunicacao": bool(t.get("sem_comunicacao")), "disparidade": t.get("disparidade"),
-                    "ticket_status": (t.get("ticket_status") or "ticket") if com else ""})
+                    "ticket_status": (t.get("ticket_status") or "ticket") if com else "",
+                    **({"so_sem_com": True} if so_sc else {})})
     return out
 
 
@@ -6257,11 +6287,14 @@ def _entrada_trk_do_resumo(inst: str):
         lista = r.get("parados_lista")
         if isinstance(lista, list):
             for t in lista:
+                so_sc = bool(t.get("so_sem_com"))
                 out.append({"usina": r.get("usina"), "plant_id": r.get("plant_id"), "tracker": t.get("id"),
                             "inversor": "", "atual": t.get("atual"), "alvo": t.get("alvo"),
                             "sem_comunicacao": bool(t.get("sem_comunicacao")), "disparidade": t.get("disparidade"),
                             "ticket_status": t.get("ticket_status") or "",
-                            "parado_desde": _trk_parado_desde_hist(r.get("plant_id"), t.get("id"), parado_agora=True)})
+                            "parado_desde": None if so_sc else _trk_parado_desde_hist(r.get("plant_id"), t.get("id"),
+                                                                                       parado_agora=True),
+                            **({"so_sem_com": True} if so_sc else {})})
             continue
         n, com = int(r.get("parados") or 0), int(r.get("parados_com") or 0)
         out.extend({"usina": r.get("usina"), "plant_id": r.get("plant_id"),
@@ -6391,7 +6424,7 @@ def _entrada_tempo_real_build() -> dict:
     def _pv():
         # sem token da Plataforma a lista vem [] em silencio: o errout e o que distingue "zero parados" de "sem leitura"
         err: dict = {}
-        rows_pv = _pv_parados_rows(errout=err)
+        rows_pv = _pv_parados_rows(errout=err, com_sem_com=True)
         if err.get("erro"):
             raise RuntimeError(err["erro"])
         return rows_pv
@@ -6399,7 +6432,7 @@ def _entrada_tempo_real_build() -> dict:
     def _2c():
         # idem na 2C desde que os trackers dela vêm da API PV (30/09/2026)
         err: dict = {}
-        rows_2c = _owen_parados_rows(errout=err)
+        rows_2c = _owen_parados_rows(errout=err, com_sem_com=True)
         if err.get("erro"):
             raise RuntimeError(err["erro"])
         return rows_2c
@@ -6409,13 +6442,14 @@ def _entrada_tempo_real_build() -> dict:
     # Registrado sob "RenoGrid", o card do 2C NUNCA era marcado como lido (ficava "fonte não respondeu" para
     # sempre) e o da RenoGrid — que não tem leitura de trackers — se dizia lido. Varredura de 09/09/2026.
     fontes_trk = {"Athon": _entrada_trk_fonte("Athon"), "Axis": _entrada_trk_fonte("Axis"),
-                  "API PV": _pv, "2C": _2c, "Thopen": lambda: _pg_parados_rows()}
+                  "API PV": _pv, "2C": _2c, "Thopen": lambda: _pg_parados_rows(com_sem_com=True)}
+    # (todas com `com_sem_com`: a lista do App leva também o sem comunicação que não está parado, ver _trk_vai_a_lista)
     if _sg.configurado():
         # os trackers do scadaGridco (Rio do Peixe desde 29/10/2026; Castelo do Piauí e Cedro desde 03/11), do pacote que o
         # worker monta. Só onde há o token do scadaGridco: sem ele a aba nunca chega, e a fonte ficaria "pendente" para
         # sempre (a Entrada refeita de 5 em 5 min em vez de 30)
-        fontes_trk["GreenYellow"] = lambda: _sg_parados_rows("greenyellow")
-        fontes_trk["Apolo"] = lambda: _sg_parados_rows("apolo")
+        fontes_trk["GreenYellow"] = lambda: _sg_parados_rows("greenyellow", com_sem_com=True)
+        fontes_trk["Apolo"] = lambda: _sg_parados_rows("apolo", com_sem_com=True)
     # As cinco correm em PARALELO e com PRAZO. Sequencial e sem prazo, bastava uma consulta lenta para a entrada nunca
     # ficar pronta (05/09: o PG passou de 15 min e a tela ficou eternamente "coletando as fontes pela primeira vez").
     # Excecao nao cobria o caso: consulta lenta nao levanta, so nao volta. A thread que estourou o prazo continua viva
@@ -6424,7 +6458,11 @@ def _entrada_tempo_real_build() -> dict:
 
     def _corre(fonte, fn):
         try:
-            colhido[fonte] = fn() or []
+            rows_f = fn() or []
+            colhido[fonte] = rows_f
+            # guardada também para a montagem seguinte, se esta terminar depois do prazo (_ENTRADA_TRK_TARDIO)
+            _ENTRADA_TRK_TARDIO[fonte] = {"t": time.time(), "iso": datetime.now().isoformat(timespec="seconds"),
+                                          "rows": rows_f}
         except Exception as e:                                    # uma fonte fria ou fora nao derruba as outras
             print(f"[ENTRADA] trackers parados de {fonte}: {e}")
 
@@ -6435,6 +6473,20 @@ def _entrada_tempo_real_build() -> dict:
     limite = time.time() + _ENTRADA_TRK_PRAZO_S
     for th in ths:
         th.join(max(0.0, limite - time.time()))
+    # a fonte que estourou o prazo (a thread ainda roda) usa a última lista que ela terminou (a da montagem anterior, que
+    # acabou depois do prazo), com a hora dela; a que levantou erro segue a regra de antes ("não respondeu", ou a contagem
+    # anterior rotulada). A cópia (`colhido_uso`) fixa o que esta montagem usa: a thread atrasada ainda escreve no `colhido`
+    colhido_uso = dict(colhido)
+    tardio_iso: dict = {}
+    estourou = {f for f, th in zip(fontes_trk, ths) if th.is_alive()}
+    for fonte in fontes_trk:
+        td = _ENTRADA_TRK_TARDIO.get(fonte)
+        if (fonte not in colhido_uso and fonte in estourou and td
+                and time.time() - td["t"] <= _ENTRADA_TRK_TARDIO_MAX_S):
+            colhido_uso[fonte] = td["rows"]
+            tardio_iso[fonte] = td["iso"]
+            print(f"[ENTRADA] {fonte}: trackers parados nao vieram em {_ENTRADA_TRK_PRAZO_S}s — usando a lista das "
+                  f"{td['iso'][11:16]}, que terminou depois do prazo")
     # Fonte que estourou o prazo NAO apaga o que ja se sabia (Levi, 21/09/2026: "a contagem de trackers
     # esta como 'fonte nao respondeu' sendo que temos leitura de trackers"). O print dele mostrava o card
     # com um traco e, logo abaixo na mesma tela, a tabela com 52 trackers por skid e leitura das 14:05:
@@ -6452,7 +6504,7 @@ def _entrada_tempo_real_build() -> dict:
     except Exception:                                         # noqa: BLE001 — sem o nome na fonte, sai sem a parte
         partes = {}
     for fonte in fontes_trk:
-        trows = colhido.get(fonte)
+        trows = colhido_uso.get(fonte)
         if trows is None:
             print(f"[ENTRADA] {fonte}: trackers parados nao vieram em {_ENTRADA_TRK_PRAZO_S}s — usando a contagem anterior")
             # a lista da última montagem boa segue, rotulada com a hora dela (como a contagem); sem ela, a usina sai como
@@ -6479,33 +6531,41 @@ def _entrada_tempo_real_build() -> dict:
                         uu["trk_parados"] = a.get("trk_parados") or 0
                         uu["trk_com_os"] = a.get("trk_com_os") or 0
             continue
-        _lido_hm = datetime.now().strftime("%H:%M")
-        lidas_em[fonte] = (datetime.now().isoformat(timespec="seconds"), False)
+        _tardio = tardio_iso.get(fonte)               # a lista que terminou depois do prazo: a hora é a dela
+        _lido_iso = _tardio or datetime.now().isoformat(timespec="seconds")
+        _lido_hm = _lido_iso[11:16]
+        lidas_em[fonte] = (_lido_iso, bool(_tardio))
         for x in grupos.values():
             if x["fonte"] == fonte:
                 x["trk_fonte_ok"] = True
                 x["trk_lido_em"] = _lido_hm
+                if _tardio:
+                    x["trk_atrasado"] = True              # o card diz "de tal hora"
         for r in trows:
             nome_n = _nrm(_macro_usina_nome(r.get("usina") or ""))
             # Pelo nome e, se não casar, pelo plant_id (25/09/2026): os trackers parados da API PV chamam a Sete Lagoas da
             # 2C de "Sete Lagoa"; sem casar, os 2 trackers dela viravam um card "Sem cliente" com o link da Thopen PV.
             _pid = str(r.get("plant_id")) if r.get("plant_id") not in (None, "") else ""
             chave = chave_de.get(nome_n) or chave_pid.get(_pid) or (r.get("cliente"), fonte)
+            # o só sem comunicação (não parado) vai à lista do App, mas não à contagem de PARADOS (_trk_vai_a_lista)
+            conta = not r.get("so_sem_com")
             x = g(*chave)
             x["trk_fonte_ok"] = True
             x.setdefault("trk_lido_em", _lido_hm)
-            x["trk_parados"] += 1
-            if r.get("ticket_status"):
-                x["trk_com_os"] += 1
+            if conta:
+                x["trk_parados"] += 1
+                if r.get("ticket_status"):
+                    x["trk_com_os"] += 1
             casou = None
             for uu in x["usinas"].values():
                 if _nrm(_macro_usina_nome(uu["usina"])) == nome_n or (_pid and str(uu.get("plant_id")) == _pid):
-                    uu["trk_parados"] += 1
-                    if r.get("ticket_status"):
-                        uu["trk_com_os"] += 1
+                    if conta:
+                        uu["trk_parados"] += 1
+                        if r.get("ticket_status"):
+                            uu["trk_com_os"] += 1
                     casou = casou or uu["usina"]
                     for _p in uu.get("partes") or []:          # a planta da usina agrupada (a Sala separa), pelo plant_id
-                        if _pid and str(_p.get("plant_id")) == _pid:
+                        if conta and _pid and str(_p.get("plant_id")) == _pid:
                             _p["trk_parados"] += 1
                             _p["trk_com_os"] += 1 if r.get("ticket_status") else 0
             nome_lista = casou or _macro_usina_nome(r.get("usina") or "") or str(r.get("usina") or "")
@@ -6536,7 +6596,7 @@ def _entrada_tempo_real_build() -> dict:
     except Exception as e:                                    # noqa: BLE001 — sem disco, segue como era
         print(f"[ENTRADA] nao gravei a ultima leitura de trackers: {e}")
     return {"cache_ts": datetime.now().strftime("%H:%M:%S"), "grupos": saida,
-            "fontes_pendentes": [f for f in fontes_trk if f not in colhido],
+            "fontes_pendentes": [f for f in fontes_trk if f not in colhido_uso],
             "etm_fora": sorted((f for f in fora.values() if f["cliente"] in {c for c, _f, _i in _ENTRADA_GRUPOS}),
                                key=lambda f: (-f["n"], f["cliente"])),
             "etm_mes": ((_etm_prob_cache.get("data") or {}).get("mes"))}
@@ -11253,7 +11313,7 @@ def _sunop_curve_for(plant_name, data_br, inst):
             for n, s in cur.get("posat", {}).items() if s}
 
 
-def _sunop_parados_rows(inst, force=False):
+def _sunop_parados_rows(inst, force=False, com_sem_com=False):
     ensure_sunop_meta(inst)
     if force:
         _si(inst)["trk_hist"].clear()          # busta as curvas do dia → recomputa o status do zero
@@ -11268,8 +11328,10 @@ def _sunop_parados_rows(inst, force=False):
             except Exception:
                 continue
             for t in a.get("trackers", []):
-                if t.get("status") == "parado":
-                    desde = _trk_parado_desde_hist(a["plant_id"], t["id"], parado_agora=True)   # varredura da curva (mesma do PV)
+                entra, so_sc = _trk_vai_a_lista(t, com_sem_com)
+                if entra:
+                    # varredura da curva (mesma do PV); o só sem comunicação não tem "parado desde"
+                    desde = None if so_sc else _trk_parado_desde_hist(a["plant_id"], t["id"], parado_agora=True)
                     hrs = dias = None
                     if desde:
                         try:
@@ -11283,7 +11345,7 @@ def _sunop_parados_rows(inst, force=False):
                                  "disparidade": t.get("disparidade"), "amplitude": t.get("amplitude"),
                                  "na_planilha": bool(t.get("na_planilha")), "ticket_status": t.get("ticket_status"),
                                  "parado_desde": desde, "horas_parado": hrs, "dias_parado": dias,
-                                 "ultima_leitura": a.get("ultima_leitura")})
+                                 "ultima_leitura": a.get("ultima_leitura"), **({"so_sem_com": True} if so_sc else {})})
     rows.sort(key=lambda r: (r["usina"], _pv_trk_num(r["tracker"])))
     return _trk_geo_annotate(rows)
 
@@ -14916,7 +14978,7 @@ def api_pv_trackers_alertas():
                     "cache_ts": datetime.now().strftime("%H:%M:%S")})
 
 
-def _pv_parados_rows(force=False, errout=None):
+def _pv_parados_rows(force=False, errout=None, com_sem_com=False):
     """Lista de TODOS os trackers 'parado' (cruza as usinas via _pv_trk_plant). Nome pela coluna
     'Usina' (_macro_usina_nome) + inversor via BD_TRK_INV; 'parado desde' pelo histórico/livro.
     Devolve [] se sem token. errout: dict opcional — falha no recomputo vira mensagem VISÍVEL
@@ -14961,12 +15023,15 @@ def _pv_parados_rows(force=False, errout=None):
         nome_raw = nome_raw_by_pid.get(pid) or pl.get("usina") or ""
         usina = _macro_usina_nome(nome_raw) or pl.get("usina") or str(pid)
         for t in (pl.get("trackers") or []):
-            if t.get("status") != "parado":
+            entra, so_sc = _trk_vai_a_lista(t, com_sem_com)
+            if not entra:
                 continue
             iss = livro.get(f"{pid}|{t.get('id')}") or {}
             # "Parado desde" = VARREDURA da curva (fonte de verdade: distingue intermitente de
             # travado, se auto-atualiza dia a dia). Livro só como fallback quando a curva não cobre.
-            desde = _trk_parado_desde_hist(pid, t.get("id"), parado_agora=True) or iss.get("data_deteccao")
+            # O só sem comunicação não tem "parado desde" (e não paga a varredura).
+            desde = None if so_sc else (_trk_parado_desde_hist(pid, t.get("id"), parado_agora=True)
+                                        or iss.get("data_deteccao"))
             horas = dias = None
             if desde:
                 try:
@@ -14983,7 +15048,7 @@ def _pv_parados_rows(force=False, errout=None):
                          "ticket_status": t.get("ticket_status"),
                          "parado_desde": desde,                        # início contínuo (histórico)
                          "horas_parado": horas, "dias_parado": dias,
-                         "ultima_leitura": pl.get("ultima_leitura")})
+                         "ultima_leitura": pl.get("ultima_leitura"), **({"so_sem_com": True} if so_sc else {})})
     rows.sort(key=lambda r: (r["usina"], _pv_trk_num(r["tracker"])))
     return _trk_geo_annotate(rows)
 
@@ -17803,21 +17868,24 @@ def _build_apo_trk_payload():
     return _build_sg_trk_payload("apolo")
 
 
-def _sg_parados_rows(fonte) -> list:
+def _sg_parados_rows(fonte, com_sem_com=False) -> list:
     """Os trackers parados agora (a Entrada conta), SÓ do pacote da aba que o worker monta (como o rollup do macro):
-    sem pacote de hoje, a fonte "não respondeu" e a Entrada usa a última contagem boa, sem ir ao supervisório."""
+    sem pacote de hoje, a fonte "não respondeu" e a Entrada usa a última contagem boa, sem ir ao supervisório.
+    `com_sem_com`: também o sem comunicação que não está parado (ver `_trk_vai_a_lista`)."""
     pl = _SG_TRK_CACHE[fonte].get("payload") or {}
     if pl.get("dia") != _sg.hoje() or (pl.get("falhou") and not pl.get("por_pid")):
         raise RuntimeError(f"aba de trackers da {fonte} sem o pacote de hoje (ou o supervisório não respondeu)")
     rows = []
     for pid, a in (pl.get("por_pid") or {}).items():
         for t in a.get("trackers") or []:
-            if t.get("status") == "parado":
+            entra, so_sc = _trk_vai_a_lista(t, com_sem_com)
+            if entra:
                 rows.append({"plant_id": pid, "usina": a["usina"], "tracker": t["id"], "inversor": "",
                              "atual": t.get("atual"), "alvo": t.get("alvo"),
                              "sem_comunicacao": bool(t.get("sem_comunicacao")), "disparidade": t.get("disparidade"),
                              "amplitude": t.get("amplitude"), "na_planilha": bool(t.get("na_planilha")),
-                             "ticket_status": t.get("ticket_status"), "ultima_leitura": a.get("ultima_leitura")})
+                             "ticket_status": t.get("ticket_status"), "ultima_leitura": a.get("ultima_leitura"),
+                             **({"so_sem_com": True} if so_sc else {})})
     return _trk_geo_annotate(rows)
 
 
@@ -24650,7 +24718,7 @@ def _owen_curve_for(code, data_br):
             for n, d in trks.items() if d.get("atual")}
 
 
-def _owen_parados_rows(force=False, errout=None):
+def _owen_parados_rows(force=False, errout=None, com_sem_com=False):
     agora = datetime.now()
     if force:
         try:
@@ -24668,8 +24736,10 @@ def _owen_parados_rows(force=False, errout=None):
             continue
         com_dado += bool(a.get("total"))
         for t in a.get("trackers", []):
-            if t.get("status") == "parado":
-                desde = _trk_parado_desde_hist(code, t["id"], parado_agora=True)       # agora funciona: o 2C persiste eventos
+            entra, so_sc = _trk_vai_a_lista(t, com_sem_com)
+            if entra:
+                # agora funciona: o 2C persiste eventos (o só sem comunicação não tem "parado desde")
+                desde = None if so_sc else _trk_parado_desde_hist(code, t["id"], parado_agora=True)
                 hrs = dias = None
                 if desde:
                     try:
@@ -24686,7 +24756,7 @@ def _owen_parados_rows(force=False, errout=None):
                              "na_planilha": bool(t.get("na_planilha")), "ticket_status": t.get("ticket_status"),
                              "parado_desde": desde,
                              "horas_parado": hrs, "dias_parado": dias,
-                             "ultima_leitura": a.get("ultima_leitura")})
+                             "ultima_leitura": a.get("ultima_leitura"), **({"so_sem_com": True} if so_sc else {})})
     # A API fora (o disjuntor abre, 23:55 de 29/09) devolve o dia vazio, e vazio aqui se lê "nenhum tracker parado". De
     # dia, nenhuma usina com tracker é falha da fonte: vai no `errout`, como no _pv_parados_rows, e a Entrada mostra a
     # última contagem boa "de tal hora" em vez de zero.
@@ -25144,37 +25214,53 @@ def _pg_curve_for(plant_id, data_br):
             for n, d in cv.items() if d.get("atual")}
 
 
-def _pg_parados_rows(force=False):
+def _pg_parados_rows(force=False, com_sem_com=False):
     date = _pg_trk_default_date()
     if force:
         _pg_trk_curva_cache.clear()            # busta as curvas do dia → recomputa do banco
     ov = _swr(_pg_trk_cache, _pg_trackers_overview, force)
+    # A análise de cada usina que a volta do resumo JÁ FEZ (`_pg_trk_det_cache`, 15 min), em vez de refazer a mesma conta
+    # no banco (08/12/2026, Levi: "são informações que [...] já tem, sendo passadas pro app de campo, sem precisar de
+    # reprocessamento"). Refazendo, esta lista levava 42 s no servidor e estourava o prazo de 30 s da Entrada: a ronda do
+    # App ficava com a lista de horas antes. Só a usina sem a cópia (ou o `force` da ronda) é calculada na hora.
+    analises, vivas = [], []
+    for r in (ov.get("rows") or []):
+        c = None if force else _pg_trk_det_da_copia(r["plant_id"], date)
+        if c:
+            analises.append(c[0])
+        else:
+            vivas.append(r)
+    if vivas:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            futs = {ex.submit(_pg_trackers_analise, r["plant_id"], date): r for r in vivas}
+            for f in as_completed(futs):
+                try:
+                    analises.append(f.result())
+                except Exception:
+                    continue
     rows = []
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        futs = {ex.submit(_pg_trackers_analise, r["plant_id"], date): r for r in (ov.get("rows") or [])}
-        for f in as_completed(futs):
-            try:
-                a = f.result()
-            except Exception:
+    for a in analises:
+        for t in a.get("trackers", []):
+            entra, so_sc = _trk_vai_a_lista(t, com_sem_com)
+            if not entra:
                 continue
-            for t in a.get("trackers", []):
-                if t.get("status") == "parado":
-                    desde = _trk_parado_desde_hist(a["plant_id"], t["id"], parado_agora=True)   # agora funciona: o PG persiste eventos
-                    hrs = dias = None
-                    if desde:
-                        try:
-                            _sec = (datetime.now() - datetime.fromisoformat(desde)).total_seconds()
-                            hrs, dias = round(_sec / 3600, 1), int(_sec // 86400)
-                        except Exception:
-                            pass
-                    rows.append({"plant_id": a["plant_id"],
-                                 "usina": _macro_usina_nome(a["usina"]) or a["usina"], "tracker": t["id"],
-                                 "inversor": "", "atual": t.get("atual"), "alvo": t.get("alvo"),
-                                 "sem_comunicacao": bool(t.get("sem_comunicacao")),
-                                 "disparidade": t.get("disparidade"), "amplitude": t.get("amplitude"),
-                                 "na_planilha": False, "parado_desde": desde,
-                                 "horas_parado": hrs, "dias_parado": dias,
-                                 "ultima_leitura": a.get("ultima_leitura")})
+            # agora funciona: o PG persiste eventos (o só sem comunicação não tem "parado desde")
+            desde = None if so_sc else _trk_parado_desde_hist(a["plant_id"], t["id"], parado_agora=True)
+            hrs = dias = None
+            if desde:
+                try:
+                    _sec = (datetime.now() - datetime.fromisoformat(desde)).total_seconds()
+                    hrs, dias = round(_sec / 3600, 1), int(_sec // 86400)
+                except Exception:
+                    pass
+            rows.append({"plant_id": a["plant_id"],
+                         "usina": _macro_usina_nome(a["usina"]) or a["usina"], "tracker": t["id"],
+                         "inversor": "", "atual": t.get("atual"), "alvo": t.get("alvo"),
+                         "sem_comunicacao": bool(t.get("sem_comunicacao")),
+                         "disparidade": t.get("disparidade"), "amplitude": t.get("amplitude"),
+                         "na_planilha": False, "parado_desde": desde,
+                         "horas_parado": hrs, "dias_parado": dias,
+                         "ultima_leitura": a.get("ultima_leitura"), **({"so_sem_com": True} if so_sc else {})})
     rows.sort(key=lambda r: (r["usina"], _pg_trk_num(r["tracker"])))
     return _trk_geo_annotate(rows)
 
@@ -36939,9 +37025,11 @@ def _campo_parados_guardar(grupos: dict, fontes_trk, listas: dict, lidas_em: dic
     agora = time.time()
     usinas, vistas = [], set()
     for x in grupos.values():
-        if x["fonte"] not in fontes_trk:
+        # o card da SEMP e da Alves Lima recebe o tracker pela lista da API PV (_ENTRADA_TRK_VIA): a hora e o "falhou" são dela
+        f_trk = x["fonte"] if x["fonte"] in fontes_trk else _ENTRADA_TRK_VIA.get(x["fonte"])
+        if f_trk not in fontes_trk:
             continue
-        lido = lidas_em.get(x["fonte"])
+        lido = lidas_em.get(f_trk)
         nomes = [uu["usina"] for uu in x["usinas"].values()]
         nomes += [n for (c, f, n) in listas if (c, f) == (x["cliente"], x["fonte"]) and n not in nomes]
         for nome in nomes:
@@ -36968,7 +37056,8 @@ def _campo_parados_guardar(grupos: dict, fontes_trk, listas: dict, lidas_em: dic
     for f, (iso, atrasado) in lidas_em.items():
         if not atrasado:
             _CAMPO_PARADOS["por_fonte"][f] = {"ts": agora, "lido_em": iso,
-                                              "listas": {k: v for k, v in listas.items() if k[1] == f}}
+                                              "listas": {k: v for k, v in listas.items()
+                                                         if (_ENTRADA_TRK_VIA.get(k[1]) if k[1] not in fontes_trk else k[1]) == f}}
 
 
 @app.route("/api/campo/parados")

@@ -2752,10 +2752,35 @@ endereço público `https://app.gridco.com.br/api/campo/parados` (o Caddy já ma
   faltando?"). A Athon/Axis entra na Entrada pelo RESUMO do worker (`_entrada_trk_do_resumo`), e o resumo só trazia a
   contagem: cada parado ia sem `tracker`, o `_pv_trk_num(None)` dava 999 e o App juntava todos num item ("Tracker 999 · N
   registros", 119 parados em 7 usinas da Athon às 17:07 de 08/12). Agora o `_build_sunop_trk_payload` guarda em cada
-  linha a `parados_lista` (só os parados: id, ângulo, alvo, ticket; `_sunop_parados_compactos`) e a Entrada monta uma
-  linha por tracker, com o `desde` da curva. A contagem e o "com OS" do card não mudam (a mesma régua do `parados_com`).
-  Fonte nova de trackers na Entrada: a linha TEM de trazer o `tracker`; só contagem dá 999 no App. GreenYellow e Apolo
-  (SCADA) já trazem (`tracker-ncu1-002`, `62`). Prova: `tests/test_campo_parados_athon_numero.py`.
+  linha a `parados_lista` (os parados e os sem comunicação: id, ângulo, alvo, ticket; `_sunop_parados_compactos`) e a
+  Entrada monta uma linha por tracker, com o `desde` da curva. A contagem e o "com OS" do card não mudam (a mesma régua do
+  `parados_com`). Fonte nova de trackers na Entrada: a linha TEM de trazer o `tracker`; só contagem dá 999 no App.
+  GreenYellow e Apolo (SCADA) já trazem (`tracker-ncu1-002`, `62`). Prova: `tests/test_campo_parados_athon_numero.py`.
+- **Sem comunicação também vai ao App, mas não conta como parado** (08/12/2026, Levi: "sem comunicação pode aparecer
+  também [...] não precisa ser só status 100% parado"). Um tracker mudo fica com status "normal" na régua
+  (`_trk_status_from_curva` só liga o `sem_comunicacao`), então nenhuma lista o levava. Agora os montadores da Entrada
+  (`_pv_parados_rows`, `_owen_parados_rows`, `_pg_parados_rows`, `_sg_parados_rows`, `_sunop_parados_rows` e o resumo da
+  Athon/Axis) pedem `com_sem_com=True`: o mudo entra com `so_sem_com: true` e sem `desde` (a varredura de 70 dias do
+  `_trk_parado_desde_hist` é de parado, não de mudo). A regra de quem entra é uma só, `_trk_vai_a_lista`. O card e o
+  `trk_com_os` contam só parado (`conta = not so_sem_com`); a lista do App leva os dois, e o `n_parados` da usina no
+  `/api/campo/parados` é o tamanho dela (parados + sem comunicação, cada um com o seu `status`). As telas da plataforma
+  (`/api/pv/trackers/parados` e afins) chamam sem o parâmetro e não mudam.
+- **Card cujo tracker chega por outra fonte** (09/12/2026). A SEMP (Tucano 1 e 2, 40 trackers cada) e a Alves Lima
+  (Morada Nova, zero trackers hoje) são lidas na varredura da conta principal da API PV: o parado delas vem na lista "API
+  PV" e casa com o card "SEMP"/"Alves Lima" pelo nome. O card contava, mas o `_campo_parados_guardar` só aceitava card
+  de fonte de `fontes_trk` e pulava a SEMP inteira: nenhum tracker dela chegava ao App, nem a usina com zero. Agora
+  `_ENTRADA_TRK_VIA` diz por qual fonte o card recebe tracker; a hora, o `atrasado` e o `falhou` são os dessa fonte, e a
+  lista vai junto na memória da fonte (`por_fonte["API PV"]`). Fonte nova que chega por outra entra no mapa. Quem NÃO
+  tem tracker na fonte: Sal Energia (Modbus) e RenoGrid (a plataforma não lê tracker da SolarEdge).
+- **Sem refazer o que já foi feito** (08/12/2026, Levi: "informações que o Nexus já tem, sendo passadas pro app de campo
+  [...] sem precisar de reprocessamento"). Medido no servidor às 17:55: a lista da API PV levava 46 s e a da Thopen 42 s,
+  contra o prazo de 30 s da Entrada; as duas eram jogadas fora e a Entrada usava a da montagem anterior (14:15 e 16:53,
+  "atrasado"). Duas mudanças: (1) a Thopen (`_pg_parados_rows`) usa a análise que a volta do PG já guardou
+  (`_pg_trk_det_da_copia`, vale 15 min) e só calcula a usina que não tem cópia; (2) a lista que termina DEPOIS do prazo
+  fica em `_ENTRADA_TRK_TARDIO` e a montagem seguinte a usa, com a hora dela (`atrasado`, até 40 min,
+  `_ENTRADA_TRK_TARDIO_MAX_S`), só para a fonte cujo fio ainda corria no prazo (a que falhou não ganha lista velha). A
+  API PV continua lenta por natureza (o `desde` e o BD_Trackers por tracker); levar isso para o worker é o próximo passo
+  se a lista tardia não bastar.
 - **`cabine`** (17/11/2026, Levi: na ronda do App, os trackers da API PV "venha com qual a cabine antes"): em cada
   tracker, "Cabine N" pelo N do "Inversor N.M" a que o BD_Trackers o liga; sem inversor ou com nome fora do padrão,
   vazio. O App só precisa mostrar o campo.

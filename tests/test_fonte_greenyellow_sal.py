@@ -457,7 +457,7 @@ def test_trk_a_entrada_nao_conta_sem_o_pacote_de_hoje(trk):
 def test_trk_as_duas_fontes_na_entrada_e_no_worker():
     import inspect
     src = inspect.getsource(app)
-    assert 'fontes_trk["GreenYellow"] = lambda: _sg_parados_rows("greenyellow")' in src
+    assert 'fontes_trk["GreenYellow"] = lambda: _sg_parados_rows("greenyellow", com_sem_com=True)' in src
     assert '("GreenYellow trk", _gy_trk_cache,       _build_gy_trk_payload)' in src
     assert app._persist_registry()["gy_trk"] is app._gy_trk_cache and app._SG_TRK_CACHE["greenyellow"] is app._gy_trk_cache
 

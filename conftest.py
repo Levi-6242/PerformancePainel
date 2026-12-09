@@ -240,6 +240,13 @@ def _sunop_sem_pausa_por_padrao(monkeypatch):
     monkeypatch.setattr(app, "SUNOP_PAUSA_LIGADA", False, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _entrada_sem_lista_tardia(monkeypatch):
+    """A lista de trackers que uma fonte terminou depois do prazo (`_ENTRADA_TRK_TARDIO`, 08/12/2026) é estado do
+    processo: sem zerar, a montagem de um teste usaria a lista de outro."""
+    monkeypatch.setattr(app, "_ENTRADA_TRK_TARDIO", {}, raising=False)
+
+
 @pytest.fixture
 def freeze_now(monkeypatch):
     """Congela app.datetime.now() num instante fixo, sem mexer no resto da classe.
