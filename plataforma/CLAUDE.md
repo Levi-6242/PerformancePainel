@@ -1041,6 +1041,15 @@ Morada Nova e as duas ficaram sem esperadas; a União com 6 de 12 inversores e o
 - **As esperadas são as do cadastro, não as da leitura**: o `str_esp` da linha da API PV já vem descontado (inversor sem
   visão, rampa, desligado, com OS) e a String Box à noite fica com 0 — a 1ª versão deu 20 falsos "sem esperadas". A linha
   da API PV leva `str_esp_cadastro` e `nome_api` (`_pv_cadastro_da_linha`, também na linha sem dados).
+- **A chave sem strings também é do cadastro para o de-para (09/12/2026).** O de-para conhecia só o `ESPERADO`, que nasce
+  das "Strings Ativas": a chave com inversores e nenhuma string ficava fora. A Sapopema (39), 20 inversores no Nexus e
+  nenhuma string, dava 400 "não está no cadastro" na ponte pelo id (`/decidir`), embora a lista do Modo de-para
+  (`/api/admin/de-para/cadastro`, que lê o `EQUIP_NAMES`) a mostrasse; e a Monte Aprazivel (9) e as Sol Maior GD I a V,
+  incluídas no tempo real em 09/12 com o nome igual à chave, viravam "sem de-para" falsas. Agora o de-para
+  (`_dp_chaves_cadastro`/`_dp_no_cadastro`: índice pelo nome, ponte, lista da ponte, editor, `_pv_chave_da_linha`) olha
+  o `ESPERADO` E o `EQUIP_NAMES`: a usina liga, e o diagnóstico diz o que de fato falta ("sem strings esperadas no
+  cadastro"). O `ESPERADO` não mudou (as contas de strings seguem só com quem tem strings). Prova:
+  `tests/test_depara_chave_sem_strings_09_12.py`.
 - **A lista abre em "Pendentes"** (crítico e atenção); "Todas" mostra as 176. Levi, 12/10/2026: "não deveria aparecer
   usina que já estão ligadas, a não ser que eu tirasse um filtro", "pode aumentar a tela, não precisa ser uma barra lateral
   toda espremida", "em NOVO ao invés de manter tem que alertar que está sem de-para".

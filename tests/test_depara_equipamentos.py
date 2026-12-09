@@ -446,6 +446,7 @@ def _tabelas_do_dia(monkeypatch):
     monkeypatch.setattr(app, "ESPERADO", {"Itaja 1 (551)": {"inv_esp": 4, "str_esp": 76},
                                           "Indaiatuba": {"inv_esp": 20, "str_esp": 400},
                                           "Sete Lagoa": {"inv_esp": 6}, "Sete Lagoas": {"inv_esp": 6}})
+    monkeypatch.setattr(app, "EQUIP_NAMES", {})          # o cadastro do de-para também lê os inversores (09/12/2026)
     monkeypatch.setattr(app, "USINA_DISPLAY", {})
     monkeypatch.setattr(app, "_cache", {"payload": {"rows": [
         {**_r(18749574, "Itaja 1 (228)", None, 4, 4), "str_esp_cadastro": None},

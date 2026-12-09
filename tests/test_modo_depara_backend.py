@@ -432,6 +432,7 @@ def test_a_ponte_para_a_chave_que_so_o_nexus_tem_rele_a_visao_antes_de_recusar(c
     espaço duplo), que é a que a fonte procura, sem reler nada."""
     entrar_com_senha(cli)
     monkeypatch.setattr(app, "ESPERADO", {"Assis Chateaubriand  Skid 1 (79)": {"inv_esp": 4, "str_esp": 84}})
+    monkeypatch.setattr(app, "EQUIP_NAMES", {})          # o cadastro do de-para também lê os inversores (09/12/2026)
     monkeypatch.setattr(app, "ESTRUTURA_NEXUS", True)
     forcou = []
 

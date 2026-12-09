@@ -1620,10 +1620,23 @@ def _dp_planta(pid):
     return next((p for p in plantas or [] if p.get("id") == pid), None)
 
 
+def _dp_chaves_cadastro() -> set:
+    """As chaves do cadastro para o de-para: as com esperadas (ESPERADO) e as que têm inversor no cadastro mas nenhuma
+    "Strings Ativas" (EQUIP_NAMES). O caso (09/12/2026): a Sapopema (39) tem 20 inversores no Nexus e nenhuma string; a
+    ponte pelo id dava 400 "não está no cadastro" e a usina ficava "sem de-para" — e a Monte Aprazivel (9) e as Sol Maior
+    GD I a V, incluídas no tempo real com o nome igual à chave, iam pelo mesmo caminho. A usina sem strings LIGA, e o
+    diagnóstico diz o que falta: "sem strings esperadas no cadastro". Só o de-para usa isto; o ESPERADO segue o de antes."""
+    return set(ESPERADO) | set(EQUIP_NAMES)
+
+
+def _dp_no_cadastro(chave) -> bool:
+    return bool(chave) and (chave in ESPERADO or chave in EQUIP_NAMES)
+
+
 def _dp_indice_cadastro() -> dict:
     """{_nrm(Usina Supervisório ou nome de exibição): {chaves do cadastro}}: para achar a usina pelo nome que a linha traz."""
     ix = {}
-    for k in ESPERADO:
+    for k in _dp_chaves_cadastro():
         for n in (k, USINA_DISPLAY.get(k)):
             if n and str(n).strip():
                 ix.setdefault(_nrm(n), set()).add(k)
@@ -1638,8 +1651,8 @@ def _dp_chaves_do_nome(nome, ix, apel) -> set:
         return set()
     alvo = apel.get(nome) or apel.get(nome.strip())
     if alvo:
-        return {alvo} if alvo in ESPERADO else set()
-    if nome in ESPERADO:
+        return {alvo} if _dp_no_cadastro(alvo) else set()
+    if _dp_no_cadastro(nome):
         return {nome}
     return set(ix.get(_nrm(nome), ()))
 
@@ -1683,9 +1696,11 @@ def _dp_cadastro_usinas(excluir=None) -> list:
     liga a cada uma (`ligada_a`; a tela esconde as já ligadas até o usuário pedir). Sem as cópias que os apelidos fazem
     ("Sete Lagoa" é a "Sete Lagoas" do cadastro: listar as duas oferecia a mesma usina duas vezes)."""
     apel, lig = _dp_aliases(), _dp_ligacoes(excluir)
-    return sorted(({"chave": k, "nome": USINA_DISPLAY.get(k) or k, "inv_esp": (v or {}).get("inv_esp"),
-                    "str_esp": (v or {}).get("str_esp"), "ligada_a": sorted(set(lig.get(k, ())))}
-                   for k, v in ESPERADO.items() if str(k).strip() and apel.get(k, k) == k),
+    # a chave sem strings (09/12/2026, `_dp_chaves_cadastro`) entra com os inversores do cadastro e sem as esperadas
+    return sorted(({"chave": k, "nome": USINA_DISPLAY.get(k) or k,
+                    "inv_esp": (ESPERADO.get(k) or {}).get("inv_esp") or len(EQUIP_NAMES.get(k) or {}) or None,
+                    "str_esp": (ESPERADO.get(k) or {}).get("str_esp"), "ligada_a": sorted(set(lig.get(k, ())))}
+                   for k in _dp_chaves_cadastro() if str(k).strip() and apel.get(k, k) == k),
                   key=lambda u: (_nrm(u["nome"]), _nrm(u["chave"])))
 
 
@@ -1889,7 +1904,7 @@ def _dp_editor_nome(fonte, nome, est) -> dict:
     tela = ((est or {}).get("apelido") or {}).get((fonte, nome))
     cadastro = _dp_cadastro_usinas((fonte, nome))
     pelo_nome = _dp_pelo_nome(nome)
-    sem = not pelo_nome and not (tela and tela.get("valor") in ESPERADO)
+    sem = not pelo_nome and not (tela and _dp_no_cadastro(tela.get("valor")))
     chave = sorted(pelo_nome)[0] if len(pelo_nome) == 1 else None
     return {"nome_api": nome, "nome_interno": USINA_DISPLAY.get(chave or nome) or chave or nome, "por_nome": True,
             "no_cadastro": bool(pelo_nome), "cadastro_chave": chave,
@@ -1940,7 +1955,7 @@ def _dp_chave_pelo_texto(alvo) -> str | None:
     uma só: o Nexus grava "Assis Chateaubriand Skid 1 (79)" e o cadastro (e a API PV) "Assis Chateaubriand  Skid 1 (79)".
     A ponte grava a grafia do cadastro, que é a que a fonte procura."""
     t = _en.texto(alvo)
-    achadas = [k for k in ESPERADO if _en.texto(k) == t]
+    achadas = [k for k in _dp_chaves_cadastro() if _en.texto(k) == t]
     return achadas[0] if len(achadas) == 1 else None
 
 
@@ -1959,7 +1974,7 @@ def _dp_alvo_no_cadastro(alvo) -> str | None:
         maybe_reload_equipamentos()
     except Exception as e:                                       # noqa: BLE001 — a releitura nunca derruba a ponte
         print(f"[de-para] releitura da visão do Nexus para a ponte falhou ({type(e).__name__})")
-    return alvo if alvo in ESPERADO else _dp_chave_pelo_texto(alvo)
+    return alvo if _dp_no_cadastro(alvo) else _dp_chave_pelo_texto(alvo)
 
 
 @app.route("/api/admin/de-para/decidir", methods=["POST"])
@@ -1973,9 +1988,9 @@ def api_depara_decidir():
     try:
         if "usina_supervisorio" in b:
             alvo = str(b.get("usina_supervisorio") or "").strip()
-            if alvo and alvo not in ESPERADO:
+            if alvo and not _dp_no_cadastro(alvo):
                 alvo = _dp_alvo_no_cadastro(alvo) or alvo
-            if alvo and alvo not in ESPERADO:
+            if alvo and not _dp_no_cadastro(alvo):
                 return jsonify({"error": f"a usina \"{alvo}\" não está no cadastro (aba Equipamentos)"}), 400
             if fonte in _dp.FONTES_APELIDO:
                 if _dp_pelo_nome(uid):
@@ -4801,7 +4816,8 @@ def _pv_chave_da_linha(plant: dict) -> dict:
     alvo = _dp_aliases().get(nome)
     cands = ([alvo] + ([PV_ALIAS_CODIGO[nome]] if nome in PV_ALIAS_CODIGO else [])) if alvo else [nome]
     chave = (next((c for c in cands if c and c in ESPERADO_INV), None)
-             or next((c for c in cands if c and c in ESPERADO), None))
+             or next((c for c in cands if c and c in ESPERADO), None)
+             or next((c for c in cands if c and c in EQUIP_NAMES), None))     # a chave sem strings (09/12/2026)
     return {"chave_cadastro": chave} if chave else {}
 
 
