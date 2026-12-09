@@ -206,26 +206,58 @@ def por_dia(registros, ano, mes, ate, n_cabines=None, n_inversores=None):
     return disp, comentarios
 
 
+# AS UGs CITADAS, COM LISTA E FAIXA (09/12/2026). A 1ª linha das UGs lia só o 1º número: "Cabine 1 e Cabine 2 desligadas"
+# (a Segredo em 22/11, 7 h 35 min) tirava tudo da UG 1 e nada da UG 2, e a média das UGs dava 60,00 com a usina em 49,70.
+# Agora vale o plural, a lista ("1 e 2", "1, 2 e 4"), a faixa ("1 a 4", "Inversores 1.1 a 4.8") e mais de uma citação
+_NUM = r"0*\d+(?![\d/:.])"            # o número da UG, não a data (22/11), a hora (08:15) nem o inversor (1.5)
+_UG_PALAVRA = r"\b(?:cabines?|skids?|ugs?|eletrocentros?|qgbts?)\s*(" + _NUM + r"(?:\s*(?:,|e|a|ate|-)\s*" + _NUM + r")*)"
+_INV_FAIXA = r"(?<![\d/:])(\d{1,2})\.(\d{1,2})(?:\s*(?:a|ate|-)\s*(\d{1,2})\.(\d{1,2}))?(?![\d/:])"
+
+
+def ugs_citadas(texto, n_ugs, por_ug=None):
+    """{ug: quantos inversores dela o texto cita, ou None = a UG inteira} das UGs de 1 a `n_ugs`; {} sem nenhuma. Os
+    inversores ("Inversor 2.5", "Inversores 1.3 e 1.4", "Inversores 1.1 a 4.8": a UG é o número antes do ponto) vencem
+    as cabines ("Cabine 5", "Cabines 1 a 4", "SKID 1, 2 e 4"). A faixa de inversores que cruza UGs conta pelos
+    `por_ug` inversores de cada uma; sem ele, cada UG da faixa inteira."""
+    t = _norm(texto)
+    inv, inteira = set(), set()
+    if "inversor" in t:
+        for a, b, c, d in re.findall(_INV_FAIXA, t):
+            a, b = int(a), int(b)
+            c, d = (int(c), int(d)) if c else (a, b)
+            if (c, d) < (a, b):
+                (a, b), (c, d) = (c, d), (a, b)
+            if a == c:
+                inv.update((a, i) for i in range(b, d + 1))
+            elif por_ug:
+                for k in range(a, c + 1):
+                    inv.update((k, i) for i in range(b if k == a else 1, (d if k == c else int(por_ug)) + 1))
+            else:
+                inteira.update(range(a, c + 1))
+    if not inv and not inteira:
+        for m in re.finditer(_UG_PALAVRA, t):
+            for x, y in re.findall(r"(\d+)(?:\s*(?:a|ate|-)\s*(\d+))?", m.group(1)):
+                x, y = int(x), int(y or x)
+                inteira.update(range(min(x, y), max(x, y) + 1) if max(x, y) <= n_ugs else {x})
+    out = {k: None for k in inteira}
+    for k, _i in inv:
+        if k not in inteira:
+            out[k] = (out.get(k) or 0) + 1
+    return {k: v for k, v in out.items() if 1 <= k <= n_ugs}
+
+
 def _fracoes_por_ug(tipo, linha, n_ugs, n_inversores=None):
-    """{ug: fração da UG que a linha tira} (09/12/2026, a linha das UGs da Segredo). A usina inteira tira todas; a cabine
-    citada ("SKID 5", "Cabine 5"), a UG dela; os inversores citados ("1.3 e 1.4": a UG é o número antes do ponto), a
-    parte deles nos inversores da UG. A linha que não diz qual UG tira de todas a fração dela na usina (`fracao`): a média
-    das UGs segue a usina."""
+    """{ug: fração da UG que a linha tira} (09/12/2026, a linha das UGs da Segredo). A usina inteira tira todas; as
+    cabines citadas, as UGs delas; os inversores citados, a parte deles nos inversores de cada UG (`ugs_citadas`). A linha
+    que não diz qual UG tira de todas a fração dela na usina (`fracao`): a média das UGs segue a usina."""
     todas = range(1, n_ugs + 1)
     if tipo == "usina":
         return dict.fromkeys(todas, 1.0)
-    t = _norm(linha)
-    if tipo == "cabine":
-        m = re.search(r"\b(?:cabine|skid|qgbt)\s*0*(\d+)\b", t)
-        if m and 1 <= int(m.group(1)) <= n_ugs:
-            return {int(m.group(1)): 1.0}
-    if tipo == "inversor":
-        por_ug = {}
-        for a, b in set(re.findall(r"(?<![\d/:])(\d{1,2})\.(\d{1,2})(?![\d/:])", str(linha or ""))):
-            por_ug[int(a)] = por_ug.get(int(a), 0) + 1
-        if por_ug and all(1 <= k <= n_ugs for k in por_ug):
-            n_na_ug = (n_inversores / n_ugs) if n_inversores else None
-            return {k: (min(1.0, q / n_na_ug) if n_na_ug else 1.0) for k, q in por_ug.items()}
+    if tipo in ("cabine", "inversor"):
+        por_ug = (n_inversores / n_ugs) if n_inversores else None
+        c = ugs_citadas(linha, n_ugs, por_ug)
+        if c:
+            return {k: 1.0 if (q is None or not por_ug) else min(1.0, q / por_ug) for k, q in c.items()}
     f = fracao(tipo, linha, n_ugs, n_inversores)
     return dict.fromkeys(todas, f)
 

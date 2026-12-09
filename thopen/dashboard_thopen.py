@@ -2380,7 +2380,7 @@ def _usina_ano_mes():
 # dá as diferenças para o COS poder analisar". Só a conta Grid (`_SO_GRID`); o cliente não vê a aba nem as rotas.
 PVOP_CACHE_S = 300
 PVOP_MAX_BYTES = 20 * 1024 * 1024
-_pvop = {"ts": 0.0, "disp": None, "per": None, "jus": None, "relendo": False}
+_pvop = {"ts": 0.0, "disp": None, "per": None, "jus": None, "relendo": False, "erro": None}
 _pvop_trava = threading.Lock()
 PVOP_SITUACAO = {"bate": "Bate", "diferente": "Diferente", "justificada": "Diferente, justificada",
                  "sem_dado_pvop": "PV Operation sem dado", "sem_conta_grid": "Grid sem conta"}
@@ -2407,15 +2407,22 @@ def _pvop_disp_sem_esperar():
     import time as _t
     if _pvop["disp"] is not None and _t.time() - _pvop["ts"] <= PVOP_CACHE_S:
         return _pvop["disp"]
-    with _pvop_trava:
+    # a trava fica com quem lê o banco durante a leitura inteira: ocupada, o card segue com o que tem e não espera
+    if not _pvop_trava.acquire(blocking=False):
+        return _pvop["disp"]
+    try:
         if _pvop["relendo"]:
             return _pvop["disp"]
         _pvop["relendo"] = True
+    finally:
+        _pvop_trava.release()
 
     def _rele():
         try:
             _pvop_livros()
+            _pvop["erro"] = None
         except Exception as e:      # noqa: BLE001 — sem a Thopen, a linha das UGs sai só com a Grid
+            _pvop["erro"] = type(e).__name__
             print("[ugs] PV Operation não leu:", type(e).__name__, str(e)[:120], flush=True)
         finally:
             _pvop["relendo"] = False
@@ -2431,7 +2438,8 @@ def _ugs_grid(usina, ano, mes, n, dados):
         if _pelo_bd(usina, ano, mes, novo):
             regs, ate = _bd_do_mes(usina, ano, mes)
             return disp_comentarios.por_dia_ug(regs, ano, mes, ate, n, _estrutura_bd(usina)[1])
-        return operacao_mes.disp_por_ug(dados, usina, ano, mes, n, **_da_parte(usina)) if dados else None
+        return (operacao_mes.disp_por_ug(dados, usina, ano, mes, n, n_inversores=_estrutura_bd(usina)[1],
+                                         **_da_parte(usina)) if dados else None)
 
     c, novo = _modelo_do_mes(usina, ano, mes)
     if c is None:
@@ -2487,7 +2495,10 @@ def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
     grid = grid or {k: {} for k in range(1, n + 1)}
     med = lambda v: (sum(v.values()) / len(v)) if v else None    # noqa: E731
     dias = sorted(set().union(*grid.values(), *thopen.values()))
-    return {"ugs": [{"ug": k, "grid": med(grid[k]), "thopen": med(thopen[k]), "dias_thopen": len(thopen[k])}
+    # "thopen_lidas": quantas linhas da PV Operation a conta tinha (0 = ainda não leu ou não leu; "thopen_erro" diz o
+    # tipo do erro), para ver no ar por que a Thopen vem vazia sem abrir o servidor (09/12/2026)
+    return {"thopen_lidas": len(linhas or []), "thopen_erro": _pvop.get("erro"),
+            "ugs": [{"ug": k, "grid": med(grid[k]), "thopen": med(thopen[k]), "dias_thopen": len(thopen[k])}
                     for k in range(1, n + 1)],
             "dias": {d.day: {k: {"grid": grid[k].get(d), "thopen": thopen[k].get(d)} for k in range(1, n + 1)}
                      for d in dias}}

@@ -716,13 +716,18 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   UGs ganha a escolha "Cabine: Usina inteira, UG 1…" (`_ugs_do_registro`: a geração do SKID pelas colunas "SKID N (kWh)"
   do BD, `_ger_por_ug`; a irradiação da usina; a disponibilidade da UG pela Grid e pela Thopen), a linha da usina passa a
   ser a da UG escolhida, e o Excel ganha a aba "Por UG". A Grid é a
-  MESMA régua da usina (`dashboard_thopen._ugs_grid`): as OS do COS (`operacao_mes.disp_por_ug`, a UG pelo escopo da
-  linha, "Cabine 5", "SKID 5", "Inversor 5.3"; a usina inteira tira todas; o escopo que não diz a UG tira de todas a
+  MESMA régua da usina (`dashboard_thopen._ugs_grid`): as OS do COS (`operacao_mes.disp_por_ug`, as UGs pelo escopo da
+  linha com `disp_comentarios.ugs_citadas`: "Cabine 5", "Cabine 1 e Cabine 2", "Cabines 1 a 4", "Inversores 1.1 a 4.8",
+  as horas repartidas pelas citadas; a 1ª versão lia só o 1º número e a Segredo de 22/11 saiu com a UG 1 a 0 e a UG 2 a
+  100, média 60,00 com a usina em 49,70; a usina inteira tira todas; o escopo que não diz a UG tira de todas a
   fração dela) ou os comentários do BD (`disp_comentarios.por_dia_ug`), juntas no corte do dia 21 como a usina; a média
   das UGs é o número da usina no dia (os testes provam). A Thopen: as partes "Segredo 1.1" a "1.5" do relatório diário
   da PV Operation (= SKID 1 a 5, a geração bate kWh a kWh com o BD_Thopen), a média só dos dias com relatório. O mês
   fechado guarda só o número da usina: a linha das UGs é a conta viva, e a OS mudada depois do fechamento a afasta do
-  número gravado. Nunca espera o banco pela PV Operation (`_pvop_disp_sem_esperar`: relê por trás). A linha fica guardada
+  número gravado. Na conta da usina pelo BD, "Inversores 1.1 a 2.8" ainda conta 2 inversores (`inversores_citados`); a UG
+  conta os 16 (nos comentários da Segredo de 1 a 20/11 não há faixa, e a média bate). Nunca espera o banco pela PV
+  Operation (`_pvop_disp_sem_esperar`: relê por trás, sem esperar a trava; `thopen_lidas` e `thopen_erro` na resposta
+  dizem quantas linhas ela tinha e o erro da última leitura). A linha fica guardada
   no `_state["df"]` até a operação recarregar, a PV Operation ser relida, o dia virar ou o BD_Thopen recarregar: refeita a
   cada abertura, somava ~0,45 s ao card (medido no ar em 09/12/2026). Usina nova com UGs:
   uma linha em `UGS`, com o padrão do nome das partes dela na PV Operation. Prova: `tests/test_thopen_ugs.py`.

@@ -13,6 +13,7 @@ import unicodedata
 from collections import defaultdict
 
 import conta_propria         # 02/12/2026: a conta do próprio dashboard, sem depender do cadastro de equipamentos
+import disp_comentarios     # 09/12/2026: as UGs citadas no escopo (ugs_citadas), puro
 import comentarios_pv       # 26/11/2026: os textos escritos à mão para os dias de outubro sem comentário (puro)
 
 DESDE = (2026, 10)          # Levi, 08/10: "somente a partir de outubro"
@@ -630,21 +631,26 @@ UGS = {"Segredo": {"n": 5, "pvop": r"^segredo 1\.(\d)\b"}}
 UG_DESDE = (2026, 11)
 
 
-def ug_do_escopo(escopo, n):
-    """A UG que a parada atinge, pelo escopo da linha ("Cabine 5", "SKID 5", "UG 5", "Inversor 5.3" → 5); 0 = a usina
-    inteira; None = não diz qual (a perda vai a todas por igual, e a média das UGs segue a da usina)."""
+def ug_do_escopo(escopo, n, por_ug=None):
+    """As UGs que a parada atinge pelo escopo da linha: {ug: peso}, a parte da linha em cada uma (somam 1; "Cabine 5" →
+    {5: 1}, "Cabine 1 e Cabine 2" → {1: 0,5, 2: 0,5}, "Inversores 1.7 a 2.2" → pelos inversores de cada UG,
+    `disp_comentarios.ugs_citadas`); 0 = a usina inteira; None = não diz qual (a perda vai a todas por igual, e a média
+    das UGs segue a da usina)."""
     s = chave(escopo)
     if not s:
         return None
     if "usina inteira" in s:
         return 0
-    m = (re.search(r"\b(?:cabine|skid|ug|eletrocentro)\s*0*(\d+)\b", s)
-         or re.search(r"\binversor\w*\s*0*(\d+)\.\d+", s))
-    k = int(m.group(1)) if m else None
-    return k if k and 1 <= k <= n else None
+    c = disp_comentarios.ugs_citadas(s, n, por_ug)
+    if not c:
+        return None
+    if all(q is not None for q in c.values()):
+        tot = float(sum(c.values()))
+        return {k: q / tot for k, q in c.items()}
+    return {k: 1.0 / len(c) for k in c}
 
 
-def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None):
+def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None, n_inversores=None):
     """{ug: {dia: disponibilidade %}} da usina no mês pela conta da Grid (as linhas da disponibilidade_os_dia, a mesma
     régua da usina), ou None sem a aba das OS no mês. As horas perdidas da linha estão pela potência da USINA
     (`h_perdidas` = horas × kWp atingido ÷ kWp da usina); na UG que ela atinge viram horas × kWp atingido ÷ kWp da UG
@@ -665,12 +671,13 @@ def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None):
                 continue
             if h <= 0:
                 continue
-            ug = ug_do_escopo(o.get("escopo"), n)
+            ug = ug_do_escopo(o.get("escopo"), n, (n_inversores / n) if n_inversores else None)
             if ug == 0 and kr > 0:
                 for k in perda:
                     perda[k] += h * pot / kr
             elif ug:
-                perda[ug] += h * n
+                for k, w in ug.items():          # as horas da linha pela potência da UG, repartidas pelas citadas
+                    perda[k] += h * n * w
             else:
                 for k in perda:
                     perda[k] += h

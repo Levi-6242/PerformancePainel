@@ -36,10 +36,34 @@ def _dados():
             "disponibilidade_os_dia": oss, "de_para": []}
 
 
-@pytest.mark.parametrize("escopo,ug", [("Usina inteira", 0), ("Cabine 5", 5), ("SKID 2", 2), ("UG 3", 3),
-                                        ("Inversor 4.7", 4), ("cabine 9", None), ("Trafo", None), ("", None)])
+@pytest.mark.parametrize("escopo,ug", [
+    ("Usina inteira", 0), ("Cabine 5", {5: 1.0}), ("SKID 2", {2: 1.0}), ("UG 3", {3: 1.0}), ("Inversor 4.7", {4: 1.0}),
+    ("cabine 9", None), ("Trafo", None), ("", None), ("Usina", None),
+    # 09/12/2026, a Segredo em 22/11 e 24/11: a lista, o plural e a faixa (a 1ª versão lia só o 1º número)
+    ("Cabine 1 e Cabine 2", {1: 0.5, 2: 0.5}), ("Cabines 1 e 2", {1: 0.5, 2: 0.5}),
+    ("Cabines 1 a 4", dict.fromkeys(range(1, 5), 0.25)), ("SKID 1, 2 e 4", dict.fromkeys((1, 2, 4), 1 / 3)),
+    ("Inversores 1.1 a 4.8 (cabines 1 a 4)", dict.fromkeys(range(1, 5), 0.25)),
+    ("Inversores 1.7 a 2.2", {1: 0.5, 2: 0.5}), ("Inversores 1.3 e 1.4", {1: 1.0}),
+    ("Cabine 1 desligada de 14/11 as 09:21 a 14/11 as 11:13", {1: 1.0}), ("Cabine 4 - 14/11", {4: 1.0})])
 def test_a_ug_pelo_escopo(escopo, ug):
-    assert operacao_mes.ug_do_escopo(escopo, 5) == ug
+    r = operacao_mes.ug_do_escopo(escopo, 5, 8)
+    assert r == (pytest.approx(ug) if isinstance(ug, dict) else ug)
+
+
+def test_duas_cabines_na_mesma_linha_tiram_das_duas():
+    """A Segredo em 22/11/2026: "Cabine 1 e Cabine 2" desligadas 7 h 35 min com a cabine 5 parada o dia todo; a usina
+    49,70, as UGs 1 e 2 a 24,17 cada e a média das UGs o número da usina (a 1ª versão dava 0 na UG 1, 100 na UG 2 e
+    média 60,00)."""
+    oss = [_os(22, "Cabine 1 e Cabine 2", 2 * POT / 5, 7.5833 * 2 / 5), _os(22, "Cabine 5", POT / 5, 2.0)]
+    h = 7.5833 * 2 / 5 + 2.0
+    dados = {"atualizacao": [{"mes": "2026-11", "disponibilidade_os_dia": 2}], "de_para": [],
+             "disponibilidade_os_dia": oss,
+             "disponibilidade_dia": [{"mes": "2026-11", "dia": "2026-11-22", "usina": "Segredo", "pot_kwp": POT,
+                                      "disp": 100 * (1 - h / 10), "h_perdidas": h, "usina_ids": [128]}]}
+    u = operacao_mes.disp_por_ug(dados, "Segredo", 2026, 11, 5)
+    d = D(2026, 11, 22)
+    assert [round(u[k][d], 2) for k in range(1, 6)] == [24.17, 24.17, 100.0, 100.0, 0.0]
+    assert sum(u[k][d] for k in u) / 5 == pytest.approx(100 * (1 - h / 10))
 
 
 def test_a_conta_de_cada_ug():
@@ -102,13 +126,21 @@ def test_pelo_bd_cada_ug_e_a_media_e_a_usina():
     regs = [_bd(2, "SKID 5 desligado de 02/11 as 07:30 a 02/11 as 17:30"),
             _bd(3, "Inversor 1.3 e 1.4 desligados de 03/11 as 07:30 a 03/11 as 12:30"),
             _bd(4, "Usina desligada de 04/11 as 07:30 a 04/11 as 09:30"),
-            _bd(5, "Cabine desligada de 05/11 as 07:30 a 05/11 as 17:30")]       # sem o número: 1/5 de todas
+            _bd(5, "Cabine desligada de 05/11 as 07:30 a 05/11 as 17:30"),       # sem o número: 1/5 de todas
+            _bd(6, "Inversores 1.1 a 2.8 desligados de 06/11 as 07:30 a 06/11 as 12:30")]  # a faixa: UGs 1 e 2 inteiras
     u = c.por_dia_ug(regs, 2026, 11, D(2026, 11, 6), 5, 40)
+    assert [u[k][D(2026, 11, 6)] for k in range(1, 6)] == [50, 50, 100, 100, 100]
+    assert c.ugs_citadas("Cabines 1 a 4 desligadas de 14/11 as 09:21 a 14/11 as 11:13", 5) == dict.fromkeys(range(1, 5))
     assert [u[k][D(2026, 11, 2)] for k in range(1, 6)] == [100, 100, 100, 100, 0]
     assert u[1][D(2026, 11, 3)] == pytest.approx(100 * (1 - 2 / 8 * 5 / 10)) and u[2][D(2026, 11, 3)] == 100
     assert all(u[k][D(2026, 11, 4)] == 80 for k in u) and all(u[k][D(2026, 11, 5)] == 80 for k in u)
     usina, _com = c.por_dia(regs, 2026, 11, D(2026, 11, 6), 5, 40)
     for d, v in usina.items():
+        if d == D(2026, 11, 6):
+            # a conta da USINA pelo BD conta "1.1 a 2.8" como 2 inversores (`inversores_citados`, de antes das UGs); a UG
+            # conta os 16. Os comentários da Segredo de 1 a 20/11 não têm faixa: lá a média das UGs bate com a usina
+            assert v == pytest.approx(97.5) and sum(u[k][d] for k in u) / 5 == pytest.approx(80.0)
+            continue
         assert sum(u[k][d] for k in u) / 5 == pytest.approx(v, abs=0.01)
 
 
