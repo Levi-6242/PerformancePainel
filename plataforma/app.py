@@ -6867,6 +6867,51 @@ def versao_publica():
                     "reiniciar_pendente": bool(disco and v["commit_completo"] and disco != v["commit_completo"])})
 
 
+# ── O histórico desta plataforma para a aba Atualizações do Nexus (09/12/2026) ─────────────────────────────────────
+# Levi, 09/12/2026, no Início › Atualizações do Nexus: "está mostrando mesmo todos os commits de ontem, que só está
+# aparecendo 6, sendo que eu fiz várias coisas de performance". A aba lia só o git do Nexus (os 6 de 08/12 eram
+# exatamente os dele); os 7 da Performance do mesmo dia moram NESTE repositório. Esta rota dá ao Nexus o git log daqui,
+# pela chave de leitura (`leitura_nexus._GET_EXATO`), e ele mistura com o dele, marcando "Performance". Lista FECHADA
+# de campos, os mesmos que o git log já mostra no repositório público (hash, data, título, corpo, autor, pais): nada de
+# caminho de disco nem ambiente. Cache de 10 min: o git log de ~800 commits é barato, mas a aba pode ser aberta por
+# várias pessoas; o deploy reinicia o processo e a leitura nova vem junto.
+_ATUALIZACOES_DIAS = 400
+_ATUALIZACOES_TTL_S = 600
+_ATUALIZACOES_CACHE: dict = {"ts": 0.0, "itens": None}
+
+
+def _atualizacoes_git() -> list:
+    """[{sha, em, assunto, corpo, autor, pais}] dos últimos _ATUALIZACOES_DIAS dias, do mais novo. [] sem git."""
+    agora = time.time()
+    if _ATUALIZACOES_CACHE["itens"] is not None and agora - _ATUALIZACOES_CACHE["ts"] < _ATUALIZACOES_TTL_S:
+        return _ATUALIZACOES_CACHE["itens"]
+    try:
+        # encoding explícito: o corpo dos commits é pt-BR, e o padrão do Windows (cp1252) trocaria o acento
+        r = subprocess.run(["git", "log", f"--since={_ATUALIZACOES_DIAS}.days.ago", "-n", "5000",
+                            "--format=%H%x1f%cI%x1f%s%x1f%b%x1f%an%x1f%P%x1e"], cwd=str(_RAIZ), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=20,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        saida = r.stdout if r.returncode == 0 else ""
+    except Exception:                         # noqa: BLE001 — git ausente, timeout: a aba do Nexus diz que não veio
+        saida = ""
+    itens = []
+    for bloco in saida.split("\x1e"):
+        p = bloco.strip("\r\n").split("\x1f")
+        if len(p) >= 3 and p[0].strip():
+            p += [""] * (6 - len(p))
+            itens.append({"sha": p[0].strip(), "em": p[1].strip(), "assunto": p[2], "corpo": p[3],
+                          "autor": p[4].strip(), "pais": p[5].strip()})
+    _ATUALIZACOES_CACHE.update(ts=agora, itens=itens)
+    return itens
+
+
+@app.route("/api/atualizacoes")
+def api_atualizacoes():
+    """O histórico desta plataforma, para a aba Atualizações do Nexus (pela chave de leitura; com sessão também lê)."""
+    itens = _atualizacoes_git()
+    return jsonify({"sistema": "plataforma", "commits": itens, "erro": "" if itens else "sem git nesta pasta"})
+
+
 def _entrada_tr_payload() -> dict:
     """O que a tela recebe: o ultimo publicado + idade, TTL (para dizer a hora da proxima) e se ha construcao em curso."""
     c = _ENTRADA_TR_CACHE
