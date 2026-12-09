@@ -71,7 +71,7 @@ def test_com_o_bd_o_comentario_e_o_do_bd(_card):
 
 
 def test_as_assistidas_sao_as_dez_da_lista():
-    assert disp_comentarios.ASSISTIDAS == {"Rondonópolis", "Aruanã", "Lyon", "AP. do Taboado", "Areia Branca",
+    assert disp_comentarios.ASSISTIDAS == {"Rondonópolis", "Aruanã", "Lyon", "AP. do Taboado", "Pacaembu",
                                            "Monte Aprazível", "Nova Iguaçu", "Sapopema", "Segredo", "Cambé"}
     assert disp_comentarios.USINAS <= disp_comentarios.ASSISTIDAS
 
@@ -121,13 +121,13 @@ NOV, NOV25 = dt.date(2026, 11, 4), dt.date(2026, 11, 25)
 
 def test_o_corte_e_no_dia_21_de_novembro():
     dc = disp_comentarios
-    assert dc.corte_cos("Areia Branca", 2026, 11) == 21
+    assert dc.corte_cos("Pacaembu", 2026, 11) == 21
     # a AP. do Taboado o mês inteiro pelo COS (02/12/2026): o BD tem a parada sem a volta, e a conta dele dá 100%
     assert dc.corte_cos("AP. do Taboado", 2026, 11) == 1 and dc.segue_o_cos("AP. do Taboado", 2026, 11)
     assert dc.corte_cos("Cambé", 2027, 1) == 1 and dc.segue_o_cos("Cambé", 2027, 1)
-    assert dc.corte_cos("Areia Branca", 2026, 10) is None and not dc.segue_o_cos("Areia Branca", 2026, 10)
+    assert dc.corte_cos("Pacaembu", 2026, 10) is None and not dc.segue_o_cos("Pacaembu", 2026, 10)
     # no mês do corte nenhum modelo vale o mês inteiro; com o `novo`, o modelo pedido
-    assert not dc.segue_o_cos("Areia Branca", 2026, 11) and dc.segue_o_cos("Areia Branca", 2026, 11, novo=True)
+    assert not dc.segue_o_cos("Pacaembu", 2026, 11) and dc.segue_o_cos("Pacaembu", 2026, 11, novo=True)
     assert dc.corte_cos("Rondonópolis", 2026, 11) is None      # sem a disponibilidade_dia da plataforma: segue no BD
     # um nome com a grafia errada nunca casaria com a usina e ficaria no BD calado: todos têm de ser da lista de sempre
     assert dc.SEGUEM_O_COS <= dc.ASSISTIDAS
@@ -142,7 +142,7 @@ def _sem_fechamento(dash, monkeypatch):
     return d, chamou
 
 
-@pytest.mark.parametrize("usina", ["Areia Branca", "Cambé"])
+@pytest.mark.parametrize("usina", ["Pacaembu", "Cambé"])
 def test_em_novembro_ate_o_dia_20_o_bd_e_do_21_em_diante_a_plataforma(_sem_fechamento, usina):
     d, _ = _sem_fechamento
     assert d._disp_dias(usina, 2026, 11) == {NOV: 10.0, NOV25: 60.0}
@@ -153,7 +153,7 @@ def test_sem_a_conta_da_plataforma_do_dia_21_em_diante_o_mes_fica_no_bd(_sem_fec
     d, _ = _sem_fechamento
     monkeypatch.setattr(d.operacao_mes, "disp_por_dia", lambda *a, **k: {NOV: 55.0})
     # sem a conta da plataforma nos dias do novo: número pela metade não vai para a tela
-    assert d._disp_dias("Areia Branca", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
+    assert d._disp_dias("Pacaembu", 2026, 11) == {NOV: 10.0, NOV25: 20.0}
 
 
 def test_a_ap_do_taboado_segue_a_plataforma_o_mes_inteiro(_sem_fechamento):
@@ -181,7 +181,7 @@ def test_o_card_de_novembro_junta_os_dois_modelos_pelo_dia(_sem_fechamento, monk
                 "disponibilidade": 0.0,
                 "por_dia": [{"dia": x.strftime("%d/%m"), "disp": v, "os": [com]} for x, v in sorted(num.items())]}
     monkeypatch.setattr(d.operacao_mes, "resposta", resposta)
-    j = d.app.test_client().get("/api/t/operacao?usina=Areia Branca&ano=2026&mes=11").get_json()
+    j = d.app.test_client().get("/api/t/operacao?usina=Pacaembu&ano=2026&mes=11").get_json()
     assert len(chamadas) == 2                                  # os dois modelos
     dia = {p["dia"]: p for p in j["por_dia"]}
     assert dia["04/11"] == {"dia": "04/11", "disp": 10.0, "os": ["linha do BD"]}
@@ -220,7 +220,7 @@ def test_o_card_leva_o_dia_do_cos_quando_a_parada_do_cos_vale(_sem_fechamento, m
                 "disponibilidade": 0.0,
                 "por_dia": [{"dia": x.strftime("%d/%m"), "disp": v, "os": [com]} for x, v in sorted(num.items())]}
     monkeypatch.setattr(d.operacao_mes, "resposta", resposta)
-    j = d.app.test_client().get("/api/t/operacao?usina=Areia Branca&ano=2026&mes=11").get_json()
+    j = d.app.test_client().get("/api/t/operacao?usina=Pacaembu&ano=2026&mes=11").get_json()
     dia = {p["dia"]: p for p in j["por_dia"]}
     assert dia["04/11"] == {"dia": "04/11", "disp": 55.0, "os": ["relato do COS"]}
     assert j["disponibilidade"] == 57.5                         # a média de 55 e 60, a mesma junção do card

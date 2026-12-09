@@ -129,7 +129,8 @@ def _indice(linhas):
                 fech[m] = max(fech.get(m, ""), str(l.get("fechado_em") or ""))
                 d, v = _dia(l.get("dia")), _num(l.get("disp_pct"))
                 if d is not None and v is not None:
-                    por.setdefault((m, str(l.get("usina") or "").strip()), {})[d] = v
+                    # o nome de hoje (09/12/2026): a Areia Branca de outubro e novembro, fechados, é a Pacaembu
+                    por.setdefault((m, fonte_api.nome_novo(str(l.get("usina") or "").strip())), {})[d] = v
             _IDX.update(linhas=linhas, fechados=fech, por={k: dict(sorted(v.items())) for k, v in por.items()})
         return _IDX["fechados"], _IDX["por"]
 

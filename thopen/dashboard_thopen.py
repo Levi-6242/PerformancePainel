@@ -1250,7 +1250,7 @@ def logout():
 # elas só aparecem no botão quando passarem a ter dados — o frontend filtra pela lista disponível.
 CARTEIRAS = {
     "Thopen": [
-        "Altair", "Alto Paraná 1", "Alto Paraná 2", "AP. do Taboado", "Areia Branca", "Aruanã",
+        "Altair", "Alto Paraná 1", "Alto Paraná 2", "AP. do Taboado", "Pacaembu", "Aruanã",
         "Barretos", "Bernardino de Campos", "Brodowski", "Canarana 1", "Canarana 2", "Ceilândia 1",
         "Ceilândia 2", "Céu Azul", "Cidade Gaucha", "Colorado 1", "Colorado 2", "Coração 1",
         "Coração 2", "Embu Guaçu", "Fazenda Limão", "Fernandópolis", "Indaiatuba", "Junco",
@@ -2311,9 +2311,11 @@ def _pvop_livros():
     with _pvop_trava:
         if _pvop["disp"] is None or _t.time() - _pvop["ts"] > PVOP_CACHE_S:
             tok = fonte_api._token()
-            _pvop.update(disp=livro_banco.ler(pvop_relatorio.LIVRO_DISP, pvop_relatorio.ABA_DISP, tok),
-                         per=livro_banco.ler(pvop_relatorio.LIVRO_PER, pvop_relatorio.ABA_PER, tok),
-                         jus=livro_banco.ler(pvop_relatorio.LIVRO_JUS, pvop_relatorio.ABA_JUS, tok), ts=_t.time())
+            # com o nome de hoje (fonte_api.NOMES_NOVOS): o dia gravado como Areia Branca é da Pacaembu
+            _ler = lambda livro, aba: fonte_api.com_nome_novo(livro_banco.ler(livro, aba, tok))  # noqa: E731
+            _pvop.update(disp=_ler(pvop_relatorio.LIVRO_DISP, pvop_relatorio.ABA_DISP),
+                         per=_ler(pvop_relatorio.LIVRO_PER, pvop_relatorio.ABA_PER),
+                         jus=_ler(pvop_relatorio.LIVRO_JUS, pvop_relatorio.ABA_JUS), ts=_t.time())
         return _pvop["disp"], _pvop["per"], _pvop["jus"]
 
 

@@ -8,7 +8,7 @@ número do dia passa a ser o da planilha. Só no mês que tem linha no livro: os
 
 De onde vem: o livro `thopen_disp_excecao` · `disp_dia` (1 linha = 1 parte da usina × 1 dia), gravado uma vez a partir
 da planilha (a carga não é do 5080: o 5080 só lê). A parte é o nome do supervisório da lista do Levi (as Sol Maior GD I
-a V são a Lyon; as Pacaembu 1.1 e 1.2, a Areia Branca; as Nova Iguaçu 2.1 e 2.2, a Nova Iguaçu; as Segredo 1.1 a 1.5,
+a V são a Lyon; as Pacaembu 1.1 e 1.2, a Pacaembu (a Areia Branca até 09/12/2026); as Nova Iguaçu 2.1 e 2.2, a Nova Iguaçu; as Segredo 1.1 a 1.5,
 a Segredo), com o `kwp` dela (a soma dos inversores na aba Equipamentos). O dia da usina = Σ(kWp × disp) ÷ Σ kWp das
 partes; o mês = a média dos dias, como sempre.
 
@@ -61,7 +61,7 @@ def combinar(linhas, usina, ano, mes):
 def _ler_agora():
     """Lê o livro e guarda; falha = a marca da falha (a última leitura boa fica)."""
     try:
-        linhas = livro_banco.ler(LIVRO, ABA, fonte_api._token())
+        linhas = fonte_api.com_nome_novo(livro_banco.ler(LIVRO, ABA, fonte_api._token()))
         with _TRAVA:
             _CACHE.update(linhas=linhas, lido=time.time())
     except Exception as e:     # noqa: BLE001 — sem rede ou contagem que não bate: a última boa

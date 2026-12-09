@@ -347,6 +347,12 @@ a ser `date`) — por isso todos os leitores continuam sendo código de workshee
   nada em memória) e o Atualizar. Na tela, o 5xx (502/504 do proxy, em HTML) vira erro e o pedido que falha sem
   tratamento acende o aviso "Os dados não chegaram agora" com o Tentar de novo (`tentarDeNovo`), no lugar dos quadros
   em branco. Prova: `tests/test_thopen_recarga_em_fundo.py`.
+- **A recarga com o MESMO BD não troca o workbook (09/12/2026**, Levi: "Por que o dashboard tá demorando tanto para
+  carregar os dados?"): o BD_Thopen muda poucas vezes por dia, mas o workbook novo de cada recarga de 10 min, mesmo
+  igual, refazia o índice dentro do pedido e esfriava as contas guardadas sobre ele. O `_recarrega_em_fundo` compara a
+  assinatura (sha1) do pacote baixado e, igual, só anda a hora da leitura. Medido no PC com o mesmo dado: a tela logo
+  depois da recarga igual caiu de 4,07 s para 0,05 s, e a recarga de 6 s para 0,4 s de processador. O Atualizar segue
+  refazendo tudo (`/api/t/reload` limpa o `_state`). Prova: `tests/test_thopen_recarga_igual.py`.
 - **O dashboard não para mais por minutos (25/11/2026**, Levi: "esse link tá carregando eternamente"): no servidor (1
   processo, 8 threads) o `/performance` ficava 1 a 2 min sem responder, nem o login, de tempos em tempos, com o Nexus e a
   plataforma normais. A Visão Geral do Portfólio levava 12,7 s no PC com tudo em memória (8 s em `disp_por_dia`, que
@@ -476,6 +482,15 @@ rede): a plataforma importa o módulo, e com ele o `fonte_operacao` e o `operaca
 ## Carteiras
 
 Os botões de carteira saem do dicionário `CARTEIRAS` neste arquivo (de-para carteira → usinas).
+
+**Usina que muda de nome no BD_Thopen** (09/12/2026, a Areia Branca virou Pacaembu): o nome novo vai às listas
+(`CARTEIRAS`, `disp_comentarios`, `pvop_relatorio.MANUAL`) e o par velho → novo a `fonte_api.NOMES_NOVOS`, que troca o
+título da aba e a célula com o nome em tudo que se lê do banco; a aba velha que fica órfã no banco depois da troca (a API
+não apaga aba) perde para a nova. A plataforma e o de-para do Nexus com o nome velho ligam pelo `operacao_mes.ALIAS_FALHAS`,
+e os livros gravados com o nome velho (o mês fechado, a exceção, a PV Operation) servem o novo na leitura
+(`fonte_api.com_nome_novo`): o novembro fechado tem as linhas como Areia Branca e sai na Pacaembu. O coletor do PC
+(`coleta API PV/src/mapeamento.py`, `PARES_DE_ABA`) escreve na aba que o arquivo tiver. Prova:
+`tests/test_thopen_nome_novo.py`.
 
 Nenhuma carteira depende de Excel: Copel, Matrix, Caroá e Piancó moram na aba **Histórico Carteira** do BD_Thopen (a
 coluna `Fonte` separa) e a Polaris tem aba diária por usina + a aba **Histórico Polaris**, que é a camada de CORREÇÃO

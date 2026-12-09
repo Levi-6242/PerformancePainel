@@ -28,6 +28,7 @@ a idade REAL do dado nos dois casos: mentir sobre frescor e' pior do que ficar s
 """
 import datetime as dt
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -58,7 +59,8 @@ CACHE = os.environ.get("GRIDCO_API_CACHE") or os.path.join(_AQUI, "cache_bd_thop
 _ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$")
 _lock = threading.Lock()
 COOLDOWN = 60      # s sem bater na API depois de uma falha
-_cache = {"ts": 0.0, "wb": None, "erro": None, "origem": None, "proxima": 0.0, "recarregando": False}
+_cache = {"ts": 0.0, "wb": None, "erro": None, "origem": None, "proxima": 0.0, "recarregando": False,
+          "assinatura": None}
 
 
 def _token():
@@ -193,16 +195,45 @@ def _baixa(tok):
     return pacote
 
 
+# Usina que mudou de nome no BD_Thopen (09/12/2026, Levi: "Mudei areia branca para Pacaembu na BD Thopen (...) Em vez
+# de areia branca vai virar Pacaembu"). O nome velho vira o novo em tudo que o dashboard lê: o título da aba, a célula
+# com o nome (a coluna "Usina" da aba, do Histórico, dos Dados Mensais e dos Dados Gerais Usinas), a disponibilidade da
+# plataforma (operacao_mes.ALIAS_FALHAS) e os livros gravados com o nome velho (o mês fechado, a exceção, a PV
+# Operation). Vale antes e depois da troca no arquivo. Depois dela o banco fica com as DUAS abas (a API não apaga aba;
+# a velha fica órfã, ver _ignorar) e a nova vence.
+NOMES_NOVOS = {"Areia Branca": "Pacaembu"}
+
+
+def nome_novo(nome):
+    """O nome de hoje da usina (o velho, de NOMES_NOVOS, vira o novo; o resto passa igual)."""
+    return NOMES_NOVOS.get(nome.strip(), nome) if isinstance(nome, str) else nome
+
+
+def com_nome_novo(linhas, campo="usina"):
+    """As linhas de um livro com o nome da usina de hoje (a linha gravada com o nome velho segue valendo)."""
+    return [dict(l, **{campo: nome_novo(l.get(campo))}) if isinstance(l.get(campo), str) and
+            l[campo].strip() in NOMES_NOVOS else l for l in linhas or []]
+
+
+def _assinatura(pacote):
+    """O conteúdo do pacote numa linha (sha1): a recarga que trouxe o MESMO BD não troca o workbook (_recarrega_em_fundo)."""
+    return hashlib.sha1(json.dumps(pacote, ensure_ascii=False, separators=(",", ":"), default=str)
+                        .encode("utf-8")).hexdigest()
+
+
 def _workbook_de(pacote):
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
+    abas = {s["aba"] for s in pacote}
     for s in pacote:
-        ws = wb.create_sheet(s["aba"][:31])
+        if NOMES_NOVOS.get(s["aba"]) in abas:
+            continue                    # a aba do nome velho, órfã no banco depois da troca: a nova vence
+        ws = wb.create_sheet(nome_novo(s["aba"])[:31])
         for linha in s["linhas"]:
             n = linha[0]
             for c, v in enumerate(linha[1:], start=1):
                 if v is not None and v != "":
-                    ws.cell(row=n, column=c, value=_valor(v))
+                    ws.cell(row=n, column=c, value=nome_novo(_valor(v)))
         # A API guarda o cabecalho A' PARTE (campo `headers`), fora das linhas de dado — entao
         # ele precisa ser materializado, e NA LINHA CERTA: `header_row`, nao a 1. Sete abas do
         # BD_Thopen tem uma linha de titulo acima do cabecalho (Historico, Clientes, Dados
@@ -250,9 +281,23 @@ def _recarrega_em_fundo():
     t0 = time.time()
     try:
         pacote = _baixa(_token())
+        # O MESMO BD de antes não troca o workbook (09/12/2026, Levi: "Por que o dashboard tá demorando tanto para carregar
+        # os dados?"). O BD_Thopen muda poucas vezes por dia (a subida da noite, uma edição), mas a recarga vem a cada
+        # 10 min, e o workbook novo, mesmo igual, refazia o índice dentro do pedido e esfriava toda conta guardada sobre
+        # ele (`_wb`, `_state["mtime"]`). Medido no PC com o mesmo dado: a tela quente abria em 0,09 s, logo depois da
+        # recarga igual em 4,07 s, mais 6 s de processador para montar o workbook. Igual: só a hora da leitura anda.
+        ass = _assinatura(pacote)
+        with _lock:
+            igual = _cache["wb"] is not None and ass == _cache["assinatura"]
+            if igual:
+                _cache.update(ts=t0, erro=None, origem="api", proxima=0.0)
+        if igual:
+            print("[fonte_api] %s igual ao de antes (%.1fs, em segundo plano): segue o mesmo workbook"
+                  % (WORKBOOK, time.time() - t0), flush=True)
+            return
         wb = _workbook_de(pacote)
         with _lock:
-            _cache.update(ts=t0, wb=wb, erro=None, origem="api", proxima=0.0)
+            _cache.update(ts=t0, wb=wb, erro=None, origem="api", proxima=0.0, assinatura=ass)
         print("[fonte_api] %s: %d aba(s) em %.1fs (em segundo plano)"
               % (WORKBOOK, len(wb.sheetnames), time.time() - t0), flush=True)
         _grava_cache(pacote, t0)
@@ -291,8 +336,12 @@ def workbook(forcar=False):
         try:
             t0 = time.time()
             pacote = _baixa(tok)
+            ass = _assinatura(pacote)
+            if _cache["wb"] is not None and ass == _cache["assinatura"]:     # o Atualizar com o mesmo BD
+                _cache.update(ts=agora, erro=None, origem="api", proxima=0.0)
+                return _cache["wb"]
             wb = _workbook_de(pacote)
-            _cache.update(ts=agora, wb=wb, erro=None, origem="api", proxima=0.0)
+            _cache.update(ts=agora, wb=wb, erro=None, origem="api", proxima=0.0, assinatura=ass)
             print("[fonte_api] %s: %d aba(s) em %.1fs"
                   % (WORKBOOK, len(wb.sheetnames), time.time() - t0), flush=True)
             _grava_cache(pacote, agora)
@@ -306,6 +355,7 @@ def workbook(forcar=False):
             d = _le_cache()
             if d:
                 wb = _workbook_de(d["pacote"])
+                _cache["assinatura"] = _assinatura(d["pacote"])
                 # ts do CACHE, nao de agora: a tela mostra a idade real do dado. Mentir sobre
                 # frescor e' pior do que ficar sem dado.
                 _cache.update(ts=d["ts"], wb=wb, origem="cache")

@@ -78,7 +78,7 @@ def test_a_disponibilidade_do_dia_da_ap_do_taboado_e_a_do_dashboard_desde_novemb
     assert operacao_mes.disp_por_dia(_dados(), "AP. do Taboado", 2026, 11) == {dt.date(2026, 11, 1): 66.667}
     # outubro está fechado: segue a conta de antes (a plataforma, que não tem a usina)
     assert operacao_mes.disp_por_dia({"disponibilidade_dia": []}, "AP. do Taboado", 2026, 10) == {}
-    assert not cp.pela_ronda("Areia Branca", 2026, 11)
+    assert not cp.pela_ronda("Pacaembu", 2026, 11)
 
 
 def _barretos(kwp=6139, escopo="Cabine 2"):

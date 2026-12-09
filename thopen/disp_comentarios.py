@@ -23,11 +23,11 @@ import unicodedata
 from datetime import date, datetime, timedelta
 
 # as usinas do Dashboard Thopen (o nome da aba do BD_Thopen) que seguem os comentários; a lista do Levi trazia os
-# nomes de lá: "Aparecida do Taboado" = AP. do Taboado, "Pacaembu - Sítio Areia Branca 1.1 e 1.2" = Areia Branca,
+# nomes de lá: "Aparecida do Taboado" = AP. do Taboado, "Pacaembu - Sítio Areia Branca 1.1 e 1.2" = Pacaembu (a Areia Branca até 09/12/2026),
 # "Nova Iguaçu 2.1 e 2.2" = Nova Iguaçu, "Segredo 1.1 a 1.5" = Segredo. As Sol Maior GD I a V não estão no dashboard
 # Aruanã, Sapopema e Segredo saíram no mesmo dia (Levi: "Passam para o COS"): o COS registrou os desligamentos delas, e
 # elas seguem a régua do COS na plataforma
-USINAS = frozenset({"Rondonópolis", "AP. do Taboado", "Areia Branca", "Monte Aprazível", "Nova Iguaçu", "Cambé"})
+USINAS = frozenset({"Rondonópolis", "AP. do Taboado", "Pacaembu", "Monte Aprazível", "Nova Iguaçu", "Cambé"})
 # as usinas ASSISTIDAS: o comentário do dia é o do BD_Thopen, qualquer que seja a conta da disponibilidade (Levi,
 # 09/11/2026: "Para as usinas assistidas tem que puxar os comentários conforme BD_Thopen, os comentários a parte são só
 # para o resto", com a lista de 06/11: as Sol Maior GD I a V são a Lyon, as Segredo 1.1 a 1.5 a Segredo). As outras
@@ -40,7 +40,7 @@ ASSISTIDAS = USINAS | frozenset({"Aruanã", "Lyon", "Sapopema", "Segredo"})
 # o BD_Thopen não tinha a linha; a plataforma já dava 55%. Outubro fica como estava (a exceção de 06/11 e o mês fechado
 # em 13/11). Rondonópolis e AP. do Taboado seguem no BD: a plataforma ainda não tem a disponibilidade_dia delas (sem ela
 # o card cairia no Histórico Carteira); entram aqui quando tiverem. As duas listas de cima não mudam: outubro depende delas
-SEGUEM_O_COS = frozenset({"Areia Branca", "Monte Aprazível", "Nova Iguaçu", "Lyon", "Aruanã", "Cambé", "Sapopema",
+SEGUEM_O_COS = frozenset({"Pacaembu", "Monte Aprazível", "Nova Iguaçu", "Lyon", "Aruanã", "Cambé", "Sapopema",
                           "Segredo", "AP. do Taboado"})
 COS_DESDE = (2026, 11)
 # O CORTE NO DIA 21 (30/11/2026, Levi: "como a gente combinou: do dia 1 ao 20 segue o modelo antigo, do dia 21 para frente

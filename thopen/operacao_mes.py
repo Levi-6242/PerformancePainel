@@ -41,7 +41,10 @@ REGUA = {
 ALIAS_FALHAS = {"Marajoara I": "Marajoara 1", "Piracicaba I": "Piracicaba 1",
                 "Nova Londrina 1": "Nova Londrina", "Nova Londrina 2": "Nova Londrina",
                 "Primavera 1": "Primavera", "Primavera 2": "Primavera",
-                "Santo Antonio do Platina": "Santo Antonio da Platina"}
+                "Santo Antonio do Platina": "Santo Antonio da Platina",
+                # 09/12/2026: a Areia Branca virou Pacaembu no BD_Thopen (fonte_api.NOMES_NOVOS); a plataforma e o
+                # de-para do Nexus podem seguir com o nome velho
+                "Areia Branca": "Pacaembu"}
 
 # As usinas do 5080 que são PARTES de uma usina do Gerencial (Levi, 04/11/2026: "Sim, liga"). A Ouro Branco é UMA usina
 # na régua (o site "Thopen - Ouro Branco 1 - AL", 4.450,6 kWp) e cinco no 5080; a aba Equipamentos tem as cinco como
