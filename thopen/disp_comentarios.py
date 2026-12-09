@@ -204,3 +204,48 @@ def por_dia(registros, ano, mes, ate, n_cabines=None, n_inversores=None):
             comentarios[d] = sorted({linhas[(a, b)] for a, b, _f in eventos if b > js and a < jf})
         d += timedelta(days=1)
     return disp, comentarios
+
+
+def _fracoes_por_ug(tipo, linha, n_ugs, n_inversores=None):
+    """{ug: fração da UG que a linha tira} (09/12/2026, a linha das UGs da Segredo). A usina inteira tira todas; a cabine
+    citada ("SKID 5", "Cabine 5"), a UG dela; os inversores citados ("1.3 e 1.4": a UG é o número antes do ponto), a
+    parte deles nos inversores da UG. A linha que não diz qual UG tira de todas a fração dela na usina (`fracao`): a média
+    das UGs segue a usina."""
+    todas = range(1, n_ugs + 1)
+    if tipo == "usina":
+        return dict.fromkeys(todas, 1.0)
+    t = _norm(linha)
+    if tipo == "cabine":
+        m = re.search(r"\b(?:cabine|skid|qgbt)\s*0*(\d+)\b", t)
+        if m and 1 <= int(m.group(1)) <= n_ugs:
+            return {int(m.group(1)): 1.0}
+    if tipo == "inversor":
+        por_ug = {}
+        for a, b in set(re.findall(r"(?<![\d/:])(\d{1,2})\.(\d{1,2})(?![\d/:])", str(linha or ""))):
+            por_ug[int(a)] = por_ug.get(int(a), 0) + 1
+        if por_ug and all(1 <= k <= n_ugs for k in por_ug):
+            n_na_ug = (n_inversores / n_ugs) if n_inversores else None
+            return {k: (min(1.0, q / n_na_ug) if n_na_ug else 1.0) for k, q in por_ug.items()}
+    f = fracao(tipo, linha, n_ugs, n_inversores)
+    return dict.fromkeys(todas, f)
+
+
+def por_dia_ug(registros, ano, mes, ate, n_ugs, n_inversores=None):
+    """{ug: {dia: disponibilidade %}} pelos comentários do BD_Thopen, a mesma leitura de `por_dia` (o mesmo evento
+    escrito em vários dias conta uma vez; dia sem evento = 100), com a fração de cada linha em cada UG."""
+    eventos = {k: set() for k in range(1, n_ugs + 1)}
+    for r in registros:
+        d = r.get("data")
+        if not d or not r.get("com"):
+            continue
+        for tipo, ini, fim, linha in periodos(r["com"], d):
+            if tipo in ("usina", "cabine", "inversor"):
+                for k, f in _fracoes_por_ug(tipo, linha, n_ugs, n_inversores).items():
+                    eventos[k].add((ini, fim, f))
+    out = {k: {} for k in eventos}
+    d = date(ano, mes, 1)
+    while d.month == mes and d <= ate:
+        for k, evs in eventos.items():
+            out[k][d] = round(100.0 * (1 - _perda_do_dia(d, evs) / (SOL_FIM_H - SOL_INI_H)), 3)
+        d += timedelta(days=1)
+    return out

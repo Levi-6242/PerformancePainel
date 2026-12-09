@@ -698,13 +698,27 @@ Nexus, a plataforma ou a releitura) e que a volta normal leva. Tudo pelo banco: 
 400 se faltar usina ou ano/mês inválido. Devolve exatamente `CHAVES`: `disponivel, motivo, usina, ano, mes, strings,
 trackers, zeladoria {data, sujidade {nivel, frase}, vegetacao {nivel, frase}} | {sem_cadastro}, regua, parcial_ate,
 atualizado_em, por_dia [{dia "DD/MM", strings, trackers, disp, ronda {sujidade, vegetacao} | null}], avisos [texto],
-disponibilidade, contestar {performance, cos, zeladoria}, trip_pendente`. `contestar` diz que setores a janela pode oferecer: todos com
+disponibilidade, contestar {performance, cos, zeladoria}, trip_pendente, apuracao, ugs`. `contestar` diz que setores a janela pode oferecer: todos com
 o banco configurado (19/10/2026); sem ele, só o que tem fluxo do Teams (item sem destino fica desabilitado). `trip_pendente`: o trip de alguma OS do mês
 ainda vem do Fracttal em segundo plano (a tela relê a cada 6 s por até 1 min). Nunca técnico nem texto da OS (o 5080 é
 de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o trip. Chave nova na resposta = entrar em
 `CHAVES` + teste.
 
 ### Tela (`dashboard_thopen.html`)
+
+- **As UGs debaixo do número da disponibilidade (09/12/2026)**, Levi: "abaixo do número da disponibilidade separe
+  direitinho as [cabines] (...) ao expandir, ver o dia a dia por cabine, pela conta da Grid e da Thopen, caso tenha";
+  "algo bem discreto"; "troca por UG 1, UG 2". Só a usina de `operacao_mes.UGS` (a Segredo, 5 UGs) de `UG_DESDE`
+  (11/2026) em diante: uma linha pequena "UG 1 100,00 · UG 2 …" no card (vermelho abaixo de 95; a Thopen no título de
+  cada uma) e o clique abre o dia a dia na janela da disponibilidade, a Grid em cima e a Thopen embaixo. A Grid é a
+  MESMA régua da usina (`dashboard_thopen._ugs_grid`): as OS do COS (`operacao_mes.disp_por_ug`, a UG pelo escopo da
+  linha, "Cabine 5", "SKID 5", "Inversor 5.3"; a usina inteira tira todas; o escopo que não diz a UG tira de todas a
+  fração dela) ou os comentários do BD (`disp_comentarios.por_dia_ug`), juntas no corte do dia 21 como a usina; a média
+  das UGs é o número da usina no dia (os testes provam). A Thopen: as partes "Segredo 1.1" a "1.5" do relatório diário
+  da PV Operation (= SKID 1 a 5, a geração bate kWh a kWh com o BD_Thopen), a média só dos dias com relatório. O mês
+  fechado guarda só o número da usina: a linha das UGs é a conta viva, e a OS mudada depois do fechamento a afasta do
+  número gravado. Nunca espera o banco pela PV Operation (`_pvop_disp_sem_esperar`: relê por trás). Usina nova com UGs:
+  uma linha em `UGS`, com o padrão do nome das partes dela na PV Operation. Prova: `tests/test_thopen_ugs.py`.
 
 - **O cabeçalho em duas faixas** (Levi, 26/10/2026: "estou achando esse cabeçalho meio bagunçado"; "Proposta A com
   certeza!"): em cima as páginas (`.nav`, botões `.tab` com `data-page`), com o traço laranja na aberta e a Metodologia à

@@ -1601,13 +1601,18 @@ def _n_cabines(usina):
     return n or None
 
 
-def _disp_bd(usina, ano, mes):
-    """({dia: disp %}, {dia: [linhas]}) pelos comentários do BD_Thopen (disp_comentarios), dos dias fechados (até
-    ontem no mês corrente). O mês anterior entra na leitura: o desligamento de 30/09 que segue em outubro."""
+def _bd_do_mes(usina, ano, mes):
+    """(registros, até): os comentários do BD_Thopen que a conta do mês lê, até o último dia fechado (ontem no mês
+    corrente). O mês anterior entra na leitura: o desligamento de 30/09 que segue em outubro."""
     ultimo = dt.date(ano, mes, monthrange(ano, mes)[1])
     ate = min(ultimo, dt.date.today() - dt.timedelta(days=1))
     ini = dt.date(ano, mes, 1) - dt.timedelta(days=31)
-    regs = [r for r in _daily_records(usina) if ini <= r["data"] <= ultimo]
+    return [r for r in _daily_records(usina) if ini <= r["data"] <= ultimo], ate
+
+
+def _disp_bd(usina, ano, mes):
+    """({dia: disp %}, {dia: [linhas]}) pelos comentários do BD_Thopen (disp_comentarios), dos dias fechados."""
+    regs, ate = _bd_do_mes(usina, ano, mes)
     # o de-para é a aba do BD (as colunas "Inversor N.M"); sem ela, as cabines do cadastro do Nexus
     n_cab, n_inv = _estrutura_bd(usina)
     return disp_comentarios.por_dia(regs, ano, mes, ate, n_cab or _n_cabines(usina), n_inv)
@@ -2203,6 +2208,7 @@ def api_operacao():
         r, buscando = _junta_cards(ra, rn, c, usina, ano, mes), ba or bn
     r["trip_pendente"] = bool(buscando and r["disponivel"])
     r["apuracao"] = disp_fechamento.situacao(ano, mes)       # "em apuração até 10/12" ou "fechado em 13/11"
+    r["ugs"] = _ugs(usina, ano, mes, dados) if r["disponivel"] else None    # a linha das UGs (09/12/2026, a Segredo)
     # rodada 4: que canais do Teams recebem a contestação — item sem canal configurado não aparece na tela
     r["contestar"] = _canais_da_contestacao() if r["disponivel"] else None
     return jsonify(r)
@@ -2298,7 +2304,7 @@ def _usina_ano_mes():
 # dá as diferenças para o COS poder analisar". Só a conta Grid (`_SO_GRID`); o cliente não vê a aba nem as rotas.
 PVOP_CACHE_S = 300
 PVOP_MAX_BYTES = 20 * 1024 * 1024
-_pvop = {"ts": 0.0, "disp": None, "per": None, "jus": None}
+_pvop = {"ts": 0.0, "disp": None, "per": None, "jus": None, "relendo": False}
 _pvop_trava = threading.Lock()
 PVOP_SITUACAO = {"bate": "Bate", "diferente": "Diferente", "justificada": "Diferente, justificada",
                  "sem_dado_pvop": "PV Operation sem dado", "sem_conta_grid": "Grid sem conta"}
@@ -2317,6 +2323,79 @@ def _pvop_livros():
                          per=_ler(pvop_relatorio.LIVRO_PER, pvop_relatorio.ABA_PER),
                          jus=_ler(pvop_relatorio.LIVRO_JUS, pvop_relatorio.ABA_JUS), ts=_t.time())
         return _pvop["disp"], _pvop["per"], _pvop["jus"]
+
+
+def _pvop_disp_sem_esperar():
+    """As linhas da PV Operation para a linha das UGs sem segurar o card (a Operação no Mês nunca espera o banco por
+    ela): o que está em memória; vencido ou vazio, relê por trás e a próxima abertura traz."""
+    import time as _t
+    if _pvop["disp"] is not None and _t.time() - _pvop["ts"] <= PVOP_CACHE_S:
+        return _pvop["disp"]
+    with _pvop_trava:
+        if _pvop["relendo"]:
+            return _pvop["disp"]
+        _pvop["relendo"] = True
+
+    def _rele():
+        try:
+            _pvop_livros()
+        except Exception as e:      # noqa: BLE001 — sem a Thopen, a linha das UGs sai só com a Grid
+            print("[ugs] PV Operation não leu:", type(e).__name__, str(e)[:120], flush=True)
+        finally:
+            _pvop["relendo"] = False
+    threading.Thread(target=_rele, name="thopen_pvop_ugs", daemon=True).start()
+    return _pvop["disp"]
+
+
+def _ugs_grid(usina, ano, mes, n, dados):
+    """{ug: {dia: %}} pela Grid, na MESMA régua da usina no mês: o modelo antigo (os comentários do BD_Thopen) ou o novo
+    (as OS da Ronda COS), e no mês do corte os dois juntos pelo dia, com os dias em que o COS fica abaixo do BD escolhidos
+    pela conta da usina (`_pelo_corte`). A Segredo em novembro/2026: de 1 a 20 o BD, de 21 em diante o COS."""
+    def modelo(novo):
+        if _pelo_bd(usina, ano, mes, novo):
+            regs, ate = _bd_do_mes(usina, ano, mes)
+            return disp_comentarios.por_dia_ug(regs, ano, mes, ate, n, _estrutura_bd(usina)[1])
+        return operacao_mes.disp_por_ug(dados, usina, ano, mes, n, **_da_parte(usina)) if dados else None
+
+    c, novo = _modelo_do_mes(usina, ano, mes)
+    if c is None:
+        return modelo(novo)
+    pelo_dia = lambda u: {d: {k: u[k][d] for k in u if d in u[k]} for d in set().union(*u.values())} if u else {}  # noqa: E731
+    do_cos = _cos_abaixo_do_bd(c, _disp_dias_modelo(usina, ano, mes, False), _disp_dias_modelo(usina, ano, mes, True))
+    junto = _junta_no_corte(c, pelo_dia(modelo(False)), pelo_dia(modelo(True)), do_cos)
+    return {k: {d: v[k] for d, v in junto.items() if k in v} for k in range(1, n + 1)} if junto else None
+
+
+def _ugs(usina, ano, mes, dados=None, pvop=None):
+    """A disponibilidade de cada UG no mês, pela Grid e pela Thopen (operacao_mes.UGS: por ora a Segredo), ou None.
+    {"ugs": [{"ug", "grid", "thopen", "dias_thopen"}], "dias": {dia: {ug: {"grid", "thopen"}}}}: a Grid é a média dos
+    dias fechados (operacao_mes.disp_por_ug); a Thopen, a "Disponibilidade geração" de cada parte no relatório diário da
+    PV Operation, a média só dos dias que vieram (dia sem relatório = "—")."""
+    cfg = operacao_mes.UGS.get(usina)
+    if not cfg or (ano, mes) < operacao_mes.UG_DESDE:
+        return None
+    n = cfg["n"]
+    dados = _op_dados() if dados is None else dados
+    grid = _ugs_grid(usina, ano, mes, n, dados)
+    thopen = {k: {} for k in range(1, n + 1)}
+    for l in (_pvop_disp_sem_esperar() if pvop is None else pvop) or []:
+        d = operacao_mes._data(l.get("dia"))
+        m = re.search(cfg["pvop"], pvop_relatorio.n(l.get("nome")))
+        if not (d and m and (d.year, d.month) == (ano, mes) and int(m.group(1)) in thopen):
+            continue
+        try:
+            thopen[int(m.group(1))][d] = float(l.get("disp_geracao"))
+        except (TypeError, ValueError):
+            continue
+    if not grid and not any(thopen.values()):
+        return None
+    grid = grid or {k: {} for k in range(1, n + 1)}
+    med = lambda v: (sum(v.values()) / len(v)) if v else None    # noqa: E731
+    dias = sorted(set().union(*grid.values(), *thopen.values()))
+    return {"ugs": [{"ug": k, "grid": med(grid[k]), "thopen": med(thopen[k]), "dias_thopen": len(thopen[k])}
+                    for k in range(1, n + 1)],
+            "dias": {d.day: {k: {"grid": grid[k].get(d), "thopen": thopen[k].get(d)} for k in range(1, n + 1)}
+                     for d in dias}}
 
 
 def _pvop_invalidar():

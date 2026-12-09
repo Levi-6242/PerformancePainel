@@ -215,6 +215,23 @@
   .op-card{ position:relative; }
   /* a tabelinha da Disponibilidade (Levi, 22/10/2026): o ícone no canto, o mesmo botão das fotos das rondas (fora do PDF) */
   .disp-card{ position:relative; }
+  /* a linha das UGs debaixo do número (09/12/2026, Levi: "algo bem discreto", "troca por UG 1, UG 2"): só na usina com
+     UGs (operacao_mes.UGS, a Segredo); o clique abre o dia a dia de cada UG, pela Grid e pela Thopen */
+  .dp-ugs{ display:flex; justify-content:center; flex-wrap:wrap; gap:2px 12px; margin-top:4px; font-size:11px;
+           color:var(--muted); cursor:pointer; }
+  .dp-ugs.hidden{ display:none; }
+  .dp-ugs span{ white-space:nowrap; }
+  .dp-ugs b{ font-weight:600; color:var(--txt); }
+  .dp-ugs .baixa b{ color:var(--neg); }
+  .dp-ugs:hover b{ text-decoration:underline; }
+  .dp-ugs:focus-visible{ outline:2px solid var(--navy); outline-offset:3px; border-radius:4px; }
+  table.geral.ug-tab th, table.geral.ug-tab td{ text-align:center; }
+  table.geral.ug-tab th:first-child, table.geral.ug-tab td:first-child{ text-align:left; }
+  .ug-tab td.ug-v{ font-weight:700; }
+  .ug-tab td.ug-v.baixa{ color:var(--neg); }
+  .ug-tab td .t{ display:block; font-size:10.5px; font-weight:400; color:var(--muted); }
+  .ug-leg{ margin:8px 2px 0; font-size:11.5px; color:var(--muted); }
+  @media (max-width:600px){ table.geral.ug-tab td, table.geral.ug-tab th{ padding:6px 3px; font-size:12px; } }
   .dp-tab{ width:100%; }
   /* 16/11/2026: com as colunas Thopen e Grid o cabeçalho quebra linha, e no celular a tabela rola dentro da janela */
   .dp-tab th{ white-space:normal; }
@@ -704,6 +721,8 @@
           title="Disponibilidade de cada dia do mês" aria-label="Disponibilidade de cada dia do mês"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></svg></button>
           <h3>Disponibilidade Usina (%)</h3>
           <div class="kpi-big" id="disp" style="text-align:center">—</div>
+          <div class="dp-ugs hidden" id="dispUgs" role="button" tabindex="0"
+            title="Ver o dia a dia de cada UG, pela Grid e pela Thopen"></div>
         </div>
       </div>
     </div>
@@ -1936,12 +1955,13 @@ async function renderDiario(ano,mes){
   await opP.catch(e=>console.error('Operação no Mês',e));
   // de 10/2026 em diante a disponibilidade do mês é a do Gerencial (OS do Fracttal), a mesma da coluna Disp da tabela
   // (Levi, 09/10/2026: "a partir de outubro somente; antes disso é modelo anterior")
-  $('dispTab').classList.add('hidden');
+  $('dispTab').classList.add('hidden'); _ugsLinha(null);
   if(ano*100+mes>=202610){
     const op=_mesmo(_cmtOp,{usina,ano,mes})?_cmtOp.d:null, v=op&&op.disponivel?op.disponibilidade:null;
     $('disp').textContent=v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
     // a tabelinha só com a disponibilidade das OS (a mesma do valor do card) publicada em algum dia
     $('dispTab').classList.toggle('hidden', !(v!=null&&Object.values(_opPorDia(op)).some(r=>r.disp!=null)));
+    _ugsLinha(v!=null?op:null);
   }
   renderCmt();
 }
@@ -2277,6 +2297,7 @@ async function abrirRondas(){
 // que é abaixo de 100% mostra o comentário"): os dias do mês até o último com a disponibilidade das OS — a mesma conta do
 // valor do card —, o comentário só no dia abaixo de 100% (as frases das OS da tabela de Comentários) e a média do mês
 function abrirDisponibilidade(){
+  $('dpTit').textContent='Disponibilidade do mês';
   const o=_cmtOp; if(!o||!o.d||!o.d.disponivel) return;
   const pd=_opPorDia(o.d), dias=Object.keys(pd).map(Number).filter(n=>pd[n].disp!=null);
   if(!dias.length) return;
@@ -2311,6 +2332,36 @@ function abrirDisponibilidade(){
   $('dpCorpo').innerHTML=h;
   $('dpFundo').classList.remove('hidden'); document.body.style.overflow='hidden'; $('dpX').focus();
 }
+// a linha das UGs (09/12/2026): "UG 1 100,00   UG 2 …" debaixo do número, a Grid de cada UG no mês (a mesma régua da
+// usina: a média das UGs pela potência é o número dela); no título de cada uma, a Thopen. O clique abre o dia a dia
+const _ugF=v=>v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+function _ugsLinha(op){
+  const u=op&&op.ugs, el=$('dispUgs');
+  if(!u||!u.ugs||!u.ugs.length){ el.classList.add('hidden'); el.innerHTML=''; return; }
+  el.innerHTML=u.ugs.map(x=>`<span class="${x.grid!=null&&x.grid<95?'baixa':''}" title="UG ${x.ug}: Grid ${_ugF(x.grid)}%`
+    +` · Thopen ${x.thopen==null?'sem relatório':_ugF(x.thopen)+'% ('+x.dias_thopen+' dias com relatório)'}">`
+    +`UG ${x.ug} <b>${_ugF(x.grid)}</b></span>`).join('');
+  el.classList.remove('hidden');
+}
+function abrirUgs(){
+  const o=_cmtOp, u=o&&o.d&&o.d.ugs; if(!u||!u.ugs) return;
+  const mm=String(o.mes).padStart(2,'0'), ks=u.ugs.map(x=>x.ug);
+  const cel=(g,t)=>`<td class="ug-v${g!=null&&g<95?' baixa':''}">${_ugF(g)}<span class="t">${_ugF(t)}</span></td>`;
+  let h='<table class="geral ug-tab"><thead><tr><th>Data</th>'+ks.map(k=>`<th>UG ${k}</th>`).join('')+'</tr></thead><tbody>';
+  for(const d of Object.keys(u.dias||{}).map(Number).sort((a,b)=>a-b)){
+    const r=u.dias[d]||{};
+    h+=`<tr><td>${String(d).padStart(2,'0')}/${mm}</td>`+ks.map(k=>cel((r[k]||{}).grid,(r[k]||{}).thopen)).join('')+'</tr>';
+  }
+  h+='<tr class="tot"><td>Média do mês</td>'+u.ugs.map(x=>cel(x.grid,x.thopen)).join('')+'</tr></tbody></table>'
+    +'<p class="ug-leg">Em cima a Grid: as paradas registradas pelo COS em cada UG, de 07h30 a 17h30. Embaixo a Thopen: o '
+    +'relatório diário da PV Operation ("—" no dia sem relatório).</p>';
+  $('dpTit').textContent='Disponibilidade por UG';
+  $('dpSub').textContent=`${OV&&OV.nome||o.usina} · ${mm}/${o.ano}${apuracaoTxt(o.d.apuracao)}`;
+  $('dpCorpo').innerHTML=h;
+  $('dpFundo').classList.remove('hidden'); document.body.style.overflow='hidden'; $('dpX').focus();
+}
+$('dispUgs').addEventListener('click', abrirUgs);
+$('dispUgs').addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); abrirUgs(); } });
 function fecharDisponibilidade(){ $('dpFundo').classList.add('hidden'); document.body.style.overflow=''; }
 $('dispTab').addEventListener('click', abrirDisponibilidade);
 $('dpX').addEventListener('click', fecharDisponibilidade);

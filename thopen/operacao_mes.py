@@ -85,7 +85,9 @@ CHAVES = ("disponivel", "motivo", "usina", "ano", "mes", "strings", "trackers", 
           # 16/11/2026: o mês da usina tem a planilha da Thopen (a exceção): a janela mostra as duas colunas com número
           "planilha_thopen",
           # 13/11/2026: o mês fechado ou em apuração (disp_fechamento.situacao): o selo da janela da disponibilidade
-          "apuracao")
+          "apuracao",
+          # 09/12/2026: a disponibilidade de cada UG (UGS, a Segredo), Grid e Thopen: só números, nada da OS
+          "ugs")
 
 # Outubro de 2026 (Levi, 08/10: "adapte todas desse mês, do nosso lado, sem tocar no Fracttal"): OS de string sem
 # quantidade nem citação foi completada pela plataforma com as strings que a régua viu sem corrente naquele inversor no
@@ -618,6 +620,63 @@ def _os_da_usina(dados, nome, ano, mes, pot_kwp=None):
                                                                                                          nomes):
             dias[d].append(o)
     return dias, sum(pot.values()) or None
+
+
+# As UGs (cabines) de uma usina debaixo do número da disponibilidade (09/12/2026, Levi: "abaixo do número da
+# disponibilidade separe direitinho as [cabines] ... mostre a disponibilidade dessas cabines (...) ao expandir, ver o dia
+# a dia por cabine, pela conta da Grid e da Thopen, caso tenha"; "troca por UG 1, UG 2"). Por ora só a Segredo: 5 UGs,
+# e na PV Operation as partes "Segredo 1.1" a "1.5" são as UGs 1 a 5 (a geração bate kWh a kWh com os SKIDs do BD_Thopen).
+UGS = {"Segredo": {"n": 5, "pvop": r"^segredo 1\.(\d)\b"}}
+UG_DESDE = (2026, 11)
+
+
+def ug_do_escopo(escopo, n):
+    """A UG que a parada atinge, pelo escopo da linha ("Cabine 5", "SKID 5", "UG 5", "Inversor 5.3" → 5); 0 = a usina
+    inteira; None = não diz qual (a perda vai a todas por igual, e a média das UGs segue a da usina)."""
+    s = chave(escopo)
+    if not s:
+        return None
+    if "usina inteira" in s:
+        return 0
+    m = (re.search(r"\b(?:cabine|skid|ug|eletrocentro)\s*0*(\d+)\b", s)
+         or re.search(r"\binversor\w*\s*0*(\d+)\.\d+", s))
+    k = int(m.group(1)) if m else None
+    return k if k and 1 <= k <= n else None
+
+
+def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None):
+    """{ug: {dia: disponibilidade %}} da usina no mês pela conta da Grid (as linhas da disponibilidade_os_dia, a mesma
+    régua da usina), ou None sem a aba das OS no mês. As horas perdidas da linha estão pela potência da USINA
+    (`h_perdidas` = horas × kWp atingido ÷ kWp da usina); na UG que ela atinge viram horas × kWp atingido ÷ kWp da UG
+    (a UG é 1/n da usina). A usina inteira tira as horas de todas. Assim a média das UGs pela potência é o número da
+    usina no dia (o teste prova). Os dias: os que a usina tem número (os fechados); dia sem linha = 100."""
+    ok = _os_da_usina(dados, nome, ano, mes, pot_kwp) if dados else None
+    if not ok or not ok[1]:
+        return None
+    por_dia, pot = ok
+    dias = sorted(disp_por_dia(dados, nome, ano, mes, pot_kwp) or {}) or sorted(por_dia)
+    out = {k: {} for k in range(1, n + 1)}
+    for d in dias:
+        perda = dict.fromkeys(out, 0.0)
+        for o in por_dia.get(d, []):
+            try:
+                h, kr = float(o.get("h_perdidas") or 0), float(o.get("kwp") or 0)
+            except (TypeError, ValueError):
+                continue
+            if h <= 0:
+                continue
+            ug = ug_do_escopo(o.get("escopo"), n)
+            if ug == 0 and kr > 0:
+                for k in perda:
+                    perda[k] += h * pot / kr
+            elif ug:
+                perda[ug] += h * n
+            else:
+                for k in perda:
+                    perda[k] += h
+        for k, p in perda.items():
+            out[k][d] = 100.0 * (1 - min(p, HORAS_SOL) / HORAS_SOL)
+    return out
 
 
 def os_desligamento_do_mes(dados, nome, ano, mes):
