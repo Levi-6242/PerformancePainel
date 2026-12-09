@@ -2374,11 +2374,30 @@ def _ugs(usina, ano, mes, dados=None, pvop=None):
     cfg = operacao_mes.UGS.get(usina)
     if not cfg or (ano, mes) < operacao_mes.UG_DESDE:
         return None
+    if pvop is not None:                # as linhas dadas (os testes): a conta, sem guardar
+        return _ugs_conta(usina, ano, mes, cfg, dados, pvop)
+    # GUARDADA ATÉ O DADO MUDAR (09/12/2026, Levi: "deu certo, só que demorou um pouco para carregar"). Medido no ar: a
+    # Segredo de novembro respondia em 1,1 a 1,3 s e a Nova Iguaçu, com o mesmo corte e sem UGs, em 0,6 a 0,8 s; a linha
+    # refazia as contas dos dois modelos a cada abertura. A marca é o que a conta lê: a operação (recarga de 10 min), a PV
+    # Operation e o dia (o "até ontem" do mês corrente); o BD_Thopen recarregado troca o `_state["df"]` e leva o guardado
+    df = _state["df"]
+    linhas = _pvop_disp_sem_esperar()
+    marca = (fonte_operacao.estado()["carregado_em"], _pvop["ts"], dt.date.today())
+    chave = ("ugs", usina, ano, mes)
+    g = df.get(chave)
+    if g is not None and g[0] == marca:
+        return g[1]
+    r = _ugs_conta(usina, ano, mes, cfg, dados, linhas)
+    df[chave] = (marca, r)
+    return r
+
+
+def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
     n = cfg["n"]
     dados = _op_dados() if dados is None else dados
     grid = _ugs_grid(usina, ano, mes, n, dados)
     thopen = {k: {} for k in range(1, n + 1)}
-    for l in (_pvop_disp_sem_esperar() if pvop is None else pvop) or []:
+    for l in linhas or []:
         d = operacao_mes._data(l.get("dia"))
         m = re.search(cfg["pvop"], pvop_relatorio.n(l.get("nome")))
         if not (d and m and (d.year, d.month) == (ano, mes) and int(m.group(1)) in thopen):

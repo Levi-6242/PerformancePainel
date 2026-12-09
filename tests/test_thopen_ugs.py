@@ -142,3 +142,29 @@ def test_a_tela_tem_a_linha_das_ugs():
     src = open(os.path.join(os.path.dirname(operacao_mes.__file__), "templates", "dashboard_thopen.html"),
                encoding="utf-8").read()
     assert 'id="dispUgs"' in src and "function abrirUgs" in src and "UG ${x.ug}" in src
+
+
+def test_a_linha_das_ugs_fica_guardada_ate_o_dado_mudar(monkeypatch):
+    """09/12/2026: a linha refazia as contas dos dois modelos a cada abertura (~0,45 s a mais na Segredo de novembro).
+    Guardada, a 2ª abertura não conta de novo; a operação recarregada, a PV Operation relida ou o BD_Thopen recarregado
+    contam de novo."""
+    monkeypatch.setenv("THOPEN_LOGIN", "0")
+    import dashboard_thopen as d
+    contas = []
+    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados: contas.append(1) or {k: {D(2026, 11, 1): 90.0}
+                                                                                        for k in range(1, n + 1)})
+    monkeypatch.setattr(d, "_pvop_disp_sem_esperar", lambda: [])
+    op = {"carregado_em": 100.0}
+    monkeypatch.setattr(d.fonte_operacao, "estado", lambda: dict(op))
+    monkeypatch.setitem(d._pvop, "ts", 5.0)
+    monkeypatch.setitem(d._state, "df", {})
+    r1 = d._ugs("Segredo", 2026, 11, dados={})
+    r2 = d._ugs("Segredo", 2026, 11, dados={})
+    assert r1 == r2 and r1["ugs"][0]["grid"] == 90.0 and len(contas) == 1
+    op["carregado_em"] = 700.0                        # a operação recarregou
+    d._ugs("Segredo", 2026, 11, dados={})
+    monkeypatch.setitem(d._pvop, "ts", 9.0)           # a PV Operation foi relida
+    d._ugs("Segredo", 2026, 11, dados={})
+    d._state["df"] = {}                               # o BD_Thopen recarregou
+    d._ugs("Segredo", 2026, 11, dados={})
+    assert len(contas) == 4

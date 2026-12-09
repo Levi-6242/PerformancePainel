@@ -717,7 +717,9 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   das UGs é o número da usina no dia (os testes provam). A Thopen: as partes "Segredo 1.1" a "1.5" do relatório diário
   da PV Operation (= SKID 1 a 5, a geração bate kWh a kWh com o BD_Thopen), a média só dos dias com relatório. O mês
   fechado guarda só o número da usina: a linha das UGs é a conta viva, e a OS mudada depois do fechamento a afasta do
-  número gravado. Nunca espera o banco pela PV Operation (`_pvop_disp_sem_esperar`: relê por trás). Usina nova com UGs:
+  número gravado. Nunca espera o banco pela PV Operation (`_pvop_disp_sem_esperar`: relê por trás). A linha fica guardada
+  no `_state["df"]` até a operação recarregar, a PV Operation ser relida, o dia virar ou o BD_Thopen recarregar: refeita a
+  cada abertura, somava ~0,45 s ao card (medido no ar em 09/12/2026). Usina nova com UGs:
   uma linha em `UGS`, com o padrão do nome das partes dela na PV Operation. Prova: `tests/test_thopen_ugs.py`.
 
 - **O cabeçalho em duas faixas** (Levi, 26/10/2026: "estou achando esse cabeçalho meio bagunçado"; "Proposta A com
