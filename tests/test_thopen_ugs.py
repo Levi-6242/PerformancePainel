@@ -141,7 +141,73 @@ def test_no_mes_do_corte_a_ug_segue_a_regua_da_usina_dia_a_dia(monkeypatch):
 def test_a_tela_tem_a_linha_das_ugs():
     src = open(os.path.join(os.path.dirname(operacao_mes.__file__), "templates", "dashboard_thopen.html"),
                encoding="utf-8").read()
-    assert 'id="dispUgs"' in src and "function abrirUgs" in src and "UG ${x.ug}" in src
+    assert 'id="dispUgs"' in src and "UG ${x.ug}" in src
+    # tudo junto (Levi, 09/12/2026: "Deixa tudo junto"): a linha abre a tabela da disponibilidade, com uma coluna por UG
+    assert "function abrirUgs" not in src and "$('dispUgs').addEventListener('click', abrirDisponibilidade)" in src
+    assert "com-ug" in src and 'class="ug-h">UG ${k}' in src
+    # e a cabine nos Registros
+    assert "rg-ugsel" in src and "Usina inteira" in src
+
+
+SEGREDO = [{"data": D(2026, 11, d), "ger": 30000.0, "ipoa": 6.0, "disp": None, "com": None} for d in (1, 2)]
+
+
+@pytest.fixture
+def cli_reg(monkeypatch):
+    """A aba Registros com a Segredo de novembro (a cabine, 09/12/2026). Nada de rede: os dias, a disponibilidade da
+    usina, a linha das UGs e a geração dos SKIDs falsos."""
+    monkeypatch.delenv("THOPEN_LOGIN", raising=False)
+    monkeypatch.delenv("THOPEN_OPERACAO", raising=False)
+    import dashboard_thopen as d
+    import fonte_operacao
+    monkeypatch.setattr(d, "_daily_records", lambda u: SEGREDO if u == "Segredo" else [])
+    monkeypatch.setattr(fonte_operacao, "dados", lambda *a, **k: {"disponibilidade_dia": [1]})
+    monkeypatch.setattr(d, "_disp_dias", lambda u, a, m: {D(2026, 11, 1): 96.0, D(2026, 11, 2): 100.0})
+    monkeypatch.setattr(d, "_wb", lambda: None)
+    monkeypatch.setattr(d, "_state", dict(d._state, daily={"Segredo": ("x", "A1")}, df={}))
+    monkeypatch.setattr(d, "_polaris_records", lambda: {})
+    monkeypatch.setattr(d, "_sheet_records", lambda: {})
+    monkeypatch.setattr(d, "CARTEIRAS", dict(d.CARTEIRAS, Copel=["Segredo"]))
+    ugs = {"ugs": [{"ug": k, "grid": 96.0 if k == 5 else 100.0, "thopen": 99.0, "dias_thopen": 1} for k in range(1, 6)],
+           "dias": {1: {k: {"grid": 80.0 if k == 5 else 100.0, "thopen": 99.0} for k in range(1, 6)},
+                    2: {k: {"grid": 100.0, "thopen": None} for k in range(1, 6)}}}
+    monkeypatch.setattr(d, "_ugs", lambda u, a, m, dados=None, pvop=None: ugs if u == "Segredo" else None)
+    monkeypatch.setattr(d, "_ger_por_ug", lambda u: {D(2026, 11, 1): {k: 6000.0 for k in range(1, 6)},
+                                                    D(2026, 11, 2): {k: 6000.0 + k for k in range(1, 6)}})
+    return d.app.test_client()
+
+
+def test_os_registros_da_usina_com_ugs_trazem_cada_ug(cli_reg):
+    r = cli_reg.get("/api/t/registros?carteira=Copel&ano=2026&mes=11").get_json()
+    seg = r["usinas"][0]
+    assert seg["usina"] == "Segredo" and [g["ug"] for g in seg["ugs"]] == [1, 2, 3, 4, 5]
+    ug5 = seg["ugs"][4]
+    assert ug5["disp"] == pytest.approx(0.96) and ug5["thopen"] == pytest.approx(0.99) and ug5["ger"] == 12005.0
+    assert ug5["dias"][0] == {"data": "2026-11-01", "ger": 6000.0, "ipoa": 6.0, "disp": pytest.approx(0.8),
+                              "thopen": pytest.approx(0.99)}
+    assert ug5["dias"][1]["thopen"] is None                         # sem o relatório da PV Operation: vazio, não zero
+    assert [x["disp"] for x in seg["dias"]] == pytest.approx([0.96, 1.0])     # a usina segue a mesma
+
+
+def test_o_excel_dos_registros_tem_a_aba_por_ug(cli_reg):
+    from openpyxl import load_workbook
+    import io as _io
+    r = cli_reg.get("/api/t/registros.xlsx?carteira=Copel&ano=2026&mes=11")
+    wb = load_workbook(_io.BytesIO(r.data))
+    assert wb.sheetnames == ["Registros", "Por UG"]
+    linhas = list(wb["Por UG"].iter_rows(values_only=True))
+    assert linhas[0][:3] == ("Usina", "UG", "Data") and len(linhas) == 1 + 5 * 2
+    assert linhas[9][:2] == ("Segredo", "UG 5") and linhas[9][5] == pytest.approx(0.8)
+
+
+def test_a_geracao_de_cada_skid_pelo_bd(monkeypatch):
+    import dashboard_thopen as d
+    hdr = ["Data", "Energia Produzida (kWh)", "SKID 1 (kWh)", "SKID 2 (kWh)", "Inversor 1.1"]
+    linhas = [hdr, [dt.datetime(2026, 11, 1), 100.0, 60.0, 40.0, 5.0], ["Total", 1, 2, 3, 4]]
+    monkeypatch.setattr(d, "_wb", lambda: {"Segredo": None})
+    monkeypatch.setattr(d, "_range_rows", lambda ws, ref: linhas)
+    monkeypatch.setattr(d, "_state", dict(d._state, daily={"Segredo": ("Segredo", "A1")}, df={}))
+    assert d._ger_por_ug("Segredo") == {D(2026, 11, 1): {1: 60.0, 2: 40.0}}
 
 
 def test_a_linha_das_ugs_fica_guardada_ate_o_dado_mudar(monkeypatch):

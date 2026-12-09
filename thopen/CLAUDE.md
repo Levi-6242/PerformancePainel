@@ -710,7 +710,12 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   direitinho as [cabines] (...) ao expandir, ver o dia a dia por cabine, pela conta da Grid e da Thopen, caso tenha";
   "algo bem discreto"; "troca por UG 1, UG 2". Só a usina de `operacao_mes.UGS` (a Segredo, 5 UGs) de `UG_DESDE`
   (11/2026) em diante: uma linha pequena "UG 1 100,00 · UG 2 …" no card (vermelho abaixo de 95; a Thopen no título de
-  cada uma) e o clique abre o dia a dia na janela da disponibilidade, a Grid em cima e a Thopen embaixo. A Grid é a
+  cada uma). "Deixa tudo junto" (09/12): o clique na linha ou na tabelinha abre a MESMA janela da disponibilidade, com uma
+  coluna por UG no fim (a Grid em negrito, a Thopen embaixo; vermelho abaixo de 99, a régua das colunas ao lado); no
+  celular as colunas das UGs viram uma linha debaixo de cada dia, presa à largura visível. Na aba Registros, a usina com
+  UGs ganha a escolha "Cabine: Usina inteira, UG 1…" (`_ugs_do_registro`: a geração do SKID pelas colunas "SKID N (kWh)"
+  do BD, `_ger_por_ug`; a irradiação da usina; a disponibilidade da UG pela Grid e pela Thopen), a linha da usina passa a
+  ser a da UG escolhida, e o Excel ganha a aba "Por UG". A Grid é a
   MESMA régua da usina (`dashboard_thopen._ugs_grid`): as OS do COS (`operacao_mes.disp_por_ug`, a UG pelo escopo da
   linha, "Cabine 5", "SKID 5", "Inversor 5.3"; a usina inteira tira todas; o escopo que não diz a UG tira de todas a
   fração dela) ou os comentários do BD (`disp_comentarios.por_dia_ug`), juntas no corte do dia 21 como a usina; a média

@@ -1948,11 +1948,68 @@ def _registros(carteira, ano, mes):
         soma = lambda k: (sum(x[k] for x in dias if x[k] is not None)                 # noqa: E731
                           if any(x[k] is not None for x in dias) else None)
         dv = [x["disp"] for x in dias if x["disp"] is not None]
-        usinas.append({"usina": u, "ger": soma("ger"), "ipoa": soma("ipoa"),
-                       "disp": (sum(dv) / len(dv)) if dv else None, "dias": dias})
+        item = {"usina": u, "ger": soma("ger"), "ipoa": soma("ipoa"), "disp": (sum(dv) / len(dv)) if dv else None,
+                "dias": dias}
+        ugs = _ugs_do_registro(u, ano, mes, dias) if so_os else None
+        if ugs:
+            item["ugs"] = ugs
+        usinas.append(item)
     carregando = so_os and (os.environ.get("THOPEN_OPERACAO", "1").strip() == "0" or not fonte_operacao.dados())
     return {"carteira": carteira, "ano": ano, "mes": mes, "fonte_disp": "os" if so_os else "bd",
             "disp_carregando": bool(carregando), "usinas": usinas}
+
+
+def _ger_por_ug(usina):
+    """{data: {ug: kWh}} das colunas "SKID N (kWh)" da aba da usina no BD_Thopen (a Segredo tem SKID 1 a 5, as UGs da
+    PV Operation "Segredo 1.1" a "1.5"), ou {} sem elas."""
+    key = ("ger_ug", usina)
+    if key in _state["df"]:
+        return _state["df"][key]
+    wb = _wb()
+    entry = _state["daily"].get(usina) or _state["daily"].get(_BD_ALIAS.get(usina, ""))
+    out = {}
+    if entry and wb is not None:
+        hdr, rows = _cols(_range_rows(wb[entry[0]], entry[1]))
+        iD = _ci(hdr, "data")
+        cols = {}
+        for i, h in enumerate(hdr):
+            m = re.match(r"(?i)\s*(?:skid|cabine|ug)\s*0*(\d+)\s*\(kwh\)", str(h or ""))
+            if m:
+                cols[int(m.group(1))] = i
+        for r in (rows if iD is not None and cols else []):
+            d = r[iD]
+            if isinstance(d, (dt.datetime, dt.date)):
+                out[d.date() if isinstance(d, dt.datetime) else d] = {k: _num(r[i]) for k, i in cols.items()}
+    _state["df"][key] = out
+    return out
+
+
+def _ugs_do_registro(usina, ano, mes, dias):
+    """A cabine na aba Registros (Levi, 09/12/2026: "na parte de registro de disponibilidade dê para selecionar a
+    cabine"): [{"ug", "ger", "disp", "thopen", "dias": [{"data", "ger", "ipoa", "disp", "thopen"}]}] da usina de
+    `operacao_mes.UGS`, ou None. Os dias são os da usina (`dias`); a geração é a do SKID no BD_Thopen (None no dia ainda
+    não coletado, como a da usina), a irradiação a da usina, a disponibilidade a da linha das UGs (`_ugs`: a Grid, a
+    mesma régua da usina, e a Thopen, a PV Operation), em fração como a da usina."""
+    cfg = operacao_mes.UGS.get(usina)
+    if not cfg or (ano, mes) < operacao_mes.UG_DESDE:
+        return None
+    u, ger = _ugs(usina, ano, mes) or {}, _ger_por_ug(usina)
+    if not u and not ger:
+        return None
+    fr = lambda v: None if v is None else v / 100.0      # noqa: E731
+    por, med = u.get("dias") or {}, {x["ug"]: x for x in u.get("ugs") or []}
+    out = []
+    for k in range(1, cfg["n"] + 1):
+        ds = []
+        for x in dias:
+            d = dt.date.fromisoformat(x["data"])
+            c = (por.get(d.day) or {}).get(k) or {}
+            ds.append({"data": x["data"], "ger": (ger.get(d) or {}).get(k) if x["ger"] is not None else None,
+                       "ipoa": x["ipoa"], "disp": fr(c.get("grid")), "thopen": fr(c.get("thopen"))})
+        gs = [x["ger"] for x in ds if x["ger"] is not None]
+        out.append({"ug": k, "ger": sum(gs) if gs else None, "disp": fr((med.get(k) or {}).get("grid")),
+                    "thopen": fr((med.get(k) or {}).get("thopen")), "dias": ds})
+    return out
 
 
 def _carteira_ano_mes():
@@ -1998,6 +2055,25 @@ def registros_xlsx():
     for col, larg in zip("ABCDE", (28, 12, 16, 20, 20)):
         ws.column_dimensions[col].width = larg
     ws.freeze_panes, ws.auto_filter.ref = "A2", ws.dimensions
+    # a cabine (09/12/2026): a usina com UGs ganha a aba "Por UG", cada UG dia a dia, a Grid e a Thopen
+    com_ug = [u for u in d["usinas"] if u.get("ugs")]
+    if com_ug:
+        wu = wb.create_sheet("Por UG")
+        wu.append(["Usina", "UG", "Data", "Geração (kWh)", "Irradiação (kWh/m²)", "Disponibilidade Grid (%)",
+                   "Disponibilidade Thopen (%)"])
+        for c in wu[1]:
+            c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F2E6E")
+        for u in com_ug:
+            for g in u["ugs"]:
+                for x in g["dias"]:
+                    wu.append([u["usina"], "UG %d" % g["ug"], dt.date.fromisoformat(x["data"]), x["ger"], x["ipoa"],
+                               x["disp"], x["thopen"]])
+        for linha in wu.iter_rows(min_row=2):
+            linha[2].number_format, linha[3].number_format, linha[4].number_format = "dd/mm/yyyy", "#,##0.00", "0.00"
+            linha[5].number_format = linha[6].number_format = "0.00%"
+        for col, larg in zip("ABCDEFG", (28, 8, 12, 16, 20, 22, 24)):
+            wu.column_dimensions[col].width = larg
+        wu.freeze_panes, wu.auto_filter.ref = "A2", wu.dimensions
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)

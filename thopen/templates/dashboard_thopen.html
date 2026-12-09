@@ -225,13 +225,30 @@
   .dp-ugs .baixa b{ color:var(--neg); }
   .dp-ugs:hover b{ text-decoration:underline; }
   .dp-ugs:focus-visible{ outline:2px solid var(--navy); outline-offset:3px; border-radius:4px; }
-  table.geral.ug-tab th, table.geral.ug-tab td{ text-align:center; }
-  table.geral.ug-tab th:first-child, table.geral.ug-tab td:first-child{ text-align:left; }
-  .ug-tab td.ug-v{ font-weight:700; }
-  .ug-tab td.ug-v.baixa{ color:var(--neg); }
-  .ug-tab td .t{ display:block; font-size:10.5px; font-weight:400; color:var(--muted); }
+  /* as UGs dentro da tabela da disponibilidade (Levi, 09/12/2026: "Deixa tudo junto"): a Grid em negrito, a Thopen
+     embaixo, pequena; a janela alarga e os dois comentários estreitam */
+  table.geral.dp-tab td.ug-v{ text-align:center; font-weight:700; }
+  .dp-tab td.ug-v.baixa{ color:var(--neg); }
+  .dp-tab td.ug-v .t{ display:block; font-size:10.5px; font-weight:400; color:var(--muted); }
+  .dp-tab th.ug-h{ white-space:nowrap; }
+  .dp-tab th .op-sub{ display:block; font-size:9.5px; font-weight:600; color:var(--muted); white-space:nowrap; }
+  /* no celular as UGs saem das colunas e viram uma linha debaixo do dia (a mesma do card), sem alargar a tabela */
+  .dp-tab tr.ug-cel{ display:none; }
+  .dp-tab tr.ug-cel td{ padding-top:0; border-top:0; }
+  .ug-cel .ug-l{ display:flex; flex-wrap:wrap; gap:2px 12px; font-size:11px; color:var(--muted); }
+  .ug-cel .ug-l span{ white-space:nowrap; }
+  .ug-cel .ug-l b{ font-weight:600; color:var(--txt); }
+  .ug-cel .ug-l .baixa b{ color:var(--neg); }
+  @media (max-width:600px){
+    .dp-tab th.ug-h, .dp-tab td.ug-v{ display:none; }
+    .dp-tab tr.ug-cel{ display:table-row; }
+    /* a linha fica na largura visível da janela, que rola de lado pelos comentários: quebra ali e não corta a UG 5 */
+    .ug-cel .ug-l{ position:sticky; left:5px; max-width:calc(100vw - 80px); }
+    .dp-tab tr:has(+ tr.ug-cel) td{ border-bottom:0; }
+  }
+  .dp-tab.com-ug th:nth-child(3), .dp-tab.com-ug th:nth-child(5){ width:24%; }
+  #dpFundo .rd-modal.largo{ width:min(1240px,100%); }
   .ug-leg{ margin:8px 2px 0; font-size:11.5px; color:var(--muted); }
-  @media (max-width:600px){ table.geral.ug-tab td, table.geral.ug-tab th{ padding:6px 3px; font-size:12px; } }
   .dp-tab{ width:100%; }
   /* 16/11/2026: com as colunas Thopen e Grid o cabeçalho quebra linha, e no celular a tabela rola dentro da janela */
   .dp-tab th{ white-space:normal; }
@@ -501,6 +518,11 @@
   .rg-lin .nome{ font-weight:700; color:var(--txt); }
   .rg-lin .v{ font-variant-numeric:tabular-nums; }
   .rg-dias{ padding:2px 16px 14px; overflow:auto; }
+  /* a cabine da usina com UGs (09/12/2026): a usina inteira ou uma UG, na mesma tabela */
+  .rg-ug{ display:flex; align-items:center; gap:8px; margin:2px 0 8px; font-size:12px; color:var(--muted); }
+  .rg-ug select{ font:inherit; font-size:12.5px; color:var(--txt); padding:4px 8px; border:1px solid var(--line);
+    border-radius:8px; background:var(--card); min-height:30px; }
+  @media (max-width:700px){ .rg-ug select{ min-height:36px; } }
   .rg-dias table{ border:1px solid var(--line); border-radius:10px; border-collapse:separate; border-spacing:0;
     overflow:hidden; }
   .rg-dias th{ font-size:11px; }
@@ -722,7 +744,7 @@
           <h3>Disponibilidade Usina (%)</h3>
           <div class="kpi-big" id="disp" style="text-align:center">—</div>
           <div class="dp-ugs hidden" id="dispUgs" role="button" tabindex="0"
-            title="Ver o dia a dia de cada UG, pela Grid e pela Thopen"></div>
+            title="Ver a disponibilidade dia a dia, com cada UG"></div>
         </div>
       </div>
     </div>
@@ -1159,18 +1181,34 @@ let _rgSeq=0, _rgDados=null;
 const _rgAbertas=new Set();
 const _SETA='<svg class="rg-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 const _rgF=v=>v==null?'—':nf2.format(v);
+// a cabine (Levi, 09/12/2026: "na parte de registro de disponibilidade dê para selecionar a cabine"): a usina com UGs
+// (a Segredo) ganha a escolha "Usina inteira, UG 1…"; a UG mostra a geração do SKID dela, a irradiação da usina e a
+// disponibilidade da UG pela Grid e pela Thopen (a PV Operation). A escolha fica ao recolher e abrir de novo
+const _rgUg={};
 function _rgDias(u){
-  const lin=u.dias.map(x=>{ const [a,m,dd]=x.data.split('-');
-    return `<tr><td>${dd}/${m}/${a}</td><td>${_rgF(x.ger)}</td><td>${_rgF(x.ipoa)}</td><td>${pct(x.disp)}</td></tr>`; }).join('');
-  return `<div class="rg-dias"><table><thead><tr><th>Data</th><th>Geração (kWh)</th><th>Irradiação (kWh/m²)</th>`
+  const ugs=u.ugs||[], k=+(_rgUg[u.usina]||0), g=k&&ugs.find(x=>x.ug===k);
+  const sel=ugs.length?`<label class="rg-ug">Cabine <select class="rg-ugsel" data-us="${_opEsc(u.usina)}" title="A usina inteira ou uma UG: a geração do SKID dela e a disponibilidade pela Grid e pela Thopen">`
+    +`<option value="0">Usina inteira</option>${ugs.map(x=>`<option value="${x.ug}"${x.ug===k?' selected':''}>UG ${x.ug}</option>`).join('')}`
+    +'</select></label>':'';
+  const data=x=>{ const [a,m,dd]=x.data.split('-'); return `${dd}/${m}/${a}`; };
+  if(g){
+    const lin=g.dias.map(x=>`<tr><td>${data(x)}</td><td>${_rgF(x.ger)}</td><td>${_rgF(x.ipoa)}</td><td>${pct(x.disp)}</td>`
+      +`<td>${pct(x.thopen)}</td></tr>`).join('');
+    return `<div class="rg-dias">${sel}<table><thead><tr><th>Data</th><th>Geração UG ${k} (kWh)</th><th>Irradiação (kWh/m²)</th>`
+      +`<th>Disp Grid (%)</th><th>Disp Thopen (%)</th></tr></thead><tbody>${lin}</tbody></table></div>`;
+  }
+  const lin=u.dias.map(x=>`<tr><td>${data(x)}</td><td>${_rgF(x.ger)}</td><td>${_rgF(x.ipoa)}</td><td>${pct(x.disp)}</td></tr>`).join('');
+  return `<div class="rg-dias">${sel}<table><thead><tr><th>Data</th><th>Geração (kWh)</th><th>Irradiação (kWh/m²)</th>`
     +`<th>Disp (%)</th></tr></thead><tbody>${lin}</tbody></table></div>`;
 }
 function _rgUsina(u,i){
-  const ab=_rgAbertas.has(u.usina);
+  const ab=_rgAbertas.has(u.usina), k=+(_rgUg[u.usina]||0), g=k&&(u.ugs||[]).find(x=>x.ug===k);
+  // com uma UG escolhida, a linha é a da UG (a geração do SKID e a disponibilidade dela; a irradiação é a da usina)
+  const v=g?{ger:g.ger, ipoa:u.ipoa, disp:g.disp}:u;
   return `<div class="rg-us${ab?' aberta':''}" data-i="${i}"><button class="rg-lin" type="button" aria-expanded="${ab}">`
-    +`${_SETA}<span class="nome">${_opEsc(u.usina)}</span><span class="v g" data-r="Geração (kWh)">${_rgF(u.ger)}</span>`
-    +`<span class="v i" data-r="Irradiação (kWh/m²)">${_rgF(u.ipoa)}</span>`
-    +`<span class="v d" data-r="Disponibilidade">${pct(u.disp)}</span></button>${ab?_rgDias(u):''}</div>`;
+    +`${_SETA}<span class="nome">${_opEsc(u.usina)}${g?` · UG ${k}`:''}</span><span class="v g" data-r="Geração (kWh)">${_rgF(v.ger)}</span>`
+    +`<span class="v i" data-r="Irradiação (kWh/m²)">${_rgF(v.ipoa)}</span>`
+    +`<span class="v d" data-r="Disponibilidade">${pct(v.disp)}</span></button>${ab?_rgDias(u):''}</div>`;
 }
 function _rgAlterna(el,abrir){
   const u=_rgDados.usinas[+el.dataset.i], ab=abrir==null?!el.classList.contains('aberta'):abrir;
@@ -1205,6 +1243,15 @@ async function renderRegistros(){
   $('rgLista').innerHTML=U.length?U.map(_rgUsina).join(''):'<div class="rg-vazio">Nenhuma usina desta carteira tem registro neste mês.</div>';
   $('rgLista').querySelectorAll('.rg-lin').forEach(b=>b.onclick=()=>_rgAlterna(b.parentElement));
 }
+$('rgLista').addEventListener('change', e=>{
+  const s=e.target.closest('.rg-ugsel'); if(!s||!_rgDados) return;
+  const el=s.closest('.rg-us'), i=+el.dataset.i, u=_rgDados.usinas[i];
+  _rgUg[u.usina]=+s.value;
+  el.outerHTML=_rgUsina(u,i);
+  const novo=$('rgLista').querySelector(`.rg-us[data-i="${i}"]`);
+  novo.querySelector('.rg-lin').onclick=()=>_rgAlterna(novo);
+  const n=novo.querySelector('.rg-ugsel'); if(n) n.focus();
+});
 $('rgAbrir').onclick=()=>document.querySelectorAll('#rgLista .rg-us').forEach(el=>_rgAlterna(el,true));
 $('rgFechar').onclick=()=>document.querySelectorAll('#rgLista .rg-us').forEach(el=>_rgAlterna(el,false));
 
@@ -2308,8 +2355,14 @@ function abrirDisponibilidade(){
   // (o do BD_Thopen) | Disponibilidade Grid (a nossa conta: as paradas registradas pelo COS de 07h30 a 17h30) |
   // Comentário Grid (o que formou a conta da Grid). Todos veem as duas
   const tem=!!o.d.planilha_thopen, lst=a=>(a||[]).map(_opEsc).join('<br>');
-  let h='<table class="geral dp-tab"><thead><tr><th>Data</th><th>Disponibilidade Thopen</th><th>Comentário Thopen</th>'
-    +'<th>Disponibilidade Grid</th><th>Comentário Grid</th></tr></thead><tbody>';
+  // 09/12/2026 (Levi: "Deixa tudo junto"): a usina com UGs traz uma coluna por UG no fim, a Grid em cima e a Thopen embaixo
+  const ug=o.d.ugs&&o.d.ugs.ugs&&o.d.ugs.ugs.length?o.d.ugs:null, ks=ug?ug.ugs.map(x=>x.ug):[];
+  // vermelho abaixo de 99, a régua das colunas ao lado (a linha do card segue 95, só para chamar o olho)
+  const ugc=(g,t)=>`<td class="ug-v${g!=null&&g<99?' baixa':''}">${_ugF(g)}<span class="t">${_ugF(t)}</span></td>`;
+  const ugl=c=>`<tr class="ug-cel"><td colspan="5"><div class="ug-l">${ks.map(k=>{ const x=c(k)||{};
+    return `<span class="${x.grid!=null&&x.grid<99?'baixa':''}">UG ${k} <b>${_ugF(x.grid)}</b> / ${_ugF(x.thopen)}</span>`; }).join('')}</div></td></tr>`;
+  let h=`<table class="geral dp-tab${ug?' com-ug':''}"><thead><tr><th>Data</th><th>Disponibilidade Thopen</th><th>Comentário Thopen</th>`
+    +'<th>Disponibilidade Grid</th><th>Comentário Grid</th>'+ks.map(k=>`<th class="ug-h">UG ${k}<span class="op-sub">Grid / Thopen</span></th>`).join('')+'</tr></thead><tbody>';
   const gs=[];
   for(let n=1;n<=ult;n++){
     const r=pd[n]||{}, v=r.disp, g=r.disp_grid!==undefined?r.disp_grid:v, vt=tem?v:null;
@@ -2319,7 +2372,8 @@ function abrirDisponibilidade(){
     const comG=tem?lst(r.com_grid):(!(v!=null&&v<100)?lst(r.fora_sol):(r.os==null?_CMT_SEM_PUB:lst(r.os)));
     h+=`<tr><td>${String(n).padStart(2,'0')}/${mm}</td><td class="dp-v${vt!=null&&vt<99?' baixa':''}">${pc(vt)}</td>`
       +`<td class="dp-com">${comT}</td><td class="dp-v${g!=null&&g<99?' baixa':''}">${pc(g)}</td>`
-      +`<td class="dp-com">${comG}</td></tr>`;
+      +`<td class="dp-com">${comG}</td>`+ks.map(k=>{ const c=((ug.dias||{})[n]||{})[k]||{}; return ugc(c.grid,c.thopen); }).join('')+'</tr>'
+      +(ug?ugl(k=>((ug.dias||{})[n]||{})[k]):'');
   }
   // a média com 2 casas, como o valor do card (94,66%, não 94,7%); a da Grid, a média dos dias dela
   const mt=tem&&o.d.disponibilidade!=null?o.d.disponibilidade:null;
@@ -2327,13 +2381,18 @@ function abrirDisponibilidade(){
   h+=`<tr class="tot"><td>Média do mês</td><td>${p2(mt)}</td><td class="dp-com">${tem?'A planilha da Thopen; o '
     +'comentário é o do BD_Thopen.':'Sem a planilha da Thopen neste mês.'}</td><td>${p2(mg)}</td>`
     +`<td class="dp-com">As paradas registradas pelo COS, de 07h30 a 17h30,`
-    +` pela potência.</td></tr></tbody></table>`;
+    +` pela potência.</td>`+(ug?ug.ugs.map(x=>ugc(x.grid,x.thopen)).join(''):'')+'</tr>'
+    +(ug?ugl(k=>ug.ugs.find(x=>x.ug===k)).replace('class="ug-cel"','class="ug-cel tot"'):'')+'</tbody></table>'
+    +(ug?'<p class="ug-leg">Nas UGs, a Grid em negrito: as paradas registradas pelo COS em cada UG, de 07h30 a 17h30; a '
+      +'Thopen em cinza: o relatório diário da PV Operation ("—" no dia sem relatório).</p>':'');
   $('dpSub').textContent=`${OV.nome||o.usina} · ${mm}/${o.ano}${apuracaoTxt(o.d.apuracao)}`;
+  $('dpFundo').querySelector('.rd-modal').classList.toggle('largo',!!ug);
   $('dpCorpo').innerHTML=h;
   $('dpFundo').classList.remove('hidden'); document.body.style.overflow='hidden'; $('dpX').focus();
 }
 // a linha das UGs (09/12/2026): "UG 1 100,00   UG 2 …" debaixo do número, a Grid de cada UG no mês (a mesma régua da
-// usina: a média das UGs pela potência é o número dela); no título de cada uma, a Thopen. O clique abre o dia a dia
+// usina: a média das UGs pela potência é o número dela); no título de cada uma, a Thopen. O clique abre a tabela da
+// disponibilidade, com as UGs junto
 const _ugF=v=>v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 function _ugsLinha(op){
   const u=op&&op.ugs, el=$('dispUgs');
@@ -2343,25 +2402,8 @@ function _ugsLinha(op){
     +`UG ${x.ug} <b>${_ugF(x.grid)}</b></span>`).join('');
   el.classList.remove('hidden');
 }
-function abrirUgs(){
-  const o=_cmtOp, u=o&&o.d&&o.d.ugs; if(!u||!u.ugs) return;
-  const mm=String(o.mes).padStart(2,'0'), ks=u.ugs.map(x=>x.ug);
-  const cel=(g,t)=>`<td class="ug-v${g!=null&&g<95?' baixa':''}">${_ugF(g)}<span class="t">${_ugF(t)}</span></td>`;
-  let h='<table class="geral ug-tab"><thead><tr><th>Data</th>'+ks.map(k=>`<th>UG ${k}</th>`).join('')+'</tr></thead><tbody>';
-  for(const d of Object.keys(u.dias||{}).map(Number).sort((a,b)=>a-b)){
-    const r=u.dias[d]||{};
-    h+=`<tr><td>${String(d).padStart(2,'0')}/${mm}</td>`+ks.map(k=>cel((r[k]||{}).grid,(r[k]||{}).thopen)).join('')+'</tr>';
-  }
-  h+='<tr class="tot"><td>Média do mês</td>'+u.ugs.map(x=>cel(x.grid,x.thopen)).join('')+'</tr></tbody></table>'
-    +'<p class="ug-leg">Em cima a Grid: as paradas registradas pelo COS em cada UG, de 07h30 a 17h30. Embaixo a Thopen: o '
-    +'relatório diário da PV Operation ("—" no dia sem relatório).</p>';
-  $('dpTit').textContent='Disponibilidade por UG';
-  $('dpSub').textContent=`${OV&&OV.nome||o.usina} · ${mm}/${o.ano}${apuracaoTxt(o.d.apuracao)}`;
-  $('dpCorpo').innerHTML=h;
-  $('dpFundo').classList.remove('hidden'); document.body.style.overflow='hidden'; $('dpX').focus();
-}
-$('dispUgs').addEventListener('click', abrirUgs);
-$('dispUgs').addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); abrirUgs(); } });
+$('dispUgs').addEventListener('click', abrirDisponibilidade);
+$('dispUgs').addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); abrirDisponibilidade(); } });
 function fecharDisponibilidade(){ $('dpFundo').classList.add('hidden'); document.body.style.overflow=''; }
 $('dispTab').addEventListener('click', abrirDisponibilidade);
 $('dpX').addEventListener('click', fecharDisponibilidade);
