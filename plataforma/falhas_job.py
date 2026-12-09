@@ -35,6 +35,15 @@ import falhas as _regua
 
 YIELD_PADRAO = 4.5            # kWh/kWp de usina plena (o piso da disponibilidade.py) — só quando falta a geração
 FATOR_TRK_PADRAO = 0.25       # perda de tracker sem ângulo conhecido
+# OS DESVIOS DO GRÁFICO (Levi, 09/12/2026, as Ocorrências por dia em cards): o dia que a régua do gráfico NÃO deu como
+# parado, com ocorrência (congelou e retomou), é desvio — "ele parou por 1-2 horas e voltou. Já se classifica como desvio,
+# e aí a gente só vai para desvio severo". Uma linha por ocorrência do dia, em lista (são milhares no mês):
+DESVIOS_COLS = ("fonte", "plant_id", "usina", "tracker", "inversor", "dia", "ini", "fim", "horas", "kwh", "desvio", "grau",
+                "pulos", "classe_dia")
+# a "volta" seguida de nova parada em até isto é o tracker parado que PULOU DE ÂNGULO, não curso (Levi, 09/12/2026:
+# "ele inverte o ângulo e continua parado. E aí você diz que ele voltou e depois que ele parou de novo"). Na curva do
+# banco próprio, de 01 a 08/12/2026: 283 de 291 dessas voltas eram o tracker parado em outro ângulo.
+PULO_MAX_MIN = 20
 # frota parada junto (28/09/2026, Levi: "as ocorrências de trackers parados em aberto hoje batem com o tempo real?" — 359
 # de 738). O desvio do registro é medido contra a MEDIANA DA FROTA; com metade ou mais dela parada, a mediana é a própria
 # frota parada e o desvio dá ~0 — Brodowski 52 de 52 a 0,6° desde 24/09, Guatambu 4, Primavera 1 e 2, Santa Bárbara I.
@@ -1448,6 +1457,59 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             return KWP_TIPICO, f"kWp implausível ({k:.0f}) → típico ({KWP_TIPICO:.0f} kWp)"
         return k, o
 
+    trk_desv = []
+
+    def desvios_do_dia(pid, trk, usina_c, fonte, dia, evs, cls, col):
+        """As ocorrências da régua num dia que o gráfico não deu como parado → `trk_desv` (ver DESVIOS_COLS). O pulo de
+        ângulo (voltou e parou de novo em até PULO_MAX_MIN) junta; a perda é a conta das paradas, sem os contadores da
+        qualidade delas (o kWp acima do teto e a frota vista no store valem o típico, como lá)."""
+        tre = []
+        for e in evs:
+            a = _hm(e.get("parada"))
+            if a is None:
+                continue
+            b = _hm(e.get("retorno")) if e.get("retorno") else None
+            dv = None if col else e.get("desvio")
+            if tre and tre[-1][1] is not None and 0 <= a - tre[-1][1] <= PULO_MAX_MIN:
+                t_ = tre[-1]
+                t_[3].append(t_[1])
+                t_[1] = b
+                if dv is not None:
+                    t_[2] = max(t_[2] or 0.0, dv)
+            else:
+                tre.append([a, b, dv, []])
+        if not tre:
+            return
+        inversor = inversor_de(pid, trk)
+        k_, o_ = kwp_cadastro(pid, trk, inversor)
+        kwp_t = None if k_ is None else (KWP_TIPICO if o_ == "UFV ÷ frota vista no store" or k_ > KWP_TETO else k_)
+        lim_medio = app.MEDIO_DEV_MAX_THOPEN if cliente(usina_c) == "Thopen" else app.MEDIO_DEV_MAX
+        for a, b, dv, pls in tre:
+            fim_ = b if b is not None else fim_janela(dia)
+            _x, _y, mins, _ = intersec(a, fim_, usina_c, dia)
+            if mins < 30:
+                # o leve (congelou menos de 30 min na janela de sol) fica fora: "a gente só vai para desvio severo"
+                continue
+            fator = (1 - math.cos(math.radians(min(dv, 90)))) if dv is not None else FATOR_TRK_PADRAO
+            kwh = None
+            if kwp_t:
+                y_ = yield_dia(usina_c, dia) or YIELD_PADRAO
+                kwh = round(kwp_t * y_ * (mins / 60) / (h_sol_dia(usina_c, dia) or 12.0) * fator, 1)
+            dur = fim_ - a
+            if pls and b is None and dur >= 90:
+                # congelou, pulou de ângulo e não voltou até as 18:00: a régua só o deu como severo porque o pulo parecia
+                # curso (Aparecida 3, trackers 21, 24 e 25 em 08/12/2026: 06:50–18:00 com dois pulos) = parado
+                grau = "parado"
+            elif dv is None:
+                grau = "sem_ref"
+            elif dv < lim_medio and any(j0 <= a and fim_ <= j1 for j0, j1 in app.MEDIO_JANELAS):
+                grau = "medio"
+            else:
+                grau = "severo"
+            trk_desv.append([fonte, str(pid), usina_c, str(trk), inversor or "", dia, _fmt(a),
+                             _fmt(b) if b is not None else "", round(mins / 60, 2), kwh,
+                             None if dv is None else round(dv, 1), grau, [_fmt(m) for m in pls], cls or ""])
+
     # dia em que a maioria da frota ficou parada (FRAC_FROTA_PARADA): o desvio desse dia não diz se o tracker está no
     # alvo. A frota é o cadastro ou, se maior, a vista no mês — o registro só guarda tracker com anomalia.
     coletiva = set()
@@ -1596,6 +1658,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 continue                                  # a usina não leu nada no dia: atravessa (regra da base)
             parado = info["cls"] == "parado"
             evs = sorted(info["evs"], key=lambda e: _hm(e.get("parada")) or 0)
+            if not parado and evs:
+                desvios_do_dia(pid, trk, usina_c, fonte, dia, evs, info["cls"], col)
             if aberto is not None and not parado:
                 # A RÉGUA DO LEVI: começou parado e no dia seguinte a plataforma o classifica como severo/médio/leve
                 # (ou normal) → saiu da visão de parados, nesse dia, em hora que o registro não guarda
@@ -1782,6 +1846,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                         if dias_fonte else [],
                         "dias_com_vivas": sorted(d_ for d_ in dias_vivas if ini <= d_ <= fim)},
             "trackers": {"rows": trk_rows, "desconsideradas": trk_desc, "qualidade": dict(trk_q),
+                         # o app tira daqui e publica à parte (falhas_desvios_AAAA-MM.json): só a visão em cards lê
+                         "desvios": sorted(trk_desv, key=lambda d_: (d_[5], d_[6], d_[2], d_[3])),
                          "sem_comunicacao": sorted(sc_fora.values(), key=lambda v: (v["usina"], str(v["tracker"]))),
                          "por_cliente": resumo(trk_rows, "cliente")[:12],
                          "por_usina": resumo(trk_rows, "usina")[:25]},

@@ -31635,9 +31635,40 @@ def _falhas_disp_fora_da_volta(montados):
 
 
 def _falhas_publicar(mes, pacote, meses=None):
-    """Grava o pacote do mês JÁ no formato da resposta da API (quente, mês, meses): o web serve os bytes."""
+    """Grava o pacote do mês JÁ no formato da resposta da API (quente, mês, meses): o web serve os bytes.
+    Os desvios do gráfico de trackers (`trackers.desvios`, milhares de linhas no mês) saem do pacote e vão para um arquivo
+    à parte: a Sala lê o pacote a cada volta, e só a visão em cards das Ocorrências precisa deles (09/12/2026)."""
+    desv = (pacote.get("trackers") or {}).pop("desvios", None)
+    if desv is not None:
+        import falhas_job as _fj
+        _falhas_gravar(_falhas_desvios_arquivo(mes), {"mes": mes, "gerado_em": pacote.get("gerado_em"),
+                                                      "cols": list(_fj.DESVIOS_COLS), "rows": desv})
     pacote.update({"quente": True, "mes": mes, "meses": meses or _falhas_meses()})
     _falhas_gravar(_falhas_arquivo(mes), pacote)
+
+
+def _falhas_desvios_arquivo(mes):
+    return _p_cache(f"falhas_desvios_{mes}.json")
+
+
+_falhas_desv_mem = {}
+
+
+def _falhas_desvios_bytes(mes):
+    """WEB: os bytes dos desvios do mês (relê só quando o mtime muda), como o `_falhas_bytes`."""
+    arq = _falhas_desvios_arquivo(mes)
+    try:
+        mt = os.path.getmtime(arq)
+    except OSError:
+        return None
+    ent = _falhas_desv_mem.get(mes)
+    if not ent or mt > ent["mtime"]:
+        try:
+            with open(arq, "rb") as f:
+                ent = _falhas_desv_mem[mes] = {"mtime": mt, "bytes": f.read()}
+        except OSError:
+            return (ent or {}).get("bytes")
+    return ent["bytes"]
 
 
 # Workbook `falhas_performance` da Gridco API (Levi, 25/09: "pode criar o workbook"): as mesmas tabelas da aba, para
@@ -34047,6 +34078,19 @@ def api_painel_falhas():
     b = _falhas_bytes(mes)
     if not b:
         return jsonify({"quente": False, "mes": mes, "meses": _falhas_meses()})
+    return app.response_class(b, mimetype="application/json")
+
+
+@app.route("/api/painel/falhas/desvios")
+def api_painel_falhas_desvios():
+    """Os desvios do gráfico de trackers do mês (?mes=AAAA-MM), publicados pelo worker junto com o pacote: a visão em
+    cards das Ocorrências (Levi, 09/12/2026). Antes da 1ª volta do worker com eles: rows vazio e pronto:false."""
+    mes = flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-\d{2}", mes):
+        return jsonify({"pronto": False, "erro": "mês inválido"}), 400
+    b = _falhas_desvios_bytes(mes)
+    if not b:
+        return jsonify({"pronto": False, "mes": mes, "rows": []})
     return app.response_class(b, mimetype="application/json")
 
 

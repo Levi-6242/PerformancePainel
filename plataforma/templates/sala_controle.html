@@ -481,6 +481,37 @@
   .ffil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 6px;color:var(--mudo);font-size:12px}
   .ffil label{display:inline-flex;gap:6px;align-items:center}
   .ffil .fu{width:min(260px,100%)}.ffil .fdt{width:142px;padding:4px 8px}.ffil .fsel{width:auto;padding:4px 8px}
+  .ffil .ff{width:min(190px,100%)}.ffil .fkw{width:72px;padding:4px 8px}
+  /* as escolhas curtas da lista (tipo, situação, OS, mês, Lista|Cards): botões lado a lado, um clique, sem <select> */
+  .fseg{display:inline-flex}.fseg .btnl{border-radius:0}.fseg .btnl+.btnl{margin-left:-1px}
+  .fseg .btnl:first-child{border-radius:7px 0 0 7px}.fseg .btnl:last-child{border-radius:0 7px 7px 0}.fseg .btnl.on{position:relative;z-index:1}
+  /* AS OCORRÊNCIAS EM CARDS (09/12/2026): um card por dia e o Kanban do dia; um nível de superfície, a cor só no estado */
+  .kbdias{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:8px;overflow-x:auto;padding:4px 0 6px;margin-top:8px}
+  .kbdia{display:flex;flex-direction:column;gap:6px;background:var(--sup);border:1px solid var(--linha);border-radius:9px;padding:9px 11px;cursor:pointer;text-align:left;color:inherit;font:inherit}
+  .kbdia:hover{border-color:var(--linha2)}.kbdia.on{border-color:var(--verde)}.kbdia:focus-visible{outline:2px solid var(--verde);outline-offset:1px}
+  .kbd{font-weight:600;font-size:13.5px;color:var(--verde)}.kbd small{color:var(--mudo);font-weight:400;margin-left:5px;font-size:11.5px}
+  .kbc{display:grid;gap:1px;font-size:12px;color:var(--mudo)}.kbc b{color:var(--tinta);font-weight:600}
+  .kbc i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+  .kbpk{padding-top:6px;border-top:1px solid var(--linha);font-size:12px;color:var(--mudo)}.kbpk b{color:var(--tinta);font-weight:600}
+  .kbcab{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:18px 0 8px}.kbcab h3{margin:0;font-size:15px;font-weight:600}.kbcab small{color:var(--mudo);font-size:12px}
+  .kbperda{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .kbp{display:flex;flex-direction:column;background:var(--sup);border-radius:8px;padding:7px 12px;border-left:3px solid var(--kbcor);min-width:140px}
+  .kbp b{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}.kbp small{font-size:11.5px;color:var(--mudo)}
+  .kanban{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;align-items:start}
+  .kbcol{min-width:0}
+  .kbcol h3{display:flex;justify-content:space-between;gap:8px;margin:0;padding:0 2px 6px;font-size:13px;font-weight:600;border-bottom:2px solid var(--kbcor)}
+  .kbq{color:var(--mudo);font-weight:500;font-variant-numeric:tabular-nums}
+  .kbexpl{font-size:11.5px;color:var(--mudo);padding:6px 2px 0;min-height:32px}
+  .kbcards{display:flex;flex-direction:column;gap:8px;padding:8px 4px 0 0;max-height:70vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--rolagem) transparent}
+  .kbcard{background:var(--sup);border-radius:8px;padding:9px 11px;border-left:3px solid var(--kbcor)}
+  /* o título quebra a linha: cortado, o nome do tracker sumia ("Aparecida 3 · Track...") e dois cards pareciam iguais */
+  .kbt{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.kbt b{font-weight:600;font-size:12.5px;min-width:0;overflow-wrap:anywhere}.kbt .tag{flex:none}
+  .kbl{font-size:12.5px;margin-top:3px}.kbl b{font-weight:600}.kbl2{font-size:12px;color:var(--mudo);margin-top:2px}
+  .kbbar{position:relative;height:9px;background:var(--fundo);border-radius:3px;margin-top:8px}
+  .kbbar i{position:absolute;top:0;bottom:0;border-radius:2px}.kbjan{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.045)}
+  .kbpl{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--tinta);border-radius:1px;opacity:.8}
+  .kbeixo{display:flex;justify-content:space-between;font-size:10px;color:var(--fraco);margin-top:2px}
+  .kbvz{color:var(--fraco);font-size:12px;padding:8px 2px}.kbmais{width:100%}
   .fres{color:var(--mudo);font-size:12.5px;margin:4px 0 2px}.fres b{color:var(--tinta);font-weight:600}
   .fres small{display:block;color:var(--fraco);font-size:11.5px;margin-top:2px}
   .fdl{margin-top:8px;border-radius:10px;overflow:hidden;background:var(--sup)}
@@ -816,7 +847,9 @@ function osDosTrackers(u, ids, obs, origem) { const p = new URLSearchParams();
 // da aba Ocorrências da usina: o que caiu junto, até 10 min), de todas as usinas do recorte, a mais nova em cima, separada
 // por dia. A lista sai do pacote de falhas que a tela já tem: nada é lido para montá-la. A curva, a hora da volta e o
 // Fracttal só vêm quando a pessoa passa o mouse ou abre a linha.
-const FEED = {u: "", de: "", ate: "", tipo: "", sit: "", os: "", mes: "", n: 50, aberta: null, card: null};
+// f = a fonte digitada (em Todas as fontes), kmin = a perda mínima (kWh), vis = lista | cards, kdia = o dia aberto nos
+// cards, kmais = quantos cards cada coluna do Kanban mostra (09/12/2026)
+const FEED = {u: "", f: "", de: "", ate: "", tipo: "", sit: "", os: "", kmin: "", mes: "", n: 50, aberta: null, card: null, vis: "lista", kdia: "", kmais: {}};
 const FEEDM = {};                 // o pacote de um mês anterior, montado pela mesma `montar`: {d | lendo | erro}
 let ENT_ULT = null, MESES_FAL = [];
 const mesAtual = () => HOJE.slice(0, 7);
@@ -999,8 +1032,10 @@ async function lerFracFeed(it) { const {u, o, fk} = it;
   FRACF[fk] = {itens}; ocPinta(); }
 // o filtro de usina é digitável (a regra de ouro, 25/11/2026): parte do nome, sem acento nem caixa
 const semAc = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-function feedFiltra(l, dd) { const q = semAc(FEED.u).trim();
-  return l.filter(({u, o}) => (!q || semAc(rotN(u.u, u.g)).includes(q) || semAc(u.u).includes(q))
+// os filtros do Levi (09/12/2026: "de período, de quando parou, filtro de usina, quando foi em todas as fontes, filtro se é
+// tracker, se é string, filtro do tamanho das perdas, filtro do que tem OS do que não tem")
+function feedFiltra(l, dd) { const kmin = +String(FEED.kmin || "").replace(",", ".") || 0;
+  return l.filter(({u, o}) => feedPassaU(u) && (!kmin || o.kwh >= kmin)
     && (!FEED.de || o.dia >= FEED.de) && (!FEED.ate || o.dia <= FEED.ate)
     && (!FEED.tipo || (FEED.tipo === "s" ? o.ss.length : o.ts.length))
     && (!FEED.sit || (FEED.sit === "ab" ? o.aberta : !o.aberta))
@@ -1013,19 +1048,21 @@ function feedHtml() {
   lerOsFeed(m);
   const meses = [...new Set([mesAtual()].concat(MESES_FAL))].sort().reverse().slice(0, 4);
   const ultD = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), d0 = m + "-01", d1 = m + "-" + String(ultD).padStart(2, "0");
-  const sel = (id, v, ops) => `<select class="campo fsel" data-ff="${id}" aria-label="${ops[0][1]}">${ops.map(([k, r]) => `<option value="${k}" ${v === k ? "selected" : ""}>${r}</option>`).join("")}</select>`;
+  const seg = (k, v, ops) => `<span class="fseg" role="group">${ops.map(([z, r]) => `<button class="btnl ${v === z ? "on" : ""}" data-ffb="${k}" data-v="${z}" aria-pressed="${v === z}">${r}</button>`).join("")}</span>`;
+  const comb = (k, t, ph, v, cls) => `<input class="campo ${cls}" data-ff="${k}" data-escin="${t}" placeholder="${ph}" value="${esc(v)}" aria-label="${ph}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="esclista">`;
   let h = `<div class="ffil">
-    <input class="campo fu" data-ff="u" list="feedus" placeholder="Usina (digite parte do nome)" value="${esc(FEED.u)}" aria-label="Usina">
-    <datalist id="feedus">${[...new Set(usinas().map(u => rotN(u.u, u.g)))].sort(natural).map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-    <label>De <input class="campo fdt" type="date" data-ff="de" value="${FEED.de}" min="${d0}" max="${d1}"></label>
-    <label>Até <input class="campo fdt" type="date" data-ff="ate" value="${FEED.ate}" min="${d0}" max="${d1}"></label>
-    ${sel("tipo", FEED.tipo, [["", "Strings e trackers"], ["s", "Só strings"], ["t", "Só trackers"]])}
-    ${sel("sit", FEED.sit, [["", "Em aberto e voltaram"], ["ab", fechado ? "Seguiam no fim do mês" : "Só em aberto"], ["volt", "Só as que voltaram"]])}
-    ${sel("os", FEED.os, [["", "Com e sem OS"], ["com", "Só com OS"], ["sem", "Só sem OS"]])}
-    ${sel("mes", m, meses.map(k => [k, mesRot(k)]))}
-    ${FEED.u || FEED.de || FEED.ate || FEED.tipo || FEED.sit || FEED.os ? '<button class="btnl" data-fflimpa="1">Limpar</button>' : ""}
-    <span style="flex:1"></span><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1">Período solar (06–18h)</button></div>`;
+    ${comb("u", "fu", "Usina (digite parte do nome)", FEED.u, "fu")}${SEL.g ? "" : comb("f", "ff", "Fonte (digite)", FEED.f, "ff")}
+    <label>Parou de <input class="campo fdt" type="date" data-ff="de" value="${FEED.de}" min="${d0}" max="${d1}"></label>
+    <label>até <input class="campo fdt" type="date" data-ff="ate" value="${FEED.ate}" min="${d0}" max="${d1}"></label>
+    <label>Perda a partir de <input class="campo fkw" data-ff="kmin" inputmode="decimal" placeholder="0" value="${esc(FEED.kmin)}" aria-label="Perda mínima, em kWh"> kWh</label>
+    ${seg("tipo", FEED.tipo, [["", "Strings e trackers"], ["s", "Strings"], ["t", "Trackers"]])}
+    ${seg("sit", FEED.sit, [["", "Todas"], ["ab", fechado ? "Seguiam no fim do mês" : "Em aberto"], ["volt", "Voltaram"]])}
+    ${seg("os", FEED.os, [["", "Com e sem OS"], ["com", "Com OS"], ["sem", "Sem OS"]])}
+    ${seg("mes", m, meses.map(k => [k, mesRot(k)]))}
+    ${FEED.u || FEED.f || FEED.de || FEED.ate || FEED.tipo || FEED.sit || FEED.os || FEED.kmin ? '<button class="btnl" data-fflimpa="1">Limpar filtros</button>' : ""}
+    <span style="flex:1"></span>${seg("vis", FEED.vis, [["lista", "Lista"], ["cards", "Cards"]])}<button class="btnl ${SOLAR ? "on" : ""}" data-solar="1">Período solar (06–18h)</button></div>`;
   if (!dd) return h + `<div class="aviso">${x && x.erro ? "Não consegui ler " + mesRot(m) + ": " + esc(x.erro) : "Lendo as ocorrências de " + mesRot(m) + "…"}</div>`;
+  if (FEED.vis === "cards") return h + kbHtml(dd, m);
   const tudo = feedTodas(dd), l = feedFiltra(tudo, dd), nAb = l.filter(i => i.o.aberta).length, nOs = l.filter(i => osDaOc(i.u, i.o, dd).length).length;
   h += `<div class="fres"><b>${nf(l.length)}</b> ${l.length === 1 ? "ocorrência" : "ocorrências"}${l.length !== tudo.length ? ` de ${nf(tudo.length)}` : ""} · <b>${nf(nAb)}</b> ${fechado ? "seguiam no fim do mês" : "em aberto"} · <b>${nf(nOs)}</b> com OS
     <small>Strings sem corrente e trackers parados do pacote de falhas de ${mesRot(m)}${!fechado && D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}; o que caiu junto (até ${OC_TOL_MIN} min) é uma linha só. Passe o mouse para preparar a curva; clique para ver.</small></div>`;
@@ -1049,15 +1086,15 @@ function feedHtml() {
 }
 const feedItem = fk => { const dd = feedDados(); return dd ? feedTodas(dd).find(i => i.fk === fk) : null; };
 // os eventos do feed: o filtro digitável refaz a lista a cada letra sem perder o cursor; as caixas de escolha na hora
+const FF_VIVO = ["u", "f", "kmin"];      // os digitados: refazem a cada letra
 function feedFiltro(x) { const k = x.dataset.ff, v = x.value;
-  if (k === "mes") { FEED.mes = v === mesAtual() ? "" : v; FEED.de = FEED.ate = ""; } else FEED[k] = v;
-  FEED.n = 50; FEED.aberta = FEED.card = null;
-  const cur = k === "u" ? x.selectionStart : null;
+  FEED[k] = v; FEED.n = 50; FEED.aberta = FEED.card = null;
+  const vivo = FF_VIVO.includes(k), cur = vivo ? x.selectionStart : null;
   desenhar();
-  if (k === "u") { const i = document.querySelector('input[data-ff="u"]'); if (i) { i.focus(); try { i.setSelectionRange(cur, cur); } catch (e) {} } }
+  if (vivo) { const i = document.querySelector(`input[data-ff="${k}"]`); if (i) { i.focus(); try { i.setSelectionRange(cur, cur); } catch (e) {} } }
 }
-document.addEventListener("input", e => { const x = e.target; if (x && x.dataset && x.dataset.ff === "u") feedFiltro(x); });
-document.addEventListener("change", e => { const x = e.target; if (x && x.dataset && x.dataset.ff && x.dataset.ff !== "u") feedFiltro(x); });
+document.addEventListener("input", e => { const x = e.target; if (x && x.dataset && FF_VIVO.includes(x.dataset.ff)) feedFiltro(x); });
+document.addEventListener("change", e => { const x = e.target; if (x && x.dataset && x.dataset.ff && !FF_VIVO.includes(x.dataset.ff)) feedFiltro(x); });
 // o mouse parado 300 ms na linha (do feed ou da aba Ocorrências da usina) já pede a curva do dia e a do dia da volta
 let OCH = null, OCH_T = 0;
 document.addEventListener("mouseover", e => { const r = e.target.closest ? e.target.closest(".fd[data-fd], .oc[data-oc]") : null;
@@ -1077,10 +1114,194 @@ function cliqueFeed(q) { let x;
   if ((x = q("[data-fdfrac]"))) { const it = feedItem(x.dataset.fdfrac); if (it) lerFracFeed(it); return true; }
   if ((x = q("[data-fdcria]"))) { const it = feedItem(x.dataset.fdcria); if (it) criarDoFeed(it); return true; }
   if ((x = q("[data-fdmais]"))) { FEED.n += 50; desenhar(); return true; }
-  if ((x = q("[data-fflimpa]"))) { Object.assign(FEED, {u: "", de: "", ate: "", tipo: "", sit: "", os: "", n: 50, aberta: null, card: null}); desenhar(); return true; }
+  if ((x = q("[data-fflimpa]"))) { Object.assign(FEED, {u: "", f: "", de: "", ate: "", tipo: "", sit: "", os: "", kmin: "", n: 50, aberta: null, card: null}); desenhar(); return true; }
+  if ((x = q("[data-ffb]"))) { const k = x.dataset.ffb, v = x.dataset.v;
+    if (k === "mes") { FEED.mes = v === mesAtual() ? "" : v; FEED.de = FEED.ate = FEED.kdia = ""; } else FEED[k] = v;
+    FEED.n = 50; FEED.aberta = FEED.card = null; desenhar(); return true; }
+  if ((x = q("[data-kbdia]"))) { FEED.kdia = x.dataset.kbdia; desenhar();
+    const c = document.querySelector(".kbcab"), fx = $("abasFix"); if (c) { const t = c.getBoundingClientRect().top - (fx ? fx.offsetHeight : 0) - 8; if (t < 0 || t > innerHeight * .6) scrollTo(0, scrollY + t); } return true; }
+  if ((x = q("[data-kbmais]"))) { const k = FEED.kdia + x.dataset.kbmais; FEED.kmais[k] = (FEED.kmais[k] || 30) + 30; desenhar(); return true; }
   if ((x = q("[data-vgoc]"))) { SEL = {g: null, u: null}; VG = "oc"; FEED.n = 50; $("sino").open = false; desenhar(); scrollTo(0, 0); return true; }
   if ((x = q(".fd[data-fd]"))) { const fk = x.dataset.fd, it = feedItem(fk); FEED.aberta = FEED.aberta === fk ? null : fk; if (it && FEED.aberta) ocPrepara(it.u, it.o); desenhar(); return true; }
   return false;
+}
+// ── AS OCORRÊNCIAS EM CARDS (Levi, 09/12/2026) ──────────────────────────────────────────────────────────────────────────
+// "a planilha que a gente tem hoje de ocorrências, ela já é muito boa. Eu só incluiria filtros [...] Eu só incluiria agora
+// a visão dos cards". Um card por dia; clicando no dia, o Kanban do dia: trackers parados, trackers em desvio (com o
+// tempo), strings fora (com a hora) e inversores desligados (pelas OS). A régua dos trackers é a do gráfico (o esboço 2,
+// 09/12/2026: "você tem que ver como é que o gráfico de trackers identifica os severos"): congelou e RETOMOU no dia =
+// desvio; não retomou = parado. E "aquele tracker que sai e volta, provavelmente ele está parado, aí ele inverte o ângulo e
+// continua parado": a "volta" seguida de nova parada em até 20 min é PULO DE ÂNGULO, a mesma parada (na curva do banco
+// próprio, de 01 a 08/12/2026, 283 de 291 eram isso). Os desvios dos dias que o gráfico não deu como parado vêm do worker
+// (/api/painel/falhas/desvios, a mesma conta de perda das paradas); o resto sai do pacote que a tela já tem.
+const KB_PULO = 20, KB_JAN = [[450, 600], [870, 1020]];
+const KB_ROT = {parado: "Parado", severo: "Severo", medio: "Médio", leve: "Leve", sem_ref: "Sem referência"};
+const KB_TAG = {parado: "c", severo: "s", medio: "a", leve: "i", sem_ref: "n"};
+const KB_COR = {parado: "var(--critico)", severo: "var(--severo)", medio: "#ffb43d", leve: "var(--alerta)", sem_ref: "var(--neutro)"};
+const KB_ORD = {severo: 0, medio: 1, leve: 2, sem_ref: 3};
+const FEEDDV = {};                // os desvios do mês: {d, em} | {lendo} | {erro}
+async function lerDesvios(m) { const x = FEEDDV[m], em = m === mesAtual() ? D.falhas_em : "";
+  if (x && (x.lendo || x.erro || x.em === em)) return;
+  FEEDDV[m] = {lendo: true, d: x && x.d, em: x && x.em};
+  try { FEEDDV[m] = {d: await pega("/api/painel/falhas/desvios?mes=" + m, 120000), em}; }
+  catch (e) { FEEDDV[m] = x && x.d ? x : {erro: String(e && e.message || e)}; }
+  ocPinta(); }
+const kbMin = s => { const m = /(\d{1,2}):(\d{2})/.exec(String(s || "")); return m ? +m[1] * 60 + +m[2] : null; };
+const kbAdd = (d, n) => { const v = new Date(d + "T12:00:00"); v.setDate(v.getDate() + n); return isoDe(v); };
+// a usina do recorte e dos filtros (usina e fonte digitadas), pelo nome sem acento: a mesma régua da lista
+function kbUsinas() { const dd = feedDados(), dono = (dd && dd.donoDe) || (() => null), m = {};
+  usinas().slice().sort((a, b) => (dono(b.u) === b.g) - (dono(a.u) === a.g)).forEach(u => { const k = semAc(u.u); if (!(k in m)) m[k] = u; });
+  return m; }
+const feedPassaU = u => { const q = semAc(FEED.u).trim(), f = semAc(FEED.f).trim();
+  return (!q || semAc(rotN(u.u, u.g)).includes(q) || semAc(u.u).includes(q)) && (!f || semAc(NOME[u.g] || u.g).includes(f)); };
+function kbModelo(dd, dv, m) {
+  const key = [m, FEED.u, FEED.f, FEED.de, FEED.ate, FEED.tipo, FEED.sit, FEED.kmin, SEL.g || "", dd.falhas_em || ""].join("|");
+  const c = kbModelo.c; if (c && c.dd === dd && c.dv === dv && c.key === key) return c.v;
+  const ultD = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), d0m = m + "-01", d1m = m + "-" + String(ultD).padStart(2, "0");
+  const dias = []; for (let d = d1m < HOJE ? d1m : HOJE; d >= d0m; d = kbAdd(d, -1)) if ((!FEED.de || d >= FEED.de) && (!FEED.ate || d <= FEED.ate)) dias.push(d);
+  const porDia = {}; dias.forEach(d => porDia[d] = {par: [], vinham: [], des: {}, str: {}, strVinham: [], inv: []});
+  const mapa = kbUsinas(), uDe = n => { const u = mapa[semAc(n)]; return u && feedPassaU(u) ? u : null; };
+  const kmin = +String(FEED.kmin || "").replace(",", ".") || 0, sit = FEED.sit, rec = {};
+  const verT = FEED.tipo !== "s", verS = FEED.tipo !== "t", verI = !FEED.tipo;
+  // ── trackers do pacote: a parada, juntando o pulo de ângulo do mesmo dia; a que voltou no dia vira desvio
+  // a chave leva a planta: o mesmo "TRK3" de duas plantas com o mesmo nome de usina somava as horas num card só (23 h
+  // num dia, na bancada de 09/12/2026)
+  const desv = (d, u, t, x, pid) => { const y = porDia[d]; if (!y) return; const k = u.u + "|" + (pid || "") + "|" + t;
+    const g = y.des[k] = y.des[k] || {k, u, t, segs: [], h: 0, kwh: 0, dp: null, g: "sem_ref", pl: [], volta: new Set(), conf: ""};
+    g.segs.push([x.a, x.b, x.g]); g.h += x.h || 0; g.kwh += x.kwh || 0; if (x.dp != null) g.dp = Math.max(g.dp || 0, x.dp);
+    if (KB_ORD[x.g] < KB_ORD[g.g]) g.g = x.g; x.pl.forEach(p => g.pl.push(p)); g.volta.add(x.volta); if (x.conf) g.conf = x.conf;
+    (rec[k] = rec[k] || new Set()).add(d); };
+  const grau = (dp, a, b, thopen) => { if (dp == null) return "sem_ref"; if (b - a < 30) return "leve";
+    return dp < (thopen ? 15.5 : 15) && KB_JAN.some(([x, y]) => x <= a && b <= y) ? "medio" : "severo"; };
+  if (verT) { const por = {};
+    (dd.trkRows || []).forEach(r => { (por[r.fonte + "|" + r.plant_id + "|" + r.tracker] = por[r.fonte + "|" + r.plant_id + "|" + r.tracker] || []).push(r); });
+    Object.values(por).forEach(l => { const u = uDe(l[0].usina); if (!u) return;
+      l.sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+      const gs = [];
+      l.forEach(r => { const fl = r.flags || [], cur = {r, t: String(r.tracker), ini: String(r.inicio || ""), fim: String(r.fim || ""), dp: r.desvio_pico, cron: !!r.cronico,
+          segs: (r.dias || []).map(x => [x[0], x[1], x[2], +x[3] || 0, +x[4] || 0]), pl: [], fl, conf: "",
+          antes: !!r.cronico || fl.some(f => f.startsWith("vem do mês anterior")), thopen: r.cliente === "Thopen"};
+        const g = gs[gs.length - 1];
+        if (g && g.fim.length > 10 && g.fim.slice(0, 10) === cur.ini.slice(0, 10) && kbMin(cur.ini) - kbMin(g.fim) >= 0 && kbMin(cur.ini) - kbMin(g.fim) <= KB_PULO) {
+          g.pl.push([cur.ini.slice(0, 10), kbMin(g.fim)]);
+          const s0 = g.segs[g.segs.length - 1], s1 = cur.segs[0];
+          if (s0 && s1 && s0[0] === s1[0]) { g.segs[g.segs.length - 1] = [s0[0], s0[1], s1[2], s0[3] + s1[3], s0[4] + s1[4]]; g.segs.push(...cur.segs.slice(1)); } else g.segs.push(...cur.segs);
+          g.fim = cur.fim; g.fl = cur.fl; g.cron = g.cron || cur.cron; if (cur.dp != null) g.dp = Math.max(g.dp || 0, cur.dp); return; }
+        // virou o dia ("voltou em DD e parou de novo às HH"): sem a curva não se sabe se andou de manhã; fica a conferir
+        if (g && g.fl.some(f => f.includes("parou de novo")) && g.fim.slice(0, 10) === cur.ini.slice(0, 10)) g.conf = cur.ini;
+        gs.push(cur); });
+      gs.forEach(g => { const nd = new Set(g.segs.map(s => s[0])).size;
+        const sitp = g.cron ? "c" : !g.fim ? "a" : nd > 1 ? "v" : "", d0 = g.ini.slice(0, 10);
+        if (sitp) { if (sit === "ab" ? sitp !== "a" && sitp !== "c" : sit === "volt" && (sitp === "a" || sitp === "c")) return;
+          g.segs.forEach(s => { const y = porDia[s[0]]; if (!y || s[4] < kmin) return; (s[0] === d0 && !g.antes ? y.par : y.vinham).push({u, g, sit: sitp, s}); });
+          return; }
+        if (sit === "ab") return;
+        const s = g.segs[0] || [d0, g.ini.slice(11, 16), "", 0, 0], a = kbMin(s[1]), b = g.fim.length > 10 ? kbMin(g.fim) : 1080;
+        if ((s[4] || 0) < kmin) return;
+        desv(s[0], u, g.t, {a, b: g.fim.length > 10 ? b : null, g: grau(g.dp, a ?? 0, b, g.thopen), h: s[3], kwh: s[4], dp: g.dp, pl: g.pl.map(p => p[1]), volta: g.fim.length > 10 ? "m" : "n", conf: g.conf}, String(g.r.plant_id)); }); }); }
+  // ── os desvios do gráfico nos dias que ele não deu como parado (o worker); o "parado" deles é o que pulou de ângulo e
+  // não voltou até as 18:00
+  if (verT && dv && dv.rows) { const ix = {}; (dv.cols || []).forEach((k, i) => ix[k] = i);
+    dv.rows.forEach(r => { const y = porDia[r[ix.dia]]; if (!y) return;
+      const u = uDe((dd.subp || {})[String(r[ix.plant_id])] || r[ix.usina]); if (!u) return;
+      const kwh = +r[ix.kwh] || 0; if (kwh < kmin) return;
+      const a = kbMin(r[ix.ini]), b = r[ix.fim] ? kbMin(r[ix.fim]) : null, pl = (r[ix.pulos] || []).map(kbMin);
+      if (r[ix.grau] === "parado") { if (sit === "volt") return;
+        const g = {t: String(r[ix.tracker]), ini: r[ix.dia] + " " + r[ix.ini], fim: "", dp: r[ix.desvio], pl: pl.map(p => [r[ix.dia], p]), conf: ""};
+        y.par.push({u, g, sit: "j", s: [r[ix.dia], r[ix.ini], "", +r[ix.horas] || 0, kwh]}); return; }
+      if (sit === "ab") return;
+      desv(r[ix.dia], u, String(r[ix.tracker]), {a, b, g: r[ix.grau], h: +r[ix.horas] || 0, kwh, dp: r[ix.desvio], pl, volta: b == null ? "s" : "m", conf: ""}, String(r[ix.plant_id])); }); }
+  // ── strings: a perda do episódio dividida pelos dias dele; o card é do dia em que caiu, um por inversor
+  if (verS) Object.entries(dd.eps).forEach(([k, l]) => { const i = k.indexOf("|"), u = uDe(k.slice(0, i)), inv = k.slice(i + 1); if (!u) return;
+    l.forEach(e => { if (sit === "ab" ? !e.aberta : sit === "volt" && e.aberta) return;
+      const a = e.d0 < d0m ? d0m : e.d0, b = e.d1 || a, nd = Math.max(1, e.dias || 1), pd = (e.kwh || 0) / nd, dc = String(e.d0);
+      for (let d = a; d <= b; d = kbAdd(d, 1)) { const y = porDia[d]; if (!y || pd < kmin) continue;
+        if (d !== dc || e.antes) { y.strVinham.push(pd); continue; }
+        const g = y.str[k] = y.str[k] || {u, inv, ss: [], ini: String(e.ini), fins: [], abertas: 0, kwh: 0, kwd: 0};
+        g.ss.push(String(e.s)); if (String(e.ini) < g.ini) g.ini = String(e.ini); if (e.aberta) g.abertas++; else if (e.fim) g.fins.push(e.fim); g.kwh += e.kwh || 0; g.kwd += pd; } }); });
+  // ── inversores: as OS de inversor da Disponibilidade por OS (a régua do Gerencial), um card por OS e usina
+  if (verI) (dd.dispOss || []).forEach(o => { const ini = String(o.ini || "").replace("T", " "), y = porDia[ini.slice(0, 10)]; if (!y) return;
+    if (sit === "ab" ? !o.aberta : sit === "volt" && o.aberta) return;
+    const por = {}; (o.escopo || []).forEach(e => { if (/^inversor/i.test(e.rotulo || "")) (por[e.usina] = por[e.usina] || []).push(e.rotulo); });
+    Object.entries(por).forEach(([nu, invs]) => { const u = mapa[semAc(nu)];
+      if (u ? !feedPassaU(u) : (SEL.g || FEED.u || FEED.f)) return;
+      const kwh = +((o.kwh_usina || {})[nu] ?? o.kwh) || 0; if (kwh < kmin) return;
+      y.inv.push({u, nu, invs: invs.sort(natural), ini, fim: String(o.fim || "").replace("T", " "), h: o.h_solar, kwh, os: String(o.folio), tipo: (o.tipos || []).join(", "), aberta: !!o.aberta}); }); });
+  dias.forEach(d => { const y = porDia[d], des = Object.values(y.des), str = Object.values(y.str);
+    y.kw = {p: y.par.concat(y.vinham).reduce((a, x) => a + (x.s[4] || 0), 0), d: des.reduce((a, g) => a + g.kwh, 0),
+      s: str.reduce((a, g) => a + g.kwd, 0) + y.strVinham.reduce((a, v) => a + v, 0), i: y.inv.reduce((a, x) => a + x.kwh, 0)};
+    y.nStr = str.reduce((a, g) => a + g.ss.length, 0); y.nDes = des.length; });
+  const v = {dias, porDia, rec, verT, verS, verI};
+  kbModelo.c = {dd, dv, key, v};
+  return v;
+}
+// a barra do dia (06–18 h), com as transições da manhã e da tarde (a régua do médio) e o pulo de ângulo
+function kbBarra(segs, pulos) { const p = x => Math.max(0, Math.min(100, (x - 360) / 720 * 100));
+  return `<div class="kbbar">${KB_JAN.map(([a, b]) => `<span class="kbjan" style="left:${p(a)}%;width:${p(b) - p(a)}%"></span>`).join("")}${segs.map(([a, b, g]) => a == null ? "" : `<i style="left:${p(a)}%;width:${Math.max(.8, p(b == null ? 1080 : b) - p(a))}%;background:${KB_COR[g] || KB_COR.parado}"></i>`).join("")}${(pulos || []).filter(x => x != null).map(x => `<span class="kbpl" style="left:${p(x)}%" title="pulo de ângulo às ${hm(x)}"></span>`).join("")}</div><div class="kbeixo"><span>06h</span><span>09h</span><span>12h</span><span>15h</span><span>18h</span></div>`; }
+const kbKwh = v => v ? `${nf(v, v < 10 ? 1 : 0)} kWh` : "";
+const kbNome = (u, nu) => u ? rotN(u.u, u.g) : nu;
+function kbColuna(id, titulo, cor, n, expl, cards) { const lim = FEED.kmais[FEED.kdia + id] || 30;
+  return `<section class="kbcol" style="--kbcor:${cor}"><h3><span>${titulo}</span><span class="kbq">${nf(n)}</span></h3><div class="kbexpl">${expl}</div>
+    <div class="kbcards">${cards.length ? cards.slice(0, lim).join("") : '<div class="kbvz">Nada neste dia.</div>'}${cards.length > lim ? `<button class="btnl kbmais" data-kbmais="${id}">Mostrar mais ${Math.min(30, cards.length - lim)} de ${nf(cards.length - lim)}</button>` : ""}</div></section>`; }
+function kbHtml(dd, m) {
+  const x = FEEDDV[m]; lerDesvios(m);
+  const dv = x && x.d, M = kbModelo(dd, dv, m), ds = M.dias;
+  if (!ds.length) return `<div class="aviso">Nenhum dia neste período.</div>`;
+  if (!FEED.kdia || !ds.includes(FEED.kdia)) FEED.kdia = ds[0] === HOJE && ds[1] ? ds[1] : ds[0];
+  const dvSem = !dv ? (x && x.erro ? "Não consegui ler os desvios do gráfico: " + esc(x.erro) : "Lendo os desvios do gráfico…") : dv.pronto === false ? "Os desvios do gráfico saem na próxima volta do worker (até 1 h depois da subida)." : "";
+  let h = `<div class="fres"><small>Um card por dia: clique no dia para abrir o Kanban. Tracker que congelou e <b>retomou</b> o curso é desvio (a régua do gráfico de trackers); o que não retomou é parado, e a "volta" seguida de nova parada em até ${KB_PULO} min é pulo de ângulo (a mesma parada).${FEED.os ? " O filtro de OS vale só para a lista." : ""}</small></div>`;
+  h += `<div class="kbdias rol">${ds.map(d => { const y = M.porDia[d], kw = y.kw.p + y.kw.d + y.kw.s;
+    return `<button class="kbdia${d === FEED.kdia ? " on" : ""}" data-kbdia="${d}"><span class="kbd">${dm(d)}<small>${DSEM[new Date(d + "T12:00:00").getDay()]}${d === HOJE ? " · hoje" : ""}</small></span><span class="kbc">
+      ${M.verT ? `<span><i style="background:var(--critico)"></i><b>${nf(y.par.length)}</b> parados${y.vinham.length ? " + " + nf(y.vinham.length) : ""}</span><span><i style="background:var(--severo)"></i><b>${nf(y.nDes)}</b> em desvio</span>` : ""}
+      ${M.verS ? `<span><i style="background:var(--info)"></i><b>${nf(y.nStr)}</b> strings</span>` : ""}${M.verI ? `<span><i style="background:var(--critico)"></i><b>${nf(y.inv.length)}</b> inversores</span>` : ""}</span>
+      <span class="kbpk">Perda <b>${nf(kw)} kWh</b></span></button>`; }).join("")}</div>`;
+  const d = FEED.kdia, y = M.porDia[d];
+  const par = y.par.slice().sort((a, b) => (b.s[4] || 0) - (a.s[4] || 0) || natural(a.u.u, b.u.u)).map(({u, g, sit, s}) => {
+    const txt = sit === "c" ? "crônico: vem parado do mês anterior" : sit === "j" ? "trocou de ângulo e não voltou até as 18:00 (o gráfico contou como severo)"
+      : sit === "a" ? (n => n <= 0 ? "segue parado" : "segue parado há " + plu(n, "dia", "dias"))(Math.round((Date.parse(HOJE) - Date.parse(g.ini.slice(0, 10))) / 864e5))
+      : "voltou a girar " + (g.fim.length > 10 ? "em " + dm(g.fim.slice(0, 10)) + " às " + g.fim.slice(11, 16) : "em " + dm(g.fim.slice(0, 10))) + " · " + plu(new Set(g.segs.map(z => z[0])).size, "dia parado", "dias parados");
+    const pl = g.pl.filter(p => p[0] === d).map(p => p[1]);
+    return `<div class="kbcard" style="--kbcor:var(--critico)"><div class="kbt"><b title="${esc(kbNome(u) + " · " + trkRot(g.t))}">${esc(kbNome(u))} · ${esc(trkRot(g.t))}</b><span class="tag c">${sit === "c" ? "Crônico" : "Parado"}</span></div>
+      <div class="kbl">Parou às ${esc(String(s[1] || "–"))} · ${esc(txt)}</div>
+      <div class="kbl2">${g.dp == null ? "Sem referência de ângulo (frota parada junto)" : "Desvio de pico " + nf(g.dp, 1) + "°"} · ${nf(s[3], 1)} h de sol parado no dia${s[4] ? " · perda " + kbKwh(s[4]) : ""}</div>
+      ${g.pl.length ? `<div class="kbl2"><span class="tag n">${plu(g.pl.length, "pulo", "pulos")} de ângulo</span> trocou de ângulo e seguiu parado: a mesma parada</div>` : ""}
+      ${g.conf ? `<div class="kbl2"><span class="tag n">Volta a conferir</span> parou de novo em ${dm(g.conf.slice(0, 10))} às ${esc(g.conf.slice(11, 16))}: veja na curva da lista se andou de manhã</div>` : ""}
+      ${kbBarra([[kbMin(s[1]), s[2] ? kbMin(s[2]) : null, "parado"]], pl)}</div>`; });
+  const des = Object.values(y.des).sort((a, b) => KB_ORD[a.g] - KB_ORD[b.g] || b.kwh - a.kwh || b.h - a.h).map(g => {
+    const nd = (M.rec[g.k] || new Set()).size, hrs = g.segs.map(([a, b]) => (a == null ? "–" : hm(a)) + "–" + (b == null ? "18:00" : hm(b))).join(" · ");
+    const volta = g.volta.has("n") ? "parou até o fim do dia e amanheceu girando" : g.volta.has("s") ? "não retomou até as 18:00 (o gráfico não o deu como parado)" : "retomou o curso no dia";
+    return `<div class="kbcard" style="--kbcor:${KB_COR[g.g]}"><div class="kbt"><b title="${esc(kbNome(g.u) + " · " + trkRot(g.t))}">${esc(kbNome(g.u))} · ${esc(trkRot(g.t))}</b><span class="tag ${KB_TAG[g.g]}">${KB_ROT[g.g]}</span></div>
+      <div class="kbl">${plu(g.segs.length, "vez", "vezes")} · <b>${nf(g.h, 1)} h em desvio</b>${g.dp != null ? " · pico " + nf(g.dp, 1) + "°" : ""}</div>
+      <div class="kbl2">${esc(hrs)} · ${volta}</div>
+      <div class="kbl2">${g.kwh ? "Perda " + kbKwh(g.kwh) : "Perda sem dado"}${nd >= 3 ? ` · <span class="tag o" title="Desvio em ${nd} dias do período: limitação física, batente ou calibração">Recorrente</span> ${nd} dias no período` : ""}</div>
+      ${g.pl.length ? `<div class="kbl2"><span class="tag n">${plu(g.pl.length, "pulo", "pulos")} de ângulo</span> trocou de ângulo sem retomar: a mesma ocorrência</div>` : ""}
+      ${g.conf ? `<div class="kbl2"><span class="tag n">Volta a conferir</span> parou de novo em ${dm(g.conf.slice(0, 10))} às ${esc(g.conf.slice(11, 16))}</div>` : ""}
+      ${kbBarra(g.segs, g.pl)}</div>`; });
+  const str = Object.values(y.str).sort((a, b) => b.kwd - a.kwd || b.ss.length - a.ss.length).map(g => {
+    const ult = g.fins.sort().slice(-1)[0] || "", fim = g.abertas ? (g.abertas === g.ss.length ? (g.ss.length === 1 ? "segue sem corrente" : "seguem sem corrente") : g.abertas + " seguem sem corrente")
+      : (g.ss.length === 1 ? "voltou " : "voltaram ") + (ult ? dm(ult.slice(0, 10)) + (ult.length > 10 ? " " + ult.slice(11, 16) : "") : "");
+    return `<div class="kbcard" style="--kbcor:var(--info)"><div class="kbt"><b title="${esc(kbNome(g.u) + " · " + g.inv)}">${esc(kbNome(g.u))} · ${esc(g.inv.replace("Inversor ", "Inv. "))}</b><span class="tag i">${plu(g.ss.length, "string", "strings")}</span></div>
+      <div class="kbl">Caiu às ${g.ini.length > 10 ? esc(g.ini.slice(11, 16)) : "–"} · ${esc(fim)}</div>
+      <div class="kbl2">${esc(g.ss.sort(natural).join(", "))}</div>
+      <div class="kbl2">${g.kwd ? "Perda no dia ≈ " + kbKwh(g.kwd) + (Math.abs(g.kwh - g.kwd) > .5 ? " · no episódio " + kbKwh(g.kwh) : "") : "Perda sem dado"}</div></div>`; });
+  const inv = y.inv.slice().sort((a, b) => a.ini.localeCompare(b.ini)).map(e => { const mesmo = e.fim && e.fim.slice(0, 10) === e.ini.slice(0, 10);
+    return `<div class="kbcard" style="--kbcor:var(--critico)"><div class="kbt"><b title="${esc(kbNome(e.u, e.nu) + " · " + e.invs.join(", "))}">${esc(kbNome(e.u, e.nu))} · ${esc(e.invs.length <= 2 ? e.invs.join(", ") : e.invs.length + " inversores")}</b><span class="tag ${e.aberta ? "c" : "n"}">${e.aberta ? "Em aberto" : "Religado"}</span></div>
+      <div class="kbl">Desligou às ${esc(e.ini.slice(11, 16))}${e.fim ? " · voltou " + (mesmo ? "às " + esc(e.fim.slice(11, 16)) : "em " + dm(e.fim.slice(0, 10)) + " " + esc(e.fim.slice(11, 16))) : ""}</div>
+      <div class="kbl2">${e.h != null ? nf(e.h, 1) + " h de sol fora · " : ""}<a class="chos" href="/os/os/folio/${encodeURIComponent(e.os)}" target="_blank" rel="noopener">OS ${esc(e.os)}</a> · ${esc(e.tipo)}${e.kwh ? " · perda da OS " + kbKwh(e.kwh) : ""}</div>
+      ${kbBarra([[kbMin(e.ini), mesmo ? kbMin(e.fim) : null, "parado"]])}</div>`; });
+  const tot = y.kw.p + y.kw.d + y.kw.s;
+  h += `<div class="kbcab"><h3>${rotDia(d)}${d === HOJE ? " · parcial" : ""}</h3><small>${FEED.u ? esc(FEED.u) : "todas as usinas do recorte"}${FEED.f ? " · " + esc(FEED.f) : ""}${FEED.kmin ? " · perda a partir de " + esc(FEED.kmin) + " kWh" : ""}</small></div>
+    <div class="kbperda"><span class="kbp" style="--kbcor:var(--verde)"><b>${nf(tot)} kWh</b><small>perda do dia</small></span>
+      ${M.verT ? `<span class="kbp" style="--kbcor:var(--critico)"><b>${nf(y.kw.p)} kWh</b><small>${plu(y.par.length + y.vinham.length, "tracker parado", "trackers parados")}</small></span><span class="kbp" style="--kbcor:var(--severo)"><b>${nf(y.kw.d)} kWh</b><small>${plu(y.nDes, "tracker em desvio", "trackers em desvio")}</small></span>` : ""}
+      ${M.verS ? `<span class="kbp" style="--kbcor:var(--info)"><b>${nf(y.kw.s)} kWh</b><small>${plu(y.nStr, "string fora", "strings fora")}${y.strVinham.length ? " + " + nf(y.strVinham.length) + " de antes" : ""}</small></span>` : ""}
+      ${M.verI ? `<span class="kbp" style="--kbcor:var(--critico)"><b>${y.inv.length ? nf(y.kw.i) + " kWh" : "0"}</b><small>${plu(y.inv.length, "OS de inversor", "OS de inversor")} (a perda da OS, fora do total)</small></span>` : ""}</div>
+    <div class="kanban">
+      ${M.verT ? kbColuna("p", "Trackers parados", "var(--critico)", par.length, "Pararam neste dia e não retomaram o curso." + (y.vinham.length ? ` Mais ${nf(y.vinham.length)} vinham parados de antes (na perda do dia).` : ""), par) : ""}
+      ${M.verT ? kbColuna("d", "Trackers em desvio", "var(--severo)", des.length, dvSem ? `<span class="fv">${dvSem}</span>` : "Congelaram e retomaram o curso. Um card por tracker, com o tempo somado do dia.", des) : ""}
+      ${M.verS ? kbColuna("s", "Strings fora", "var(--info)", y.nStr, "Caíram neste dia; um card por inversor, com a hora da primeira." + (y.strVinham.length ? ` Mais ${nf(y.strVinham.length)} já estavam fora (na perda do dia).` : ""), str) : ""}
+      ${M.verI ? kbColuna("i", "Inversores desligados", "var(--critico)", inv.length, "As OS de inversor da Disponibilidade por OS (a régua do Gerencial) que começaram neste dia.", inv) : ""}
+    </div>`;
+  return h;
 }
 // O nome que a Sala mostra: o que foi dado na engrenagem (só aqui), ou o da fonte. A CHAVE da usina segue a da fonte.
 // o nome da usina FÍSICA (a planta separada guarda em `fis`): é por ele que OS, Fracttal, prontuário e falhas procuram
@@ -1163,6 +1384,9 @@ function montar(ent, fal, idr, vis, arr) {
   d.idadeAte = (idr && idr.ate) || d1mes || ""; d.osMes = oss; d.donoDe = u => dono[u] || "?";
   (fal.strings.episodios || []).forEach(e => { const r = re0(e); (d.eps[e.usina + "|" + e.inversor] = d.eps[e.usina + "|" + e.inversor] || []).push({s: e.string, d0: r.d0, d1: e.d1, ini: r.ini, antes: r.antes, dias: e.dias || 0, kwh: e.perda_kwh || 0, aberta: !!ult && e.d1 >= ult, fim: e.fim || "", g: grupo(e), f: e.fonte || "", pid: e.plant_id == null ? "" : String(e.plant_id), k: "s|" + e.usina + "|" + e.inversor + "|" + e.string + "|" + r.d0}); });
   d.trkRows = fal.trackers.rows || [];
+  // os cards das Ocorrências (09/12/2026): o nome de cada planta (os desvios do worker vêm pelo plant_id) e as OS de
+  // inversor da Disponibilidade por OS que o pacote traz
+  d.subp = SUBP; d.dispOss = ((fal.disponibilidade || {}).oss) || [];
   // O NOVO, por pessoa (entrega 3; Levi: "ocorrência nova. E aí quando eu clico para ver, já some"): o que parou desde a
   // 1ª vez que ESTA pessoa abriu a tela, segue parado e ela ainda não abriu. Quem viu fica guardado para todos verem.
   d.vis = vis || {eu: null, vistos: {}};
@@ -2084,8 +2308,23 @@ const TRK_TAG = {parado: ["c", "Parado"], severo: ["s", "Desvio severo"], medio:
 // o tracker → os chamados abertos dele, com o jeito da ligação (o de-para ou a mão da Performance)
 const chamadosTrk = id => ((CHT.d && CHT.d.chamados_ok && CHT.d.chamados) || []).flatMap(c => c.auto.includes(id) ? [{c, manual: false}] : c.manual.includes(id) ? [{c, manual: true}] : []);
 const escCampo = (k, ph, ok) => `<span class="esc"><input class="campo" data-escin="${esc(k)}" placeholder="${ph}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="esclista" aria-label="${ph}">${ok ? '<button class="btnl on" data-escok="">Ligar</button>' : ""}<button class="btnl" data-escx="">Cancelar</button></span>`;
+// o campo da escolha: o que tem o foco (a lista das Ocorrências tem dois, usina e fonte) ou o único da tela
+const escInput = () => { const a = document.activeElement; return a && a.matches && a.matches("input[data-escin]") ? a : document.querySelector("input[data-escin]"); };
+const ESC_FEED = t => t === "fu" || t === "ff";
+// a usina (fu) e a fonte (ff) da lista das Ocorrências (09/12/2026): o digitado filtra na hora (a regra de ouro) e a lista
+// da casa mostra o que há, com o número de ocorrências do mês ao lado
+function feedOpcoes(t, txt) { const q = semAc(txt).trim(), dd = feedDados(), cont = {};
+  if (dd) feedTodas(dd).forEach(({u}) => { const k = t === "fu" ? rotN(u.u, u.g) : u.g; cont[k] = (cont[k] || 0) + 1; });
+  const qt = k => cont[k] ? `<span class="tag n" title="Ocorrências no mês">${nf(cont[k])}</span>` : "";
+  if (t === "ff") return [...new Set(usinas().map(u => u.g))].filter(g => !q || semAc(NOME[g] || g).includes(q)).sort((a, b) => natural(NOME[a] || a, NOME[b] || b))
+    .map(g => ({v: NOME[g] || g, html: `<b>${esc(NOME[g] || g)}</b><span class="mu"></span>${qt(g)}`}));
+  const f = semAc(FEED.f).trim(), vistos = new Set(), out = [];
+  usinas().forEach(u => { const n = rotN(u.u, u.g); if (vistos.has(n) || (f && !semAc(NOME[u.g] || u.g).includes(f)) || (q && !semAc(n).includes(q) && !semAc(u.u).includes(q))) return;
+    vistos.add(n); out.push({v: n, html: `<b>${esc(n)}</b><span class="mu">${esc(NOME[u.g] || "")}</span>${qt(n)}`}); });
+  return out.sort((a, b) => natural(a.v, b.v)); }
 function escOpcoes() {
-  const i = document.querySelector("input[data-escin]"); if (!ESC || !i) return [];
+  const i = escInput(); if (!ESC || !i) return [];
+  if (ESC_FEED(ESC.t)) return feedOpcoes(ESC.t, i.value);
   const q = String(i.value || "").split(/[,;]/).pop().trim().toLowerCase(), qn = q.replace(/\s+/g, "");
   if (ESC.t === "t") {
     // os trackers da usina para o chamado: quem bate o número exato primeiro, depois os parados, depois o resto
@@ -2103,21 +2342,24 @@ function escOpcoes() {
     .map(c => ({v: String(c.os), html: `<b>${esc(c.os)}</b><span>${esc(c.codigo || "—")}</span><span class="mu">${esc([c.fabricante, chStatus(c.status)].filter(Boolean).join(" · "))}</span>${c.trackers.length ? `<span class="tag ch">${esc(c.trackers.map(t => t.replace(/^Tracker\s*/i, "T")).join(", "))}</span>` : ""}`}));
 }
 function escPinta() {
-  const i = document.querySelector("input[data-escin]"), L = $("esclista");
+  const i = escInput(), L = $("esclista");
   if (!L) return;
   if (!ESC || !i || document.activeElement !== i) { L.hidden = true; return; }
   const op = escOpcoes().slice(0, 80); if (ESCA >= op.length) ESCA = op.length - 1;
   L.innerHTML = op.length ? op.map((o, k) => `<button type="button" class="escop${k === ESCA ? " on" : ""}" data-escv="${esc(o.v)}" role="option" aria-selected="${k === ESCA}">${o.html}</button>`).join("")
-    : `<div class="escvz">${ESC.t === "t" ? "Nenhum tracker desta usina com esse nome." : "Nenhum chamado aberto com esse texto."}</div>`;
+    : `<div class="escvz">${ESC.t === "t" ? "Nenhum tracker desta usina com esse nome." : ESC.t === "fu" ? "Nenhuma usina com esse nome." : ESC.t === "ff" ? "Nenhuma fonte com esse nome." : "Nenhum chamado aberto com esse texto."}</div>`;
   L.hidden = false;
   const r = i.getBoundingClientRect(), alto = L.offsetHeight, larg = L.offsetWidth;
   L.style.left = Math.max(8, Math.min(r.left, innerWidth - larg - 8)) + "px";
   L.style.top = (r.bottom + 4 + alto > innerHeight - 8 && r.top - 4 - alto > 8 ? r.top - 4 - alto : r.bottom + 4) + "px";
 }
-function escEscolhe(v) { if (!ESC) return; const e = ESC; if (e.t === "t") ligarChamado(e.k, [v]); else ligarChamado(v, [e.k]); }
+function escEscolhe(v) { if (!ESC) return; const e = ESC;
+  if (ESC_FEED(e.t)) { FEED[e.t === "fu" ? "u" : "f"] = v; ESC = null; FEED.n = 50; FEED.aberta = FEED.card = null; desenhar(); escPinta(); return; }
+  if (e.t === "t") ligarChamado(e.k, [v]); else ligarChamado(v, [e.k]); }
 function escConfirma() {
   if (!ESC) return; const op = escOpcoes();
   if (ESCA >= 0 && op[ESCA]) return escEscolhe(op[ESCA].v);
+  if (ESC_FEED(ESC.t)) { if (op.length === 1) return escEscolhe(op[0].v); ESC = null; escPinta(); return; }
   if (ESC.t === "t") return ligarDigitado(ESC.k);
   if (op.length === 1) return escEscolhe(op[0].v);
   toast(op.length ? "Escolha o chamado na lista" : "Nenhum chamado aberto com esse texto");
@@ -3234,8 +3476,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { if (ESC) {
   grava("/api/state/comment/add", {key: VKEY[u.g] + ":" + u.pid, nick, texto, usina: fisU(u)}).then(d => { D.estado.coment[u.u] = comentDe(d.thread); toast("Comentário publicado"); desenhar(); })
     .catch(e2 => { campo.disabled = false; toast("Não publicou: " + e2.message); }); });
 document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.escin != null) { ESCA = -1; escPinta(); } });
-document.addEventListener("focusin", e => { if (e.target.dataset && e.target.dataset.escin != null) escPinta(); });
-document.addEventListener("focusout", e => { if (e.target.dataset && e.target.dataset.escin != null) setTimeout(escPinta, 150); });
+document.addEventListener("focusin", e => { const t = e.target.dataset && e.target.dataset.escin; if (t == null) return;
+  if (ESC_FEED(t) && (!ESC || ESC.t !== t)) { ESC = {t, k: ""}; ESCA = -1; }
+  escPinta(); });
+document.addEventListener("focusout", e => { const t = e.target.dataset && e.target.dataset.escin; if (t == null) return;
+  setTimeout(() => { const a = document.activeElement; if (ESC && ESC_FEED(ESC.t) && !(a && a.dataset && a.dataset.escin === ESC.t)) ESC = null; escPinta(); }, 150); });
 document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest("#esclista")) e.preventDefault(); });
 addEventListener("scroll", () => { const L = $("esclista"); if (L && !L.hidden) escPinta(); }, true);
 addEventListener("resize", () => { const L = $("esclista"); if (L && !L.hidden) escPinta(); });

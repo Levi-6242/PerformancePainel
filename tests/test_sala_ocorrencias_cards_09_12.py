@@ -1,0 +1,140 @@
+# -*- coding: utf-8 -*-
+"""As Ocorrências em cards e os filtros novos da lista (Levi, 09/12/2026).
+
+"a planilha que a gente tem hoje de ocorrências, ela já é muito boa. Eu só incluiria filtros. Filtro o quê? De período, de
+quando parou, filtro de usina, quando foi em todas as fontes, filtro se é tracker, se é string, filtro do tamanho das
+perdas, filtro do que tem OS do que não tem [...] Eu só incluiria agora a visão dos cards". O Kanban do dia segue a régua
+do gráfico de trackers: congelou e retomou no dia = desvio; não retomou = parado; a "volta" seguida de nova parada em até
+20 min é pulo de ângulo, a mesma parada. Aqui as regras puras do modelo (kbModelo), rodadas no node, e a rota dos desvios.
+"""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+TPL = (Path(__file__).resolve().parent.parent / "plataforma" / "templates" / "sala_controle.html").read_text(encoding="utf-8")
+
+
+def _bloco(ini, fim):
+    i = TPL.index(ini)
+    return TPL[i:TPL.index(fim, i) + len(fim)]
+
+
+STUBS = """
+const HOJE = '2026-12-09', NOME = {'thopen-pv': 'Thopen · API PV', 'thopen-db': 'Thopen · Banco de dados'};
+let SEL = {g: null, u: null};
+const semAc = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+const isoDe = d => d.toISOString().slice(0, 10);
+const natural = (a, b) => String(a).localeCompare(String(b), 'pt-BR', {numeric: true});
+const rotN = (n, g) => n, mesAtual = () => '2026-12', pega = () => Promise.resolve({}), ocPinta = () => {};
+const US = [{u: 'Altair', g: 'thopen-pv'}, {u: 'Caxambu', g: 'thopen-db'}];
+const usinas = () => US;
+const FEED = {u: '', f: '', de: '', ate: '', tipo: '', sit: '', os: '', kmin: '', mes: '', vis: 'cards', kdia: '', kmais: {}};
+"""
+
+
+def _node(dd, dv, js):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node não instalado")
+    base = STUBS + f"const DD = {json.dumps(dd)}; DD.donoDe = () => null; const D = DD; const feedDados = () => DD;\n"
+    base += _bloco("const KB_PULO = ", "\n// a barra do dia")
+    p = subprocess.run([node, "-e", base + f"\nconst DV = {json.dumps(dv)};\n" + js], capture_output=True, text=True,
+                       encoding="utf-8", timeout=60)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def row(t, ini, fim, dias, dp=40.0, usina="Altair", fonte="pv", pid="7", flags=None, cron=False):
+    return {"fonte": fonte, "plant_id": pid, "usina": usina, "tracker": t, "inicio": ini, "fim": fim, "desvio_pico": dp,
+            "dias": dias, "flags": flags or [], "cronico": cron, "cliente": "Thopen"}
+
+
+COLS = ["fonte", "plant_id", "usina", "tracker", "inversor", "dia", "ini", "fim", "horas", "kwh", "desvio", "grau", "pulos",
+        "classe_dia"]
+
+RESUMO = """const M = kbModelo(DD, DV, '2026-12'), y = d => M.porDia[d] || {};
+const out = {};
+M.dias.forEach(d => { const x = M.porDia[d]; out[d] = {par: x.par.map(p => [p.g.t, p.sit]), vinham: x.vinham.map(p => p.g.t),
+  des: Object.values(x.des).map(g => [g.t, g.g, g.segs.map(s => [s[0], s[1]]), g.pl, [...g.volta]]), str: Object.values(x.str).map(g => [g.inv, g.ss, Math.round(g.kwd)]),
+  strVinham: x.strVinham.length, kw: Object.fromEntries(Object.entries(x.kw).map(([k, v]) => [k, Math.round(v)]))}; });
+process.stdout.write(JSON.stringify(out));"""
+
+
+def test_volta_e_parada_de_novo_em_ate_20_min_e_pulo_e_a_que_retomou_no_dia_e_desvio():
+    dd = {"trkRows": [row("TRK1", "2026-12-08 08:00", "2026-12-08 10:00", [["2026-12-08", "08:00", "10:00", 2, 10]]),
+                      row("TRK1", "2026-12-08 10:10", "2026-12-08 12:00", [["2026-12-08", "10:10", "12:00", 1.8, 9]])],
+          "eps": {}, "subp": {}, "dispOss": []}
+    r = _node(dd, {"cols": COLS, "rows": []}, RESUMO)["2026-12-08"]
+    assert r["par"] == []
+    (d,) = r["des"]
+    assert d[0] == "TRK1" and d[2] == [[480, 720]] and d[3] == [600] and d[4] == ["m"]
+    assert r["kw"]["d"] == 19
+
+
+def test_parado_de_varios_dias_conta_no_dia_em_que_parou_e_vem_nos_seguintes():
+    dd = {"trkRows": [row("TRK2", "2026-12-07 09:00", "", [["2026-12-07", "09:00", "18:00", 9, 30],
+                                                          ["2026-12-08", "06:00", "18:00", 12, 40]])],
+          "eps": {}, "subp": {}, "dispOss": []}
+    r = _node(dd, {"cols": COLS, "rows": []}, RESUMO)
+    assert r["2026-12-07"]["par"] == [["TRK2", "a"]] and r["2026-12-08"]["vinham"] == ["TRK2"]
+    assert r["2026-12-08"]["kw"]["p"] == 40
+
+
+def test_desvio_do_worker_e_o_parado_que_pulou_de_angulo():
+    dv = {"cols": COLS, "rows": [
+        ["pv", "7", "Altair", "TRK3", "", "2026-12-08", "09:00", "11:00", 2.0, 12.0, 40.0, "severo", [], "severo"],
+        ["pv", "7", "Altair", "TRK4", "", "2026-12-08", "08:00", "", 10.0, 50.0, 50.0, "parado", ["09:00"], "severo"],
+        ["pg", "23", "Caxambu", "Tracker 06", "", "2026-12-08", "07:40", "09:00", 1.3, 3.0, 12.0, "medio", [], "medio"]]}
+    r = _node({"trkRows": [], "eps": {}, "subp": {}, "dispOss": []}, dv, RESUMO)["2026-12-08"]
+    assert r["par"] == [["TRK4", "j"]]
+    assert sorted(x[0] for x in r["des"]) == ["TRK3", "Tracker 06"]
+    assert r["kw"]["d"] == 15 and r["kw"]["p"] == 50
+
+
+def test_strings_dividem_a_perda_pelos_dias_e_o_card_e_do_dia_em_que_caiu():
+    dd = {"trkRows": [], "subp": {}, "dispOss": [], "eps": {"Altair|Inversor 5.1": [
+        {"s": "Ipv3", "d0": "2026-12-07", "d1": "2026-12-08", "ini": "2026-12-07 10:12", "antes": False, "dias": 2, "kwh": 30,
+         "aberta": True, "fim": ""}]}}
+    r = _node(dd, {"cols": COLS, "rows": []}, RESUMO)
+    assert r["2026-12-07"]["str"] == [["Inversor 5.1", ["Ipv3"], 15]]
+    assert r["2026-12-08"]["str"] == [] and r["2026-12-08"]["strVinham"] == 1 and r["2026-12-08"]["kw"]["s"] == 15
+
+
+def test_filtros_de_fonte_tipo_e_perda_minima():
+    dd = {"trkRows": [], "subp": {}, "dispOss": [], "eps": {"Altair|Inversor 1": [
+        {"s": "Ipv1", "d0": "2026-12-08", "d1": "2026-12-08", "ini": "2026-12-08 10:00", "antes": False, "dias": 1, "kwh": 5,
+         "aberta": False, "fim": "2026-12-08 12:00"}]}}
+    dv = {"cols": COLS, "rows": [
+        ["pv", "7", "Altair", "TRK3", "", "2026-12-08", "09:00", "11:00", 2.0, 12.0, 40.0, "severo", [], "severo"],
+        ["pg", "23", "Caxambu", "Tracker 06", "", "2026-12-08", "07:40", "09:00", 1.3, 3.0, 12.0, "medio", [], "medio"]]}
+    js = "const res = [];\n"
+    for filtro in ({"f": "banco"}, {"tipo": "s"}, {"kmin": "10"}):
+        js += ("Object.assign(FEED, {f: '', tipo: '', kmin: ''}, %s);\n" % json.dumps(filtro)
+               + "{ const M = kbModelo(DD, DV, '2026-12'), x = M.porDia['2026-12-08'];"
+               + " res.push([Object.values(x.des).map(g => g.t).sort(), Object.values(x.str).map(g => g.inv), M.verT, M.verS]); }\n")
+    r = _node(dd, dv, js + "process.stdout.write(JSON.stringify(res));")
+    assert r[0] == [["Tracker 06"], [], True, True]            # só a fonte "Banco": a Caxambu
+    assert r[1] == [[], ["Inversor 1"], False, True]           # só strings
+    assert r[2] == [["TRK3"], [], True, True]                  # perda a partir de 10 kWh
+
+
+def test_rota_dos_desvios_publicados_pelo_worker(tmp_path, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "_p_cache", lambda nome: str(tmp_path / nome))
+    app._falhas_desv_mem.clear()
+    pac = {"periodo": ["2026-12-01", "2026-12-09"], "gerado_em": "2026-12-09 18:00",
+           "trackers": {"rows": [], "desvios": [["pv", "7", "Altair", "TRK3", "", "2026-12-08", "09:00", "11:00", 2.0, 12.0,
+                                                 40.0, "severo", [], "severo"]]}}
+    app._falhas_publicar("2026-12", pac, ["2026-12"])
+    # o pacote não leva os desvios (a Sala lê o pacote a cada volta); eles vão para o arquivo à parte
+    assert "desvios" not in json.loads((tmp_path / "falhas_2026-12.json").read_text(encoding="utf-8"))["trackers"]
+    with app.app.test_client() as c:
+        with c.session_transaction() as s:
+            s["auth"] = True
+        j = c.get("/api/painel/falhas/desvios?mes=2026-12").get_json()
+        assert j["cols"][11] == "grau" and j["rows"][0][3] == "TRK3"
+        assert c.get("/api/painel/falhas/desvios?mes=2026-11").get_json() == {"pronto": False, "mes": "2026-11", "rows": []}
+        assert c.get("/api/painel/falhas/desvios?mes=dez").status_code == 400

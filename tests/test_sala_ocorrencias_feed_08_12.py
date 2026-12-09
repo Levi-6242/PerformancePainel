@@ -172,5 +172,7 @@ def test_a_tela_tem_o_feed_na_frente_e_o_sino_por_notificacao():
     assert barra.index('ab("oc", "Ocorrências"') < barra.index('ab("str", "Strings"')
     s = TPL[TPL.index("function sino() {"):TPL.index("// ver = marcar como visto por mim")]
     assert "por usina</h4>" not in s and 'data-vgoc="1"' in s and "data-nl=" in s
-    # o filtro de usina é digitável (a regra de ouro, 25/11/2026)
-    assert 'data-ff="u" list="feedus"' in TPL
+    # o filtro de usina é digitável (a regra de ouro, 25/11/2026): desde 09/12/2026 pela lista da Sala (#esclista), a
+    # mesma do tracker e do chamado, no lugar da datalist; a fonte também
+    assert 'comb("u", "fu", "Usina (digite parte do nome)"' in TPL and 'comb("f", "ff", "Fonte (digite)"' in TPL
+    assert 'data-escin="${t}"' in TPL and 'aria-controls="esclista"' in TPL and 'list="feedus"' not in TPL

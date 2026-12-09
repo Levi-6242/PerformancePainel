@@ -3697,10 +3697,14 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
   usina em duas fontes entra uma vez, pela fonte dona das linhas do pacote (`donoDe`). Sai do pacote de falhas que a tela
   já tem: nada é lido para montar. `ocorrenciasDe(u, dd)` usa um índice por pacote (`ocIx`): varrer todas as chaves do
   `D.eps` para cada usina custava usinas × chaves. 50 por vez, "Mostrar mais".
-- **Filtros:** usina digitável (parte do nome, sem acento; a regra de ouro de 25/11), De/Até, tipo, situação, com/sem OS
-  e o mês (os meses anteriores leem o pacote daquele mês e montam pela mesma `montar`; "em aberto" vira "seguia no fim
-  do mês"). O filtro de texto refaz a lista a cada letra e devolve o cursor (o `redesenhar` não desenha com a pessoa
-  digitando).
+- **Filtros** (os do Levi, 09/12/2026: "de período, de quando parou, filtro de usina, quando foi em todas as fontes,
+  filtro se é tracker, se é string, filtro do tamanho das perdas, filtro do que tem OS do que não tem"): usina e fonte
+  digitáveis (parte do nome, sem acento; a regra de ouro de 25/11) com a lista da casa (`#esclista`, as escolhas `fu` e
+  `ff` do `escOpcoes`, com o número de ocorrências do mês ao lado; a fonte só aparece em Todas as fontes); "Parou de …
+  até …" (o dia em que a ocorrência começou); "Perda a partir de N kWh" (a perda da linha); e, em botões lado a lado
+  (`.fseg`, um clique, sem `<select>`), tipo, situação, com/sem OS e o mês (os meses anteriores leem o pacote daquele
+  mês e montam pela mesma `montar`; "em aberto" vira "seguia no fim do mês"). Os digitados (`FF_VIVO`: usina, fonte,
+  perda) refazem a lista a cada letra e devolvem o cursor (o `redesenhar` não desenha com a pessoa digitando).
 - **A hora da volta:** o registro de trackers guarda os DIAS parados; quando o tracker sai da classe "parado" o
   `falhas_job` fecha com `fim_txt=dia` (2.113 das 2.909 paradas de tracker fechadas em dezembro, até 08/12: 905 "saiu",
   831 "voltou e parou de novo", 377 "hora não registrada"; as strings sempre têm hora). A tela tira a hora da curva do
@@ -3725,6 +3729,37 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
 - **O cartão da OS:** o clique na etiqueta abre embaixo da linha o que se sabe (OS, situação, evento, strings citadas,
   origem; do chamado, código, de quem espera e há quantos dias) e o botão "Ler no Fracttal"/"Procurar no Fracttal", que
   chama `/api/painel/falhas/os` só para os inversores (até 3) ou trackers (até 4) daquela ocorrência.
+- **Lista | Cards (09/12/2026).** Levi: "a planilha que a gente tem hoje de ocorrências, ela já é muito boa. Eu só
+  incluiria filtros [...] Eu só incluiria agora a visão dos cards". Em Cards, um card por dia do mês (o mais novo à
+  esquerda, com parados, em desvio, strings, inversores e a perda; sem KPI grande: "se tá pensando em colocar esses KPIs
+  gigantes, aí já pode esquecer") e, clicando no dia, o **Kanban do dia** em 4 colunas: trackers parados, trackers em
+  desvio (com o tempo somado, a barra 06–18 h e a marca do pulo), strings fora (um card por inversor, a hora da 1ª) e
+  inversores desligados (as OS de inversor da Disponibilidade por OS do pacote, `D.dispOss`; a perda da OS fica fora do
+  total do dia, que é a soma de parados, desvios e strings). Os filtros da lista valem nos cards, menos o de OS (o
+  aviso diz). Monta tudo no navegador (`kbModelo`, guardado por filtro e pacote): o pacote que a tela já tem e os desvios
+  do worker (`/api/painel/falhas/desvios`, lidos só ao abrir os cards e relidos quando o pacote muda).
+  A **régua dos trackers** é a do gráfico (o esboço 2, `docs/mockups/ocorrencias-kanban/`): congelou e RETOMOU no dia =
+  desvio; não retomou = parado. A "volta" seguida de nova parada em até 20 min (`KB_PULO`, `falhas_job.PULO_MAX_MIN`) é
+  **pulo de ângulo**, a mesma parada (Levi: "ele inverte o ângulo e continua parado. E aí você diz que ele voltou e depois
+  que ele parou de novo"; na curva do banco próprio, 01 a 08/12/2026, 283 de 291 dessas voltas eram o tracker parado em
+  outro ângulo). A parada do pacote que voltou no mesmo dia, ou que parou até o fim do dia e amanheceu girando, vira
+  desvio; a de vários dias, a em aberto e a crônica seguem parado. A volta que virou o dia ("voltou em DD e parou de novo
+  às HH") fica com a etiqueta "Volta a conferir" (sem a curva não se sabe se andou de manhã: das 149 conferidas no banco
+  próprio, 101 não tinham andado). "Recorrente" = desvio em 3 dias ou mais do período (limitação física, batente,
+  calibração). O card de desvio é por usina, **planta** e tracker (o "TRK2" das plantas da Mandaguaçu somava 37 h num card
+  só, na bancada). Em aberto com o Levi: o desvio longo (parou 4 h ou mais até o fim do dia) segue desvio; inversor desligado
+  sem OS não tem detecção.
+  **Os desvios no worker** (`falhas_job.desvios_do_dia`, chamado no laço dos trackers): nos dias que o gráfico NÃO deu como
+  parado (nem sem comunicação, que atravessa antes), as ocorrências da régua do registro, com o pulo juntado, só as de 30
+  min ou mais na janela de sol ("a gente só vai para desvio severo"), com a perda pela conta das paradas (kWp do tracker ×
+  geração do dia × horas ÷ horas de sol × (1 − cos desvio)) e o grau do gráfico (médio abaixo de 15°, 15,5° na Thopen,
+  dentro das transições; sem ângulo = sem referência). Congelou 90 min ou mais, pulou de ângulo e não voltou até as 18:00
+  = `parado` (Aparecida 3, trackers 21, 24 e 25 em 08/12/2026: o gráfico os dava como severo por causa do pulo). Uma linha
+  por ocorrência (`DESVIOS_COLS`); o `_falhas_publicar` tira a lista do pacote e grava `falhas_desvios_AAAA-MM.json` à
+  parte (a Sala lê o pacote a cada volta; ~1.100 linhas por dia, ~140 KB por dia sem gzip). Prova: o registro do PC de
+  01 e 02/12, 2.192 desvios (1.673 severos, 390 médios, 102 sem referência, 27 parados de pulo) em 0,7 s; no Banco em
+  01/12, 122 de 127 trackers com a mesma contagem do esboço (a diferença é sem comunicação, que a regra tira). Testes:
+  `tests/test_falhas_desvios_trk_09_12.py` e `tests/test_sala_ocorrencias_cards_09_12.py`.
 - **Criar OS:** trackers abrem o OS Creator direto (`osDosTrackers`); strings abrem a usina na aba Ocorrências com a linha
   aberta e o Criar OS dos inversores dela (o modal precisa da usina selecionada).
 - **O sino** passou a listar por notificação (a ocorrência que tem algo novo, a mais nova em cima, até 15), com o fim
