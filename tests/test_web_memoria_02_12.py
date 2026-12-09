@@ -53,7 +53,7 @@ def test_o_alocador_vem_antes_do_import_pesado_e_so_quando_o_app_e_o_programa():
 
 
 # ── o faxineiro do web ──────────────────────────────────────────────────────────
-def test_o_web_poda_os_caches_por_prazo_e_teto_menos_os_de_trackers(monkeypatch):
+def test_o_web_poda_os_caches_por_prazo_e_teto_inclusive_os_de_trackers(monkeypatch):
     agora = time.time()
     curva = {("usina", "2026-12-%02d" % (i % 28 + 1), i): {"ts": agora - i, "payload": i} for i in range(400)}
     curva[("velha", "2026-11-01", 0)] = {"ts": agora - 13 * 3600, "payload": 0}           # passou das 12 h
@@ -64,16 +64,16 @@ def test_o_web_poda_os_caches_por_prazo_e_teto_menos_os_de_trackers(monkeypatch)
     assert ("velha", "2026-11-01", 0) not in curva
     assert len(curva) == 300                                     # o teto do worker: sai o mais velho primeiro
     assert all(curva[(("usina", "2026-12-%02d" % (i % 28 + 1), i))] for i in range(300))
-    assert len(trackers) == 500                                  # trackers: nem prazo nem teto no web
+    assert trackers == {}                                        # trackers: desde 09/12, o prazo de 12 h também no web
     assert "SunOp curva string:101" in nota
 
 
-def test_a_lista_do_web_e_a_do_worker_sem_os_trackers():
+def test_a_lista_do_web_e_a_do_worker():
+    """09/12/2026: os de trackers entram (cada usina e dia aberto na Sala ficava no web até o reinício)."""
     web = {r[1] for r in app._JANITOR_REG_WEB}
-    worker = {r[1] for r in app._JANITOR_REG}
-    trackers = {r[1] for r in app._JANITOR_REG if "trackers" in r[0].lower()}
-    assert trackers and web == worker - trackers
-    assert "_sunop_curva_cache" in web and "_pv_trk_graf_cache" not in web
+    assert web == {r[1] for r in app._JANITOR_REG}
+    assert {"_pv_trk_graf_cache", "_pv_trk_plant_det", "_pv_trk_chart_cache", "_pg_trk_curva_cache",
+            "_sunop_trk_hist"} <= web
 
 
 def test_o_worker_segue_podando_tudo(monkeypatch):

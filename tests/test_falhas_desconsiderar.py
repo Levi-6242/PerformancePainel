@@ -50,16 +50,6 @@ def test_tipo_ou_chave_errada_e_recusada(cli, corpo):
     assert r.status_code == 400 and not Path(app.FALHAS_DESC_PATH).exists()
 
 
-def test_aba_deixa_desmarcar_o_que_marcou_e_tem_a_duracao_por_inversor_e_dia(cli):
-    # Levi, 05/10/2026: "O CheckBox só marca e não desmarca" — no servidor, Inhapi TRK13 e TRK52 gravaram (12:15) e as
-    # linhas ficaram com a caixa marcada e travada esperando a resposta. A linha marcada fica na tabela, apagada e fora
-    # das contas, desmarcar devolve, e a caixa não trava; "em strings por inversor e dia quero uma coluna para a duração".
-    # 20/10/2026: a visão por inversor e dia virou o acompanhamento diário (o drill) da ocorrência, e a duração do dia foi
-    # junto ("Duração no dia")
-    html = cli.get("/painel/falhas?antiga=1").get_data(as_text=True)
-    assert "DESC_VIS" in html and "desmarque para voltar" in html
-    assert "c.disabled = true" not in html
-    assert "['dur_h', 'Duração no dia'" in html
 
 
 # ── em lote (Levi, 20/10/2026, a tabela única das strings): a linha é a OCORRÊNCIA do inversor, e a caixa dela tira todas

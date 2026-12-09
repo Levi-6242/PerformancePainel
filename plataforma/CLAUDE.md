@@ -353,7 +353,7 @@ de trackers compacto", acima; as respostas das telas não mudam.
 3,7 para 5,0 GB (com o swap) entre 16:12 e 16:38 de 20/10, rápido demais para o que se mediu no PC: um backfill que só
 roda lá, e a medição de dentro (`sys.remote_exec`) só dava no PC. A cada passada do faxineiro, depois de devolver a
 memória, o worker (`_relatorio_memoria_worker`) estima POR AMOSTRA (`_tamanho_estimado`: contêiner com mais de 100 itens
-tem 10 medidos e o resto pela média) e com teto de 3 s quanto cada variável dos módulos da plataforma ocupa, e grava em
+tem 10 medidos e o resto pela média; desde 09/12/2026 também o objeto comum, pelos atributos e `__slots__`: o Workbook do openpyxl valia uns bytes) e com teto de 8 s (eram 3 até 09/12, quando o do worker parou sem nenhuma variável) quanto cada variável dos módulos da plataforma ocupa, e grava em
 `/dev/shm/gridco_plataforma_worker.json` (`RELATORIO_MEMORIA_ARQ`; a memória compartilhada da máquina, que o Nexus, outro
 usuário, lê sem configuração: por isso 0644) as 12 maiores, a memória do processo e o histórico das últimas 3 h (18
 passadas). Gravado com outro nome e trocado de uma vez: o processo morto no meio deixa o relatório anterior inteiro. Só no
@@ -378,8 +378,9 @@ presos em 24 h). O relatório de dentro do web só explicava ~550 MB (os eventos
   import pesado): no Linux o web se reinicia pelo exec com `PYTHONMALLOC=malloc`, como o worker desde 02/11. A volta é
   a mesma, `GRIDCO_PYMALLOC=1` no ambiente do serviço;
 - **o prazo e o teto do faxineiro** (`_poda_por_prazo_e_teto`, a parte do `_janitor_passada` que o worker já fazia),
-  a cada 10 min no `_memoria_web_loop`, sobre `_JANITOR_REG_WEB`: a lista do worker SEM os caches de trackers (o
-  pedido de 20/10, "não mexa nos trackers agora", segue valendo no web). O que sai volta igual quando pedido de novo,
+  a cada 10 min no `_memoria_web_loop`, sobre `_JANITOR_REG_WEB`: a mesma lista do worker, inclusive os caches de trackers desde 09/12/2026 (de 02/12 a
+  09/12 eles ficavam de fora pelo "não mexa nos trackers agora" de 20/10, e cada usina e dia aberto na Sala ficava no
+  web até o reinício: 2,3 GB às 14:08 e 3,6 GB às 15:03 de 09/12). O que sai volta igual quando pedido de novo,
   ao custo de uma leitura da fonte.
 O efeito se mede no Raio-X do Nexus ("Quem ocupa a memória da máquina" e "Dentro do web da plataforma"), em horas de
 uso. Teste: `tests/test_web_memoria_02_12.py`.
@@ -4069,14 +4070,14 @@ clicável e filtrável; de resto sobe".
 
 ## Strings e trackers no desenho da Sala de controle (`/painel/falhas`, `templates/strings_trackers.html`, 17/11/2026)
 
-**As seções abaixo que falam do `templates/falhas.html` descrevem a tela ANTERIOR (`/painel/falhas?antiga=1`).** O pacote,
-a régua e as rotas de gravação são os mesmos nas duas.
+**A tela ANTERIOR (`templates/falhas.html`, `/painel/falhas?antiga=1`) saiu em 09/12/2026** (Levi: "esse negócio de
+Falhas já foi extinto"). As seções abaixo que falam dela ficam como histórico da régua; o pacote, a régua, os vínculos de
+OS e as rotas de gravação seguem: são o motor da Sala de controle e das Ocorrências.
 
 Levi, 17/11/2026: "A parte de string e trackers vai passar por um rework indo para todas as fontes da sala de controle,
 quero que avalie como está e deixe ao estilo sala de controle"; aprovado pelo mockup com dado real
 (`docs/mockups/strings-trackers-sala/index.html`) com "Sobe o strings e trackers". **O endereço não mudou** (é o da
-tela `performance/strings-trackers` no mapa do Nexus); **a tela de 20/10 segue no mesmo endereço com `?antiga=1`** (o
-link "Tela anterior"; sem rota nova, porque o mapa do Nexus é cópia assinada), com o que a nova ainda não tem: Vincular OS, o dia a dia da ocorrência, a sombra e os filtros dela.
+tela `performance/strings-trackers` no mapa do Nexus); a tela de 20/10 (`?antiga=1`, o link "Tela anterior") saiu em 09/12/2026.
 
 **Abre com o mês inteiro (23/11/2026).** A Performance, na Rodrigues 2: "strings e tracker não mostra o histórico, só o
 que está em aberto no momento. É necessário que haja essa visualização". O histórico do mês já estava lá, mas a tela
@@ -4387,8 +4388,9 @@ resposta e a rota `/api/painel/falhas?mes=` só devolve os bytes. De `FALHAS_INI
   na Guatambu 1 INVERSOR03 e a OS 11016 aberta no INVR3.2 (Guatambu 3), mas em julho/agosto a Guatambu 1 gravava quedas
   no "Inversor 3.2" — o nome mudou no caminho e a ligação não está provada.
 - **Histórico do PC no servidor**: `POST /api/painel/falhas/historico` (login) guarda a carga; o worker junta só o
-  dia-fonte vazio ou ausente, antes de hoje (`_falhas_importa_historico`). Não há acesso ao disco do servidor e o backup
-  `plataforma_series` só restaura quando o arquivo some — e PC e servidor sobrescrevem o mesmo backup.
+  dia-fonte vazio ou ausente, antes de hoje (`_falhas_importa_historico`). Não há acesso ao disco do servidor. O backup
+  `plataforma_series` não é mais publicado desde 09/12/2026 (~206 mil linhas trocadas inteiras a cada 6 h, e a API guarda
+  uma versão de cada linha que muda: o banco encheu em 05/12); a última cópia segue no banco para o `restaurar_series`.
 - **Workbook**: grava sozinho só no Linux (o servidor); `FALHAS_WORKBOOK=1/0` força. E só sobe mês cujo registro de strings
   começa até o 4º dia e que já tem um dia de curva avaliada com as vivas (`_falhas_cobertura_ok`; `strings.dias_registrados`,
   `strings.dias_com_vivas`) — logo depois do deploy o servidor ainda não separou as entradas vazias.
@@ -4419,7 +4421,8 @@ resposta e a rota `/api/painel/falhas?mes=` só devolve os bytes. De `FALHAS_INI
   a classe do dia vence. Medido na mesma foto: 334 → 619 dos 622 do tempo real. O que sobra na aba e não no tempo real é
   usina sem dado ou sem classificação hoje (com aviso) e o atraso do registro (30 min) + pacote (30 min).
 - **Backfill da curva da SunOp** (`_falhas_backfill_sunop_loop`, no worker, 15 min depois da largada e de 6 em 6 h):
-  cada usina-dia da Athon e da Axis, de `FALHAS_INI` a ontem, sem registro da régua nova, com registro pela metade
+  cada usina-dia da Athon e da Axis, do mês que o pacote ainda remonta (`_falhas_bf_inicio`: o corrente e, até o dia 2, o
+  anterior; até 09/12/2026 era de `FALHAS_INI` a ontem, e cada régua nova refazia todos os meses fechados) a ontem, sem registro da régua nova, com registro pela metade
   (avaliado antes das 18h: a plataforma caiu, deploy) ou de antes das vivas ganha a curva de strings direto na API da
   SunOp, na hora da usina — um lote por vez, um dia por minuto (rajada derruba a conta na borda). Dia baixado fica em
   `falhas_backfill_sunop.json`; lote que falha para a passada sem gravar o dia pela metade; usina sem leitura no dia
@@ -4462,7 +4465,7 @@ strings citadas estão trancadas"). Não eram trava — as trancadas eram as Ipv
 - A corrente de hoje também inventa string no detector antigo: a Tanabi 2 só reporta uma corrente por inversor (Ipv1) e
   ele acusava Ipv2 a Ipv24 (460 episódios em 24/09). A régua sobre a curva exige duas strings vivas e não acusa.
 - **Backfill da curva da API PV** (`_falhas_backfill_pv_loop`, só no servidor; `FALHAS_BF_PV=1/0` força): a usina-dia
-  sem a régua sobre a curva ganha a corrente do dia pela API PV — primeiro a que tinha queda gravada, do dia mais recente
+  do mês que o pacote ainda remonta (`_falhas_bf_inicio`, desde 09/12/2026) sem a régua sobre a curva ganha a corrente do dia pela API PV — primeiro a que tinha queda gravada, do dia mais recente
   para trás. 1 consulta histórica por usina-dia, da cota da CONTA (800/dia e 200/h, a mesma da combiner e da coleta da
   noite): para com a cota do dia abaixo de `FALHAS_BF_PV_RESERVA_DIA` (450) ou da hora abaixo de 60, 30 s entre pedidos,
   120 por passada (de hora em hora). Não refaz a régua anterior. `falhas_backfill_pv.json` guarda a usina-dia pedida:

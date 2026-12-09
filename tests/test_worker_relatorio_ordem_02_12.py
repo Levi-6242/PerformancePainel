@@ -10,7 +10,7 @@ import app
 def test_mede_primeiro_os_conhecidos_e_depois_os_com_mais_itens(monkeypatch, tmp_path):
     medidos = []
 
-    def tamanho(valor, vistos):
+    def tamanho(valor, vistos, prazo=None):
         medidos.append(id(valor))
         return 2 * 2**20
     grande = {i: i for i in range(5000)}
@@ -26,14 +26,16 @@ def test_mede_primeiro_os_conhecidos_e_depois_os_com_mais_itens(monkeypatch, tmp
     assert not any(n in conhecidos for n in nomes[primeiro_outro:])
     # entre os outros, o de 5.000 itens vem antes dos menores
     outros = [c for c in rel["caches"][primeiro_outro:] if "itens" in c]
-    assert outros[0]["nome"].endswith("_zz_grande_de_teste") and outros[0]["itens"] == 5000
+    # mais itens primeiro (na suíte inteira outro teste deixa no app uma variável com mais de 5.000, então não é a 1ª)
+    assert [c["itens"] for c in outros] == sorted((c["itens"] for c in outros), reverse=True)
+    assert any(c["nome"].endswith("_zz_grande_de_teste") and c["itens"] == 5000 for c in outros)
     assert medidos.index(id(app._sunop_curva_cache)) < medidos.index(id(grande))
 
 
 def test_o_teto_de_tempo_corta_depois_dos_conhecidos(monkeypatch, tmp_path):
     relogio = {"t": 0.0}
 
-    def tamanho(valor, vistos):
+    def tamanho(valor, vistos, prazo=None):
         relogio["t"] += 0.1
         return 2 * 2**20
     monkeypatch.setattr(app, "_tamanho_estimado", tamanho)
@@ -44,3 +46,25 @@ def test_o_teto_de_tempo_corta_depois_dos_conhecidos(monkeypatch, tmp_path):
     assert rel["parcial"] and len(rel["caches"]) == 3
     conhecidos = {r[1] for r in app._JANITOR_REG} | set(app._RELATORIO_PRIMEIRO)
     assert all(c["nome"].split(".", 1)[1] in conhecidos for c in rel["caches"])
+
+
+def test_o_relatorio_enxerga_objeto_com_atributos_e_slots():
+    """09/12/2026: um Workbook do openpyxl (o BD_Thopen inteiro) contava como uns bytes; o relatório do web explicava
+    ~360 MB dos 3,6 GB."""
+    import openpyxl
+    from app import _tamanho_estimado
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for r in range(1, 401):
+        for c in range(1, 11):
+            ws.cell(row=r, column=c, value=f"valor {r}-{c}")
+    assert _tamanho_estimado(wb, set()) > 200_000          # 4 mil células com texto
+
+    class ComSlots:
+        __slots__ = ("dado",)
+
+        def __init__(self):
+            self.dado = ["x" * 1000] * 50
+
+    assert _tamanho_estimado(ComSlots(), set()) > 1000

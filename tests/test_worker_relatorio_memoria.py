@@ -26,8 +26,10 @@ def test_o_relatorio_aponta_o_cache_maior_e_a_memoria_do_processo(monkeypatch, t
     app._relatorio_memoria_worker(pasta=str(tmp_path))
     j = json.loads((tmp_path / ARQ).read_text(encoding="utf-8"))
     assert (j["rss_mb"], j["swap_mb"]) == (2930, 391)
-    maior = j["caches"][0]
-    assert maior["nome"] == "app._cache_de_teste_grande" and maior["itens"] == 50
+    # pelo nome, não pela 1ª posição: na suíte inteira outro teste deixa um cache maior no processo (desde 09/12/2026 o
+    # relatório enxerga objetos, e o Workbook que o teste do BD_Thopen deixa no fonte_api._cache passou a contar)
+    maior = next(c for c in j["caches"] if c["nome"] == "app._cache_de_teste_grande")
+    assert maior["itens"] == 50
     assert 15 < maior["mb"] < 35                                    # ~24 MB de verdade (100 mil pontos {x, y})
     assert j["historico"][-1]["caches"]["app._cache_de_teste_grande"] == maior["mb"]
 

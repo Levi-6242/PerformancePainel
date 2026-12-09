@@ -19314,7 +19314,10 @@ def _macro_trend_serie(usina):
 # /api/macro no boot e a cada 60s, e travava a tela toda). Cache + prewarm em background: a rota sempre
 # devolve o cache; um loop mantém quente. `cache_ts` mostra QUANDO o dado foi calculado (idade real).
 _macro_cache = {"ts": 0.0, "data": None, "warming": False}
-MACRO_TTL = 120
+# 5 min (09/12/2026; era 120 s): o rollup custa 10–25 s de processador sob o GIL do worker, e só junta caches que mudam
+# a cada 2 a 10 min; o Painel NOC, que o pedia a cada 60 s, saiu em 02/12 (ficam a Entrada e o /api/macro). A tendência
+# (24 pontos por usina) passa a cobrir 2 h em vez de 48 min.
+MACRO_TTL = 300
 
 
 def _macro_payload():
@@ -27671,9 +27674,12 @@ _JANITOR_REG = [
 ]
 
 
-# O web poda os mesmos caches por prazo e teto, MENOS os de trackers (02/12/2026; Levi, 20/10/2026: "não mexa nos trackers
-# agora"). No Raio-X de 02/12 a curva da SunOp tinha 1.767 entradas no web contra o teto de 300 no worker.
-_JANITOR_REG_WEB = tuple(r for r in _JANITOR_REG if "trackers" not in r[0].lower())
+# O web poda os mesmos caches por prazo e teto que o worker, inclusive os de trackers (09/12/2026). De 02/12 a 09/12 os
+# de trackers ficavam de fora (Levi, 20/10/2026: "não mexa nos trackers agora"), e cada usina e dia aberto na Sala de
+# controle ficava no web até o reinício; no Raio-X de 09/12 o web foi de 2,3 GB às 14:08 para 3,6 GB às 15:03. O que sai
+# volta igual na próxima abertura (são drills por usina e dia). Levi, 09/12/2026: "a gente não pode deixar processos
+# duplicando, ocupando espaço à toa". No Raio-X de 02/12 a curva da SunOp tinha 1.767 entradas no web contra o teto de 300.
+_JANITOR_REG_WEB = tuple(_JANITOR_REG)
 
 
 def _poda_por_prazo_e_teto(regras) -> str:
@@ -27803,7 +27809,10 @@ def _devolve_memoria() -> None:
 # tests/test_worker_relatorio_memoria.py.
 RELATORIO_MEMORIA_ARQ = "gridco_plataforma_worker.json"
 _RELATORIO_HISTORICO = 18                  # 18 passadas de 10 min = 3 h
-_RELATORIO_TETO_S = 3.0                    # o relatório nunca segura o worker mais que isso
+# o relatório nunca segura o processo mais que isso. Eram 3 s até 09/12/2026: no Raio-X desse dia, às 15:03, o do worker
+# (4,6 GB) parou no teto sem nenhuma variável e o do web (3,6 GB) com ~360 MB; a cada 10 min, 8 s de medida é pouco perto
+# de não saber o que enche a máquina
+_RELATORIO_TETO_S = 8.0
 _RELATORIO_MEMORIA: list = []              # as últimas passadas: {quando, rss_mb, swap_mb, caches: {nome: mb}}
 # medidos antes de tudo (os que já foram os maiores do worker: auditoria de 02/11/2026, achado 6)
 _RELATORIO_PRIMEIRO = ("_pv_trk_dia_cache", "_2c_str_dia_cache", "_2c_trk_api_memo", "_trk_eventos", "_spv_hist_recs",
@@ -27825,11 +27834,14 @@ def _ler_status_proprio() -> str:
         return ""
 
 
-def _tamanho_estimado(obj, vistos: set, lim: int = 100, amostra: int = 10) -> float:
+def _tamanho_estimado(obj, vistos: set, lim: int = 100, amostra: int = 10, prazo: float | None = None) -> float:
     """Bytes de `obj` e do que ele guarda, por amostra: contêiner com mais de `lim` itens tem `amostra` deles medidos e
     o resto estimado pela média (medido no worker do PC em 20/10: a estimativa por amostra bate com a medida real)."""
-    total, pilha = 0.0, [(obj, 1.0)]
+    total, pilha, passos = 0.0, [(obj, 1.0)], 0
     while pilha:
+        passos += 1
+        if prazo is not None and passos % 2000 == 0 and time.monotonic() > prazo:
+            break                                       # um objeto enorme não segura o processo além do teto
         o, peso = pilha.pop()
         if id(o) in vistos or isinstance(o, (types.ModuleType, types.FunctionType, type)):
             continue
@@ -27867,6 +27879,22 @@ def _tamanho_estimado(obj, vistos: set, lim: int = 100, amostra: int = 10) -> fl
                 total += float(mu.sum() if hasattr(mu, "sum") else mu) * peso
             except Exception:                           # noqa: BLE001
                 pass
+        elif not isinstance(o, (str, bytes, bytearray, int, float, bool, type(None))):
+            # objeto comum (09/12/2026): o que ele guarda nos atributos. Antes só contêiner e pandas contavam, e um
+            # Workbook do openpyxl (o BD_Thopen inteiro, 170 a 290 MB, no `fonte_api`) valia uns bytes: no Raio-X de 09/12
+            # o relatório do web explicava ~360 MB dos 3,6 GB. As células do openpyxl usam __slots__.
+            try:
+                d = getattr(o, "__dict__", None)
+                if isinstance(d, dict):
+                    pilha.append((d, peso))
+                for cls in type(o).__mro__:
+                    for nome in getattr(cls, "__slots__", ()) or ():
+                        if isinstance(nome, str) and nome not in ("__dict__", "__weakref__"):
+                            v = getattr(o, nome, None)
+                            if v is not None:
+                                pilha.append((v, peso))
+            except Exception:                           # noqa: BLE001 - medir nunca derruba
+                pass
     return total
 
 
@@ -27899,7 +27927,7 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
         if time.monotonic() - t0 > _RELATORIO_TETO_S:
             parcial = True
             break
-        mb = _tamanho_estimado(valor, vistos) / 2**20
+        mb = _tamanho_estimado(valor, vistos, prazo=t0 + _RELATORIO_TETO_S) / 2**20
         if mb >= 1:
             item = {"nome": f"{modulo}.{nome}", "mb": round(mb, 1)}
             if menos_n <= 0:
@@ -27971,7 +27999,7 @@ def _memoria_web_loop(intervalo=600):
     podas da API PV: o faxineiro inteiro segue no worker."""
     while True:
         time.sleep(intervalo)
-        try:                                            # o faxineiro sem os trackers (02/12/2026; ver _JANITOR_REG_WEB)
+        try:                                            # o faxineiro do web (02/12/2026; ver _JANITOR_REG_WEB)
             nota = _poda_por_prazo_e_teto(_JANITOR_REG_WEB)
             if nota:
                 print(f"[web] faxineiro: {nota}")
@@ -28033,7 +28061,6 @@ BD_API_INTERVALO_S = 1800     # 30 min: as planilhas mudam algumas vezes por dia
 
 
 ESTADO_BACKUP_INTERVALO_S = int(os.environ.get("ESTADO_BACKUP_INTERVALO_S", "3600"))
-_ultima_serie = [0.0]      # quando a cópia das SÉRIES foi publicada pela última vez
 
 
 def _estado_backup_loop():
@@ -28060,16 +28087,14 @@ def _estado_backup_loop():
     while True:
         try:
             import estado_backup
-            for grupo in ("estado", "series"):
-                # a SÉRIE só de 6 em 6 horas: são ~206 mil linhas que crescem um dia por dia,
-                # contra as 8,9 mil do estado, que mudam a cada clique. Republicar a série de
-                # hora em hora seria reescrever tudo para acrescentar algumas dezenas.
-                if grupo == "series" and (_t.time() - _ultima_serie[0]) < 6 * 3600:
-                    continue
+            # Só o ESTADO (09/12/2026). A cópia das SÉRIES (`plataforma_series`: trk_eventos, perdas_strings e
+            # paradas_book, ~206 mil linhas) ia ao banco de 6 em 6 h trocando o livro inteiro (`replace=true`): a API
+            # guarda uma versão de cada linha que muda, e o banco encheu em 05/12 por isso (a T.I. pediu, em 07/12, o
+            # fim das linhas regravadas). Nenhuma tela lê essa cópia; ela só servia ao `restaurar_series` quando o
+            # arquivo some, e a última publicada continua no banco para isso. Levi, 09/12/2026: "eu quero que tire isso".
+            for grupo in ("estado",):
                 r = estado_backup.publicar(grupo)
                 env = r.get("enviado") or {}
-                if grupo == "series":
-                    _ultima_serie[0] = _t.time()
                 _diz(f"[estado] {grupo}: {sum((r.get('abas') or {}).values())} linhas em "
                      f"{len(r.get('abas') or {})} abas ({r.get('KB')} KB) — "
                      f"inseridas {env.get('inserted')}, atualizadas {env.get('updated')}")
@@ -30851,7 +30876,7 @@ def _falhas_sunop_hist_api(pathnames, dia, inst):
 
 
 def _falhas_backfill_sunop(inst, hoje=None):
-    """Uma passada numa instância da SunOp: cada dia de FALHAS_INI até ontem, o mais recente primeiro. → quantas
+    """Uma passada numa instância da SunOp: cada dia do mês remontado (`_falhas_bf_inicio`) até ontem, o mais recente primeiro. → quantas
     usinas-dia entraram. Para no primeiro lote que falha (borda bloqueada): a próxima passada retoma dali."""
     fonte = "sunop" if inst == "gridco" else inst
     hoje = hoje or datetime.now().date()
@@ -30864,7 +30889,7 @@ def _falhas_backfill_sunop(inst, hoje=None):
     reg = _falhas_persistir_mortas()       # a memória vai ao arquivo antes de decidir o que falta
     est = _falhas_ler(FALHAS_BF_ESTADO) or {}
     feitos = est.setdefault(f"{inst}|{FALHAS_REGUA_VER}", {})   # régua nova refaz os dias da anterior
-    dias, d = [], datetime.strptime(FALHAS_INI, "%Y-%m-%d").date()
+    dias, d = [], _falhas_bf_inicio(hoje)
     while d < hoje:
         iso = d.isoformat()
         ja = (reg.get(iso) or {}).get(fonte) or {}
@@ -30912,6 +30937,17 @@ def _falhas_backfill_sunop(inst, hoje=None):
         print(f"[falhas] backfill SunOp:{inst}: {n} usinas-dia em {len(dias)} dias"
               + (f" (parou em {parou})" if parou else ""))
     return n
+
+
+def _falhas_bf_inicio(hoje):
+    """O 1º dia que os backfills da Falhas ainda completam: o do mês que o `_falhas_recalcular` remonta (o corrente e,
+    até o dia 2, o anterior). Mês fechado não é remontado, e o dia dele completado aqui não muda pacote nenhum
+    (09/12/2026; até aqui os dois varriam desde FALHAS_INI, e a régua nova de cada versão refazia todos os meses com a
+    cota da SunOp e da API PV). Nunca antes de FALHAS_INI."""
+    ini = hoje.replace(day=1)
+    if hoje.day <= 2:
+        ini = (ini - timedelta(days=1)).replace(day=1)
+    return max(ini, datetime.strptime(FALHAS_INI, "%Y-%m-%d").date())
 
 
 def _falhas_backfill_sunop_loop():
@@ -30978,7 +31014,7 @@ def _falhas_bf_pv_cota_ok():
 
 
 def _falhas_backfill_pv(hoje=None, maximo=None):
-    """Uma passada: usinas-dia da API PV de FALHAS_INI até ontem sem a régua sobre a curva → a curva de corrente do dia e
+    """Uma passada: usinas-dia da API PV do mês remontado (`_falhas_bf_inicio`) até ontem sem a régua sobre a curva → a curva de corrente do dia e
     a régua da aba. → quantas usinas-dia entraram no registro. Para na cota ou na rede (a próxima passada retoma)."""
     hoje = hoje or datetime.now().date()
     maximo = FALHAS_BF_PV_MAX_PASSADA if maximo is None else maximo
@@ -30991,7 +31027,7 @@ def _falhas_backfill_pv(hoje=None, maximo=None):
     with _perdas_str_lock:
         gravada = {(dia, str(pid)) for dia, fs in _perdas_str.items()
                    for pid, ent in ((fs or {}).get("pv") or {}).items() if (ent or {}).get("eventos")}
-    fila, d = [], datetime.strptime(FALHAS_INI, "%Y-%m-%d").date()
+    fila, d = [], _falhas_bf_inicio(hoje)
     while d < hoje:
         iso = d.isoformat()
         ja, feitos = (reg.get(iso) or {}).get("pv") or {}, est.get(iso) or {}
@@ -32320,11 +32356,9 @@ def painel_falhas():
     # segmentos (ver a nota da rota /monitor) e o /painel já passa por ele
     # STRINGS E TRACKERS NO DESENHO DA SALA DE CONTROLE (17/11/2026, Levi: "deixe ao estilo sala de controle"; aprovado
     # pelo mockup de docs/mockups/strings-trackers-sala com "Sobe o strings e trackers"). O endereço é o mesmo (é o da
-    # tela no mapa do Nexus, `porta_nexus.MAPA`). A tela de 20/10/2026 (tabela única, Vincular OS, a gaveta e os filtros
-    # dela) segue aqui mesmo com ?antiga=1, como o ?antigo=1 do Diagnóstico: rota nova pediria lugar no mapa, que é cópia
-    # assinada do mapa do Nexus.
-    if flask_request.args.get("antiga") == "1":
-        return render_template("falhas.html")
+    # tela no mapa do Nexus, `porta_nexus.MAPA`). A tela de 20/10/2026 (`falhas.html`, o ?antiga=1) saiu em 09/12/2026
+    # (Levi: "esse negócio de Falhas já foi extinto"); o motor dela (o pacote do mês, os vínculos de OS) segue: é o da
+    # Sala de controle e das Ocorrências.
     return render_template("strings_trackers.html", sala_css=_sala_css())
 
 

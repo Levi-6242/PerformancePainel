@@ -67,7 +67,7 @@ def test_a_decisao_da_pessoa_vence_o_automatico():
     assert FV.automaticos(eps, oss, ja) == []                                    # a 2ª volta não repete
 
 
-def test_o_worker_grava_so_o_que_falta_e_a_tela_mostra_o_auto(monkeypatch):
+def test_o_worker_grava_so_o_que_falta(monkeypatch):
     gravadas = []
     monkeypatch.setattr(app, "FV_AUTO", True)
     monkeypatch.setattr(app._FV_DECISOES, "linhas", lambda: [])
@@ -77,5 +77,3 @@ def test_o_worker_grava_so_o_que_falta_e_a_tela_mostra_o_auto(monkeypatch):
     assert app._fv_auto(pac) == 1 and len(gravadas) == 1
     monkeypatch.setattr(app._FV_DECISOES, "linhas", lambda: None)                # sem leitura boa do livro: não grava
     assert app._fv_auto(pac) == 0
-    html = open(app.os.path.join(app._AQUI, "templates", "falhas.html"), encoding="utf-8").read()
-    assert "Vínculo automático: a OS de recomposição cita esta string neste inversor" in html

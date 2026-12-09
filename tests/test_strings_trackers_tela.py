@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Strings e trackers no desenho da Sala de controle (17/11/2026). Levi: "A parte de string e trackers vai passar por um
 rework indo para todas as fontes da sala de controle, quero que avalie como está e deixe ao estilo sala de controle";
-depois do mockup, "Sobe o strings e trackers". A tela nova mora no /painel/falhas (o endereço do mapa do Nexus) e a de
-20/10 segue no mesmo endereço com ?antiga=1."""
+depois do mockup, "Sobe o strings e trackers". A tela nova mora no /painel/falhas (o endereço do mapa do Nexus); a de
+20/10 (?antiga=1) saiu em 09/12/2026."""
 import json
 import os
 import shutil
@@ -37,10 +37,6 @@ def test_a_tela_nova_abre_no_endereco_de_sempre_com_a_folha_da_sala(cli):
     assert app._sala_css() is app._sala_css()                                     # relida só quando o arquivo muda
 
 
-def test_a_tela_de_antes_segue_com_antiga_1(cli):
-    html = cli.get("/painel/falhas?antiga=1").get_data(as_text=True)
-    assert "DESC_VIS" in html and 'href="/painel/falhas?antiga=1"' in HTML
-    assert "/painel/falhas/antiga" not in [r.rule for r in app.app.url_map.iter_rules()]      # sem rota nova: o mapa do Nexus não muda
 
 
 def test_le_so_o_que_ja_existia_e_grava_pelas_rotas_de_antes():

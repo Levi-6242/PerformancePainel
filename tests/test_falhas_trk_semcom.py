@@ -177,10 +177,3 @@ def test_marca_fora_do_formato_e_recusada(cli, corpo):
     assert cli.post("/api/painel/falhas/trk-semcom", json=corpo).status_code == 400
 
 
-def test_aba_mostra_os_trackers_sem_comunicacao_e_quem_comecou_no_periodo(monkeypatch):
-    monkeypatch.setattr(app, "DASH_PASSWORD", "", raising=False)
-    app.app.config["TESTING"] = True
-    with app.app.test_client() as c:
-        html = c.get("/painel/falhas?antiga=1").get_data(as_text=True)
-    assert 'id="t-sc"' in html and "D.trackers.sem_comunicacao" in html
-    assert "começaram no período" in html and "já vinham parados" in html

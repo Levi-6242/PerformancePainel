@@ -23,26 +23,28 @@ def cli(monkeypatch):
     return app.app.test_client()
 
 
-# A página usada é a de Strings e trackers de 20/10 (?antiga=1): o logo em /static e os links da raiz escritos no HTML.
-# Até 02/12/2026 era a Entrada (/tempo-real), que saiu com o Tempo real.
-TELA = "/painel/falhas?antiga=1"
+# A página de prova: até 09/12/2026 era a de Strings e trackers de 20/10 (?antiga=1, que saiu nesse dia), e até 02/12 a
+# Entrada (/tempo-real). As telas de hoje não escrevem link da raiz no HTML, então a prova vai por uma página escrita à mão
+# que passa pelo mesmo filtro (`_injeta_prefixo`) com o prefixo do servidor.
+PAGINA = ('<html><head></head><body><img src="/static/logos/grid-h-branco.png"><a href="/painel">Painel</a>'
+          '<a href="/painel/sala-de-controle">Sala</a></body></html>')
 
 
-def test_atributos_absolutos_ganham_o_prefixo(cli):
-    html = cli.get(TELA, headers={"X-Forwarded-Prefix": P}).get_data(as_text=True)
+def test_atributos_absolutos_ganham_o_prefixo():
+    html = _passa_pelo_filtro(PAGINA)
     assert f'src="{P}/static/logos/grid-h-branco.png"' in html
     assert 'src="/static/' not in html and 'href="/painel"' not in html
     assert f'{P}{P}/' not in html                           # nada em dobro
 
 
-def test_sem_prefixo_o_html_sai_como_hoje(cli):
-    html = cli.get(TELA).get_data(as_text=True)
+def test_sem_prefixo_o_html_sai_como_hoje():
+    html = _passa_pelo_filtro(PAGINA, prefixo="")
     # "window.__pfx=fix" é a atribuição DO CALÇO (o nome `window.__pfx` sozinho não prova que o calço ficou de fora)
     assert 'src="/static/logos/grid-h-branco.png"' in html and "window.__pfx=fix" not in html
 
 
-def test_calco_corrige_link_no_clique_e_window_open(cli):
-    html = cli.get(TELA, headers={"X-Forwarded-Prefix": P}).get_data(as_text=True)
+def test_calco_corrige_link_no_clique_e_window_open():
+    html = _passa_pelo_filtro(PAGINA)
     assert "addEventListener('click'" in html and "window.open=function" in html
 
 

@@ -97,9 +97,3 @@ def test_registro_da_regua_guarda_as_entradas_que_a_curva_mandou(monkeypatch):
     assert app._FALHAS_MORTAS[("pv", "2026-10-01")]["1"]["entradas"] == {"Inversor 3.3": 4, "Inversor 9.9": 28}
 
 
-def test_aba_lista_a_entrada_que_o_inversor_nao_manda(monkeypatch):
-    monkeypatch.setattr(app, "DASH_PASSWORD", "", raising=False)
-    app.app.config["TESTING"] = True
-    with app.app.test_client() as c:
-        html = c.get("/painel/falhas?antiga=1").get_data(as_text=True)
-    assert "D.strings.entradas_inexistentes" in html and "entrada que o inversor não manda: fora" in html

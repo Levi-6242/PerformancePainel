@@ -338,17 +338,6 @@ def test_monitoramento_sem_dado_esconde_os_cards_de_exemplo():
     assert "(RD.erro&&!RD.pv))?'':renderKPIs(v)" in h
 
 
-def test_strings_e_trackers_401_nao_apaga_o_mes_da_tela(tmp_path):
-    h = _ler("falhas.html")
-    js = (_RESPOSTAS + "let D={mes:'2026-10', gerado_em:'2026-10-10 14:32:00'}; const d0=D; const desenhos=[];"
-          "function desenha(){ desenhos.push(1); } function meses(){} const rotMes=m=>'mes '+m; const $=id=>E(id);"
-          "E('frio').hidden=true;\n" + _func(h, "carrega", "  ")
-          + """(async () => { E("f-mes").value = "2026-09"; R = {"/api/painel/falhas": %(x)s}; await carrega("2026-09");
-  out({mesmo: D === d0, desenhos, frio: E("frio").hidden, fonte: E("fonte").textContent, sel: E("f-mes").value}); })();"""
-          % {"x": _401})
-    r = _node(js, tmp_path)
-    assert r["mesmo"] and r["desenhos"] == [] and r["frio"] is True, "o 401 virou 'ainda está sendo montado'"
-    assert "sessão vencida" in r["fonte"] and "mes 2026-10" in r["fonte"] and r["sel"] == "2026-10"
 
 
 def test_gerencial_401_nao_vira_mes_sem_usina(tmp_path):
