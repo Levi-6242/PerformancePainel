@@ -3093,7 +3093,25 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   pesado à mão; as leituras leves (`/api/usinas`, `/api/mqtt`, `/api/trackers/<id>`) respondem em 0,1 a 0,2 s.
 
 **O que estava pendente (16/11/2026, noite).**
-- **O novo no sino do TOPO do Nexus:** `/api/sala/novas` (`sala_controle.novas_por_usina`, a MESMA regra do `montar` da
+- **O sino do TOPO do Nexus agora mostra os avisos do TEMPO REAL** (08/12/2026, Levi: "Ficou muita notificação [...] a
+  minha ideia é mais ter ali o tempo real [...] conforme fosse vendo [...] só ia aparecendo as novas" e um pop-up no canto
+  inferior direito, "tal tracker parou"; escolhas: só **tracker parou** e **string sem corrente**, a volta só no sino).
+  O novo por usina abaixo acumulava tudo desde o 1º acesso à Sala até a pessoa abrir cada usina: em 08/12 eram 84 usinas e
+  724 ocorrências para uma pessoa só. Agora: `GET /api/sala/avisos?desde=<seq>` (na ponte de leitura, `leitura_nexus._GET`)
+  devolve os avisos do dia, cada um com `seq`. Quem gera é `_sala_avisos_atualizar` (no `app.py`, perto do `/api/sala/exportar`)
+  com `sala_controle.Avisos`, gravados em `sala_avisos.json` (pasta de dados): a cada pacote novo das falhas do mês (o worker
+  publica de 30 em 30 min; a marca é `[mes, mtime]`), `ocorrencias_de_hoje` pega o tracker parado e a string sem corrente que
+  COMEÇARAM hoje (tracker crônico, sem comunicação ou que já vinha parado de ontem fica de fora; no dia 1 o "ontem" vem do
+  pacote do mês anterior) e `atualizar` compara com o que já tinha: **um aviso por usina a cada publicação** ("parou", com
+  quais trackers e quais strings de cada inversor), "voltou" só do que foi avisado, o que fechou e abriu de novo avisa de
+  novo. A 1ª rodada (e a troca de dia) só semeia, sem aviso: subir não despeja o dia inteiro. Espera a Entrada do tempo real
+  estar carregada (o nome das plantas da usina agrupada muda a chave: Barretos 2). Guarda 3 dias / 1.500 avisos; devolve
+  até 200 por pedido. Volume medido na bancada (pacote real de 02 a 08/12): 48 a 103 "parou" por dia em 27 a 34 usinas,
+  no máximo 7 a 11 por publicação, e 5 a 47 "voltou". Atraso: até 30 min do pacote, mais a confirmação da régua (tracker
+  ~60 min). O "visto" de cada pessoa mora no Nexus (`performance/sala_avisos.py`). Prova:
+  `tests/test_sala_avisos_tempo_real_08_12.py`. Não filtra a string trancada (o pacote traz o nome do inversor, não o
+  `inv_id`); o sino de DENTRO da Sala segue na regra antiga do mês.
+- **O novo no sino do TOPO do Nexus (até 08/12/2026; a rota segue, o Nexus não lê mais):** `/api/sala/novas` (`sala_controle.novas_por_usina`, a MESMA regra do `montar` da
   tela, agrupada por usina). O Nexus pergunta pela ponte de leitura dizendo a pessoa (`?pessoa=<e-mail>`); a sessão comum
   só vê o dela. Quem nunca abriu a Sala não tem "desde" e não recebe nada (`Vistos.consulta` não cria a pessoa). No
   Nexus: `nexus/performance/sala_novas.py` (cópia de 2 min por pessoa, lida por trás) e `casca._perf_do_sino`.

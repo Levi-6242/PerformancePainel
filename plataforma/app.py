@@ -33367,7 +33367,11 @@ def _sala_pacote_do_mes():
             "strings": {"rows": [{"dia": r.get("dia")} for r in s.get("rows") or []], "episodios": s.get("episodios") or []},
             # o plant_id vai junto: é por ele que a linha da planta de uma usina agrupada ganha o nome dela (22/11/2026: sem
             # ele, o sino seguia com "Barretos" junta depois da separação na Sala)
-            "trackers": {"rows": [{k: r.get(k) for k in ("usina", "plant_id", "tracker", "inicio", "fim")} for r in (p.get("trackers") or {}).get("rows") or []]}})
+            # `inversor`, `cronico` e `sem_com_desde` são dos avisos do tempo real (08/12/2026, `_sala_avisos_atualizar`); só
+            # quando têm valor, para o pacote seguir enxuto
+            "trackers": {"rows": [dict({k: r.get(k) for k in ("usina", "plant_id", "tracker", "inicio", "fim")},
+                                       **{k: r[k] for k in ("inversor", "cronico", "sem_com_desde") if r.get(k)})
+                                  for r in (p.get("trackers") or {}).get("rows") or []]}})
     return _sala_pacote_mem["dado"]
 
 
@@ -33397,6 +33401,63 @@ def api_sala_novas():
         return jsonify({"ok": False, "motivo": f"não consegui montar o novo ({type(e).__name__})"}), 500
     return jsonify({"ok": True, "desde": desde, "total": sum(u["strings"] + u["trackers"] for u in usinas), "usinas": usinas[:40],
                     "n_usinas": len(usinas)})
+
+
+# ── Os avisos do TEMPO REAL no sino e no pop-up do Nexus (08/12/2026, `sala_controle.Avisos`) ──────────────────────
+# Levi, 08/12/2026: "Ficou muita notificação [...] a minha ideia é mais ter ali o tempo real [...] só ia aparecendo as
+# novas [...] um pop-up [...] tal tracker parou". Só tracker parado e string sem corrente que COMEÇARAM hoje, um aviso por
+# usina a cada publicação do pacote de falhas (o worker publica de 30 em 30 min). A comparação roda aqui, no web, quando a
+# marca do pacote muda; o Nexus pergunta pela ponte (`/api/sala/avisos?desde=`) e guarda até onde cada pessoa viu.
+_SALA_AVISOS = _sala.Avisos(_p_dado("sala_avisos.json"), _replace_atomico)
+_sala_avisos_trava = threading.Lock()
+
+
+def _sala_avisos_atualizar() -> None:
+    """Compara a publicação nova do pacote de falhas do mês com a anterior. Só lê o disco. Sem a Entrada montada (logo depois
+    de subir) espera: o nome da planta de uma usina agrupada (Barretos 2) mudaria a chave e repetiria os avisos dela."""
+    agora = datetime.now()
+    mes, hoje = agora.strftime("%Y-%m"), agora.strftime("%Y-%m-%d")
+    try:
+        marca = [mes, os.path.getmtime(_falhas_arquivo(mes))]
+    except OSError:
+        return
+    entrada = _ENTRADA_TR_CACHE.get("data")
+    if entrada is None or _SALA_AVISOS.marca() == marca or not _sala_avisos_trava.acquire(blocking=False):
+        return
+    try:
+        pacote = _sala_pacote_do_mes()
+        if pacote is None:
+            return
+        ontem = (agora.date() - timedelta(days=1)).isoformat()
+        trk_rows, str_ontem = (pacote.get("trackers") or {}).get("rows") or [], set()
+        if hoje.endswith("-01"):
+            # no dia 1 o ontem mora no pacote do mês anterior (o mesmo cuidado do `ultimo_fechado`)
+            b = _falhas_bytes(ontem[:7])
+            ant = json.loads(b) if b else {}
+            trk_rows = (ant.get("trackers") or {}).get("rows") or []
+            str_ontem = _sala.strings_abertas_no_fim_do_mes((ant.get("strings") or {}).get("episodios") or [], ontem)
+        oc = _sala.ocorrencias_de_hoje(pacote, hoje, _sala.parados_no_fim_do_dia(trk_rows, ontem), str_ontem,
+                                       plantas=_sala.plantas_da_entrada(entrada))
+        n = _SALA_AVISOS.atualizar(oc, hoje, marca, agora)
+        if n:
+            print(f"[sala] {n} aviso(s) do tempo real")
+    finally:
+        _sala_avisos_trava.release()
+
+
+@app.route("/api/sala/avisos")
+def api_sala_avisos():
+    """Os avisos do tempo real (string sem corrente e tracker parado que começaram hoje, um por usina a cada publicação)
+    para o sino e o pop-up do Nexus. ?desde=<id> = só os depois dele; sem ele, os últimos. Só lê."""
+    desde = (flask_request.args.get("desde") or "").strip()
+    if desde and not desde.isdigit():
+        return jsonify({"ok": False, "motivo": "desde: o número do último aviso"}), 400
+    try:
+        _sala_avisos_atualizar()
+        d = _SALA_AVISOS.depois_de(int(desde) if desde else None)
+    except (OSError, ValueError) as e:
+        return jsonify({"ok": False, "motivo": f"os avisos não abriram ({type(e).__name__})"}), 500
+    return jsonify({"ok": True, **d})
 
 
 @app.route("/api/sala/exportar", methods=["POST"])

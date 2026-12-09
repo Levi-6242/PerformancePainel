@@ -514,3 +514,182 @@ class Arranjo:
                 json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
             self._troca(tmp, self.caminho)
         return d
+
+
+# ── 7. Os avisos do TEMPO REAL no sino e no pop-up do Nexus (08/12/2026) ───────────────────────────────────────────
+# Levi, 08/12/2026: "Ficou muita notificação [...] a minha ideia é mais ter ali o tempo real [...] as ocorrências do tempo
+# real [...] conforme fosse vendo [...] só ia aparecendo as novas [...] um pop-up dizendo qual foi a ocorrência [...] tal
+# tracker parou". Escolhas dele no esboço: só TRACKER PAROU e STRING SEM CORRENTE (usina e inversor ficam fora: "Só tracker
+# e string"); a volta aparece só no sino, sem pop-up. O sino de antes (`novas_por_usina`) somava o que parou desde a 1ª
+# abertura da Sala até a pessoa abrir cada usina: em 08/12 eram 84 usinas e 724 ocorrências acumuladas desde 16/11 para uma
+# pessoa só. Agora: as ocorrências da aba Ocorrências da Sala (o pacote de falhas do mês, publicado de 30 em 30 min) que
+# COMEÇARAM HOJE viram UM aviso por usina a cada publicação em que aparecem; quem viu até onde mora no Nexus.
+# Medido no pacote de dezembro: 50 a 70 avisos por dia, em 27 a 34 usinas, até 8 na mesma publicação.
+AVISOS_GUARDA_DIAS, AVISOS_MAX, AVISOS_POR_PEDIDO = 3, 1500, 200
+
+
+def parados_no_fim_do_dia(rows, dia) -> set:
+    """{(usina, tracker)} dos trackers que seguiam parados no fim de `dia` ("AAAA-MM-DD"): a linha daquele dia sem fim, ou
+    com o fim no dia seguinte (a régua fecha assim o tracker que ficou parado até o fim do sol: Aparecida 3, Tracker 64,
+    07/12 09:10 → fim "2026-12-08"). O parado de ontem ganha linha nova HOJE (a chave leva a data) e sem isto avisaria todo
+    dia; o que voltou ontem e parou de novo hoje é novo (em 08/12: 41 de 242 trackers do dia vinham parados de ontem)."""
+    out = set()
+    for r in rows or []:
+        if str(r.get("inicio") or "")[:10] != dia:
+            continue
+        fim = str(r.get("fim") or "")
+        if not fim or fim[:10] > dia:
+            out.add((r.get("usina"), str(r.get("tracker") or "")))
+    return out
+
+
+def strings_abertas_no_fim_do_mes(episodios, ultimo_dia) -> set:
+    """{(usina, inversor, string)} em aberto no último dia do pacote do mês anterior. No DIA 1 o pacote do mês só tem hoje
+    e a parada que vinha de antes começa nele de novo (d0 = dia 1): sem isto, o dia 1 avisaria todas as strings paradas do
+    mês anterior como novas (o mesmo furo do "encerrada" no dia 1, `ultimo_fechado`)."""
+    return {(e.get("usina"), e.get("inversor"), str(e.get("string") or "")) for e in episodios or []
+            if e.get("d1") == ultimo_dia and not e.get("fim")}
+
+
+def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) -> dict:
+    """O que COMEÇOU hoje no pacote de falhas do mês → {chave: {"tipo": "s"|"t", "usina", "inversor", "item", "inicio",
+    "aberta"}}. `item` = o número da string ou o nome do tracker.
+
+    - string: o episódio com d0 = hoje (a parada que vem de ontem é o mesmo episódio, com d0 antigo); fora o que estava em
+      aberto no fim do mês anterior (`str_ontem`, só no dia 1). Chave `s|usina|inversor|string|hoje`.
+    - tracker: a linha que começou hoje, de tracker que não seguia parado no fim de ontem (`trk_ontem`, de
+      `parados_no_fim_do_dia`); fora o crônico e o sem comunicação (`sem_com_desde`: o tracker mudo não parou, a Sala o chama
+      de sem comunicação). Os vários episódios do mesmo tracker no dia são um só (Aparecida 3, 08/12: 06:50-10:30 e
+      10:30-aberto). Chave `t|usina|tracker|hoje`.
+    - aberta = algum episódio daquela chave sem fim. `plantas` = {plant_id: nome} das usinas que a Sala separa."""
+    if not isinstance(pacote, dict):
+        return {}
+    plantas, trk_ontem, str_ontem = plantas or {}, set(trk_ontem or ()), set(str_ontem or ())
+    out = {}
+
+    def nome(x):
+        return plantas.get(str(x.get("plant_id"))) or x.get("usina")
+
+    def junta(k, tipo, usina, inv, item, ini, aberta):
+        o = out.get(k)
+        if o is None:
+            out[k] = {"tipo": tipo, "usina": usina, "inversor": inv or "", "item": item, "inicio": ini, "aberta": aberta}
+        else:
+            o["inicio"] = min(o["inicio"], ini)
+            o["aberta"] = o["aberta"] or aberta
+    for e in (pacote.get("strings") or {}).get("episodios") or []:
+        if e.get("d0") != hoje or (e.get("usina"), e.get("inversor"), str(e.get("string") or "")) in str_ontem:
+            continue
+        u, s = nome(e), str(e.get("string") or "")
+        junta(f"s|{u}|{e.get('inversor')}|{s}|{hoje}", "s", u, e.get("inversor"), s,
+              str(e.get("inicio") or hoje), not e.get("fim"))
+    for r in (pacote.get("trackers") or {}).get("rows") or []:
+        ini = str(r.get("inicio") or "")
+        t = str(r.get("tracker") or "")
+        if ini[:10] != hoje or not t or r.get("cronico") or r.get("sem_com_desde") or (r.get("usina"), t) in trk_ontem:
+            continue
+        u = nome(r)
+        junta(f"t|{u}|{t}|{hoje}", "t", u, r.get("inversor"), t, ini, not r.get("fim"))
+    return out
+
+
+def aviso_por_usina(chaves, oc, tipo, quando) -> list:
+    """As chaves de UMA publicação → um aviso por usina: {"tipo": "parou"|"voltou", "usina", "em", "inicio", "trackers":
+    [nomes], "strings": [{"inversor", "strings": [números]}], "inv", "trk"}, na ordem natural. `inv`/`trk` vão no link da
+    Sala (ela abre na usina e nos equipamentos citados, `irParaNovo`)."""
+    por = {}
+    for k in chaves:
+        o = oc.get(k)
+        if not o:
+            continue
+        a = por.setdefault(o["usina"], {"usina": o["usina"], "inicio": o["inicio"], "trk": set(), "str": {}})
+        a["inicio"] = min(a["inicio"], o["inicio"])
+        if o["tipo"] == "t":
+            a["trk"].add(o["item"])
+        else:
+            a["str"].setdefault(o["inversor"], set()).add(o["item"])
+    nat = lambda xs: sorted((str(x) for x in xs if x not in (None, "")), key=_ordem_natural)      # noqa: E731
+    out = []
+    for a in por.values():
+        invs = nat(a["str"])
+        out.append({"tipo": tipo, "usina": a["usina"], "em": quando, "inicio": a["inicio"], "trackers": nat(a["trk"]),
+                    "strings": [{"inversor": i, "strings": nat(a["str"][i])} for i in invs], "inv": invs,
+                    "trk": nat(a["trk"])})
+    return sorted(out, key=lambda x: (x["inicio"], _ordem_natural(x["usina"])))
+
+
+class Avisos:
+    """Os avisos do tempo real, num arquivo JSON da máquina (só o processo web escreve, com trava e troca atômica, como o
+    visto). {"seq", "dia", "marca", "oc": {chave: {"aberta", "avisada"}}, "avisos": [{"id", ...aviso_por_usina}]}.
+
+    `atualizar` compara a publicação nova do pacote com a anterior: chave nova (ou que fechou e reabriu) = "parou"; chave
+    avisada e aberta que fechou = "voltou". A 1ª vez que roda (o arquivo não existe: o dia da subida) só SEMEIA, sem avisar
+    o que já estava lá: ninguém recebe o dia inteiro de uma vez. Na troca de dia, tudo o que começar no dia novo é novo."""
+
+    def __init__(self, caminho, gravar_atomico=None):
+        self.caminho = caminho
+        self._trava = threading.Lock()
+        self._troca = gravar_atomico or os.replace
+
+    def _ler(self) -> dict:
+        try:
+            with open(self.caminho, encoding="utf-8") as f:
+                d = json.load(f)
+        except FileNotFoundError:
+            return {}
+        if not isinstance(d, dict):
+            raise ValueError("arquivo dos avisos fora do formato")
+        return d
+
+    def _gravar(self, d) -> None:
+        os.makedirs(os.path.dirname(self.caminho) or ".", exist_ok=True)
+        tmp = self.caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+        self._troca(tmp, self.caminho)
+
+    def marca(self):
+        """A marca da última publicação já comparada (para o `app.py` não ler o pacote à toa)."""
+        try:
+            return self._ler().get("marca")
+        except (OSError, ValueError):
+            return None
+
+    def atualizar(self, oc, hoje, marca, agora: datetime) -> int:
+        """→ quantos avisos novos saíram. `marca` = a marca da publicação do pacote (a mesma não compara de novo)."""
+        marca = list(marca) if isinstance(marca, (list, tuple)) else marca
+        with self._trava:
+            d = self._ler()
+            if d.get("marca") == marca:
+                return 0
+            semear = not d.get("dia")
+            antes = (d.get("oc") or {}) if d.get("dia") == hoje else {}
+            agora_txt = agora.strftime("%Y-%m-%d %H:%M")
+            novas, voltaram, estado = [], [], {}
+            for k, o in oc.items():
+                a = antes.get(k)
+                avisada = bool(a and a.get("avisada"))
+                if not semear and o["aberta"] and (a is None or not a.get("aberta")):
+                    novas.append(k)
+                    avisada = True
+                elif not semear and a and a.get("aberta") and avisada and not o["aberta"]:
+                    voltaram.append(k)
+                estado[k] = {"aberta": o["aberta"], "avisada": avisada}
+            saem = aviso_por_usina(novas, oc, "parou", agora_txt) + aviso_por_usina(voltaram, oc, "voltou", agora_txt)
+            seq = int(d.get("seq") or 0)
+            for a in saem:
+                seq += 1
+                a["id"] = seq
+            corte = (agora.date() - timedelta(days=AVISOS_GUARDA_DIAS)).isoformat()
+            avisos = [a for a in (d.get("avisos") or []) if str(a.get("em") or "")[:10] >= corte] + saem
+            self._gravar({"seq": seq, "dia": hoje, "marca": marca, "oc": estado, "avisos": avisos[-AVISOS_MAX:]})
+            return len(saem)
+
+    def depois_de(self, apos, limite=AVISOS_POR_PEDIDO) -> dict:
+        """{"seq", "dia", "avisos"}: os avisos com id > `apos`, do mais antigo ao mais novo, no máximo `limite` (os mais
+        novos). `apos` None = os últimos `limite`."""
+        d = self._ler()
+        lista = d.get("avisos") or []
+        if apos is not None:
+            lista = [a for a in lista if int(a.get("id") or 0) > apos]
+        return {"seq": int(d.get("seq") or 0), "dia": d.get("dia") or "", "avisos": lista[-limite:]}
