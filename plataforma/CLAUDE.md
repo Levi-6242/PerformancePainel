@@ -1928,10 +1928,21 @@ de utilizar".
   de todas as strings dessas usinas, a cada volta (cota gasta com o que o supervisório já tem). Agora a usina do
   `_athon_sg_cfg` fica fora da baixa única da SunOp e o `_sunop_strings_curva`, sem `hist`, lê o scadaGridco; caiu ou veio
   vazio, a SunOp, usina por usina (Levi: "SIM"). A régua trabalha numa grade de 10 min: a amostra de 1 min não muda a
-  conta. O registro segue na chave `sunop`. **Ainda pela SunOp nessas usinas:** trackers, ETM, PR e a potência ativa da
-  Sala (`_pa_ler_sunop`). No supervisório, em 09/12, CPP100, JCD100, SMP100 e TIM200 já trazem os trackers
-  (`tracker_ncu`), MAB200 não, e nenhuma da Athon tem estação (sem ETM nem PR por lá); MRO100 e TIM100 apareceram com
-  inversores e ainda não estão na lista fixa. Prova: `tests/test_athon_ocorrencias_pelo_scada_09_12.py`.
+  conta. O registro segue na chave `sunop`. **Ainda pela SunOp nessas usinas:** ETM, PR e a potência ativa da Sala
+  (`_pa_ler_sunop`); nenhuma da Athon tem estação no supervisório (sem ETM nem PR por lá). MRO100 e TIM100 seguem
+  esperando a Automação (ver o comentário da lista fixa). Prova: `tests/test_athon_ocorrencias_pelo_scada_09_12.py`.
+- **Os trackers da CPP100 e da SMP100 também (09/12/2026).** A curva de tracker é o maior gasto da cota da SunOp. A usina
+  com `"trackers": "ordem"` na lista fixa lê a curva do dia no scadaGridco (`_athon_sg_trk_hist`, pelo
+  `_sg_trk_curvas_dia`) e a põe no MESMO cache da SunOp (`trk_hist`), nos pathnames dela, na grade de 15 min mais o ponto
+  de agora: a régua, os tickets, o "parado desde" e as ocorrências não mudam de chave nem de código. O ponto de troca é
+  um só, `_sunop_trk_curvas`; a baixa única (`_sunop_trk_curvas_varias_`) deixa a usina de fora. Vai pela SunOp quando o
+  supervisório cai, quando o histórico de hoje não responde (`_sg_trk_sem_hist`), quando ele traz a curva de menos de
+  90% dos trackers ou no dia fora dos 45 que ele guarda; `ATHON_SCADA_TRK=0` desliga. **"Ordem" = o tracker N de lá é o
+  TRK_N da SunOp**, conferido nos travados de 09/12 às 17:45 (CPP100: 28, 39 e 41; SMP100: 18, 49, 78 e 83, ao
+  centésimo de grau). **Ficam na SunOp:** a TIM200 (111 dos dois lados, mas FORA da ordem: o TRK_45 da SunOp é o 111 de
+  lá e o TRK_93, o 48; precisa do de-para pelo valor, de dia), a JCD100 (60 trackers no supervisório para 119 na SunOp)
+  e a MAB200 (nenhum tracker lá). Os nomes e os pathnames dos trackers seguem vindo da metadata da SunOp. Prova:
+  `tests/test_athon_trackers_pelo_scada_09_12.py`.
 - **O de-para** (`scadagridco.FONTES["athonscada"]`): equipamento do supervisório → inversor do cadastro, fechado PELO
   VALOR (a energia do dia de cada equipamento contra o kWh do inversor na aba do BD_Performance, 23 e 24/11/2026, ao
   centavo); o inversor do cadastro → INV_N da SunOp pelo `EQUIP_NAMES`. O decidido na tela De-para vence

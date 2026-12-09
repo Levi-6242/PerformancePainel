@@ -179,9 +179,11 @@ FONTES["athonscada"] = {
     "rotulo": "Athon",
     "via": "mqtt",
     "usinas": [
-        {"id": "cpp_100", "usina": "CPP100",
+        # "trackers": "ordem" = os trackers também vêm daqui, o N do supervisório é o TRK_N da SunOp (09/12/2026, conferido
+        # nos travados: `app._athon_sg_trk_cfg`). A TIM200 não é pela ordem e a JCD100 só tem 60 dos 119: ficam na SunOp.
+        {"id": "cpp_100", "usina": "CPP100", "trackers": "ordem",
          "inversores": {str(i): f"Inversor {(i + 1) // 2}.{2 - i % 2}" for i in range(1, 15)}},
-        {"id": "smp_100", "usina": "SMP100",
+        {"id": "smp_100", "usina": "SMP100", "trackers": "ordem",
          "inversores": {"1": "Inversor 1.1", "2": "Inversor 1.2", "3": "Inversor 1.3", "4": "Inversor 1.4",
                         "5": "Inversor 2.1", "6": "Inversor 2.2", "7": "Inversor 3.1", "8": "Inversor 3.2",
                         "9": "Inversor 3.3", "10": "Inversor 3.4", "11": "Inversor 4.1", "12": "Inversor 4.2",

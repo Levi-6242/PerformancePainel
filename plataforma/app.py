@@ -9021,11 +9021,13 @@ def _athon_sg_usinas(inst: str = "gridco") -> list:
     return [c["usina"] for c in (_sg.FONTES.get(ATHON_SG_FONTE) or {}).get("usinas") or [] if _athon_sg_cfg(c["usina"])]
 
 
-def _athon_sg_marca(plant_name, fonte, motivo=""):
-    ant = (_athon_sg_estado.get(plant_name) or {}).get("fonte")
-    _athon_sg_estado[plant_name] = {"ts": time.time(), "fonte": fonte, "motivo": motivo}
+def _athon_sg_marca(plant_name, fonte, motivo="", oque="strings"):
+    """Guarda de onde veio a última leitura (das strings, ou dos trackers na chave própria) e diz no log quando troca."""
+    chave = plant_name if oque == "strings" else (plant_name, oque)
+    ant = (_athon_sg_estado.get(chave) or {}).get("fonte")
+    _athon_sg_estado[chave] = {"ts": time.time(), "fonte": fonte, "motivo": motivo}
     if ant != fonte:
-        print(f"[Athon] {plant_name}: strings pelo {fonte}" + (f" ({motivo})" if motivo else ""))
+        print(f"[Athon] {plant_name}: {oque} pelo {fonte}" + (f" ({motivo})" if motivo else ""))
 
 
 def _athon_fonte(plant_name, inst: str = "gridco") -> str:
@@ -9119,6 +9121,73 @@ def _athon_sg_hist(plant_name, meta, dia):
         _athon_sg_marca(plant_name, "SunOp", f"a curva do scadaGridco não veio ({type(e).__name__})")
         return None
     return out or None
+
+
+# OS TRACKERS da Athon pelo scadaGridco, com a SunOp de reserva (09/12/2026). Levi: "a maioria agora está sendo pelo SCADA da
+# Grid (...) muita coisa dessa a gente pode tirar", e "faz" aos trackers. Só entra a usina com `"trackers": "ordem"` na
+# lista fixa (`scadagridco.FONTES["athonscada"]`): o tracker N do supervisório é o TRK_N da SunOp, conferido nos trackers
+# travados de 09/12/2026 às 17:45 (CPP100: o 28 em 55,11° contra 55,07°, o 39 em 0,32° contra 0,33°, o 41 em 54,52° contra
+# 54,53°; SMP100: o 18, o 49, o 78 e o 83 ao centésimo). A TIM200 NÃO é pela ordem (o TRK_45 da SunOp é o 111 de lá) e a
+# JCD100 tem 60 trackers no supervisório para os 119 da SunOp: ficam na SunOp até fecharem. Tudo o que a Athon tem
+# (a régua, os tickets, o "parado desde", as ocorrências) segue pela chave de sempre, porque a curva entra no MESMO cache
+# (`trk_hist`), nos pathnames da SunOp. `ATHON_SCADA_TRK=0` desliga.
+ATHON_SG_TRK_COBERTURA = 0.9      # o supervisório tem de trazer a curva de 90% dos trackers da usina; menos, a SunOp
+TRK_SG_GRADE_MIN = 15             # a curva entra na grade de 15 min da SunOp (`TRK_CURVA_PERIODO`), mais o ponto de agora
+
+
+def _athon_sg_trk_cfg(plant_name, inst: str = "gridco"):
+    """A usina da Athon cujos TRACKERS o scadaGridco serve, ou None."""
+    cfg = _athon_sg_cfg(plant_name, inst)
+    if not cfg or cfg.get("trackers") != "ordem" or os.environ.get("ATHON_SCADA_TRK", "1").strip() == "0":
+        return None
+    return cfg
+
+
+def _athon_sg_trk_hist(plant_name, dia, inst: str = "gridco"):
+    """{pathname POSAT/POSAL: [(AAAA-MM-DDTHH:MM:SS, °)]} dos trackers da usina no dia, pelo scadaGridco, no formato do
+    histórico analógico da SunOp; None = vai pela SunOp (usina fora da lista, dia fora dos 45 do supervisório, ele caiu
+    ou trouxe menos trackers que a cobertura)."""
+    cfg = _athon_sg_trk_cfg(plant_name, inst)
+    if not cfg or dia < (datetime.now() - timedelta(days=SG_HIST_DIAS)).strftime("%Y-%m-%d"):
+        return None
+    posat, posal = _sunop_trk_paths(plant_name, inst)
+    if not posat:
+        return None
+    try:
+        curvas, _agora = _sg_trk_curvas_dia(ATHON_SG_FONTE, cfg, dia)
+    except Exception as e:                                      # noqa: BLE001 — a SunOp segura a curva
+        _athon_sg_marca(plant_name, "SunOp", f"os trackers do scadaGridco não vieram ({type(e).__name__})", "trackers")
+        return None
+    if (ATHON_SG_FONTE, _sg.scada_id(ATHON_SG_FONTE, cfg["id"])) in _sg_trk_sem_hist and dia >= _sg.hoje():
+        # o histórico de hoje não respondeu e a curva seria só a que a plataforma juntou desde a falha: a SunOp tem o dia
+        _athon_sg_marca(plant_name, "SunOp", "o histórico de trackers do scadaGridco não respondeu", "trackers")
+        return None
+
+    def serie(pts):
+        """Os pontos na grade de 15 min, mais o último (o agora), na hora e no formato da SunOp."""
+        pts = [(t, v) for t, v in (pts or []) if v is not None]
+        return [(t.strftime("%Y-%m-%dT%H:%M:%S"), v) for i, (t, v) in enumerate(pts)
+                if t.minute % TRK_SG_GRADE_MIN == 0 or i == len(pts) - 1]
+
+    out, com_curva = {}, 0
+    for nome, path in posat.items():
+        t = nome.rsplit("_", 1)[-1]
+        c = curvas.get(str(int(t))) if t.isdigit() else None
+        if not c:
+            continue
+        atual = serie(c.get("atual"))
+        if atual:
+            out[path] = atual
+            com_curva += 1
+        if nome in posal:
+            # o alvo do supervisório é o da usina; entra nos MESMOS instantes do ângulo (a disparidade casa pelo instante)
+            alvo = dict(serie(c.get("alvo")))
+            out[posal[nome]] = [(ts, alvo[ts]) for ts, _ in atual if ts in alvo]
+    if com_curva < ATHON_SG_TRK_COBERTURA * len(posat):
+        _athon_sg_marca(plant_name, "SunOp", f"o scadaGridco trouxe a curva de {com_curva} dos {len(posat)} trackers", "trackers")
+        return None
+    _athon_sg_marca(plant_name, "scadaGridco", "", "trackers")
+    return out
 
 
 def _sunop_last_values_multi(pedidos: dict, inst: str = "gridco", timeout: int = 30) -> dict:
@@ -10267,6 +10336,8 @@ def _sunop_trk_curvas_varias_(plantas: list, date: str, inst: str = "gridco") ->
         ent = cache.get((p, date))
         if ent and time.time() - ent["ts"] < _sunop_trk_ttl():
             continue
+        if _athon_sg_trk_cfg(p, inst):
+            continue                                       # os trackers dela vêm do scadaGridco (`_sunop_trk_curvas`)
         posat, posal = _sunop_trk_paths(p, inst)
         paths = list(posat.values()) + list(posal.values())
         if paths:
@@ -10293,6 +10364,11 @@ def _sunop_trk_curvas(plant_name: str, date: str, inst: str = "gridco") -> dict:
     if ent and time.time() - ent["ts"] < _sunop_trk_ttl():
         return ent
     posat, posal = _sunop_trk_paths(plant_name, inst)
+    sg_hist = _athon_sg_trk_hist(plant_name, date, inst)     # a Athon com os trackers no scadaGridco (09/12/2026)
+    if sg_hist is not None:
+        # o dia INTEIRO de lá a cada volta (o supervisório guarda o histórico e a plataforma o relê de 15 em 15 min):
+        # funde como busca cheia, com a guarda anti-encolhimento de sempre
+        return _sunop_trk_funde(plant_name, date, sg_hist, True, datetime.now().hour, inst)
 
     # BUSCA INCREMENTAL (26/08). Re-baixar 00:00→23:59 a cada volta significa, às 17h, re-transferir
     # 11h de curva já conhecida para ~1000 trackers × 2 séries. NÃO muda a CONTAGEM de requisições
