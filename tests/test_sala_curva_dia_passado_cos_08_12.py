@@ -45,7 +45,7 @@ NOITE = [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0]]
 
 def _roda(casos):
     """casos: [{dia, ss, conf (a guardada no servidor), logger (há logger?), pontos (o logger tem o dia?)}] → resultados."""
-    js = (_trecho("const chaveInv = n =>", "function invsCos(u)") + "\n"
+    js = (_trecho("const chaveInv = n =>", "function invsCos(u, nomes)") + "\n"
           + _trecho("const CONFG = {};", "\nasync function curvaCos(") + "\n"
           + _trecho("async function curvaCos(u, dr, invNome, dia) {", "\n}\n") + "\n}\n")
     stubs = """
@@ -97,7 +97,7 @@ def test_provado_uma_vez_vale_sempre_hoje_tambem():
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")
 def test_so_vai_ao_servidor_o_que_ainda_nao_foi_provado():
-    js = (_trecho("const chaveInv = n =>", "function invsCos(u)") + "\n" + _trecho("const estadoConf = e =>", "\nfunction confGuardada(")
+    js = (_trecho("const chaveInv = n =>", "function invsCos(u, nomes)") + "\n" + _trecho("const estadoConf = e =>", "\nfunction confGuardada(")
           + "\n" + _trecho("function paresConclusivos(u, dr, est) {", "\n}\n") + "\n}\n")
     ivs = [dict(IV, n="Inversor 1.1"), dict(IV, n="Inversor 1.2"), dict(IV, n="Inversor 1.3")]
     script = ("const paresCos = (u, dr) => ({pares: dr.inv.map(iv => ({iv, s: {ss: " + json.dumps(CERTO) + "}}))});\n" + js

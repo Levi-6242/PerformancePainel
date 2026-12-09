@@ -639,7 +639,7 @@ def test_a_curva_vem_do_logger_do_cos_so_onde_a_fonte_e_lenta():
     ele (a regra do dono), e o banco da Thopen fica com a curva dele. A usina do Tempo real que são vários loggers no COS
     (a Guatambu = Guatambú 1 a 4) casa pelo nome sem o número, só quando não há o nome inteiro."""
     html = _html()
-    assert "if (COS_CURVA_LIGADA && ehApiPv(sk, pid) && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia);" in html
+    assert "if (COS_CURVA_LIGADA && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia);" in html   # 09/12/2026: toda fonte fora do SCADA da Grid, não só a API PV
     # DESLIGADA desde 17/11 (15:50): na Rodrigues 1 a ligação pela ordem punha a curva de uma entrada no nome de outra
     # 08/12/2026: hoje só com as strings conferidas agora; o dia que passou vale com a ligação pelo nome (ver
     # test_sala_curva_dia_passado_cos_08_12.py)

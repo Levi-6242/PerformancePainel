@@ -1515,16 +1515,25 @@ function confereCos(p) {
   if (!ligM || !ligC) return {ok: false, comp, bate, motivo: "sem corrente numa das leituras (de noite não dá para conferir)"};
   return {ok: bate === comp, discorda: bate !== comp, comp, bate, zer, motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
 }
-function invsCos(u) {
+// A USINA DE UMA CABINE COM UM LOGGER SÓ (09/12/2026, a Guatambu 2 de 08/12 no print do Levi: "COS: o logger não tem um
+// inversor com o nome deste", e a curva das strings não veio de lugar nenhum, com a cota da API PV na reserva). Desde que a
+// Guatambu virou quatro usinas no Tempo real, uma por logger, cada uma tem UM logger, e o "INVERSOR05" (sem a cabine no
+// nome) virava o 1.5, enquanto os inversores dela são os 2.x. Com um logger só e todos os nossos inversores na MESMA
+// cabine, o inversor sem a cabine no nome é dessa cabine. `numInv` vai ao servidor, que faz a mesma conta com os nomes da
+// API PV quando a tela ainda não tem a lista (a reserva do drill pelo logger, com a API PV fora).
+function invsCos(u, nomes) {
   if (!COS || COS.erro || !COSI || COSI.erro) return [];
   const logs = cosDe(u).filter(m => m.fonte === "SCADA Grid");
+  const nm = nomes || ((D.drill[u.u] && D.drill[u.u].inv) || []).map(i => i.n), cabs = new Set(nm.map(n => (chaveInv(n) || "").split(".")[0]).filter(Boolean));
+  const cab = logs.length === 1 && cabs.size === 1 ? [...cabs][0] : null;
   return logs.flatMap((m, k) => { const kL = +((/(\d+)\s*$/.exec(String(m.nome || "")) || [])[1] || k + 1);
     return ((COSI.cartoes || []).find(c => c.pid === m.id) || {inversores: []}).inversores.slice().sort((a, b) => (a.modbus_id ?? 1e9) - (b.modbus_id ?? 1e9) || natural(a.nome || a.id, b.nome || b.id))
-      .map(s => Object.assign({logger: m.nome, ch: chaveCos(s.nome || s.id, logs.length, kL)}, s)); });
+      .map(s => { const t = String(s.nome || s.id || ""), so = logs.length > 1 || /SKID/i.test(t) || /\d\s*\.\s*\d+\s*$/.test(t) ? null : /INV\D*?0*(\d+)\s*$/i.exec(t);
+        return Object.assign({logger: m.nome, ch: so && cab ? cab + "." + (+so[1]) : chaveCos(s.nome || s.id, logs.length, kL), numInv: so ? +so[1] : null}, s); }); });
 }
 function paresCos(u, dr) {
   if (!dr) return null;
-  const doCos = invsCos(u);
+  const doCos = invsCos(u, dr.inv.map(i => i.n));
   if (!doCos.length) return null;
   const meus = dr.inv.slice().sort((a, b) => natural(a.n, b.n));
   const pares = meus.map(iv => { const ch = chaveInv(iv.n), l = ch ? doCos.filter(s => s.ch === ch) : []; return l.length === 1 ? {iv, s: l[0]} : null; }).filter(Boolean);
@@ -1584,7 +1593,7 @@ async function cosParaDrill(u, dr) {
   if (atual && !atual.cos) return;                              // a API PV já respondeu: vale ela
   const doCos = invsCos(u); if (!doCos.length) return;
   try {
-    const r = await grava("/api/sala/cos/strings", {plant_id: u.pid, inversores: doCos.map(s => ({ch: s.ch, nome: s.nome || s.id, kw: s.kw, ss: s.ss || []}))});
+    const r = await grava("/api/sala/cos/strings", {plant_id: u.pid, inversores: doCos.map(s => ({ch: s.ch, n: s.numInv, nome: s.nome || s.id, kw: s.kw, ss: s.ss || []}))});
     const ag = D.drill[u.u]; if (ag && !ag.cos) return;          // a API PV chegou no meio
     const d = ag || dr;
     d.inv = (r.inversores || []).map(invDoDrill); d.em = Date.now(); d.g = u.g; d.tabela = ""; d.cos = {lido: r.lido_em || "", fora: r.fora || []};
@@ -1676,6 +1685,11 @@ function cosProv(u) {
 // fontes conferido (não basta a quantidade bater).
 // RELIGADA em 17/11/2026 (17h), com o OK do Levi ("ponto 7, pode sim"), do jeito certo: o inversor pelo NOME
 // (`paresCos`) e só depois de conferidas as strings (`confereCos`). O que não confere fica com a curva da fonte.
+// TODA FONTE, NÃO SÓ A API PV (09/12/2026; Levi: "esse histórico de strings e tudo relacionado a string que dá para puxar
+// do COS tem que puxar do COS"). O comentário acima já dizia "a usina que o Tempo real lê de OUTRA API", mas o `lerCurva`
+// só tentava o logger na usina da API PV: a do banco da Thopen, a da SolarEdge, a da Owen e a da SunOp com logger iam
+// direto à fonte. Agora vai ao logger toda usina que não vem do SCADA da Grid (a regra de 16/11), com a mesma prova; sem
+// logger ou sem par, vale a fonte, e o "Ver pela <fonte>" continua no gráfico.
 const COS_CURVA_LIGADA = true;
 const SEM_COS = {};
 const horaSP = em => new Date((typeof em === "number" ? em : Date.parse(em)) - 3 * 3600e3).toISOString().slice(11, 16);
@@ -1849,7 +1863,7 @@ async function lerCurva(u, invNome, dia) {
   if (!iv || D.curvas[k] !== undefined) return;
   D.curvas[k] = null;
   let porqueCos = "";
-  if (COS_CURVA_LIGADA && ehApiPv(sk, pid) && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia); if (c && c.s) { D.curvas[k] = c; if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta(); return; } porqueCos = (c && c.porque) || ""; }
+  if (COS_CURVA_LIGADA && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia); if (c && c.s) { D.curvas[k] = c; if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta(); return; } porqueCos = (c && c.porque) || ""; }
   const br = dia.slice(8, 10) + "/" + dia.slice(5, 7) + "/" + dia.slice(0, 4);
   let url = null;
   if (ehApiPv(sk, pid)) url = "/api/spv/usina/" + encodeURIComponent(pid) + "?full=1&data=" + br;

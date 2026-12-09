@@ -65,13 +65,22 @@ def _num(v):
 
 def registros(inversores: list, mapa: dict, conf_usina: dict, agora_txt: str) -> tuple:
     """(registros no formato do `day_inverter`, {id do dispositivo: chave}, [{nome, motivo}] do que ficou fora).
-    `inversores` = os do logger como a tela manda: [{ch, nome, kw, ss: [[entrada, corrente A]]}]."""
+    `inversores` = os do logger como a tela manda: [{ch, n, nome, kw, ss: [[entrada, corrente A]]}]. `n` = o número do
+    inversor quando o nome dele no logger não diz a cabine ("INVERSOR05") e a usina tem um logger só: na usina em que TODOS
+    os inversores da API PV estão numa cabine só, ele é dessa cabine (a Guatambu 2 de 09/12/2026, quatro usinas no Tempo
+    real, uma por logger: o "INVERSOR05" é o 2.5 dela, e a chave da tela dizia 1.5)."""
     recs, usados, fora = [], {}, []
+    cabs = {str(k).split(".")[0] for k in (mapa or {})}
+    cab = next(iter(cabs)) if len(cabs) == 1 else None
     for x in inversores or []:
         if not isinstance(x, dict):
             continue
         ch, nome = str(x.get("ch") or ""), str(x.get("nome") or x.get("ch") or "?")[:80]
         dev = mapa.get(ch) if ch else None
+        n_inv = x.get("n")
+        if dev is None and cab and isinstance(n_inv, int) and not isinstance(n_inv, bool) and n_inv > 0:
+            ch = f"{cab}.{n_inv}"
+            dev = mapa.get(ch)
         if dev is None:
             fora.append({"nome": nome, "motivo": "nenhum inversor da API PV com este nome"})
             continue

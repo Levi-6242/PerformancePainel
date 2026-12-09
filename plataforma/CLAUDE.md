@@ -3323,6 +3323,17 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     (`_sg_trk_curvas_dia`); o web lê o que o worker publicou e não pede o histórico que já falhou. A análise leva
     `sem_historico` e `curva_propria_desde`, e a Sala diz desde que hora a curva existe. A Irecê 2 não tem tracker no
     supervisório (nenhum equipamento `tracker`).
+  - **A ligação com UM logger só e o COS em toda fonte (09/12/2026).** Levi, com o print da Guatambu 2, Inversor 2.5,
+    dia 08/12 ("COS: o logger não tem um inversor com o nome deste"): "tudo relacionado a string que dá para puxar do
+    COS tem que puxar do COS". Duas causas. (1) A Guatambu virou quatro usinas no Tempo real (Guatambu 1 a 4, uma por
+    logger); cada uma passou a ter UM logger, e o "INVERSOR05" (sem a cabine no nome) virava 1.5 pela regra de um logger
+    só, que não existe na Guatambu 2 (os inversores dela são os 2.x). Agora, com um logger só e todos os nossos
+    inversores numa cabine só, o inversor sem a cabine no nome é dessa cabine (`invsCos(u, nomes)`); a tela manda `n`
+    (o número) ao `/api/sala/cos/strings`, e `sala_cos.registros` faz a mesma conta com os nomes da API PV. Com duas
+    cabines num logger, não se adivinha. (2) O `lerCurva` só tentava o logger na usina da API PV: agora toda usina que
+    não vem do SCADA da Grid (banco da Thopen, SolarEdge, Owen, SunOp com logger) tenta o logger primeiro, com a mesma
+    prova; sem logger ou sem par, vale a fonte. A conferência guardada e a varredura seguem só na API PV (o servidor
+    liga pelos dispositivos dela). Prova: `tests/test_sala_cos_cabine_unica_09_12.py` (o JS no node e o servidor).
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
     "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **A PROVA É UMA VEZ SÓ (08/12/2026; Levi: "Precisa comparar de hora
