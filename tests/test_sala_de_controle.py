@@ -47,7 +47,7 @@ def test_o_dado_nao_vem_embutido_nem_com_a_data_do_mockup():
     assert "let D = null;" in html and "/*DADOS*/" not in html
     assert 'const HOJE = isoDe(new Date())' in html
     assert "Date.UTC(2026" not in html and '"2026-11-16"' not in html
-    assert len(html) < 400_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026 e a 352 KB em 05/12, com a troca de dia no fim das curvas)
+    assert len(html) < 450_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, e a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado)
 
 
 def test_quem_grava_e_quem_a_plataforma_diz_e_o_gestor_so_le():
@@ -211,11 +211,15 @@ def test_a_idade_real_e_o_novo_por_pessoa_entram_na_montagem():
     assert "const quemViu = (u, i) =>" in html
 
 
-def test_o_sino_agrupa_por_usina():
+def test_o_sino_lista_por_notificacao():
+    """Levi, 08/12/2026, vendo a proposta do feed de Ocorrências: "Tava agrupando por usina e isso estava atrapalhando
+    [...] Deixa por notificação mesmo e por data". O sino é o feed das notificações novas: uma linha por ocorrência, com a
+    hora, e o clique leva à usina, à aba e aos inversores/trackers dela."""
     html = _html()
     sino = html[html.index("function sino() {"):html.index("// ver = marcar como visto por mim")]
-    assert "por[x.u] = por[x.u] ||" in sino and 'data-nu="${esc(o.u)}"' in sino
-    assert "por usina</h4>" in sino
+    assert "feedTodas(D, true)" in sino and 'data-nu="${esc(u.u)}"' in sino and "data-nl=" in sino
+    assert "por usina</h4>" not in sino and "por[x.u] = por[x.u] ||" not in sino
+    assert 'data-vgoc="1">Ver todas as ocorrências' in sino
 
 
 def test_geracao_potencia_e_disponibilidade_leem_as_rotas_que_ja_existem():

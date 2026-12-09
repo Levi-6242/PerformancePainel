@@ -3601,11 +3601,21 @@ linha do tracker ficar em azul" ("é a linha no gráfico"). Regra pura em `sala_
   do texto segue a situação), a legenda "Com chamado" filtra, a contagem soma "N com chamado", a dica da linha diz a
   situação e a OS, o "Agora" troca o "sem OS nem ticket" pela etiqueta do chamado; passar o mouse no tracker da lista
   acende a linha. A resposta chega pelo `redesenhar` (quem digita no Ligar não perde o texto).
-- **A lista** (refeita no mesmo dia, Levi: "Ficou feio hein, melhore o design"): uma linha por chamado no desenho das
-  Ocorrências (grade, sem tabela), borda da esquerda AZUL com tracker e AMARELA sem (esses primeiro), o resumo "N com
-  tracker · N sem tracker" no título, a situação curta ("Aguarda Fabricante"; a inteira na dica) e o campo de ligar só
-  na linha do clique (`CHED`: "Ligar" ou "+", Esc cancela). O cabeçalho é `.chh`, não `.cab`: o `.cab span:not(:first-child)`
-  da página centraliza tudo.
+- **A lista = uma tabela no estilo da "Parados agora"** (09/12/2026, Levi: "Quero no mesmo estilo da planilha trackers
+  parados agora, mesma fonte [...] Ao invés de colocar informações com menos contraste abaixo coloque uma coluna de
+  Fabricante e outra de quando"): `<table class="cht">` com OS, Ativo (o componente na dica), Fabricante, Situação, Aberto
+  há, Aberto em e Tracker; nada de texto miúdo embaixo da linha. Borda da esquerda AZUL com tracker e AMARELA sem (esses
+  primeiro); só Situação e Tracker quebram linha. O resumo "N com tracker · N sem tracker" segue no título.
+- **O seletor do padrão Grid** (Levi: "a lista aparece em um padrão todo feio"): o `<datalist>` nativo saiu. O campo de
+  ligar abre a lista própria `#esclista` (fixa, acima ou abaixo do campo, navy, setas e Enter): na linha do chamado
+  lista os trackers da usina (o número exato primeiro, depois os PARADOS, depois a ordem natural, com a etiqueta da
+  situação e da OS); na linha do tracker parado lista os chamados abertos (filtra por OS, código, fabricante e status).
+  Digitável sempre (a regra de ouro): o que não está na lista se liga digitando.
+- **"Parados agora" ganhou duas colunas** (Levi: "quero duas colunas, quando parou e uma coluna para linkar com um
+  tracker de chamado"): **Parou em** (`lerParou` → `/api/trackers/parado-desde`, o mesmo motor da data da OS e do
+  `desde` do App; sem ele, a parada aberta do mês em `D.trkRows`, e a que começa no dia 01 diz "antes de dd/mm", que é o
+  corte do mês e não a hora em que parou) e **Chamado** (a OS ligada, ou o campo que liga um chamado aberto a este
+  tracker, gravando na mesma ligação manual).
 - **Prova:** `tests/test_sala_chamados_trk_08_12.py` (regra pura, ligações, rota com o livro e o de-para dublados, 403 de
   quem só lê).
 

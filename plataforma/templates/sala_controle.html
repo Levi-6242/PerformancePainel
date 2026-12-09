@@ -386,23 +386,31 @@
   .chnum{background:rgba(148,163,184,.14);color:var(--tinta);border-radius:9px;padding:0 8px;font-size:12px;font-weight:700}
   .chres{display:inline-flex;align-items:center;gap:5px;color:var(--mudo);font-size:12px}
   .chres i{display:inline-block;width:8px;height:8px;border-radius:2px}
-  .chl{margin-top:10px;border-top:1px solid var(--linha)}
-  .chr{display:grid;grid-template-columns:76px minmax(0,1.1fr) minmax(0,1fr) 90px minmax(300px,1.5fr);align-items:center;gap:12px;padding:9px 12px;border-bottom:1px solid var(--linha);border-left:3px solid var(--alerta);font-size:12.5px}
-  .chr.lig{border-left-color:#3d8bff}
-  .chr.chh{border-left-color:transparent;color:var(--fraco);font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding-top:7px;padding-bottom:7px}
-  .chr:not(.chh):hover{background:rgba(148,163,184,.06)}
-  .chr>span{min-width:0;text-align:left}
-  .chr>span.chid,.chr.chh>span:nth-child(4){text-align:right}
-  .chr small{display:block;color:var(--fraco);font-size:11px;margin-top:2px}
-  .chat code{font-size:12px;color:var(--tinta);overflow-wrap:anywhere}
-  .chid{text-align:right;font-variant-numeric:tabular-nums}
-  .chv{color:var(--info)!important}
-  .chs{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
   .chfora{color:var(--alerta);font-size:12px}
   .chmais{border:1px dashed var(--linha2);background:transparent;color:var(--mudo);font-size:11.5px;font-weight:600;padding:1px 9px;border-radius:6px;cursor:pointer}
   .chmais:hover{border-color:#3d8bff;color:#8dbaff}
-  .chlig{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
-  .chlig .campo{width:150px;padding:4px 8px;background:var(--fundo)}
+  /* 09/12/2026 (Levi, com o print da lista: "quero no mesmo estilo da planilha trackers parados agora, mesma fonte [...]
+     ao invés de colocar informações com menos contraste abaixo coloque uma coluna de Fabricante e outra de quando"): a
+     tabela dos chamados é a mesma dos parados (sem letra miúda embaixo), e a borda da esquerda segue dizendo se já tem
+     tracker (azul) ou se falta ligar (amarela) */
+  table.cht td{white-space:nowrap}
+  table.cht th{white-space:nowrap}table.cht td.sitc,table.cht td.trkc{white-space:normal}table.cht td.sitc{min-width:170px}
+  tr.lig>td:first-child{box-shadow:inset 3px 0 0 #3d8bff}
+  tr.falta>td:first-child{box-shadow:inset 3px 0 0 var(--alerta)}
+  .chsx{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center}
+  /* a escolha da casa ("a lista aparece em um padrão todo feio [...] quero padrão grid"): campo digitável e a lista da
+     Sala presa na tela, fora da tabela (que rola de lado e cortaria a lista) */
+  .esc{display:inline-flex;gap:4px;align-items:center}
+  .esc .campo{width:136px;padding:4px 8px;background:var(--fundo)}
+  td.nw{white-space:nowrap}
+  #esclista{position:fixed;z-index:60;min-width:240px;max-width:min(460px,92vw);max-height:288px;overflow-y:auto;overflow-x:hidden;background:var(--janela);border:1px solid var(--linha2);border-radius:9px;box-shadow:0 14px 34px rgba(0,0,0,.45);padding:4px}
+  .escop{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:var(--tinta);font:inherit;font-size:12.5px;text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+  .escop:hover,.escop.on{background:rgba(163,217,0,.13)}
+  .escop b{font-weight:600;min-width:44px}
+  .escop .mu{color:var(--mudo);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .escop .tag{margin-left:auto}
+  .escop .tag+.tag{margin-left:0}
+  .escvz{padding:9px 10px;color:var(--mudo);font-size:12.5px}
   .chos{color:var(--tinta);font-weight:700;text-decoration:underline;text-decoration-color:var(--linha2);text-underline-offset:3px}
   .chos:hover{text-decoration-color:var(--tinta)}
   .xch{background:none;border:0;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:13px;line-height:1;opacity:.7}
@@ -617,6 +625,7 @@
     <details class="sino" id="sino"><summary aria-label="Notificações da Performance"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Novas <em id="sinoN"></em></summary><div id="sinoL"></div></details></div>
     </div>
     <div class="toast" id="toast" hidden></div>
+    <div id="esclista" role="listbox" aria-label="Opções" hidden></div>
     <div id="modal"></div>
     <div id="dica" hidden></div>
     <div class="frescor" id="frescor"></div>
@@ -888,7 +897,7 @@ const osLendo = o => (o.ts.length && !FEEDCH.d && !FEEDCH.erro) || (FEEDVIN.lend
 function horaGiro(p) { const q = (p || []).filter(x => x[0] >= 300 && x[0] <= 1140 && x[1] != null && isFinite(x[1])); if (q.length < 3) return null;
   for (let i = 1; i < q.length; i++) if (Math.abs(q[i][1] - q[0][1]) >= 3) return {de: q[i - 1][0], ate: q[i][0], logo: i === 1};
   return {nunca: true}; }
-// a curva dos trackers de um dia de QUALQUER usina (a da aba Trackers guarda uma usina só, e o feed passa por várias):
+// a curva dos trackers, num dia, de QUALQUER usina (a da aba Trackers guarda uma usina só, e o feed passa por várias):
 // a mesma rota; até 16 dias de usina guardados
 const TRKF = {}, TRKF_ORD = [];
 const trkDoDia = (u, d) => (D.trkc.usina === u.u && D.trkc.dias[d]) || TRKF[u.u + "|" + d] || null;
@@ -2047,11 +2056,94 @@ async function lerChamadosTrk(u, ids, forca) {
   catch (e) { if (CHT.k !== k) return; CHT.erro = String(e && e.message || e); }
   if (SEL.u === u.u && ABA === "trk") redesenhar();      // quem está digitando no Ligar não perde o que digitou
 }
-// a lista embaixo do gráfico, no formato das listas da Sala (a das Ocorrências): uma linha por chamado, a borda AZUL no que
-// já tem tracker e AMARELA no que falta ligar (esses primeiro). O campo de ligar só abre na linha do clique (`CHED`).
-let CHED = null;
+// a lista embaixo do gráfico, na MESMA tabela dos parados agora (09/12/2026): uma linha por chamado, a borda AZUL no que
+// já tem tracker e AMARELA no que falta ligar (esses primeiro). Ligar abre a escolha da casa (`ESC`) só na linha do clique.
+// A ESCOLHA DA CASA (09/12/2026, Levi: "quando vou selecionar um tracker a lista aparece em um padrão todo feio [...] quero
+// padrão grid"): o <datalist> abria a lista do navegador (preta, sem a fonte, sem a situação). Agora o campo segue
+// digitável (regra de ouro dos filtros) e a lista é da Sala, presa na tela (`#esclista`, `position:fixed`), porque a tabela
+// rola de lado e cortaria a lista. Serve aos dois lados da ligação: o tracker de um chamado (t, na lista dos chamados) e
+// o chamado de um tracker (c, na coluna nova dos parados agora). `ESCA` = a opção marcada pelas setas.
+let ESC = null, ESCA = -1, CHIDS = [];
+const escAberto = (t, k) => !!ESC && ESC.t === t && ESC.k === String(k);
 const chStatus = s => String(s || "").replace(/^Aguardando retorno (do|da|de) /i, "Aguarda ").replace(/^Aguardando /i, "Aguarda ");
+const TRK_TAG = {parado: ["c", "Parado"], severo: ["s", "Desvio severo"], medio: ["a", "Desvio médio"], leve: ["i", "Desvio leve"]};
+// o tracker → os chamados abertos dele, com o jeito da ligação (o de-para ou a mão da Performance)
+const chamadosTrk = id => ((CHT.d && CHT.d.chamados_ok && CHT.d.chamados) || []).flatMap(c => c.auto.includes(id) ? [{c, manual: false}] : c.manual.includes(id) ? [{c, manual: true}] : []);
+const escCampo = (k, ph, ok) => `<span class="esc"><input class="campo" data-escin="${esc(k)}" placeholder="${ph}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="esclista" aria-label="${ph}">${ok ? '<button class="btnl on" data-escok="">Ligar</button>' : ""}<button class="btnl" data-escx="">Cancelar</button></span>`;
+function escOpcoes() {
+  const i = document.querySelector("input[data-escin]"); if (!ESC || !i) return [];
+  const q = String(i.value || "").split(/[,;]/).pop().trim().toLowerCase(), qn = q.replace(/\s+/g, "");
+  if (ESC.t === "t") {
+    // os trackers da usina para o chamado: quem bate o número exato primeiro, depois os parados, depois o resto
+    const c = ((CHT.d && CHT.d.chamados) || []).find(x => String(x.os) === ESC.k), ja = new Set(c ? c.trackers : []), st = {};
+    ((D.drill[SEL.u] && D.drill[SEL.u].trk && D.drill[SEL.u].trk.l) || []).forEach(x => { st[String(x[0])] = x[4]; });
+    const num = t => { const m = String(t).match(/\d+(?:\.\d+)*/g); return m ? m[m.length - 1] : ""; };
+    const peso = t => (q && (num(t) === q || (/^[0-9.]+$/.test(q) && +num(t) === +q)) ? 0 : 2) + (st[t] === "parado" ? 0 : 1);   // "2" acha o "Tracker 02"
+    return CHIDS.filter(t => !ja.has(t) && (!qn || t.toLowerCase().replace(/\s+/g, "").includes(qn))).sort((a, b) => peso(a) - peso(b) || natural(a, b))
+      .map(t => { const g = TRK_TAG[st[t]], ch = chamadosDe(t);
+        return {v: t, html: `<b>${esc(t)}</b>${g ? `<span class="tag ${g[0]}">${g[1]}</span>` : ""}${ch.length ? `<span class="tag ch">OS ${esc(ch.join(", "))}</span>` : ""}`}; });
+  }
+  // os chamados abertos da usina para o tracker (o número da OS, o ativo, o fabricante ou a situação)
+  const ja = new Set(chamadosTrk(ESC.k).map(x => String(x.c.os)));
+  return ((CHT.d && CHT.d.chamados) || []).filter(c => !ja.has(String(c.os)) && (!q || [c.os, c.codigo, c.fabricante, c.status].join(" ").toLowerCase().includes(q)))
+    .map(c => ({v: String(c.os), html: `<b>${esc(c.os)}</b><span>${esc(c.codigo || "—")}</span><span class="mu">${esc([c.fabricante, chStatus(c.status)].filter(Boolean).join(" · "))}</span>${c.trackers.length ? `<span class="tag ch">${esc(c.trackers.map(t => t.replace(/^Tracker\s*/i, "T")).join(", "))}</span>` : ""}`}));
+}
+function escPinta() {
+  const i = document.querySelector("input[data-escin]"), L = $("esclista");
+  if (!L) return;
+  if (!ESC || !i || document.activeElement !== i) { L.hidden = true; return; }
+  const op = escOpcoes().slice(0, 80); if (ESCA >= op.length) ESCA = op.length - 1;
+  L.innerHTML = op.length ? op.map((o, k) => `<button type="button" class="escop${k === ESCA ? " on" : ""}" data-escv="${esc(o.v)}" role="option" aria-selected="${k === ESCA}">${o.html}</button>`).join("")
+    : `<div class="escvz">${ESC.t === "t" ? "Nenhum tracker desta usina com esse nome." : "Nenhum chamado aberto com esse texto."}</div>`;
+  L.hidden = false;
+  const r = i.getBoundingClientRect(), alto = L.offsetHeight, larg = L.offsetWidth;
+  L.style.left = Math.max(8, Math.min(r.left, innerWidth - larg - 8)) + "px";
+  L.style.top = (r.bottom + 4 + alto > innerHeight - 8 && r.top - 4 - alto > 8 ? r.top - 4 - alto : r.bottom + 4) + "px";
+}
+function escEscolhe(v) { if (!ESC) return; const e = ESC; if (e.t === "t") ligarChamado(e.k, [v]); else ligarChamado(v, [e.k]); }
+function escConfirma() {
+  if (!ESC) return; const op = escOpcoes();
+  if (ESCA >= 0 && op[ESCA]) return escEscolhe(op[ESCA].v);
+  if (ESC.t === "t") return ligarDigitado(ESC.k);
+  if (op.length === 1) return escEscolhe(op[0].v);
+  toast(op.length ? "Escolha o chamado na lista" : "Nenhum chamado aberto com esse texto");
+}
+// os parados agora: desde quando cada um está parado, pelo MESMO motor da data do incidente da OS e do App de Campo
+// (`/api/trackers/parado-desde`: a parada vista na curva; na API PV, o livro do tracker_watch quando a curva não tem o começo)
+let PAROU = {k: null, d: null, o: {}, erro: null};
+async function lerParou(u, ids) {
+  const k = u.g + "|" + u.u + "|" + ids.join("|"); if (PAROU.k === k) return;
+  PAROU = {k, d: ids.length ? null : {}, o: {}, erro: null}; if (!ids.length) return;
+  try { const j = await pega("/api/trackers/parado-desde?" + new URLSearchParams({fonte: SKEY[u.g] || u.g, plant_id: u.pid, trackers: ids.join(",")}), 60000);
+    if (PAROU.k !== k) return; PAROU.d = j.desde || {}; PAROU.o = j.origem || {}; }
+  catch (e) { if (PAROU.k !== k) return; PAROU.erro = String(e && e.message || e); PAROU.d = {}; }
+  if (SEL.u === u.u && ABA === "trk") redesenhar();
+}
+function parouCel(id) {
+  const p = PAROU.d && PAROU.d[id];
+  if (!PAROU.d) return '<span class="zero">…</span>';
+  const dia = d => d === HOJE ? "hoje" : d === addDia(HOJE, -1) ? "ontem" : dm(d) + (d.slice(0, 4) !== HOJE.slice(0, 4) ? "/" + d.slice(2, 4) : "");
+  if (!p) {
+    // reserva: a parada em aberto da lista de paradas do mês (a mesma do "Quando parou"). No dia 1 ela começa na virada
+    // do mês (09/12, Piracicaba I: três trackers "01/12 às 08:00" que a curva dizia parados desde novembro), então ali
+    // a tela diz "antes de 01/12" em vez de inventar a hora
+    const r = (D.trkRows || []).filter(x => x.usina === SEL.u && String(x.tracker) === id && !x.fim).map(x => String(x.inicio || "")).sort().pop();
+    if (r) { const d = r.slice(0, 10), dica = "Pela lista de paradas do mês: a curva do tracker não mostra o começo desta parada";
+      return d.slice(8) === "01" ? `<span title="${dica}">antes de ${dm(d)}</span>` : `<span title="${dica}">${dia(d)} às ${r.slice(11, 16)}</span>`; }
+    return `<span class="zero" title="${PAROU.erro ? "Não consegui ler a hora da parada: " + esc(PAROU.erro) : "Sem hora registrada: a curva não mostra o começo desta parada"}">—</span>`;
+  }
+  return `<span title="${PAROU.o[id] === "livro" ? "Hora em que o tracker_watch viu a parada (a curva não tem o começo dela)" : "A parada vista na curva do tracker"}">${dia(p.slice(0, 10))} às ${p.slice(11, 16)}</span>`;
+}
+// a coluna Chamado dos parados agora: o chamado ligado (o × desfaz a ligação feita à mão) e o Ligar, que abre a escolha
+function chamadoCel(id) {
+  if (escAberto("c", id) && PODE) return escCampo(id, "Chamado (OS, ativo…)");   // aqui se escolhe na lista: sem o botão Ligar, a tabela não aperta
+  if (!CHT.d) return CHT.erro ? T : '<span class="zero">…</span>';
+  if (!CHT.d.chamados_ok) return `<span class="zero" title="${esc(CHT.d.motivo || "O livro de chamados do Nexus não foi lido.")}">—</span>`;
+  const l = chamadosTrk(id), livres = (CHT.d.chamados || []).length > l.length;
+  return `<span class="chsx">${l.map(({c, manual}) => `<span class="tag ch" title="${esc([c.codigo, chStatus(c.status), manual ? "ligado à mão por " + (c.por || "—") : "pelo de-para dos trackers"].filter(Boolean).join(" · "))}">OS ${esc(c.os)}${manual && PODE ? `<button class="xch" data-chdes="${esc(c.os)}" data-cht="${esc(id)}" title="Desligar o ${esc(id)} deste chamado">×</button>` : ""}</span>`).join("")}${PODE && livres ? `<button class="chmais" data-escab="c" data-esck="${esc(id)}" title="Ligar este tracker a um chamado de tracker aberto desta usina">${l.length ? "+" : "Ligar"}</button>` : (l.length ? "" : T)}</span>`;
+}
 function blocoChamadosTrk(ids) {
+  CHIDS = ids;
   const d = CHT.d, l0 = d && d.chamados_ok ? d.chamados || [] : [], dm2 = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + (s.slice(0, 4) !== HOJE.slice(0, 4) ? "/" + s.slice(2, 4) : "") : "";
   const l = l0.filter(c => !c.trackers.length).concat(l0.filter(c => c.trackers.length)), nLig = l0.length - l0.filter(c => !c.trackers.length).length;
   const cab = `<div class="chcab"><h3>Chamados de tracker abertos</h3>${d && d.chamados_ok ? `<span class="chnum">${l0.length}</span>${l0.length ? `<span class="chres"><i style="background:${COR_CH}"></i>${nLig} com tracker<i style="background:var(--alerta);margin-left:10px"></i>${l0.length - nLig} sem tracker</span>` : ""}` : ""}<span style="flex:1"></span><small title="O livro de chamados que o Nexus publica (situação aberto e em verificação). O tracker do código do ativo liga sozinho pelo de-para dos trackers; o resto se liga à mão.">Acompanhamento de chamados do Nexus${d && d.lido_em ? " · lido às " + esc(String(d.lido_em).slice(11, 16)) : ""}</small></div>`;
@@ -2059,16 +2151,17 @@ function blocoChamadosTrk(ids) {
   if (!d.chamados_ok) return `<div class="painel">${cab}<div class="aviso">${esc(d.motivo || "O livro de chamados do Nexus não foi lido.")}</div></div>`;
   if (!l.length) return `<div class="painel">${cab}<p class="zero" style="margin:10px 0 2px">Nenhum chamado de tracker em aberto para esta usina.</p></div>`;
   const chip = (c, t, manual) => `<span class="tag ch" data-hl="${esc(t)}" data-hlc="var(--tinta)" title="${manual ? "Ligado à mão por " + esc(c.por || "—") + (c.em ? " em " + esc(c.em.slice(8, 10) + "/" + c.em.slice(5, 7) + " às " + c.em.slice(11)) : "") : "Ligado pelo de-para dos trackers: o código do ativo do chamado é o deste tracker"}">${esc(t.replace(/^Tracker\s*/i, "T"))}${manual && PODE ? `<button class="xch" data-chdes="${esc(c.os)}" data-cht="${esc(t)}" title="Desligar o ${esc(t)} deste chamado">×</button>` : ""}</span>`;
-  const trk = c => CHED === String(c.os) && PODE
-    ? `<span class="chlig"><input class="campo" list="chtl" data-chin="${esc(c.os)}" placeholder="Tracker (nome ou número)" title="Vários separados por vírgula; Enter liga, Esc cancela"><button class="btnl on" data-chlig="${esc(c.os)}">Ligar</button><button class="btnl" data-chabre="">Cancelar</button></span>`
-    : `${c.auto.map(t => chip(c, t, false)).join("")}${c.manual.map(t => chip(c, t, true)).join("")}${c.trackers.length ? "" : c.depara ? `<span class="chfora" title="O de-para dos trackers liga este ativo ao ${esc(c.depara)}, que a fonte não lista hoje">${esc(c.depara)} fora do gráfico</span>` : '<span class="chfora">sem tracker</span>'}${PODE ? `<button class="chmais" data-chabre="${esc(c.os)}" title="Ligar este chamado a um tracker do gráfico">${c.trackers.length ? "+" : "Ligar"}</button>` : ""}`;
-  return `<div class="painel">${cab}${PODE ? `<datalist id="chtl">${ids.map(t => `<option value="${esc(t)}">`).join("")}</datalist>` : ""}<div class="chl"><div class="chr chh"><span>OS</span><span>Ativo</span><span>Situação</span><span style="text-align:right">Aberto há</span><span>Tracker</span></div>` +
-    l.map(c => `<div class="chr ${c.trackers.length ? "lig" : ""}"${c.trackers.length === 1 ? ` data-hl="${esc(c.trackers[0])}" data-hlc="var(--tinta)"` : ""}>` +
-      `<span>${c.link ? `<a class="chos" href="${esc(c.link)}" target="_blank" rel="noopener" title="Abre a OS de acompanhamento no OS Creator">${esc(c.os)}</a>` : `<b>${esc(c.os)}</b>`}${c.situacao === "verificacao" ? '<small class="chv">em verificação</small>' : ""}</span>` +
-      `<span class="chat"><code>${esc(c.codigo) || "—"}</code><small>${esc([c.fabricante, c.componente].filter(Boolean).join(" · "))}</small></span>` +
-      `<span title="${esc(c.status)}">${c.status ? esc(chStatus(c.status)) : T}</span>` +
-      `<span class="chid"><b>${c.dias == null ? "—" : nf(c.dias) + (c.dias === 1 ? " dia" : " dias")}</b>${c.desde ? `<small>desde ${dm2(c.desde)}</small>` : ""}</span>` +
-      `<span class="chs">${trk(c)}</span></div>`).join("") + "</div></div>";
+  const trk = c => escAberto("t", c.os) && PODE ? escCampo(c.os, "Tracker (nome ou número)", true)
+    : `${c.auto.map(t => chip(c, t, false)).join("")}${c.manual.map(t => chip(c, t, true)).join("")}${c.trackers.length ? "" : c.depara ? `<span class="chfora" title="O de-para dos trackers liga este ativo ao ${esc(c.depara)}, que a fonte não lista hoje">${esc(c.depara)} fora do gráfico</span>` : '<span class="chfora">sem tracker</span>'}${PODE ? `<button class="chmais" data-escab="t" data-esck="${esc(c.os)}" title="Ligar este chamado a um tracker do gráfico">${c.trackers.length ? "+" : "Ligar"}</button>` : ""}`;
+  return `<div class="painel">${cab}<div class="rol" style="margin-top:10px"><table class="cht"><thead><tr><th>OS</th><th>Ativo</th><th>Fabricante</th><th>Situação</th><th>Aberto há</th><th>Aberto em</th><th>Tracker</th></tr></thead><tbody>` +
+    l.map(c => `<tr class="${c.trackers.length ? "lig" : "falta"}"${c.trackers.length === 1 ? ` data-hl="${esc(c.trackers[0])}" data-hlc="var(--tinta)"` : ""}>` +
+      `<td>${c.link ? `<a class="chos" href="${esc(c.link)}" target="_blank" rel="noopener" title="Abre a OS de acompanhamento no OS Creator">${esc(c.os)}</a>` : `<b>${esc(c.os)}</b>`}</td>` +
+      `<td${c.componente ? ` title="${esc(c.componente)}"` : ""}>${esc(c.codigo) || "—"}</td>` +
+      `<td>${c.fabricante ? esc(c.fabricante) : T}</td>` +
+      `<td class="sitc" title="${esc(c.status)}">${c.status ? esc(chStatus(c.status)) : T}${c.situacao === "verificacao" ? ' <span class="tag i">em verificação</span>' : ""}</td>` +
+      `<td><b>${c.dias == null ? "—" : nf(c.dias) + (c.dias === 1 ? " dia" : " dias")}</b></td>` +
+      `<td>${c.desde ? dm2(c.desde) : T}</td>` +
+      `<td class="trkc"><span class="chsx">${trk(c)}</span></td></tr>`).join("") + "</tbody></table></div></div>";
 }
 // o que foi digitado → os ids do gráfico: o nome igual (sem caixa e sem espaço) ou, só com o número, o ÚNICO tracker com ele
 function idsDigitados(txt, ids) {
@@ -2081,7 +2174,7 @@ function idsDigitados(txt, ids) {
   return {ok, ruins};
 }
 function ligarDigitado(os) {
-  const campo = document.querySelector(`input[data-chin="${CSS.escape(String(os))}"]`), ids = [...document.querySelectorAll("#chtl option")].map(o => o.value);
+  const campo = document.querySelector("input[data-escin]"), ids = CHIDS;
   if (!campo || !campo.value.trim()) { if (campo) campo.focus(); toast("Digite o tracker (o nome ou o número)"); return; }
   const r = idsDigitados(campo.value, ids);
   if (r.ruins.length) { toast(`${r.ruins.join(", ")}: não está entre os trackers desta usina`); campo.focus(); return; }
@@ -2093,7 +2186,7 @@ async function ligarChamado(os, novos, tira) {
   try { await grava("/api/sala/chamados-trk", {fonte: SKEY[u.g] || u.g, pid: u.pid, os, trackers: lista});
     toast(tira ? `${tira} desligado do chamado ${os}` : `Chamado ${os} ligado a ${novos.join(", ")}`); }
   catch (e) { toast("Não liguei: " + (e && e.message || e)); return; }
-  CHED = null; CHT.k = null; desenhar();
+  ESC = null; CHT.k = null; desenhar(); escPinta();
 }
 const addDia = (iso, n) => { const x = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8) + n)); return x.toISOString().slice(0, 10); };
 const TRANCA = {}, VISTO = new Set(), FECHADAS = new Set();
@@ -2783,6 +2876,8 @@ function detalhe(u, bx) {
     // os trackers que a usina tem (os do gráfico e os da leitura de agora): o servidor acha o código de cada um no de-para
     const idsT = [...new Set([...Object.values(D.trkc.usina === u.u ? D.trkc.dias : {}).flatMap(v => v && v.t ? Object.keys(v.t) : []), ...(dr.trk.l || []).map(x => String(x[0]))])].sort(natural);
     lerChamadosTrk(u, idsT);
+    // 09/12/2026 (Levi: "quero duas colunas: quando parou e uma coluna para linkar com um tracker de chamado")
+    lerParou(u, (dr.trk.l || []).filter(x => x[4] === "parado").map(x => String(x[0])).sort(natural));
     const trkp = D.trkRows.filter(r => r.usina === u.u).map(r => [r.tracker, r.inicio, r.fim || "", r.h_sol, Math.round(r.perda_kwh || 0), !!r.cronico]).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
     const rec = (id, tit, sub, corpo) => `<div class="sec"><details class="rec" data-rec="${id}" ${REC.has(id) ? "open" : ""}><summary>${tit} <small>${sub}</small></summary><div>${corpo}</div></details></div>`;
     const nvt = NOVT[u.u] || [], nvSet = new Set(nvt.map(x => x.tk));
@@ -2817,10 +2912,10 @@ function detalhe(u, bx) {
     h += blocoChamadosTrk(idsT);
     if (!dr.trk.fora) { const cor = {parado: "c", severo: "s", medio: "a", leve: "i"}, nome = {parado: "Parado", severo: "Desvio severo", medio: "Desvio médio", leve: "Desvio leve"}, ord = "parado severo medio leve".split(" ");
       h += (dr.trk.semHist ? `<div class="aviso">O histórico de hoje dos trackers não respondeu no supervisório. ${dr.trk.propDesde ? `A curva do dia é a que a plataforma juntou com as próprias leituras, desde as <b>${esc(dr.trk.propDesde)}</b> (uma a cada ciclo, das 05h às 19h).` : "Ainda só há a leitura de agora: a curva do dia começa a ser juntada pela plataforma a partir daqui."} Quem aparece parado sem curva vem do último dia classificado.</div>` : "") + rec("agora", "Agora", `${dr.trk.parados} parados (${dr.trk.com} com ticket, ${dr.trk.sem} sem) · ${dr.trk.severos} com desvio severo · de ${dr.trk.total} trackers · lido às ${esc((dr.trk.lido || "").slice(11))}`,
-        `<div class="rol"><table><thead><tr><th>Tracker</th><th>Situação</th><th>Ângulo atual</th><th>Alvo</th><th>Desvio</th><th>Acompanhamento</th></tr></thead><tbody>` +
+        `<div class="rol"><table><thead><tr><th>Tracker</th><th>Situação</th><th>Parou em</th><th>Ângulo atual</th><th>Alvo</th><th>Desvio</th><th>Chamado</th><th>Acompanhamento</th></tr></thead><tbody>` +
         (dr.trk.l.slice().sort((a, b) => ord.indexOf(a[4]) - ord.indexOf(b[4]) || (b[3] || 0) - (a[3] || 0)).map(x =>
-          `<tr data-trkm="${esc(x[0])}" class="${MARCT.has(String(x[0])) ? "marc" : ""}"><td><b>${esc(x[0])}</b>${nvSet.has(String(x[0])) ? '<span class="nv">novo</span>' : ""}</td><td><span class="tag ${cor[x[4]] || "n"}">${nome[x[4]] || esc(x[4])}</span>${x[6] ? ' <span class="tag n">sem comunicação</span>' : ""}</td><td>${x[1] == null ? "—" : nf(x[1], 1) + "°"}</td><td>${x[2] == null ? "—" : nf(x[2], 1) + "°"}</td><td>${x[3] == null ? "—" : nf(x[3], 1) + "°"}</td><td>${x[5] ? `<span class="tag o">ticket: ${esc(x[5])}</span>` : ""}${CHLIG.has(String(x[0])) ? ` <span class="tag ch">chamado: OS ${esc(chamadosDe(String(x[0])).join(", "))}</span>` : ""}${x[5] || CHLIG.has(String(x[0])) ? "" : (x[4] === "parado" ? '<span class="tag s">sem OS nem ticket</span>' : T)}</td></tr>`).join("") ||
-         `<tr><td colspan="6" class="zero">Todos os trackers seguindo o alvo.</td></tr>`) + "</tbody></table></div>"); }
+          `<tr data-trkm="${esc(x[0])}" class="${MARCT.has(String(x[0])) ? "marc" : ""}"><td><b>${esc(x[0])}</b>${nvSet.has(String(x[0])) ? '<span class="nv">novo</span>' : ""}</td><td><span class="tag ${cor[x[4]] || "n"}">${nome[x[4]] || esc(x[4])}</span>${x[6] ? ' <span class="tag n">sem comunicação</span>' : ""}</td><td class="nw">${x[4] === "parado" ? parouCel(String(x[0])) : T}</td><td>${x[1] == null ? "—" : nf(x[1], 1) + "°"}</td><td>${x[2] == null ? "—" : nf(x[2], 1) + "°"}</td><td>${x[3] == null ? "—" : nf(x[3], 1) + "°"}</td><td>${chamadoCel(String(x[0]))}</td><td>${x[5] ? `<span class="tag o">ticket: ${esc(x[5])}</span>` : CHLIG.has(String(x[0])) ? T : (x[4] === "parado" ? '<span class="tag s">sem OS nem ticket</span>' : T)}</td></tr>`).join("") ||
+         `<tr><td colspan="8" class="zero">Todos os trackers seguindo o alvo.</td></tr>`) + "</tbody></table></div>"); }
     if (trkp.length) h += rec("quando", "Quando parou", `${trkp.length} paradas no mês · clique na linha para abrir o gráfico no dia`,
         `<div class="rol"><table><thead><tr><th>Tracker</th><th>Quando parou</th><th>Voltou</th><th>Horas de sol parado</th><th>Perda estimada</th><th>Gráfico</th></tr></thead><tbody>` +
         trkp.slice(0, 20).map(q => { const d0 = q[1].slice(0, 10), tem = temC && d0 >= addDia(hoje, -45);
@@ -3024,7 +3119,7 @@ const verT = u => { const l = D.novas.t.filter(x => x.u === u && !VISTO.has(x.k)
 const quemViu = (u, i) => { const l = (D.eps[u + "|" + i] || []).filter(e => e.aberta).flatMap(e => D.vis.vistos[e.k] || []); if (!l.length) return "";
   const q = x => dm(x.quando.slice(0, 10)) + " às " + x.quando.slice(11, 16), eu = l.filter(x => x.eu).sort((a, b) => b.quando.localeCompare(a.quando))[0], ou = [...new Set(l.filter(x => !x.eu).map(x => x.nome))];
   return [eu ? "visto por <b>você</b> em " + q(eu) : "", ou.length ? "visto por <b>" + esc(lst(ou)) + "</b>" : ""].filter(Boolean).join(" · "); };
-const abrirUsina = (g, u) => { CHED = null; SEL = {g, u}; ABERTOS.add(g); FOCO.u = null; FOCO.inv = new Set(); FOCO.trk = false; INV = null; GRAF.clear(); DIA = null; TDIA = null; TSEL = null; BXA = null; OSINV = null; GI = null; MARC.clear(); MARCT.clear(); MARCB.clear(); SELS.clear(); TRK.soUm = null; TRK.ini = TRK.fim = null; TRK.hide = {}; TRK.filtro = "todos"; POT.ini = POT.fim = null; POT.corr = false; ETMH.ini = ETMH.fim = null; ETMD.usina = null; ETMD.dias = {}; };
+const abrirUsina = (g, u) => { ESC = null; SEL = {g, u}; ABERTOS.add(g); FOCO.u = null; FOCO.inv = new Set(); FOCO.trk = false; INV = null; GRAF.clear(); DIA = null; TDIA = null; TSEL = null; BXA = null; OSINV = null; GI = null; MARC.clear(); MARCT.clear(); MARCB.clear(); SELS.clear(); TRK.soUm = null; TRK.ini = TRK.fim = null; TRK.hide = {}; TRK.filtro = "todos"; POT.ini = POT.fim = null; POT.corr = false; ETMH.ini = ETMH.fim = null; ETMD.usina = null; ETMD.dias = {}; };
 
 function desenhar() {
   recontaSd();
@@ -3111,8 +3206,12 @@ function trkFiltro(f) {
 }
 document.addEventListener("toggle", e => { const c = e.target; if (c.classList && c.classList.contains("cabine") && SEL.u) { const k = SEL.u + "|" + c.dataset.cab; if (c.open) FECHADAS.delete(k); else FECHADAS.add(k); } }, true);
 const nickGuardado = () => { try { return localStorage.getItem("gcAnalistaNick") || ""; } catch (e) { return ""; } };
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (CHED) { CHED = null; desenhar(); return; } fecharJanela(); return; }
-  if (e.key === "Enter" && e.target.dataset && e.target.dataset.chin) { e.preventDefault(); ligarDigitado(e.target.dataset.chin); return; }
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (ESC) { ESC = null; desenhar(); escPinta(); return; } fecharJanela(); return; }
+  if (e.target.dataset && e.target.dataset.escin != null) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = Math.min(80, escOpcoes().length); if (!n) return;
+      ESCA = e.key === "ArrowDown" ? (ESCA + 1) % n : (ESCA <= 0 ? n - 1 : ESCA - 1); escPinta(); const o = $("esclista").querySelector(".escop.on"); if (o) o.scrollIntoView({block: "nearest"}); return; }
+    if (e.key === "Enter") { e.preventDefault(); escConfirma(); return; }
+  }
   if (e.key !== "Enter" || e.target.id !== "novoComent" || !e.target.value.trim() || !PODE) return;
   const u = usinas()[0], campo = e.target, texto = campo.value.trim(), ni = $("nickComent"), nick = EU.identificado ? EU.nome : ((ni && ni.value) || "").trim();
   if (!EU.identificado && !nick) { toast("Escreva o seu nome ao lado do comentário"); if (ni) ni.focus(); return; }
@@ -3120,6 +3219,12 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { if (CHED) 
   campo.disabled = true;
   grava("/api/state/comment/add", {key: VKEY[u.g] + ":" + u.pid, nick, texto, usina: fisU(u)}).then(d => { D.estado.coment[u.u] = comentDe(d.thread); toast("Comentário publicado"); desenhar(); })
     .catch(e2 => { campo.disabled = false; toast("Não publicou: " + e2.message); }); });
+document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.escin != null) { ESCA = -1; escPinta(); } });
+document.addEventListener("focusin", e => { if (e.target.dataset && e.target.dataset.escin != null) escPinta(); });
+document.addEventListener("focusout", e => { if (e.target.dataset && e.target.dataset.escin != null) setTimeout(escPinta, 150); });
+document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest("#esclista")) e.preventDefault(); });
+addEventListener("scroll", () => { const L = $("esclista"); if (L && !L.hidden) escPinta(); }, true);
+addEventListener("resize", () => { const L = $("esclista"); if (L && !L.hidden) escPinta(); });
 document.addEventListener("click", e => {
   const q = s => e.target.closest(s);
   let x;
@@ -3127,8 +3232,10 @@ document.addEventListener("click", e => {
   if ((x = q("[data-criaros-topo]"))) { criarOSTopo(); return; }
   if ((x = q("[data-entrar]"))) { abrirEntrar(); return; }
   if ((x = q("[data-chdes]"))) { ligarChamado(x.dataset.chdes, [], x.dataset.cht); return; }
-  if ((x = q("[data-chlig]"))) { ligarDigitado(x.dataset.chlig); return; }
-  if ((x = q("[data-chabre]"))) { CHED = x.dataset.chabre || null; desenhar(); if (CHED) { const i = document.querySelector(`input[data-chin="${CSS.escape(CHED)}"]`); if (i) i.focus(); } return; }
+  if ((x = q("[data-escv]"))) { escEscolhe(x.dataset.escv); return; }
+  if ((x = q("[data-escok]"))) { escConfirma(); return; }
+  if ((x = q("[data-escx]"))) { ESC = null; desenhar(); escPinta(); return; }
+  if ((x = q("[data-escab]"))) { ESC = {t: x.dataset.escab, k: x.dataset.esck}; ESCA = -1; desenhar(); const i = document.querySelector("input[data-escin]"); if (i) i.focus(); escPinta(); return; }
   if ((x = q("[data-limpam]"))) { ({trk: MARCT, bx: MARCB}[x.dataset.limpam] || MARC).clear(); desenhar(); return; }
   if ((x = q(".nt[data-nu]"))) { const u = x.dataset.nu;      // os inversores e trackers que a notificação cita
     let nl = null; try { nl = JSON.parse(x.dataset.nl || "null"); } catch (e2) {}
