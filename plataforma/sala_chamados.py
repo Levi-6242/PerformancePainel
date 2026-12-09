@@ -154,6 +154,10 @@ class Ligacoes:
     def da_usina(self, chave: str) -> dict:
         return dict(self._ler().get(str(chave or "")) or {})
 
+    def todas(self) -> dict:
+        """O arquivo inteiro, numa leitura só (o feed de Ocorrências passa por todas as usinas do mês de uma vez)."""
+        return self._ler()
+
     def ligar(self, chave: str, os_, trackers, quem: str, agora: datetime) -> dict:
         """Troca a ligação manual do chamado `os_` nesta usina pela lista `trackers` (vazia = desliga). → a ligação."""
         chave = _texto(chave)

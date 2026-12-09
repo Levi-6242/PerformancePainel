@@ -33122,9 +33122,23 @@ _SALA_CHAMADOS_TRK = _sala_ch.Ligacoes(_p_dado("sala_chamados_trk.json"), _repla
 _SALA_CH_FONTE = {"semp": "pv", "alveslima": "pv"}
 
 
-def _sala_ch_contexto(fonte, pid, usina, ids) -> dict:
+def _sala_ch_todos_codes() -> set:
+    """Os códigos de todos os trackers do de-para (o "de outra usina" sai deles menos os desta)."""
+    return {_sala_ch.cod(x.get("code")) for u in (_trk_depara_carregar().get("por_usina") or {}).values()
+            for x in u.get("trackers") or () if x.get("code")}
+
+
+def _sala_ch_fractall() -> dict:
+    try:
+        return _frac_fractall_map() or {}
+    except Exception:                                        # noqa: BLE001
+        return {}
+
+
+def _sala_ch_contexto(fonte, pid, usina, ids, todos=None, fr=None) -> dict:
     """O que a regra precisa desta usina: os sites no Fracttal, o código de cada tracker do gráfico, os códigos do de-para
-    desta usina e os das outras. Sem de-para a usina segue pelo site (a ligação fica só a manual)."""
+    desta usina e os das outras. Sem de-para a usina segue pelo site (a ligação fica só a manual). `todos` e `fr` (os
+    códigos do de-para inteiro e o mapa de sites do Fracttal) vêm prontos quando a conta passa por várias usinas."""
     f = _SALA_CH_FONTE.get(fonte, fonte)
     nome = _falhas_trk_nome_cadastro(pid)
     dp = _trk_depara_usina(f, nome or usina) or {}
@@ -33137,12 +33151,8 @@ def _sala_ch_contexto(fonte, pid, usina, ids) -> dict:
         if par and par.get("code"):
             codes_tracker.setdefault(_sala_ch.cod(par["code"]), []).append(t)
     codes_depara = {_sala_ch.cod(x["code"]): x.get("tracker") for x in dp.get("trackers") or () if x.get("code")}
-    todos = {_sala_ch.cod(x.get("code")) for u in (_trk_depara_carregar().get("por_usina") or {}).values()
-             for x in u.get("trackers") or () if x.get("code")}
-    try:
-        fr = _frac_fractall_map() or {}
-    except Exception:                                        # noqa: BLE001
-        fr = {}
+    todos = _sala_ch_todos_codes() if todos is None else todos
+    fr = _sala_ch_fractall() if fr is None else fr
     sites = {s for s in (fr.get(str(usina).lower()), fr.get(str(nome or "").lower()), dp.get("usina_fracttal")) if s}
     return {"sites": sites, "codes_tracker": codes_tracker, "codes_depara": codes_depara,
             "codes_outras": todos - set(codes_depara), "usinas_depara": dp.get("usinas") or []}
@@ -33168,6 +33178,7 @@ def api_sala_chamados_trk():
                                                datetime.now())
             except ValueError as e:
                 return jsonify({"ok": False, "motivo": str(e)}), 400
+            _SALA_CH_LOTE.clear()                            # o feed de Ocorrências vê a ligação nova na próxima leitura
             return jsonify({"ok": True, "ligacao": lig})
         a = flask_request.args
         fonte, pid = (a.get("fonte") or "").strip().lower(), (a.get("pid") or "").strip()
@@ -33194,6 +33205,80 @@ def api_sala_chamados_trk():
         return jsonify(out)
     except (OSError, ValueError) as e:
         return jsonify({"ok": False, "motivo": f"o arquivo das ligações dos chamados não abriu ({type(e).__name__})"}), 500
+
+
+# O FEED DE OCORRÊNCIAS (08/12/2026, Levi: "sinalizar quando teve OS ou não nas ocorrências, quando tiver OS é preciso
+# conseguir ver o card da OS"; e "deixa por notificação mesmo e por data"). A linha de tracker do feed precisa saber, sem
+# abrir a usina, se o tracker tem chamado em aberto. A mesma regra da aba Trackers (`chamados_da_usina`), de uma vez para
+# todas as usinas que têm tracker parado no pacote do mês: os trackers vêm do pacote (os mesmos nomes do Criar OS de
+# tracker) e nada vai ao Fracttal. Guardado 2 min por mês, pacote e leitura do livro (a ligação manual nova limpa).
+_SALA_CH_LOTE: dict = {}
+_SALA_CH_LOTE_TTL = 120
+# a fonte do pacote de falhas → as chaves da Sala que gravam a ligação manual da mesma usina (`<fonte da Sala>|<pid>`)
+_SALA_CH_DA_FONTE = {"pv": ("pv", "semp", "alveslima")}
+
+
+@app.route("/api/sala/chamados-trk/todas")
+def api_sala_chamados_trk_todas():
+    """GET ?mes=AAAA-MM (padrão o corrente) → {ok, chamados_ok, lido_em, por_usina: {"<fonte do pacote>|<plant_id>":
+    {tracker: [os]}}, chamados: {os: {codigo, situacao, status, desde, dias, link, site}}}. Os chamados de tracker em
+    aberto ligados (pelo de-para ou à mão) aos trackers que pararam no mês, de todas as usinas do pacote."""
+    mes = (flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}", mes):
+        return jsonify({"ok": False, "motivo": "mes: AAAA-MM"}), 400
+    linhas, carregando, lido = _dtr_chamados_livro().linhas()
+    if linhas is None:
+        return jsonify({"ok": True, "chamados_ok": False, "carregando": bool(carregando), "por_usina": {}, "chamados": {},
+                        "motivo": ("lendo o Acompanhamento de chamados no banco" if carregando
+                                   else "o livro de chamados do Nexus não foi lido")})
+    b = _falhas_bytes(mes)
+    if not b:
+        return jsonify({"ok": True, "chamados_ok": True, "lido_em": lido, "por_usina": {}, "chamados": {},
+                        "motivo": "o pacote de falhas deste mês ainda não foi publicado"})
+    chave = (mes, (_falhas_mem.get(mes) or {}).get("mtime"), lido)
+    memo = _SALA_CH_LOTE.get(mes)
+    if memo and memo["chave"] == chave and time.time() - memo["ts"] < _SALA_CH_LOTE_TTL:
+        return jsonify(memo["out"])
+    try:
+        rows = ((json.loads(b).get("trackers") or {}).get("rows")) or []
+        lig_todas = _SALA_CHAMADOS_TRK.todas()
+    except (OSError, ValueError) as e:
+        return jsonify({"ok": False, "motivo": f"não consegui ler o pacote ou as ligações ({type(e).__name__})"}), 500
+    grupos = {}
+    for r in rows:
+        f, pid, us, t = str(r.get("fonte") or ""), str(r.get("plant_id") or ""), str(r.get("usina") or ""), r.get("tracker")
+        if f and pid and us and t not in (None, ""):
+            grupos.setdefault((f, pid, us), set()).add(str(t))
+    cab = list(_dtr.CAB_CHAMADO)
+    dic = [dict(zip(cab, x)) if isinstance(x, (list, tuple)) else dict(x) for x in linhas]
+    agora = datetime.now()
+    por_usina, chamados = {}, {}
+    todos, fr = _sala_ch_todos_codes(), _sala_ch_fractall()  # iguais para todas as usinas: uma vez só
+    t0 = time.time()
+    for (f, pid, us), ids in sorted(grupos.items()):
+        manual = {}
+        for fs in _SALA_CH_DA_FONTE.get(f, (f,)):
+            for os_, v in (lig_todas.get(f"{fs}|{pid}") or {}).items():
+                manual.setdefault(os_, v)
+        try:
+            ctx = _sala_ch_contexto(f, pid, us, sorted(ids), todos=todos, fr=fr)
+            itens = _sala_ch.chamados_da_usina(
+                dic, sites=ctx["sites"], codes_tracker=ctx["codes_tracker"], codes_depara=ctx["codes_depara"],
+                codes_outras=ctx["codes_outras"], ligacoes=manual, agora=agora)
+        except Exception as e:                               # noqa: BLE001 — uma usina não derruba as outras
+            print(f"[sala] chamados do feed, {us} ({f}|{pid}): {type(e).__name__}: {e}")
+            continue
+        pt = {t: v for t, v in _sala_ch.por_tracker(itens).items() if t in ids}
+        if pt:
+            por_usina[f"{f}|{pid}"] = pt
+            for x in itens:
+                if any(x.get("os") in v for v in pt.values()):
+                    chamados[str(x.get("os"))] = {k: x.get(k) for k in ("codigo", "situacao", "status", "desde", "dias",
+                                                                        "link", "site", "fabricante", "componente")}
+    out = {"ok": True, "chamados_ok": True, "lido_em": lido, "por_usina": por_usina, "chamados": chamados,
+           "usinas": len(grupos), "calculado_em_s": round(time.time() - t0, 2)}
+    _SALA_CH_LOTE[mes] = {"chave": chave, "ts": time.time(), "out": out}
+    return jsonify(out)
 
 
 # ── As strings pelo logger do COS no formato da API PV (26/11/2026) ─────────────────────────────────────────────────

@@ -3597,6 +3597,60 @@ linha do tracker ficar em azul" ("é a linha no gráfico"). Regra pura em `sala_
 - **Prova:** `tests/test_sala_chamados_trk_08_12.py` (regra pura, ligações, rota com o livro e o de-para dublados, 403 de
   quem só lê).
 
+**Feed de Ocorrências na visão geral (08/12/2026).** Levi, em Todas as fontes: "quero um consolidado das ocorrências /
+Necessário pode filtrar usina, período, quando volta tá com data mas sem horário de retorno, demorando para fazer leitura
+da curva [...] sinalizar quando teve OS ou não [...] ver o card da OS. Precisa ser mais responsivo e direto"; e, vendo a
+proposta: "Tava agrupando por usina e isso estava atrapalhando [...] Deixa por notificação mesmo e por data [...] as
+próprias ocorrências já vão ser esse histórico". A aba **Ocorrências** é a PRIMEIRA da visão geral (o número é o das que
+começaram hoje no recorte); a de cada usina continua dentro da usina.
+- **A linha:** uma por ocorrência, a régua das Ocorrências da usina (`ocorrenciasDe`: o que caiu até 10 min depois do
+  primeiro), de todas as usinas do recorte da lateral, a mais nova em cima, separada por dia ("Hoje · seg 08/12"). A
+  usina em duas fontes entra uma vez, pela fonte dona das linhas do pacote (`donoDe`). Sai do pacote de falhas que a tela
+  já tem: nada é lido para montar. `ocorrenciasDe(u, dd)` usa um índice por pacote (`ocIx`): varrer todas as chaves do
+  `D.eps` para cada usina custava usinas × chaves. 50 por vez, "Mostrar mais".
+- **Filtros:** usina digitável (parte do nome, sem acento; a regra de ouro de 25/11), De/Até, tipo, situação, com/sem OS
+  e o mês (os meses anteriores leem o pacote daquele mês e montam pela mesma `montar`; "em aberto" vira "seguia no fim
+  do mês"). O filtro de texto refaz a lista a cada letra e devolve o cursor (o `redesenhar` não desenha com a pessoa
+  digitando).
+- **A hora da volta:** o registro de trackers guarda os DIAS parados; quando o tracker sai da classe "parado" o
+  `falhas_job` fecha com `fim_txt=dia` (2.113 das 2.909 paradas de tracker fechadas em dezembro, até 08/12: 905 "saiu",
+  831 "voltou e parou de novo", 377 "hora não registrada"; as strings sempre têm hora). A tela tira a hora da curva do
+  dia da volta (`horaGiro`: a 1ª leitura das 05h às 19h que se afasta 3° ou mais da primeira do dia), lida só quando a
+  pessoa passa o mouse ou abre a linha; mostra "~HH:MM" com a faixa na dica, ou "sem hora na curva". Vale também na aba
+  Ocorrências da usina, que passou a usar o mesmo gráfico (`grafOcorr`, com a curva do dia da volta quando é outro dia).
+  Não se mexeu no `falhas_job`: para a hora ir ao pacote ele teria de ler a curva de cada parada (API PV com cota).
+- **Mais rápido:** o mouse parado 300 ms na linha (do feed ou da aba da usina) já pede a curva (`ocPrepara`); a curva dos
+  trackers de qualquer usina fica em `TRKF` (16 dias de usina; a da aba Trackers guarda uma usina só); a curva por string
+  precisa da leitura da usina (`quandoUsina`, sem abri-la).
+- **OS sem Fracttal** (`osDaOc`, a regra 1.7 da aba Strings e trackers): strings, as OS de recomposição do inversor no mês
+  (`strings_os` do pacote) que não citam só outras strings e não foram concluídas antes da parada, mais o vínculo gravado
+  (`/api/painel/falhas/vinculos`, o da tela e o automático; os eps guardam `f` e `pid` para casar); trackers, o chamado em
+  aberto ligado ao tracker e o vínculo gravado. A rota `/api/sala/chamados-trk/todas?mes=` roda a regra da aba Trackers
+  de uma vez para todas as usinas com tracker no pacote (os nomes do pacote são os do Criar OS de tracker); guarda 2 min
+  por mês, pacote e leitura do livro, e a ligação manual nova limpa. A ligação manual gravada como `semp|pid` ou
+  `alveslima|pid` vale para a linha `pv` do pacote (`_SALA_CH_DA_FONTE`). O que é igual para todas as usinas (os códigos
+  do de-para inteiro e o mapa de sites do Fracttal) sai do laço: medido na bancada, 87 usinas em 0,74 s (o primeiro
+  rascunho, com os dois dentro do laço, passava de minutos); a resposta traz `usinas` e `calculado_em_s`. Enquanto as
+  fontes chegam a etiqueta é "…", nunca "sem OS"; sem o livro de chamados (`chamados_ok: false`) o tracker sem vínculo
+  mostra "OS ?", não "sem OS". A volta de 5 min relê as duas fontes sem apagar o que a tela tem (a etiqueta não pisca).
+- **O cartão da OS:** o clique na etiqueta abre embaixo da linha o que se sabe (OS, situação, evento, strings citadas,
+  origem; do chamado, código, de quem espera e há quantos dias) e o botão "Ler no Fracttal"/"Procurar no Fracttal", que
+  chama `/api/painel/falhas/os` só para os inversores (até 3) ou trackers (até 4) daquela ocorrência.
+- **Criar OS:** trackers abrem o OS Creator direto (`osDosTrackers`); strings abrem a usina na aba Ocorrências com a linha
+  aberta e o Criar OS dos inversores dela (o modal precisa da usina selecionada).
+- **O sino** passou a listar por notificação (a ocorrência que tem algo novo, a mais nova em cima, até 15), com o fim
+  "Ver todas as ocorrências" que leva ao feed em Todas as fontes; o clique abre exatamente os inversores e trackers
+  daquela notificação (`data-nl`).
+- **Nome do tracker:** `trkRot` põe "Tracker" na frente só do número; o nome que a fonte já manda ("TRK69", "Tracker 5")
+  fica como veio (antes saía "Tracker TRK69").
+- **Prova:** `tests/test_sala_ocorrencias_feed_08_12.py` (a rota em lote com o livro e o de-para dublados, a ligação
+  manual pela chave da Sala, a memória e a limpeza; `horaGiro` e `osDaOc` rodados no node; a aba na frente e o sino).
+  Na bancada (09/12, pacote de dez de produção): a rota em lote bateu com a rota por usina nas 87 usinas com tracker
+  (mesma máquina, 0 diferença); contra a produção, 78 iguais e 9 sub-usinas da API PV (Brodowski, Mandaguaçu, Diamantino
+  ...) sem vínculo só na bancada, que não tem o registro de trackers (`_trk_eventos`, o nome de cadastro do plant_id).
+  Santo Inácio XII, Tracker 24: parou 07/12 14:30, o pacote fechou em "08/12" e a curva deu "~05:20"; Tracker 21 voltou
+  06/12 "~15:46". O sino abre exatamente os inversores da notificação (Elias Fausto, 1.9 e 3.1).
+
 **O que o Monitoramento do COS lê (16/11/2026, noite).** Levi: "A lista de usinas do Monitoramento do COS [...] puxe a
 lista". O Monitoramento do COS NÃO lê a API do scadaGridco (a da Automação, 21 usinas): lê a Ronda COS (as usinas com
 logger e as do SunOP), pelo Andamento, com uma chave de máquina que só o servidor do Nexus tem. A Sala lê do Nexus, pela
