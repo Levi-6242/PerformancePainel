@@ -275,7 +275,7 @@ def test_no_modo_ronda_a_entrada_nao_busca_a_athon(monkeypatch):
     """A Entrada do PC montava as curvas de tracker da Athon a cada 30 min, no processo web, sem ninguém olhando."""
     monkeypatch.setattr(app, "SUNOP_COLETA", "ronda")
     chamou = []
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst, force=False: chamou.append(inst) or [])
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst, force=False, **k: chamou.append(inst) or [])
     for fonte in ("Athon", "Axis"):
         with pytest.raises(RuntimeError):
             app._entrada_trk_fonte(fonte)()
@@ -371,7 +371,7 @@ def test_a_entrada_conta_os_parados_pelo_resumo_do_worker(monkeypatch):
     monkeypatch.setattr(app, "_sunop_trk_cache", {"ts": app.time.time() - 60, "payload": {"rows": [
         {"usina": "TIM100", "plant_id": "TIM100", "parados": 3, "parados_com": 2},
         {"usina": "JCD100", "plant_id": "JCD100", "parados": 0, "parados_com": 0}]}})
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst, force=False: pytest.fail("não podia buscar"))
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst, force=False, **k: pytest.fail("não podia buscar"))
     rows = app._entrada_trk_fonte("Athon")()
     assert len(rows) == 3 and sum(1 for r in rows if r["ticket_status"]) == 2 and {r["plant_id"] for r in rows} == {"TIM100"}
 
@@ -379,7 +379,7 @@ def test_a_entrada_conta_os_parados_pelo_resumo_do_worker(monkeypatch):
 def test_resumo_velho_ou_ausente_busca_como_antes(monkeypatch):
     monkeypatch.setattr(app, "SUNOP_COLETA", "completa")
     buscou = []
-    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst, force=False: buscou.append(inst) or [])
+    monkeypatch.setattr(app, "_sunop_parados_rows", lambda inst, force=False, **k: buscou.append(inst) or [])
     monkeypatch.setattr(app, "_sunop_trk_cache", {"ts": app.time.time() - 2 * 3600, "payload": {"rows": [{"parados": 1}]}})
     app._entrada_trk_fonte("Athon")()
     monkeypatch.setattr(app, "_sunop_trk_cache", {"ts": 0.0, "payload": None})
