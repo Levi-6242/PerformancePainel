@@ -3389,6 +3389,12 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     Trackers pelas ocorrências novas, a ETM pelo alarme sem OS (para no clique, só nesta sessão: a ETM NÃO faz a fonte
     nem a usina pulsarem, que seguem só com string e tracker novos). O clique na aba que pulsava leva ao alto dela
     (`irAoNovo`), e abrir a usina que pulsava por string desce a tela até o inversor (`IR_NOVO`).
+  - **A lista de fontes não pulsa mais (10/12/2026).** Levi, vendo a lateral com 6 das 10 fontes piscando: "tira esse
+    pulsar escroto". Saiu o movimento da lateral: a fonte (a borda do cartão, `pulsoF`), a linha da usina e a etiqueta
+    com a contagem (que só piscava dentro de quem pulsava). A contagem das novas segue na fonte e na usina, parada
+    (`pill(nNovas(...))`). O pulso de dentro da usina (o inversor e a aba, o item acima) fica: não foi pedido para sair.
+    As marcas `CLICADAS` "g|" e "u|" ficaram sem leitor (só a "e|" da aba ETM é lida). Teste:
+    `tests/test_sala_fontes_sem_pulsar_10_12.py`.
   - **Trackers do scadaGridco sem o histórico do supervisório: a curva própria (17/11, noite).** O
     `/api/trackers/<usina>/historico` não responde para a Castelo do Piauí (128 trackers, 90 s sem resposta em 17/11
     22:40) nem para a Demerval Lobão (126 trackers desde a troca de 04/11), e cada tracker ficava com UM ponto: aba sem

@@ -48,13 +48,14 @@ novo. Ele pediu a partir do "Control room" de um portal de fora, sem o mapa, o d
   quando aconteceu (a 1ª parada). Antes de criar, avisar se o inversor já teve OS de recomposição de string nos últimos
   **60 dias** e mostrar qual ("o técnico faz, fecha e não resolve"); a mais antiga aparece à parte. A consulta ao Fracttal
   é SÓ no clique de Criar OS e só dos inversores marcados (em 16/11, 22 consultas seguidas bateram o teto de 200/min).
-- **Ocorrência nova**: o que parou desde a última vez da PESSOA ganha a marca "nova" e PULSA (vermelho, só a borda, sem
-  sombra nem zoom); o pulso do cartão para no clique; a marca some ao abrir o inversor. O cartão mostra a todos quem já
+- **Ocorrência nova**: o que parou desde a última vez da PESSOA ganha a marca "nova"; a marca some ao abrir o inversor.
+  Dentro da usina, o inversor e a aba que guardam a novidade PULSAM (vermelho, sem sombra nem zoom) até o clique. A lista
+  de fontes NÃO pulsa mais (Levi, 10/12/2026: "tira esse pulsar escroto"): a fonte e a usina levam só a contagem, parada. O cartão mostra a todos quem já
   viu e que já tem OS (evitar OS duplicada). No sino do Nexus, as novas chegam agrupadas POR USINA.
 - **Acompanhamento** segue por usina (o `tracking` de hoje).
 - **Disponibilidade por inversor**: a régua da Disponibilidade por OS (janela 06-18h, dia a dia, usina > cabine >
   inversor, união dos trechos); tem de sair do cálculo oficial, não de uma conta à parte.
-- Movimento que informa (o pulso) roda mesmo com as animações do Windows desligadas.
+- Movimento que informa (o pulso do inversor e da aba) roda mesmo com as animações do Windows desligadas.
 
 ## De onde vem o dado (o que já existe)
 
