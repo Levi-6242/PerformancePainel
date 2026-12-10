@@ -59,6 +59,21 @@ def test_a_lista_da_ponte_oferece_a_chave_sem_strings_sem_inventar_as_esperadas(
     assert por["Santa Cecilia 1"]["inv_esp"] == 2 and por["Santa Cecilia 1"]["str_esp"] == 36
 
 
+def test_o_editor_casa_os_inversores_pelo_nome_do_cadastro_sem_strings(monkeypatch):
+    """10/12/2026, depois do 0ade8e5: a Sapopema ligava, mas o editor marcava os inversores "sem" e mandava ligar a usina."""
+    _cadastro(monkeypatch)
+    monkeypatch.setattr(app._dp, "inversores", lambda est, fontes, pid: {})
+    monkeypatch.setattr(app, "_dp_nomes_api", lambda pid: {1: "INVERSOR01", 2: "INVERSOR02", 3: "INV-X"})
+    monkeypatch.setattr(app, "_dp_ids_hoje_api_pv", lambda pid: ([1, 2, 3], None))
+    out = app._dp_editor_inv_pv(18750016, "Sapopema (39)", {})
+    assert {x["nome"]: x["origem"] for x in out["inversores"]} == {"INVERSOR01": "nome", "INVERSOR02": "nome",
+                                                                    "INV-X": "sem"}
+    assert "nota_inversor" not in out
+    assert [a["nome"] for a in out["alvos"]] == ["INVERSOR01", "INVERSOR02", "INVERSOR03"]
+    fora = app._dp_editor_inv_pv(1, "Não Existe", {})                # a usina fora do cadastro segue com o aviso
+    assert "ligue a usina primeiro" in fora["nota_inversor"]
+
+
 def test_o_diagnostico_diz_que_faltam_as_strings_e_nao_o_de_para(monkeypatch):
     """Ligada, a linha sem esperadas cai no alerta de strings ("string morta não acusa"), não no "sem de-para"."""
     _cadastro(monkeypatch)

@@ -1850,18 +1850,21 @@ def _dp_editor_inv_pv(pid, cad, est) -> dict:
     ids = set(hoje) | {int(i) for i in tela if str(i).isdigit()}
     if not ids:                                  # a fonte não respondeu agora: os inversores do plant_devices
         ids = {i for i, n in devs.items() if isinstance(i, int) and ("inv" in n.lower() or not n)}
-    esp_cad = ESPERADO_INV.get(cad) or {}
+    # o inversor casa com o cadastro pelas esperadas OU pelo nome do cadastro: a Sapopema (39) (10/12/2026, logo depois do
+    # 0ade8e5) ligava pelo nome com os 20 inversores iguais ao cadastro (INVERSOR01..20), mas sem "Strings Ativas" o
+    # editor marcava os 20 "sem de-para" e mandava "ligar a usina primeiro" — a usina já estava ligada
+    esp_cad, exib = ESPERADO_INV.get(cad) or {}, EQUIP_NAMES.get(cad) or {}
     linhas = []
     for i in sorted(ids, key=lambda i: (_inv_hist_ord(tela.get(str(i)) or devs.get(i) or ""), i)):
         nome_api, decidido = devs.get(i) or None, tela.get(str(i)) or None
         nome = decidido or nome_api
-        casa = bool(nome) and _equip_lookup(esp_cad, nome) is not None
+        casa = bool(nome) and (_equip_lookup(esp_cad, nome) is not None or _equip_lookup(exib, nome) is not None)
         linhas.append({"id": str(i), "nome": nome, "nome_api": nome_api,
                        "origem": "tela" if decidido else ("nome" if casa else "sem"),
                        "na_fonte_hoje": i in hoje, "codigo": None})
     out = {"edita_inversor": True, "inversores": linhas, "fonte_hoje_erro": erro, "sugerir": False,
            "alvos": _dp_alvos(cad), "provisorio": None}
-    if not esp_cad:
+    if not esp_cad and not exib:
         out["nota_inversor"] = ("A usina não está ligada a uma usina do cadastro: ligue a usina primeiro, e os inversores "
                                 "do cadastro aparecem aqui para escolher.")
     return out

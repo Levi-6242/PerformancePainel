@@ -1048,7 +1048,10 @@ Morada Nova e as duas ficaram sem esperadas; a União com 6 de 12 inversores e o
   incluídas no tempo real em 09/12 com o nome igual à chave, viravam "sem de-para" falsas. Agora o de-para
   (`_dp_chaves_cadastro`/`_dp_no_cadastro`: índice pelo nome, ponte, lista da ponte, editor, `_pv_chave_da_linha`) olha
   o `ESPERADO` E o `EQUIP_NAMES`: a usina liga, e o diagnóstico diz o que de fato falta ("sem strings esperadas no
-  cadastro"). O `ESPERADO` não mudou (as contas de strings seguem só com quem tem strings). Prova:
+  cadastro"). O `ESPERADO` não mudou (as contas de strings seguem só com quem tem strings). No ar em 10/12 00:57, a
+  Sapopema ligou sozinha pelo nome (a API PV a manda como "Sapopema (39)"; a ponte não foi preciso). O editor de
+  inversores da conta principal (`_dp_editor_inv_pv`) também casa pelo nome do cadastro (`EQUIP_NAMES`), não só pelas
+  esperadas: sem isso marcava os 20 inversores da Sapopema "sem" e mandava "ligar a usina primeiro" (10/12). Prova:
   `tests/test_depara_chave_sem_strings_09_12.py`.
 - **A lista abre em "Pendentes"** (crítico e atenção); "Todas" mostra as 176. Levi, 12/10/2026: "não deveria aparecer
   usina que já estão ligadas, a não ser que eu tirasse um filtro", "pode aumentar a tela, não precisa ser uma barra lateral
