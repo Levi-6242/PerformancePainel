@@ -115,6 +115,46 @@ def test_parado_do_worker_sem_pulo_e_o_que_congelou_4_h_ou_mais():
     assert sorted(r["par"]) == [["TRK4", "j"], ["TRK7", "l"]]
 
 
+def _os_inv(folio, cos=None, **k):
+    o = {"folio": folio, "ini": "2026-12-05T16:40:00", "fim": "2026-12-06T09:00:00", "aberta": False, "h_solar": 3.0,
+         "kwh": 120.0, "tipos": ["Corretiva Emergencial"], "escopo": [{"usina": "Altair", "rotulo": "Inversor 7.1"}]}
+    if cos is not None:
+        o["cos"] = cos
+    return dict(o, **k)
+
+
+COS_JS = """const esc = s => String(s), dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
+const inv = kbModelo(DD, DV, '2026-12').porDia['2026-12-05'].inv;
+console.log(JSON.stringify({inv: inv.map(e => [e.os, e.cos === undefined ? 'sem a chave' : e.cos.length]),
+  html: inv.map(e => [kbCos(e.cos, '/nexus'), kbCos(e.cos, null)])}));"""
+
+
+def test_card_de_inversor_desligado_leva_a_ocorrencia_do_cos_com_o_link():
+    """Levi, 10/12/2026: "na coluna de desligados, liga com a ocorrência do COS [...] Se tiver ocorrência, a gente
+    linka". O link abre o Console do COS no Nexus com a ocorrência; fora do Nexus fica só o texto."""
+    cos = [{"registro": "reg 1", "por": "os", "tipo": "desligamento de inversor", "ini": "2026-12-05T16:28:00",
+            "fim": "2026-12-06T08:25:00", "aberta": False}]
+    r = _node({"trkRows": [], "eps": {}, "subp": {}, "dispOss": [_os_inv(21471, cos)]}, None, COS_JS)
+    assert r["inv"] == [["21471", 1]]
+    (no_nexus, fora), = r["html"]
+    assert 'href="/nexus/t/cos/console?registro=reg%201"' in no_nexus
+    assert "desligamento de inversor" in no_nexus and "05/12 16:28" in no_nexus and "06/12 08:25" in no_nexus
+    assert "<a" not in fora and "Ocorrência do COS" in fora
+
+
+def test_card_de_inversor_sem_ocorrencia_diz_e_o_pacote_antigo_nao_diz_nada():
+    aberta = [{"registro": "r2", "por": "ativo", "tipo": "desligamento de inversor", "ini": "2026-12-05T07:00:00",
+               "fim": None, "aberta": True}]
+    dd = {"trkRows": [], "eps": {}, "subp": {},
+          "dispOss": [_os_inv(1, []), _os_inv(2), _os_inv(3, aberta), _os_inv(-305419896, aberta)]}
+    r = _node(dd, None, COS_JS)
+    # a ocorrência da Thopen sem OS vem com o folio negativo: não é nº de OS, o card não o mostra
+    assert r["inv"] == [["1", 0], ["2", "sem a chave"], ["3", 1], ["", 1]]
+    assert "Sem ocorrência no COS" in r["html"][0][0]
+    assert r["html"][1] == ["", ""]
+    assert "em aberto" in r["html"][2][0] and "pelo ativo" in r["html"][2][0]
+
+
 def test_strings_dividem_a_perda_pelos_dias_e_o_card_e_do_dia_em_que_caiu():
     dd = {"trkRows": [], "subp": {}, "dispOss": [], "eps": {"Altair|Inversor 5.1": [
         {"s": "Ipv3", "d0": "2026-12-07", "d1": "2026-12-08", "ini": "2026-12-07 10:12", "antes": False, "dias": 2, "kwh": 30,

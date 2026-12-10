@@ -30108,6 +30108,17 @@ def _frac_disp_carregar_volta():
     return True
 
 
+def _disp_ligar_cos(dados, cos):
+    """Põe em cada OS do índice a ocorrência da Ronda COS dela (`cos`: lista, vazia quando não há; Levi, 10/12/2026: "na
+    coluna de desligados, liga com a ocorrência do COS [...] Se tiver ocorrência, a gente linka"). A regra mora em
+    `disponibilidade.ligar_cos`; as linhas são as que a conta acabou de ler (`_disp_normalizacoes`), sem leitura nova."""
+    for m in (dados.get("meses") or {}).values():
+        oss = (m or {}).get("oss") or []
+        lig = _disp_mod.ligar_cos(oss, cos)
+        for o in oss:
+            o["cos"] = lig.get(o.get("folio"), [])
+
+
 def _frac_disp_montar(meses, wos, vereditos, resumo, equip, ts, versao):
     """Calcula os meses pela varredura `wos` e publica o índice (atômico). → True se publicou; senão avisa e o índice
     anterior fica. `ts` é a hora da varredura (o "Última varredura" da tela); `versao`, a do livro das normalizações lida
@@ -30142,6 +30153,12 @@ def _frac_disp_montar(meses, wos, vereditos, resumo, equip, ts, versao):
     if falhas:
         _frac_disp_registrar(False, "; ".join(falhas) + ", nada publicado", resumo)
         return False
+    # a ocorrência da Ronda COS de cada OS (10/12/2026). Erro aqui não segura a Disponibilidade: sem a chave, o card da
+    # Sala não mostra a ocorrência e também não diz "sem ocorrência no COS"
+    try:
+        _disp_ligar_cos(dados, cos)
+    except Exception as e:                                   # noqa: BLE001
+        _log_arquivo("fracttal.log", f"[disp] ocorrências do COS fora do índice: {type(e).__name__}: {e}")
     # as OS de recomposição de string vão junto, da MESMA varredura inteira (Dashboard Thopen, 08/10/2026): a aba de
     # falhas lê daqui (_falhas_os_string_indice). Erro aqui não segura a Disponibilidade — sem a chave, o mês sai sem a
     # aba `strings_os` (vazio, "não publicado"), nunca com "0 OS"
@@ -31622,7 +31639,10 @@ def _falhas_disp_mes(mes):
             # a OS do COS (29/10/2026): as proteções que atuaram vão para o comentário do Dashboard Thopen
             "fonte": o.get("fonte") or "fracttal", "protecoes": o.get("protecoes") or [],
             # a volta de cada usina quando o Levi a corrigiu numa só (30/10/2026: a Ipixuna 1 e a 2 da OS 15335)
-            "fim_por_usina": o.get("fim_por_usina") or {}}
+            "fim_por_usina": o.get("fim_por_usina") or {},
+            # a ocorrência da Ronda COS de cada OS (10/12/2026, `_disp_ligar_cos`): o card de inversor desligado da Sala
+            # a mostra com o link. None = índice de antes do campo, e a tela não diz "sem ocorrência no COS"
+            "cos": o.get("cos")}
            for o in m.get("oss") or [] if not o.get("excl")]
     return {"periodo": [str(m["periodo"]["ini"])[:10], str(m["periodo"]["fim"])[:10]],
             # a gravação das normalizações do COS que a conta usou (03/11/2026): vai na `atualizacao` do workbook, e o

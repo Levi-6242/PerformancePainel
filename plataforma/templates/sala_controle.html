@@ -1229,7 +1229,7 @@ function kbModelo(dd, dv, m) {
     Object.entries(por).forEach(([nu, invs]) => { const u = mapa[semAc(nu)];
       if (u ? !feedPassaU(u) : (SEL.g || FEED.u || FEED.f)) return;
       const kwh = +((o.kwh_usina || {})[nu] ?? o.kwh) || 0; if (kwh < kmin) return;
-      y.inv.push({u, nu, invs: invs.sort(natural), ini, fim: String(o.fim || "").replace("T", " "), h: o.h_solar, kwh, os: String(o.folio), tipo: (o.tipos || []).join(", "), aberta: !!o.aberta}); }); });
+      y.inv.push({u, nu, invs: invs.sort(natural), ini, fim: String(o.fim || "").replace("T", " "), h: o.h_solar, kwh, os: /^-/.test(String(o.folio)) ? "" : String(o.folio), tipo: (o.tipos || []).join(", "), aberta: !!o.aberta, cos: o.cos}); }); });
   dias.forEach(d => { const y = porDia[d], des = Object.values(y.des), str = Object.values(y.str);
     y.kw = {p: y.par.concat(y.vinham).reduce((a, x) => a + (x.s[4] || 0), 0), d: des.reduce((a, g) => a + g.kwh, 0),
       s: str.reduce((a, g) => a + g.kwd, 0) + y.strVinham.reduce((a, v) => a + v, 0), i: y.inv.reduce((a, x) => a + x.kwh, 0)};
@@ -1238,6 +1238,15 @@ function kbModelo(dd, dv, m) {
   kbModelo.c = {dd, dv, key, v};
   return v;
 }
+// A ocorrência da Ronda COS de cada OS de inversor (10/12/2026, Levi: "na coluna de desligados, liga com a ocorrência do
+// COS [...] Se tiver ocorrência, a gente linka"). Quem liga é o worker (disponibilidade.ligar_cos: pelo nº da OS; sem
+// ele, pelo ativo do Fracttal no período). O link abre o Console do COS no Nexus com a ocorrência (/t/cos/console
+// ?registro=); fora do Nexus não há para onde levar, e fica o texto. `cos` ausente = pacote de antes do campo: nada, nem
+// o "Sem ocorrência no COS", que só vale quando o livro foi lido
+const kbCos = (cos, base) => { if (!Array.isArray(cos)) return "";
+  if (!cos.length) return `<div class="kbl2">Sem ocorrência no COS</div>`;
+  const q = s => dm(String(s).slice(0, 10)) + " " + String(s).slice(11, 16);
+  return cos.map(c => `<div class="kbl2">${base != null ? `<a class="chos" href="${esc(base + "/t/cos/console?registro=" + encodeURIComponent(c.registro))}" target="_blank" rel="noopener">Ocorrência do COS</a>` : "Ocorrência do COS"} · ${esc(c.tipo || "")} · ${q(c.ini)} → ${c.fim ? q(c.fim) : c.aberta ? "em aberto" : "sem a hora da volta"}${c.por === "ativo" ? " · ligada pelo ativo" : ""}</div>`).join(""); };
 // a barra do dia (06–18 h), com as transições da manhã e da tarde (a régua do médio) e o pulo de ângulo
 function kbBarra(segs, pulos) { const p = x => Math.max(0, Math.min(100, (x - 360) / 720 * 100));
   return `<div class="kbbar">${KB_JAN.map(([a, b]) => `<span class="kbjan" style="left:${p(a)}%;width:${p(b) - p(a)}%"></span>`).join("")}${segs.map(([a, b, g]) => a == null ? "" : `<i style="left:${p(a)}%;width:${Math.max(.8, p(b == null ? 1080 : b) - p(a))}%;background:${KB_COR[g] || KB_COR.parado}"></i>`).join("")}${(pulos || []).filter(x => x != null).map(x => `<span class="kbpl" style="left:${p(x)}%" title="pulo de ângulo às ${hm(x)}"></span>`).join("")}</div><div class="kbeixo"><span>06h</span><span>09h</span><span>12h</span><span>15h</span><span>18h</span></div>`; }
@@ -1292,7 +1301,8 @@ function kbHtml(dd, m) {
   const inv = y.inv.slice().sort((a, b) => a.ini.localeCompare(b.ini)).map(e => { const mesmo = e.fim && e.fim.slice(0, 10) === e.ini.slice(0, 10);
     return `<div class="kbcard" style="--kbcor:var(--critico)"><div class="kbt"><b title="${esc(kbNome(e.u, e.nu) + " · " + e.invs.join(", "))}">${esc(kbNome(e.u, e.nu))} · ${esc(e.invs.length <= 2 ? e.invs.join(", ") : e.invs.length + " inversores")}</b><span class="tag ${e.aberta ? "c" : "n"}">${e.aberta ? "Em aberto" : "Religado"}</span></div>
       <div class="kbl">Desligou às ${esc(e.ini.slice(11, 16))}${e.fim ? " · voltou " + (mesmo ? "às " + esc(e.fim.slice(11, 16)) : "em " + dm(e.fim.slice(0, 10)) + " " + esc(e.fim.slice(11, 16))) : ""}</div>
-      <div class="kbl2">${e.h != null ? nf(e.h, 1) + " h de sol fora · " : ""}<a class="chos" href="/os/os/folio/${encodeURIComponent(e.os)}" target="_blank" rel="noopener">OS ${esc(e.os)}</a> · ${esc(e.tipo)}${e.kwh ? " · perda da OS " + kbKwh(e.kwh) : ""}</div>
+      <div class="kbl2">${e.h != null ? nf(e.h, 1) + " h de sol fora · " : ""}${e.os ? `<a class="chos" href="/os/os/folio/${encodeURIComponent(e.os)}" target="_blank" rel="noopener">OS ${esc(e.os)}</a> · ` : ""}${esc(e.tipo)}${e.kwh ? (e.os ? " · perda da OS " : " · perda ") + kbKwh(e.kwh) : ""}</div>
+      ${kbCos(e.cos, nexusBaseDp())}
       ${kbBarra([[kbMin(e.ini), mesmo ? kbMin(e.fim) : null, "parado"]])}</div>`; });
   const tot = y.kw.p + y.kw.d + y.kw.s;
   h += `<div class="kbcab"><h3>${rotDia(d)}${d === HOJE ? " · parcial" : ""}</h3><small>${FEED.u ? esc(FEED.u) : "todas as usinas do recorte"}${FEED.f ? " · " + esc(FEED.f) : ""}${FEED.kmin ? " · perda a partir de " + esc(FEED.kmin) + " kWh" : ""}</small></div>

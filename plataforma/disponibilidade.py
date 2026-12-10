@@ -1057,6 +1057,62 @@ def abertas_como_normalizacao(abertas, normalizacoes):
             if _txt(r.get("registro")) and _txt(r.get("registro")) not in fechadas]
 
 
+def _mesmo_ativo(a, b):
+    """O mesmo ativo do Fracttal nos dois lados? O código leva a usina e o equipamento ("CPP100-INVR7.1"), e um lado
+    pode trazer o cliente na frente ("THPN-JNC100-INVR1.4" na OS 21091, "IND100-INVR2.1" na Ronda COS): vale o igual ou
+    o que termina no outro. Código sem a usina (uma parte só) não liga nada: o "INVR4.2" de uma não é o de outra."""
+    a, b = _txt(a).upper(), _txt(b).upper()
+    if not a or not b:
+        return False
+    curto, longo = sorted((a, b), key=len)
+    return "-" in curto and (curto == longo or longo.endswith("-" + curto))
+
+
+def ligar_cos(oss, linhas, agora=None):
+    """{folio: [a ocorrência da Ronda COS de cada OS]}, para o card de inversor desligado da Sala (Levi, 10/12/2026: "na
+    coluna de desligados, liga com a ocorrência do COS. Então, procurar a usina do Fracttal junto com o ativo. Se tiver
+    ocorrência, a gente linka [...] De desligamento. Religamento."). `linhas` = as do livro das normalizações (as
+    normalizadas e as ainda abertas, `abertas_como_normalizacao`).
+
+    Liga primeiro pelo nº da OS que o COS escreveu na ocorrência (em dezembro/2026, 404 das 424 o traziam) ou nas
+    relacionadas; a da Thopen, que É a ocorrência, pelo mesmo folio. A OS sem ocorrência pelo nº procura pelo ativo do
+    Fracttal (o código leva a usina): ocorrência SEM nº de OS (a que já é de outra OS não se empresta), de parada
+    (`DESLIGAMENTO_*` e `COS_TIPOS_PARADA`) e com o período cruzando o da OS. A normalização desfeita fica fora (a
+    ocorrência volta entre as abertas). Cada item: registro, por ("os" | "ativo"), tipo, ini, fim (None sem a volta) e
+    aberta."""
+    agora = agora or datetime.now()
+
+    def quando(v):
+        return v if isinstance(v, datetime) else dt_frac(v)
+
+    por_folio, soltas, vistos = {}, [], set()
+    for r in linhas or ():
+        reg, ini, aberta = _txt(r.get("registro")), dt_frac(r.get("inicio")), _um(r.get("aberta"))
+        if not reg or reg in vistos or ini is None or not (aberta or _um(r.get("normalizada"))):
+            continue
+        vistos.add(reg)
+        fim = None if aberta else dt_frac(r.get("normalizado_em"))
+        tipo = _txt(r.get("tipo_falha")).upper()
+        oc = {"registro": reg, "tipo": rotulo_cos(tipo), "ini": ini.isoformat(),
+              "fim": fim.isoformat() if fim else None, "aberta": bool(aberta)}
+        for f in {_folio_cos(r)} | {int(x) for x in re.findall(r"\d+", _txt(r.get("os_relacionadas")))}:
+            por_folio.setdefault(f, []).append(dict(oc, por="os"))
+        codigos = [c for c in (_txt(x) for x in _txt(r.get("equipamentos_codigos")).split(";")) if c]
+        if codigos and not _txt(r.get("os")).isdigit() and ("DESLIG" in tipo or tipo in COS_TIPOS_PARADA):
+            soltas.append((ini, fim or (max(agora, ini) if aberta else ini), codigos, oc))
+    out = {}
+    for o in oss or ():
+        achadas = list(por_folio.get(o.get("folio"), ()))
+        o_ini = quando(o.get("ini"))
+        if not achadas and soltas and o_ini is not None and _txt(o.get("code")):
+            o_fim = quando(o.get("fim")) or max(agora, o_ini)
+            achadas = [dict(oc, por="ativo") for c_ini, c_fim, codigos, oc in soltas
+                       if c_ini <= o_fim and o_ini <= c_fim and any(_mesmo_ativo(o.get("code"), c) for c in codigos)]
+        if achadas:
+            out[o.get("folio")] = sorted(achadas, key=lambda c: c["ini"])
+    return out
+
+
 def consolidar_normalizacao(r, agora=None):
     """→ dict no formato da OS consolidada (o `calcular` e as saídas não distinguem), com `fonte` "cos", as
     `protecoes` e os `codigos` dos equipamentos; ou None sem registro ou sem início. A ocorrência ainda aberta

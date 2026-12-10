@@ -3768,7 +3768,22 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
   às HH") fica com a etiqueta "Volta a conferir" (sem a curva não se sabe se andou de manhã: das 149 conferidas no banco
   próprio, 101 não tinham andado). "Recorrente" = desvio em 3 dias ou mais do período (limitação física, batente,
   calibração). O card de desvio é por usina, **planta** e tracker (o "TRK2" das plantas da Mandaguaçu somava 37 h num card
-  só, na bancada). Em aberto com o Levi: inversor desligado sem OS não tem detecção.
+  só, na bancada).
+  **A coluna de inversores liga com a ocorrência do COS (10/12/2026**, Levi: "na coluna de desligados, liga com a
+  ocorrência do COS. Então, procurar a usina do Fracttal junto com o ativo. Se tiver ocorrência, a gente linka [...] De
+  desligamento. Religamento."; sobre o inversor desligado sem OS: "Não tem problema, é só para saber se está desligado
+  mesmo"). Não há detecção de inversor sem OS: cada OS de inversor leva a ocorrência da Ronda COS dela. Quem liga é o
+  worker ao montar o índice da Disponibilidade (`_disp_ligar_cos` → `disponibilidade.ligar_cos`, com as linhas do livro
+  `nexus_cos_normalizacoes` que a conta acabou de ler, normalizadas e abertas, sem leitura nova): primeiro pelo nº da OS
+  escrito na ocorrência (ou nas relacionadas; a da Thopen É a ocorrência); a OS que não achou procura pelo ativo do
+  Fracttal (o código leva a usina; o cliente na frente não separa, `_mesmo_ativo`) em ocorrência SEM nº de OS, de parada
+  (`DESLIGAMENTO_*` e `COS_TIPOS_PARADA`) e com o período cruzando o da OS. A normalização desfeita fica fora. O campo
+  `cos` vai em cada OS do índice e do pacote (`_falhas_disp_mes`): lista = o livro foi lido (vazia = "Sem ocorrência no
+  COS" no card); `None` = índice de antes do campo, e o card não diz nada. O link (`kbCos`) abre o Console do COS no
+  Nexus com a ocorrência (`/t/cos/console?registro=`, pela base do `nexusBaseDp`); fora do Nexus fica só o texto. A
+  ocorrência da Thopen sem OS (folio negativo) não mostra "OS". Prova com o livro real e o índice guardado no PC:
+  novembro, 146 das 152 OS de inversor ligadas pelo nº (6 sem: Marabá 2, Elias Fausto 1); dezembro (dias 1 e 2), 25 de
+  28; pelo ativo, 1 OS em novembro. `tests/test_cos_ligado_as_os_10_12.py` e os `test_card_de_inversor_*`.
   **Os desvios no worker** (`falhas_job.desvios_do_dia`, chamado no laço dos trackers): nos dias que o gráfico NÃO deu como
   parado (nem sem comunicação, que atravessa antes), as ocorrências da régua do registro, com o pulo juntado, só as de 30
   min ou mais na janela de sol ("a gente só vai para desvio severo"), com a perda pela conta das paradas (kWp do tracker ×
