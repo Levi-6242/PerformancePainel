@@ -3912,6 +3912,26 @@ strings sem acompanhamento de 223 e 608 trackers sem OS de 779, e uma usina de c
 comunicação e as rotas `/api/owen/*` delas passaram de 60 s (504): a tela diz "Não consegui ler esta usina", como manda a
 armadilha (1). API PV e SunOp não foram abertas na conferência (fonte paga).
 
+**Revisão de layout e texto (10/12/2026, branch revisao-layout-2026-12-10).** Só apresentação, nenhuma regra nem rota:
+- **Sem leitura é neutro**: o card "Inversores abaixo" sem leitura usa `kn semleitura` (cinza), não o verde do `bom`; o
+  número que pede ação é laranja (`acao`) em todos os cards do alto. Vermelho fica para crítico e sem comunicação.
+- **Tabelas da visão geral** (`table.tl`): texto à esquerda, número à direita (`th.n`/`td.n`), a unidade no cabeçalho
+  ("Perda no mês (MWh)", "POA pico (W/m²)"). Tabela nova com número entra do mesmo jeito.
+- **O nome da usina é sempre o `rotN`** (o da engrenagem), também na tabela ETM e no "Abaixo dos demais".
+- **Resultado sob o título** (`#resultado`, calculado no `kpis()`): quantas usinas do recorte têm string, tracker ou estação
+  sem acompanhamento. Some dentro da usina, como os cards.
+- **Letra mínima de 10,5 px** e um `@media (max-width:560px)` para nada estourar 360 px (as tabelas rolam dentro do `.rol`).
+  Nele as abas quebram linha, `.prio`/`.grade2`/`.dois`/`.quatro` viram uma coluna e a faixa do "Há quanto tempo as
+  strings estão paradas" põe a contagem embaixo da barra: sem isso a página ia a 674 px num celular de 360 (a fileira de
+  abas e a grade de 415 px do quadro de faixas), medido na conferência de 10/12.
+- **Lateral de fontes**: o cartão da fonte segue o padrão dos cards do alto (rótulo em cima, número embaixo, à esquerda,
+  três colunas iguais; "N acomp.", "+2 h hoje", "de N", "alarme"); a lista de usinas tem os números à direita sob
+  "Strings · Acomp. · Trackers · ETM" por extenso, e a ETM é um ponto vermelho, não "1". Ficam o cartão baixo, a lateral
+  10% maior, o "Todas as fontes" preto e o cliente em maiúsculas.
+- Prova: os testes da Sala (`tests/test_sala_*.py`, `test_strings_trackers_tela.py`, `test_porta_nexus.py`), `node --check`
+  dos dois scripts e a tela aberta com o dado de produção (miolo do template trocado numa bancada só de leitura, antes e
+  depois lado a lado, 1440 px e 360 px): `scrollWidth` 360 em 360, sem nada além da borda fora do `.rol`.
+
 ## Banco da Thopen: o kWh do dia conta do começo da produção (16/11/2026)
 
 **Para que serve.** O "Hoje kWh" do drill, o PR do dia e a geração por dia da fonte Thopen · Banco de dados saem do

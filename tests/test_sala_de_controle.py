@@ -606,7 +606,7 @@ def test_as_strings_com_mais_de_duas_horas_sem_corrente_hoje_aparecem_de_noite()
     html = _html()
     assert "const conta = e.d0 === hoje ? (e.h_sol || 0) >= 2 : !!(r && (r.dur_h || 0) >= 2 &&" in html
     assert "u.sd = sdU[u.u] || 0;" in html and 'D.sdI[u.u + "|" + i.n] || 0' in html
-    assert 'c("Strings", sd, "+2 h",' in html                                                  # a lateral, sem string fora agora
+    assert 'c("Strings", sd, "+2 h hoje",' in html                                                  # a lateral, sem string fora agora
     assert '"com mais de 2 h sem corrente hoje"' in html                                        # o número do alto
     assert "(u.sf || u.sd)}</span>" in html                                                     # a linha da usina (todas, desde 17/11)
 
@@ -776,7 +776,7 @@ def test_a_visao_de_strings_limpa_e_o_acompanhamento_na_lateral():
     gráfico"; "o botão de data e período solar fica na mesma linha de abrir todas as strings"."""
     html = _html()
     assert '<div class="faixa"><label>Strings em acompanhamento' not in html
-    assert "<span>Usina</span><span title=\"Todas as strings sem corrente" in html and ">Str.</span><span title=\"Strings em acompanhamento" in html
+    assert "<span>Usina</span><span title=\"Todas as strings sem corrente" in html and ">Strings</span><span title=\"Strings em acompanhamento" in html
     assert 'if ((x = q(".ac.ed[data-ac]")))' in html and 'if (x.classList.contains("aci")) {' in html
     grava = html[html.index('if (x.classList.contains("aci")) {'):]
     assert 'grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null})' in grava[:900]     # a mesma chave do Tempo real
@@ -969,7 +969,7 @@ def test_a_lateral_mostra_todas_as_strings_sem_corrente_na_cor_do_tempo_real():
     html = _html()
     assert '(tot => tot ? `<b class="${u.sa === tot ? "az" : ""}">${tot}</b>`' in html and "(u.sf || u.sd)}</span><span class=\"ac" in html
     assert "<span>${v(u.sf ? u.sn : u.sd)}</span>" not in html                                  # não é mais a diferença
-    assert ".tela .lado .f .u b.az,.tela .lado .tri b.az{color:var(--info)}" in html and 'c("Strings", sf, sf ? (sa ? "ac. " + nf(sa) : "sem ac.") : ""' in html
+    assert ".tela .lado .f .u b.az,.tela .lado .tri b.az{color:var(--info)}" in html and 'c("Strings", sf, sf ? (sa ? nf(sa) + " acomp." : "sem acomp.") : ""' in html
     assert ".tela .lado{font-size:14.3px}" in html and ".tela .lado .f .u{font-size:13.2px}" in html   # a lateral 10% maior
 
 
