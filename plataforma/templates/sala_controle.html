@@ -585,6 +585,10 @@
   .eng{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:6px;border-radius:6px;border:0;background:transparent;color:var(--mudo);cursor:pointer;vertical-align:middle}
   .eng:hover{background:rgba(148,163,184,.14);color:var(--tinta)}.eng svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8}
   /* retornos de 16/11: a string escolhida, as barras de ação empilhadas, a seta da fonte com área de clique */
+  /* EM FURTO (Levi, 10/12/2026): o botão direito na string a marca. A borda tracejada laranja vai POR FORA (outline), para
+     a cor do estado (gerando, sem corrente, trancada) continuar à vista; sem afastamento, senão duas vizinhas se encostam
+     (o vão entre as strings é de 5 px). A escolhida para trancar vem depois e vence enquanto durar a escolha. */
+  .st.furto{outline:2px dashed var(--severo);outline-offset:0}
   .st.sel{outline:2px solid var(--verde);outline-offset:1px}
   .acoes{position:sticky;bottom:14px;z-index:20;display:grid;gap:8px;margin-top:14px}
   .acoes .acao{position:static;margin:0}
@@ -1349,12 +1353,16 @@ function montar(ent, fal, idr, vis, arr) {
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
-    ? u.partes.map(p => { SUBP[String(p.plant_id)] = p.nome; return umaU(g, u, p); }) : [umaU(g, u, null)])})).filter(g => NOME[g.id]);
+    ? u.partes.map(p => { SUBP[String(p.plant_id)] = p.nome; return umaU(g, u, p); }) : [umaU(g, u, null)])})).filter(g => naSala(g.id));
   // as linhas do pacote de falhas da planta ganham o nome dela (`fis` guarda o da física: a idade real e as OS do mês são
   // dela); a mesma troca do `sala_controle.novas_por_usina`, para o sino do Nexus falar das mesmas usinas que a tela
   if (fal && fal.strings && Object.keys(SUBP).length) { const ren = x => { const n = SUBP[String(x.plant_id)]; return n && n !== x.usina ? Object.assign({}, x, {usina: n, fis: x.usina}) : x; };
     fal = Object.assign({}, fal, {strings: Object.assign({}, fal.strings, {rows: (fal.strings.rows || []).map(ren), episodios: (fal.strings.episodios || []).map(ren)}),
       trackers: Object.assign({}, fal.trackers, {rows: ((fal.trackers || {}).rows || []).map(ren)})}); }
+  // a fonte fora da Sala leva junto as linhas dela no pacote de falhas (senão entravam no total do dia e no feed)
+  if (fal && fal.strings) { const fica = x => !FORA_DA_SALA.has(CLI[x.cliente]);
+    fal = Object.assign({}, fal, {strings: Object.assign({}, fal.strings, {rows: (fal.strings.rows || []).filter(fica), episodios: (fal.strings.episodios || []).filter(fica)}),
+      trackers: Object.assign({}, fal.trackers, {rows: ((fal.trackers || {}).rows || []).filter(fica)})}); }
   const d = {fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, etmG: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
     trkc: {usina: null, dias: {}}, trkp: [], trkRows: [], novas: {desde: "", s: [], t: []}, osHist: {}, osHistFalhou: [], osHistMotivo: {}, curva: {usina: null, dia: "", inv: {}}, curvaDias: {}, conf: {usinas: {}, scada_total: 0, scada_nomes: []}, depara: {usina: null}, ger: {usina: null}, pot: {usina: null}, insp: {usina: null, eps: {}, paradas: {}, abertas: []}};
   if (!fal || !fal.strings) return d;
@@ -1595,6 +1603,34 @@ function recontaSd() { if (!D || !D.sdS) return; const por = {};
 // ── a usina: lida só quando abre (as rotas da fonte dela), e guardada enquanto a tela está aberta
 const LENDO = {}, FALHOU = {}, ETMS = {};
 let ESTADO = null;
+// AS STRINGS EM FURTO (Levi, 10/12/2026: "ao clicar com o botão direito em cima da string, ficasse com uma borda tracejada
+// em laranja. E aí vai ser para contar as strings em furto, tá certo? Que aí eu vou ter uma noção desse acompanhamento
+// desses furtos"). É uma MARCA de quem acompanha: não tranca, não tira a string da conta de strings fora e não mexe em
+// alarme. Mora no estado da plataforma (`strings_furto`, com a chave da trava: planta|inversor|string) com a usina, a
+// fonte, o inversor e desde quando; lê-se pela rota leve `/api/state/string-furto` a cada volta da Sala (o `/api/state`
+// inteiro tinha 516 KB em produção em 10/12). `furtoResumo` é a conta da visão geral: por usina, as com mais na frente.
+let FURTO = {};
+const furtoChave = (pid, inv, s) => pid + "|" + inv + "|" + s;
+function furtoResumo(F, fonte) {
+  const por = {};
+  Object.values(F || {}).forEach(x => { if (!x || !x.usina || (fonte && x.fonte !== fonte)) return;
+    const k = (x.fonte || "") + "|" + x.usina, u = por[k] = por[k] || {usina: x.usina, fonte: x.fonte || "", n: 0, desde: "", inv: {}};
+    u.n++; if (x.em && (!u.desde || x.em < u.desde)) u.desde = x.em;
+    (u.inv[x.inversor || "—"] = u.inv[x.inversor || "—"] || []).push(String(x.string || "").replace(/^\D+/, "") || String(x.string || "")); });
+  const usinas = Object.values(por).map(u => Object.assign({}, u, {inv: Object.keys(u.inv).sort(natural).map(n => ({inversor: n, strings: u.inv[n].sort(natural)}))}))
+    .sort((a, b) => b.n - a.n || natural(a.usina, b.usina));
+  return {n: usinas.reduce((a, u) => a + u.n, 0), usinas};
+}
+// fim das strings em furto
+// a conta na visão geral: fechada, com o total no título (Levi, 12/11/2026: o parecer e os KPIs na frente, o detalhe
+// fechado); a linha abre a usina, quando ela está na lista da Sala
+function furtoSec() { const r = furtoResumo(FURTO, SEL.g); if (!r.n) return "";
+  const rot = {}; todas().forEach(u => { rot[u.g + "|" + u.u] = u.rot; });
+  return `<div class="sec" data-vgde="str"><details class="rec" data-rec="furto" ${REC.has("furto") ? "open" : ""}><summary>Strings em furto <small>${plu(r.n, "string marcada", "strings marcadas")} em ${plu(r.usinas.length, "usina", "usinas")}</small></summary><div>
+    <div class="rol"><table><thead><tr><th>Usina</th><th>Strings em furto</th><th>Inversor e strings</th><th>Marcada desde</th></tr></thead><tbody>` +
+    r.usinas.map(u => { const k = u.fonte + "|" + u.usina;
+      return `<tr ${k in rot ? `class="cl" data-g="${esc(u.fonte)}" data-u="${esc(u.usina)}"` : ""}><td><b>${esc(rot[k] || u.usina)}</b></td><td><span class="tag s">${u.n}</span></td><td>${u.inv.map(i => esc(i.inversor) + ": " + esc(i.strings.join(", "))).join(" · ")}</td><td>${u.desde ? dm(u.desde.slice(0, 10)) : "—"}</td></tr>`; }).join("") +
+    `</tbody></table></div><div class="mais">Marca de quem acompanha, feita com o botão direito na string, dentro da usina. Não tranca a string nem muda a conta de strings fora.</div></div></details></div>`; }
 const comentDe = l => (l || []).map(c => ({nick: c.nick, texto: c.texto, ts: String(c.ts || "").slice(0, 16), tsf: c.ts, pode: !!c.pode_apagar, os: c.origem === "os"}));
 // "STRINGS FORA" É A CONTA DO TEMPO REAL, não o estado de cada string (Levi, 17/11/2026, a SMP100: "essa informação de 2
 // inversores e 12 strings fora não faz sentido pois tem que levar em conta a string ativa"): a falta do inversor é
@@ -2137,6 +2173,12 @@ async function lerTrk(u, dia) {
 const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dados","athon":"Athon · SunOp","axis":"Axis · scadaGridco",
   "renogrid":"RenoGrid · SolarEdge","2c":"2C · API PV","semp":"SEMP · API PV","alveslima":"Alves Lima · API PV",
   "greenyellow":"GreenYellow · scadaGridco","salenergia":"Sal Energia · scadaGridco","apolo":"Apolo · scadaGridco"};
+// FORA DA SALA (Levi, 10/12/2026: "Pode remover as usinas da Sal Energia da sala de controle"): as cinco (Aquiraz 1 e 2,
+// Cascavel, Quixadá 1 e 2) são Modbus sem leitura no scadaGridco e ficavam o dia inteiro em "Sem comunicação" (em 10/12,
+// as cinco, sem inversor e sem linha nenhuma no pacote de falhas). Só a Sala as esconde: a fonte, as rotas e o Tempo real
+// seguem como estão, e a volta é tirar a fonte desta lista.
+const FORA_DA_SALA = new Set(["salenergia"]);
+const naSala = id => !!NOME[id] && !FORA_DA_SALA.has(id);
 const CRIT = {sem_comm: 0, critico: 1, atencao: 2, desligada: 3, ok: 4};
 let BXM = "top", IDF = null, VG = "str";      // a aba da visão geral: Strings, Trackers, ETM ou Geração
 const CLICADAS = new Set();   // o cartão da fonte e a linha da usina param de pulsar no clique (a marca "nova" segue até abrir o inversor)      // a lista do abaixo: os 10 piores, todos os sem explicação (por usina) ou os explicados
@@ -2908,6 +2950,7 @@ function visaoGeral(us, bx) {
       lu.map(u => { const nb = D.baixos.filter(b => b.u === u.u && b.sem > 0).length;
         return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}"></span><b>${esc(u.rot)}</b></td><td>${esc(SIT[u.st] || "—")}</td><td>${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td>${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td>${u.tp || Z}</td><td>${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td>${nb || Z}</td><td>${perda[u.u] ? nf(perda[u.u] / 1000, 1) + " MWh" : T}</td></tr>`; }).join("") +
       `</tbody></table></div><div class="mais">${lu.length} de ${us.length} usinas têm ${VG === "trk" ? "tracker parado" : "string fora"}; as com mais ${VG === "trk" ? "trackers sem OS" : "strings sem acompanhamento"} primeiro.</div></div>
+    ${furtoSec()}
     ${(() => { const es = us.filter(u => D.etmG[u.g + "|" + u.u]).map(u => ({u, e: D.etmG[u.g + "|" + u.u]})); if (!es.length) return "";
       const ord = x => x.e.flags.some(f => f.tipo === "crit") ? 0 : x.e.flags.length ? 1 : 2;
       return `<div class="sec"><h2>Estações (ETM)</h2><p>A estação solarimétrica de cada usina: o pico de hoje e os sinais. Clique para abrir a curva de irradiância.</p><div class="rol"><table><thead><tr><th>Usina</th><th>Situação</th><th>POA (pico)</th><th>GHI (pico)</th><th>Sinais</th></tr></thead><tbody>` +
@@ -3097,7 +3140,7 @@ function detalhe(u, bx) {
         ${cv.cos ? `<div class="mais">Curva do <b>logger do COS</b>${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, gravada de ${cv.cos.passo} em ${cv.cos.passo} min: este inversor é o <b>${esc(cv.cos.inv)}</b> de lá, ligado pelo nome${cv.cos.semConf ? ` (a numeração das strings não foi conferida agora com a fonte: ${esc(cv.cos.semConf)}; o desenho é o das entradas do logger)` : !cv.cos.vivo ? ` e conferido numa leitura anterior${cv.cos.guard === "numeracao" ? " (string parada igual nas duas: a numeração está provada)" : " (com todas as strings com corrente: o inversor está provado, a numeração das strings não teve como ser)"}` : cv.cos.zer ? ` e conferido (${cv.cos.zer} ${cv.cos.zer === 1 ? "string parada é a mesma" : "strings paradas são as mesmas"} nas duas leituras)` : ` (as ${cv.cos.comp} strings têm corrente nas duas leituras: sem string parada, a numeração delas não tem como ser conferida agora)`}. <button class="btnl" data-curvafonte="${esc(i.n)}" style="margin-left:6px">Ver pela ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}</button></div>` : ""}</div>`; };
     // os inversores por cabine (o N de "Inversor N.M"), cada cabine recolhe
     const cab = {}; dr.inv.forEach(i => { const c = (i.n.match(/(\d+)\.\d+\s*$/) || [0, "—"])[1]; (cab[c] = cab[c] || []).push(i); });
-    const chips = i => `<div class="sts">${i.s.slice().sort((a, b) => natural(String(a[0]).replace(/^\D+/, ""), String(b[0]).replace(/^\D+/, ""))).map(s => { const e = est(i, s); return `<button class="st ${e}${SELS.has(i.n + "|" + s[0]) ? " sel" : ""}" data-st="${esc(s[0])}" data-sinv="${esc(i.n)}"${GRAF.has(u.u + "|" + i.n) ? ` data-hl="${esc(String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""))}"` : ""} title="String ${esc(s[0])}: ${e === "sem_leitura" ? "sem leitura · a fonte manda " + nf(s[1], 2) + " A, o teto do campo: o canal não mede (não é corrente)" : (e === "trancada" ? "trancada · " : "") + (s[1] == null ? "sem leitura" : nf(s[1], 2) + " A") + (e === "sem_corrente" ? " · sem corrente" : e === "baixa_perf" ? " · corrente baixa" : "")}">${esc(String(s[0]).replace(/^\D+/, ""))}<small>${s[1] == null || e === "sem_leitura" ? "—" : nf(s[1], 2) + " A"}</small></button>`; }).join("")}</div>`;
+    const chips = i => `<div class="sts">${i.s.slice().sort((a, b) => natural(String(a[0]).replace(/^\D+/, ""), String(b[0]).replace(/^\D+/, ""))).map(s => { const e = est(i, s); return `<button class="st ${e}${SELS.has(i.n + "|" + s[0]) ? " sel" : ""}${FURTO[furtoChave(u.pid, i.id, s[0])] ? " furto" : ""}" data-st="${esc(s[0])}" data-sinv="${esc(i.n)}"${GRAF.has(u.u + "|" + i.n) ? ` data-hl="${esc(String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""))}"` : ""} title="String ${esc(s[0])}: ${e === "sem_leitura" ? "sem leitura · a fonte manda " + nf(s[1], 2) + " A, o teto do campo: o canal não mede (não é corrente)" : (e === "trancada" ? "trancada · " : "") + (s[1] == null ? "sem leitura" : nf(s[1], 2) + " A") + (e === "sem_corrente" ? " · sem corrente" : e === "baixa_perf" ? " · corrente baixa" : "")}${FURTO[furtoChave(u.pid, i.id, s[0])] ? " · marcada como furto" : ""}">${esc(String(s[0]).replace(/^\D+/, ""))}<small>${s[1] == null || e === "sem_leitura" ? "—" : nf(s[1], 2) + " A"}</small></button>`; }).join("")}</div>`;
     const osBox = i => OSINV === i.n ? `<div class="osbox">${osRecentes(u.u, i.n).map(o => `<div><b>OS ${esc(o.os)}</b> · <span class="tag n">${esc(o.status)}</span> · recomposição de string<br>${esc(o.desc)}${o.strings.length ? " · strings " + o.strings.join(", ") : ""}<br>criada em ${dm(o.criada)}${o.concluida ? " · concluída em " + dm(o.concluida) : ""}</div>`).join("")}${osDe(i.n).map(o => `<div><b>OS ${esc(o.os)}</b> · <span class="tag ${/andamento/i.test(o.status) ? "a" : "n"}">${esc(o.status)}</span><br>${esc(o.nota)}<br>aberta em ${dm(o.data)} · ${esc(o.sub || "")}</div>`).join("")}</div>` : "";
     // a fonte que não manda leitura nova (23/11/2026, a Cipó-Guaçu: "não está aparecendo as strings", e a API PV calada
     // desde as 11:01): as strings abaixo são as da última leitura, sem contagem; a tela diz isso em vez de "Todas gerando"
@@ -3121,7 +3164,7 @@ function detalhe(u, bx) {
         <div class="ilista"><div class="il cab"><span></span><span class="n">Inversor</span><span>Potência</span><span>Hoje</span><span title="Strings gerando agora / esperadas pelo cadastro">Ativas / esperadas</span><span title="Ativas menos esperadas">Diferença</span><span title="Strings com mais de 2 h sem corrente no período solar de hoje">+2 h hoje</span><span class="sit">Situação</span><span></span></div>` +
         l.map(i => { const r = faltaDe(i), bx1 = i.s.filter(s => est(i, s) === "baixa_perf").length, tr1 = i.s.filter(s => est(i, s) === "trancada").length, cls = i.desl || i.fc ? "n" : r ? "c" : bx1 ? "s" : "", nv = novasS(u.u, i.n), gr = GRAF.has(u.u + "|" + i.n), ab = EXPI.has(u.u + "|" + i.n) || OSINV === i.n || nv.length > 0, sd = D.sdI[u.u + "|" + i.n] || 0;      // o inversor com ocorrência nova já vem com as strings abertas ("já carrega as strings e fica pulsando o inversor")
           const k = u.u + "|" + i.n, cri = CRIADAS[k], o = osRecentes(u.u, i.n)[0], qv = quemViu(u.u, i.n), extra = [];
-          if (tr1) extra.push(tr1 + " trancada" + (tr1 > 1 ? "s" : "")); const sl1 = i.s.filter(s => est(i, s) === "sem_leitura").length; if (sl1) extra.push(sl1 + " sem leitura"); if (qv) extra.push(qv); if (cri) extra.push("<b>OS criada por você</b> às " + cri); else if (o) extra.push("<b>OS " + esc(o.os) + "</b> há " + diasAte(o.criada) + " dias · " + esc(o.status));
+          if (tr1) extra.push(tr1 + " trancada" + (tr1 > 1 ? "s" : "")); const fu1 = i.s.filter(s => FURTO[furtoChave(u.pid, i.id, s[0])]).length; if (fu1) extra.push('<b style="color:var(--severo)">' + fu1 + " em furto</b>"); const sl1 = i.s.filter(s => est(i, s) === "sem_leitura").length; if (sl1) extra.push(sl1 + " sem leitura"); if (qv) extra.push(qv); if (cri) extra.push("<b>OS criada por você</b> às " + cri); else if (o) extra.push("<b>OS " + esc(o.os) + "</b> há " + diasAte(o.criada) + " dias · " + esc(o.status));
           if (dr.cos && i.cos && i.cos !== "numeracao") extra.push(`<span title="A corrente vai na string de mesmo número do logger; a numeração deste inversor ainda não foi provada (${i.cos === "inversor" ? "as duas leituras já bateram, mas sem string parada igual nas duas" : "a API PV e o logger ainda não foram comparados com sol"})">numeração do logger</span>`);
           const sit = (i.semCos ? "Sem leitura do logger agora" : i.desl ? "Desligado" : i.fc ? "Sem comunicação" : r ? r + " string" + (r > 1 ? "s" : "") + " fora" : i.at === 0 ? "Sem geração agora" : i.at == null && i.s.length ? (u.st === "sem_comm" ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando") + (bx1 && !i.desl && !i.fc ? " · " + bx1 + " com corrente baixa" : "");
           return `<div class="il ${cls} ${gr ? "on" : ""} ${nv.length || (FOCO.u === u.u && FOCO.inv.has(i.n)) ? "pulsa" : ""} ${MARC.has(i.n) ? "marc" : ""}" role="button" tabindex="0" data-inv="${esc(i.n)}" aria-expanded="${gr}" title="${gr ? "Clique para fechar a curva deste inversor" : "Clique para abrir a curva das strings deste inversor aqui embaixo (dá para abrir vários)"}">
@@ -3134,7 +3177,7 @@ function detalhe(u, bx) {
             <span class="sit">${sit}${extra.length ? " · " + extra.join(" · ") : ""}</span>
             <span><button class="expb" data-expi="${esc(i.n)}" aria-expanded="${ab}" title="${ab ? "Recolher as strings" : "Ver as strings deste inversor"}" aria-label="${ab ? "Recolher as strings" : "Ver as strings"} do ${esc(i.n)}">${ab ? "−" : "+"}</button></span></div>` +
             (gr || ab ? `<div class="ilx" data-hlbox="1">${gr ? graf(i) : ""}${chips(i)}${osBox(i)}</div>` : ""); }).join("") + "</div></details>"; }).join("") +
-      `<div class="leg"><span><i class="st"></i>gerando</span><span><i class="st inativa"></i>sem geração agora</span><span><i class="st baixa_perf"></i>corrente baixa</span><span><i class="st sem_corrente"></i>sem corrente</span><span><i class="st trancada"></i>trancada</span>${dr.inv.some(i => i.s.some(s => est(i, s) === "sem_leitura")) ? '<span><i class="st sem_leitura"></i>sem leitura (a fonte manda 32,77 A, o teto do campo)</span>' : ""}${PODE ? '<span><i class="st sel"></i>escolhida: clique nas strings e tranque (ou destranque) todas de uma vez</span>' : ""}<span><i class="st desligado"></i>inversor desligado</span><span><i class="nv" style="margin:0">nova</i>parou desde a última vez; some ao abrir</span><span><i class="ferr" style="margin:0;width:16px;height:16px"></i>tem OS de performance; clique para ver</span></div>
+      `<div class="leg"><span><i class="st"></i>gerando</span><span><i class="st inativa"></i>sem geração agora</span><span><i class="st baixa_perf"></i>corrente baixa</span><span><i class="st sem_corrente"></i>sem corrente</span><span><i class="st trancada"></i>trancada</span><span><i class="st furto"></i>em furto${(n => n ? " (" + n + " nesta usina)" : "")(Object.keys(FURTO).filter(k => k.startsWith(u.pid + "|")).length)}${PODE ? ": botão direito na string marca ou desmarca" : ""}</span>${dr.inv.some(i => i.s.some(s => est(i, s) === "sem_leitura")) ? '<span><i class="st sem_leitura"></i>sem leitura (a fonte manda 32,77 A, o teto do campo)</span>' : ""}${PODE ? '<span><i class="st sel"></i>escolhida: clique nas strings e tranque (ou destranque) todas de uma vez</span>' : ""}<span><i class="st desligado"></i>inversor desligado</span><span><i class="nv" style="margin:0">nova</i>parou desde a última vez; some ao abrir</span><span><i class="ferr" style="margin:0;width:16px;height:16px"></i>tem OS de performance; clique para ver</span></div>
       ${MARC.size || SELS.size ? `<div class="acoes">${SELS.size ? (() => { const l = [...SELS.values()], a = l.filter(x => !x.trancada).length, b = l.length - a, por = {}; l.forEach(x => (por[x.inv] = por[x.inv] || []).push(String(x.sid).replace(/^\D+/, "")));
           return `<div class="acao"><b>${l.length} string${l.length > 1 ? "s" : ""} escolhida${l.length > 1 ? "s" : ""}</b><span style="color:var(--mudo);flex:1">${Object.entries(por).map(([n, ss]) => esc(n.replace("Inversor ", "")) + ": " + ss.join(", ")).join(" · ")}</span><button class="btn2" data-stacao="limpar">Limpar</button>${b ? `<button class="btn2" data-stacao="destrancar">Destrancar ${b}</button>` : ""}${a ? `<button class="btn" data-stacao="trancar">Trancar ${a}</button>` : ""}</div>`; })() : ""}${MARC.size ? `<div class="acao"><b>${MARC.size} inversor${MARC.size > 1 ? "es" : ""} escolhido${MARC.size > 1 ? "s" : ""}</b><span style="color:var(--mudo);flex:1">${[...MARC].map(n => n.replace("Inversor ", "")).join(", ")}</span><button class="btn2" data-acao="limpar">Limpar</button><button class="btn" data-acao="criar">Criar OS</button></div>` : ""}</div>` : ``}
       <div class="painel"><h3>Comentários <span style="color:var(--mudo);font-weight:400">${cs.length}</span></h3>
@@ -3443,6 +3486,20 @@ document.addEventListener("contextmenu", e => {
   if (!PODE || !SEL.u) return;
   const q = s => e.target.closest(s), troca = (S, k) => { if (S.has(k)) S.delete(k); else S.add(k); };
   let x;
+  // A STRING VEM ANTES DA LINHA DO INVERSOR (Levi, 10/12/2026: "ao clicar com o botão direito em cima da string, ficasse
+  // com uma borda tracejada em laranja. E aí vai ser para contar as strings em furto"): na string, o botão direito marca
+  // ou desmarca o furto; no resto da linha segue separando o inversor para a OS. A marca aparece na hora e volta atrás se
+  // o servidor recusar. Sem confirmação: não muda conta nem alarme, e o mesmo clique desfaz.
+  if (ABA === "str" && (x = q(".st[data-st]"))) { e.preventDefault();
+    const u = usinas()[0], dr = u && D.drill[u.u], iv = dr && dr.inv.find(i => i.n === x.dataset.sinv), sid = x.dataset.st;
+    if (!iv || iv.id == null) { toast("Não identifiquei o inversor desta string na fonte: a marca de furto não foi gravada"); return; }
+    const k = furtoChave(u.pid, iv.id, sid), antes = FURTO[k], nome = "String " + String(sid).replace(/^\D+/, "") + " do " + iv.n, ag = new Date();
+    if (antes) delete FURTO[k]; else FURTO[k] = {usina: u.u, fonte: u.g, inversor: iv.n, string: sid, em: isoDe(ag) + "T" + ag.toTimeString().slice(0, 8)};
+    desenhar();
+    grava("/api/state/string-furto", {plant_id: String(u.pid), inv_id: String(iv.id), string: sid, furto: !antes, usina: u.u, fonte: u.g, inversor: iv.n, origem: "sala-de-controle"})
+      .then(() => toast(nome + (antes ? ": marca de furto retirada" : ": marcada como furto")))
+      .catch(er => { if (antes) FURTO[k] = antes; else delete FURTO[k]; desenhar(); toast("Não gravou a marca de furto do " + iv.n + ": " + er.message); });
+    return; }
   if (ABA === "str" && (x = q(".il[data-inv]"))) troca(MARC, x.dataset.inv);
   else if (ABA === "trk" && (x = q("[data-trkm]"))) troca(MARCT, x.dataset.trkm);
   else if (ABA === "bx" && (x = q("[data-bxm]"))) troca(MARCB, x.dataset.bxm);
@@ -3653,14 +3710,15 @@ function salaBruto(ent, fal) {
 }
 async function ligar(primeira) {
   try {
-    const [ent, fal, idr, vis, arrL] = await Promise.all([pega("/api/entrada/tempo-real", 90000), pega("/api/painel/falhas?mes=" + HOJE.slice(0, 7), 150000).catch(() => null),
-      pega("/api/sala/idade", 60000).catch(() => null), pega("/api/sala/visto", 20000).catch(() => null), pega("/api/sala/arranjo", 20000).catch(() => null)]);
+    const [ent, fal, idr, vis, arrL, fur] = await Promise.all([pega("/api/entrada/tempo-real", 90000), pega("/api/painel/falhas?mes=" + HOJE.slice(0, 7), 150000).catch(() => null),
+      pega("/api/sala/idade", 60000).catch(() => null), pega("/api/sala/visto", 20000).catch(() => null), pega("/api/sala/arranjo", 20000).catch(() => null), pega("/api/state/string-furto", 20000).catch(() => null)]);
     // Logo depois de uma subida a Entrada responde "aquecendo", sem fonte nenhuma (16/11/2026: 2,5 min às 22:07 e 7 min às
     // 22:31), e a Sala abria VAZIA até a volta de 5 min. Agora diz o que é e tenta de novo em 15 s; quem já tinha a tela
     // cheia fica com ela.
     if (ent && ent.aquecendo && !(ent.grupos || []).length) {
       if (!D) $("corpo").innerHTML = '<div class="carrega" style="padding:28px 0">O servidor acabou de ser atualizado e está aquecendo o tempo real (leva de 2 a 7 min). A tela tenta de novo sozinha a cada 15 s.</div>';
       clearTimeout(ligar.t); ligar.t = setTimeout(() => ligar(!D), 15000); return; }
+    if (fur && fur.furto) FURTO = fur.furto;                    // as strings marcadas como furto (10/12/2026)
     if (arrL && arrL.nomes) ARR_LIDO.v = arrL;                  // o arquivo não abriu agora: vale o último lido, não "sem nome"
     salaBruto(ent, fal);                                        // a aba Falhas do mês usa esta leitura em vez de baixar outra
     ENT_ULT = ent; if (fal && Array.isArray(fal.meses)) MESES_FAL = fal.meses; FEEDCH.velho = true; FEEDVIN.velho = true; FEEDVIN.em = 0;   // o feed de Ocorrências

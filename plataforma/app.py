@@ -22942,6 +22942,7 @@ def _load_state() -> dict:
     d.setdefault("tracking", {})   # {chave: int}  → strings em acompanhamento
     d.setdefault("manutencao", [])  # lista de chaves de ETM em manutenção (ex.: "etm:pv:22854")
     d.setdefault("strings_trancadas", [])  # chaves "plant_id|inv_id|Ipv" de strings trancadas (MPPT sem string)
+    d.setdefault("strings_furto", {})  # {"plant_id|inv_id|string": {usina,fonte,inversor,string,por,em}} — marca de furto da Sala de controle (10/12/2026)
     d.setdefault("etm_tickets", {})   # {usina_nrm: {usina, comentario, feito, ts}} — visão ETM da Frota
     d.setdefault("os_atribuidas", {})  # {"plant_id|inv_id": {usina,usina_nrm,inv,folio,ativo,desc,criada,evento,status,nick,ts}} — OS do Fracttal grudada num inversor sem geração
     d.setdefault("usinas_desligadas", {})  # {plant_id: {usina,fonte,texto,desde,nick,ts}} — usina calada que o analista diz estar desligada (28/09/2026)
@@ -23047,6 +23048,7 @@ def api_state_get():
     # um para esta sessão (o servidor confere de novo no /api/state/comment/del)
     ident = _ident_da_sessao()
     d["comments_thread"] = {k: _cm.para_tela(v, ident) for k, v in (d.get("comments_thread") or {}).items()}
+    d["strings_furto"] = _sala.furto_para_tela(d.get("strings_furto"))     # a mesma regra: sem quem marcou
     return jsonify(d)
 
 
@@ -23073,6 +23075,48 @@ def _tranca_log(plant_id, inv_id, nomes, trancada, body) -> None:
                     f"{plant_id}|{inv_id}|{','.join(nomes)}  {extra}\n")
     except Exception as e:                                      # noqa: BLE001
         print(f"[strings] log das trancadas: {e}")
+
+
+_FURTO_LOG = os.path.join(_AQUI, "logs", "strings_furto.log")
+
+
+@app.route("/api/state/string-furto", methods=["GET", "POST"])
+def api_state_string_furto():
+    """As strings marcadas como FURTO na Sala de controle (Levi, 10/12/2026: "ao clicar com o botão direito em cima da
+    string, ficasse com uma borda tracejada em laranja. E aí vai ser para contar as strings em furto"). É uma marca de
+    acompanhamento: não tranca, não tira a string da conta nem mexe em alarme, por isso não invalida cache nenhum. O GET
+    devolve só as marcas (o `/api/state` inteiro tinha 516 KB em produção em 10/12/2026, pesado para a volta de 5 min da
+    Sala), sem quem marcou. Quem marcou e quando ficam no estado e no log da máquina, como na trava; o log nunca derruba
+    a gravação. A regra e o formato moram em `sala_controle.furto_marcar`."""
+    if flask_request.method == "GET":
+        with _state_lock:
+            d = _load_state()
+        return jsonify({"furto": _sala.furto_para_tela(d.get("strings_furto"))})
+    body = flask_request.get_json(force=True, silent=True) or {}
+    raw = body.get("strings")
+    nomes = raw if isinstance(raw, list) else [body.get("string")]
+    furto, quem = bool(body.get("furto")), _quem_na_sessao()
+    try:
+        with _state_lock:
+            d = _load_state()
+            if not isinstance(d.get("strings_furto"), dict):
+                d["strings_furto"] = {}
+            total = _sala.furto_marcar(d["strings_furto"], body.get("plant_id"), body.get("inv_id"), nomes, furto,
+                                       quem=quem, quando=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                                       usina=body.get("usina"), fonte=body.get("fonte"), inversor=body.get("inversor"))
+            _save_state(d)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        os.makedirs(os.path.dirname(_FURTO_LOG), exist_ok=True)
+        extra = " · ".join(x for x in (" ".join(str(body.get(c) or "").split())[:80] for c in ("usina", "inversor", "origem")) if x)
+        chave = f"{' '.join(str(body.get('plant_id') or '').split())}|{' '.join(str(body.get('inv_id') or '').split())}"
+        with open(_FURTO_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {quem}  {'marcou furto' if furto else 'tirou o furto'}  "
+                    f"{chave}|{','.join(' '.join(str(n or '').split()) for n in nomes)}  {extra}\n")
+    except Exception as e:                                      # noqa: BLE001
+        print(f"[strings] log do furto: {e}")
+    return jsonify({"ok": True, "furto": total})
 
 
 @app.route("/api/state/string-trancada", methods=["POST"])

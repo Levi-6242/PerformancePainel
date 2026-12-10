@@ -693,3 +693,37 @@ class Avisos:
         if apos is not None:
             lista = [a for a in lista if int(a.get("id") or 0) > apos]
         return {"seq": int(d.get("seq") or 0), "dia": d.get("dia") or "", "avisos": lista[-limite:]}
+
+
+# ── Strings em furto (Levi, 10/12/2026) ──────────────────────────────────────────────────────────────────────────────
+# "Na sala de controle, nos cards de usina, gostaria que ao clicar com o botão direito em cima da string, ficasse com uma
+# borda tracejada em laranja. E aí vai ser para contar as strings em furto, tá certo? Que aí eu vou ter uma noção desse
+# acompanhamento desses furtos." É uma marca de quem acompanha, no estado da plataforma (`strings_furto`), com a chave
+# da trava (planta|inversor|string). Não tranca, não muda a conta de strings fora nem alarme: por isso não invalida
+# cache nenhum. A 1ª marca fica (quem e quando): o acompanhamento conta desde ela, e marcar de novo não a troca.
+def _curto(v, n) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+def furto_marcar(est, plant_id, inv_id, strings, furto, quem="", quando="", usina="", fonte="", inversor="") -> int:
+    """Marca (ou tira a marca de) furto das `strings` de um inversor em `est` ({chave: {...}}), no lugar. Devolve quantas
+    strings ficam marcadas ao todo. Pedido sem planta, sem inversor, sem string ou com "|" (quebraria a chave) levanta
+    ValueError ANTES de mexer em qualquer coisa."""
+    pid, iid = _curto(plant_id, 80), _curto(inv_id, 80)
+    nomes = [_curto(s, 40) for s in (strings or [])]
+    if not pid or not iid or not nomes or any(not s or "|" in s for s in nomes) or "|" in pid or "|" in iid:
+        raise ValueError("plant_id, inv_id e string são obrigatórios")
+    for s in nomes:
+        k = f"{pid}|{iid}|{s}"
+        if not furto:
+            est.pop(k, None)
+        elif k not in est:
+            est[k] = {"usina": _curto(usina, 80), "fonte": _curto(fonte, 40), "inversor": _curto(inversor, 40),
+                      "string": s, "por": _curto(quem, 120), "em": _curto(quando, 19)}
+    return len(est)
+
+
+def furto_para_tela(est) -> dict:
+    """As marcas como a tela as recebe: sem quem marcou (a regra dos comentários, 03/11/2026: o e-mail de quem escreveu
+    não vai para a tela; fica no estado e no log da máquina)."""
+    return {k: {c: v for c, v in x.items() if c != "por"} for k, x in (est or {}).items() if isinstance(x, dict)}

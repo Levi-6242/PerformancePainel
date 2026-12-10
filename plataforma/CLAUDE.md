@@ -2097,7 +2097,7 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
   (Gravatá 48, Iramaia 45, Macaíba 90 tracker_ncu) vêm pela mesma rota dos trackers, sem código novo.
 
 - **Duas fontes, dois cards na Entrada** (`greenyellow`, `salenergia`; cliente da Info Geral "Greenyellow" e "Sal
-  Energia"). Tabela, drill, Curva das strings (hoje e até 45 dias), CSV, rollup do macro e a aba de Falhas. Trackers da
+  Energia"). A Sala de controle não mostra a Sal Energia desde 10/12/2026 (`FORA_DA_SALA`, na seção da Sala). Tabela, drill, Curva das strings (hoje e até 45 dias), CSV, rollup do macro e a aba de Falhas. Trackers da
   Castelo do Piauí e da Cedro desde 03/11/2026 (abaixo). Sem ETM (a Castelo do Piauí manda 1 `weather` e a Cedro 4, que
   ainda não entram), sem sino e sem Ocorrências (como a RenoGrid). A Apolo (abaixo) é a 3ª.
 - **GreenYellow = gateway MQTT**: tabela/drill por `/api/mqtt/<usina>` (1 pedido, 0,1 s); curva por `/api/telemetria`
@@ -3663,6 +3663,34 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   - A análise das requisições (o que o COS faz, o que medimos, o que falta): `docs/sala-de-controle-requisicoes.md`.
 - **"Em tratamento" da estação:** não existe no Tempo real (o `/api/etm/ticket` de antes não é usado pela tela nova);
   o botão do mockup não foi feito.
+
+**Strings em furto (10/12/2026).** Levi: "ao clicar com o botão direito em cima da string, ficasse com uma borda
+tracejada em laranja. E aí vai ser para contar as strings em furto, tá certo? Que aí eu vou ter uma noção desse
+acompanhamento desses furtos." É uma MARCA de quem acompanha: não tranca, não tira a string da conta de strings fora e
+não mexe em alarme (por isso a rota não invalida cache nenhum).
+
+- **Onde mora:** `strings_furto` no estado da plataforma (`ufv_state.json`), com a chave da trava
+  (`plant_id|inv_id|string`) e `{usina, fonte, inversor, string, por, em}`. A regra é `sala_controle.furto_marcar`: a 1ª
+  marca fica (quem e quando; marcar de novo não a troca) e o pedido sem planta, inversor ou string, ou com `|`, é
+  recusado antes de mexer em qualquer coisa.
+- **Rota:** `/api/state/string-furto`. O POST marca ou desmarca (`furto` true/false) e devolve o total marcado; o GET
+  devolve só as marcas, e é ele que a Sala lê a cada volta de 5 min (o `/api/state` inteiro tinha 516 KB em produção em
+  10/12). Quem marcou fica no estado e no log `logs/strings_furto.log`; **a tela não recebe quem marcou**
+  (`furto_para_tela`, a regra dos comentários de 03/11), nem pelo `/api/state`. Gestor e chave de leitura veem e não marcam.
+- **Na tela:** o botão direito NA STRING (aba Strings da usina) marca e desmarca, sem confirmação (o mesmo clique
+  desfaz); a marca aparece na hora e volta atrás se o servidor recusar. No resto da linha o botão direito segue
+  separando o inversor para a OS. O chip ganha `.st.furto` (borda tracejada laranja por fora, `outline`, para a cor do
+  estado continuar à vista), a linha do inversor diz "N em furto", a legenda diz quantas na usina, e a visão geral (aba
+  Strings) ganha a seção fechada **Strings em furto** com o total, por usina, o inversor, as strings e desde quando
+  (`furtoResumo`, respeita a fonte escolhida). Sem marca nenhuma a seção não aparece.
+- **Prova:** `tests/test_sala_furto_e_sal_energia_10_12.py` (a regra, a rota, o botão direito rodando no `node` com o
+  servidor recusando, e a sintaxe do script inteiro da tela no `node --check`). **Não visto na tela de verdade.**
+
+**Sal Energia fora da Sala (10/12/2026).** Levi: "Pode remover as usinas da Sal Energia da sala de controle". As cinco
+(Aquiraz 1 e 2, Cascavel, Quixadá 1 e 2) são Modbus sem leitura no scadaGridco: em 10/12 estavam as cinco em "Sem
+comunicação", sem inversor e sem linha no pacote de falhas. `FORA_DA_SALA` (no `sala_controle.html`) tira a fonte da
+lista (`naSala`) e as linhas do cliente no pacote de falhas. **Só a Sala esconde**: a fonte, as rotas `/api/salenergia/*`,
+a Entrada e o Tempo real seguem como estão; a volta é tirar a fonte da lista.
 
 **Chamados de tracker na aba Trackers (08/12/2026).** Levi: "ao abrir o gráfico de trackers abaixo dos gráficos ter a
 lista de chamados de trackers abertos para aquela usina de forma que seja possível relacionar um chamado a um tracker e a

@@ -47,7 +47,7 @@ def test_o_dado_nao_vem_embutido_nem_com_a_data_do_mockup():
     assert "let D = null;" in html and "/*DADOS*/" not in html
     assert 'const HOJE = isoDe(new Date())' in html
     assert "Date.UTC(2026" not in html and '"2026-11-16"' not in html
-    assert len(html) < 450_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, e a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado)
+    assert len(html) < 500_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, e a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto)
 
 
 def test_quem_grava_e_quem_a_plataforma_diz_e_o_gestor_so_le():
