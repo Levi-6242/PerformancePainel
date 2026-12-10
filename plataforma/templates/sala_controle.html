@@ -623,6 +623,22 @@
     .topo{position:relative;flex-wrap:wrap}.explica{position:static}.explica div{left:0;right:0;width:auto}
     .rol table{min-width:560px}
   }
+  /* REVISÃO DA LATERAL (10/12/2026, Levi: "estou achando o layout estranho"). As rodadas de 16/11 a 24/11 empilharam três
+     regras para o mesmo cartão (rótulo, número e sub na mesma linha, centralizados, com colunas de largura desigual) e os
+     números das usinas centralizados embaixo de rótulos abreviados ("Str.", "Ac.", "Trk."). Agora o cartão da fonte segue
+     o padrão dos números do alto (rótulo em cima, número embaixo, à esquerda, três colunas iguais) e a lista de usinas tem
+     os números à direita, embaixo do cabeçalho por extenso. Fica o que o Levi pediu antes: cartão baixo, a lateral 10%
+     maior, o "Todas as fontes" preto e o cliente em maiúsculas. */
+  .tela .lado .tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:10px;margin-top:6px}
+  .tela .lado .tri div{display:block;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;color:var(--mudo);text-transform:none;letter-spacing:0}
+  .tela .lado .tri .rt{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--fraco);font-weight:600;line-height:1.3}
+  .tela .lado .tri b{display:inline;font-size:17px;line-height:1.25;margin-right:5px}
+  .tela .lado .tri i{font-size:11.5px;color:var(--mudo)}
+  .tela .lado .uc,.tela .lado .f .u{grid-template-columns:minmax(0,1fr) 54px 54px 62px 40px;column-gap:0}
+  .tela .lado .uc{font-size:10.5px;letter-spacing:.03em;padding:2px 8px 4px}
+  .tela .lado .uc span:not(:first-child),.tela .lado .f .u>span:not(.n){text-align:right;font-variant-numeric:tabular-nums;padding-right:2px}
+  .tela .lado .f .u .n{display:flex;align-items:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lado .etmal{font-style:normal;color:var(--critico);font-size:12px}
 </style>
 </head>
 <body>
@@ -2251,7 +2267,7 @@ function arvore() {
   if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("aci")) return;
   const q = $("q").value.trim().toLowerCase();
   // cada fonte é um cartão com os três números que pedem ação (e o total embaixo); as usinas abrem dentro dele
-  const tri = l => { const c = (rot, p, sub, tit, az) => `<div${tit ? ` title="${tit}"` : ""}>${rot}<b class="${p ? (az ? "az" : "") : "z"}">${nf(p)}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
+  const tri = l => { const c = (rot, p, sub, tit, az) => `<div${tit ? ` title="${tit}"` : ""}><span class="rt">${rot}</span><b class="${p ? (az ? "az" : "") : "z"}">${nf(p)}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
     const sf = soma(l, "sf"), sn = soma(l, "sn"), sd = soma(l, "sd"), tp = soma(l, "tp");
     // sem string fora agora (de noite, por exemplo), o número é o do dia: as que ficaram mais de 2 h sem corrente no período solar
     // TODAS as strings sem corrente (não a diferença), na cor do Tempo real: azul quando o acompanhamento cobre todas,
@@ -2259,9 +2275,9 @@ function arvore() {
     // a MESMA regra do Tempo real (`bate = dif === -acomp` no Monitoramento): azul só quando o acompanhamento é IGUAL às
     // zeradas, usina a usina; a mais ou a menos, laranja
     const sa = soma(l, "sa"), ok = l.every(u => !(u.sf || u.sa) || u.sa === u.sf);
-    const str = sf || !sd ? c("Strings", sf, sf ? (sa ? "ac. " + nf(sa) : "sem ac.") : "", (sf ? nf(sf) + " sem corrente agora, " + nf(sa) + " em acompanhamento" + (ok ? " (batem)" : " (não batem em " + l.filter(u => (u.sf || u.sa) && u.sa !== u.sf).length + " usina(s))") : "") + (sd ? (sf ? " · " : "") + nf(sd) + " ficaram mais de 2 h sem corrente hoje" : ""), ok)
-      : c("Strings", sd, "+2 h", "Strings com mais de 2 h sem corrente no período solar de hoje, pelas falhas lidas às " + String(D.falhas_em || "").slice(11, 16) + " (agora nenhuma fora)", sa === sd);
-    return `<div class="tri">${str}${c("Trackers", tp - soma(l, "to"), tp ? "de " + nf(tp) : "")}${c("ETM", l.filter(u => u.ea).length, "")}</div>`; };
+    const str = sf || !sd ? c("Strings", sf, sf ? (sa ? nf(sa) + " acomp." : "sem acomp.") : "", (sf ? nf(sf) + " sem corrente agora, " + nf(sa) + " em acompanhamento" + (ok ? " (batem)" : " (não batem em " + l.filter(u => (u.sf || u.sa) && u.sa !== u.sf).length + " usina(s))") : "") + (sd ? (sf ? " · " : "") + nf(sd) + " ficaram mais de 2 h sem corrente hoje" : ""), ok)
+      : c("Strings", sd, "+2 h hoje", "Strings com mais de 2 h sem corrente no período solar de hoje, pelas falhas lidas às " + String(D.falhas_em || "").slice(11, 16) + " (agora nenhuma fora)", sa === sd);
+    return `<div class="tri">${str}${c("Trackers", tp - soma(l, "to"), tp ? "de " + nf(tp) : "")}${c("ETM", l.filter(u => u.ea).length, l.some(u => u.ea) ? "alarme" : "")}</div>`; };
   const v = n => n ? `<b>${n}</b>` : '<span class="zero">—</span>';
   const totS = z => z.sf || z.sd, rkS = z => !totS(z) ? 2 : z.sa === totS(z) ? 1 : 0;
   let h = `<div class="f todas"><div class="g ${!SEL.g ? "on" : ""}" data-g=""><div class="l1"><b>Todas as fontes</b><small>${D.grupos.length} fontes · ${todas().length} usinas</small></div>${tri(todas())}</div></div>`;
@@ -2270,7 +2286,7 @@ function arvore() {
     if (!us.length) return;
     const aberto = ABERTOS.has(g.id) || (q && us.length < g.usinas.length);
     h += `<div class="f ${aberto ? "aberto" : ""} ${nNovas(g.usinas) && !CLICADAS.has("g|" + g.id) ? "pulsa" : ""}"><div class="g ${SEL.g === g.id && !SEL.u ? "on" : ""}" data-g="${g.id}"><div class="l1"><span class="seta" title="Abrir ou recolher as usinas desta fonte, sem sair da tela">›</span><b><span class="gn" title="Ver só esta fonte na tela">${(([cl, ...fo]) => `<span class="cli">${esc(cl)}</span>${fo.length ? " · " + esc(fo.join(" · ")) : ""}`)(NOME[g.id].split(" · "))}</span>${pill(nNovas(g.usinas))}</b><small>${g.usinas.length} usinas</small></div>${tri(g.usinas)}</div>` +
-      `<div class="us"><div class="uc"><span>Usina</span><span title="Todas as strings sem corrente (ou, sem nenhuma fora agora, as que ficaram mais de 2 h sem corrente hoje). Azul = o acompanhamento é igual às zeradas (a regra do Tempo real); laranja = os dois números não batem">Str.</span><span title="Strings em acompanhamento: quantas das que estão fora já estão sendo tratadas${PODE ? ". Clique no número para mudar" : ""}">Ac.</span><span>Trk.</span><span>ETM</span></div>` +
+      `<div class="us"><div class="uc"><span>Usina</span><span title="Todas as strings sem corrente (ou, sem nenhuma fora agora, as que ficaram mais de 2 h sem corrente hoje). Azul = o acompanhamento é igual às zeradas (a regra do Tempo real); laranja = os dois números não batem">Strings</span><span title="Strings em acompanhamento: quantas das que estão fora já estão sendo tratadas${PODE ? ". Clique no número para mudar" : ""}">Acomp.</span><span title="Trackers parados sem OS">Trackers</span><span title="Estação com alarme">ETM</span></div>` +
       // os grupos da engrenagem primeiro (em ordem de nome), cada um com o cabeçalho dele; dentro, a ordem de sempre.
       // O grupo só JUNTA: cada usina segue com os números dela (Levi: "cada usina diferente!")
       // A ORDEM (Levi, 17/11/2026: "ordenadas por strings em ordem regressiva, as que não batem em cima e as que batem em
@@ -2278,7 +2294,7 @@ function arvore() {
       // tem menos; depois as que batem; por fim as sem string fora (aí vale a gravidade e os trackers, como antes).
       us.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
         (us.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
-        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""} ${nNovas([u]) && !CLICADAS.has("u|" + u.u) ? "pulsa" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span>${esc(u.rot)}${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate">COS</span>` : ""}${pill(nNovas([u]))}</span><span>${(tot => tot ? `<b class="${u.sa === tot ? "az" : ""}">${tot}</b>` : '<span class="zero">—</span>')(u.sf || u.sd)}</span><span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : '<span class="zero">—</span>'}</span><span>${v(u.tp - u.to)}</span><span>${v(u.ea ? 1 : 0)}</span></div>`).join("") + "</div></div>";
+        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""} ${nNovas([u]) && !CLICADAS.has("u|" + u.u) ? "pulsa" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span>${esc(u.rot)}${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate">COS</span>` : ""}${pill(nNovas([u]))}</span><span>${(tot => tot ? `<b class="${u.sa === tot ? "az" : ""}">${tot}</b>` : '<span class="zero">—</span>')(u.sf || u.sd)}</span><span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : '<span class="zero">—</span>'}</span><span>${v(u.tp - u.to)}</span><span>${u.ea ? '<i class="etmal" title="Estação com alarme">●</i>' : '<span class="zero">—</span>'}</span></div>`).join("") + "</div></div>";
   });
   $("arvore").innerHTML = h;
 }
