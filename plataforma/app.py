@@ -1779,10 +1779,11 @@ def _dp_ids_hoje_api_pv(pid):
     return ids, None
 
 
-def _dp_nomes_api(pid) -> dict:
+def _dp_nomes_api(pid, rede: bool = True) -> dict:
     """{id: nome que a API PV dá ao dispositivo} para o editor, sem esperar a API quando ela já foi lida alguma vez: o
     cache do plant_devices de qualquer idade (nome de inversor não muda de uma hora para outra), o do `_pv_dev_names`, a
-    cópia em disco das Falhas (7 dias); só sem nenhum deles, a API (o `_pv_plant_devices`, até 20 s)."""
+    cópia em disco das Falhas (7 dias); só sem nenhum deles, a API (o `_pv_plant_devices`, até 20 s). `rede=False`: sem
+    nenhum guardado, vazio (o editor da conta oem@, que não espera a API para mostrar o nome)."""
     ent = _pv_devs_cache.get(pid)
     if not (ent and ent.get("devs")):
         nomes = (_pv_dev_names_cache.get(pid) or {}).get("names") or {}
@@ -1802,7 +1803,12 @@ def _dp_nomes_api(pid) -> dict:
                 continue
         if out:
             return out
-    devs = _pv_devs_com_a_tela(pid, ent["devs"]) if ent and ent.get("devs") else _pv_plant_devices(pid)
+    if ent and ent.get("devs"):
+        devs = _pv_devs_com_a_tela(pid, ent["devs"])
+    elif not rede:
+        return {}
+    else:
+        devs = _pv_plant_devices(pid)
     return {d["device_id"]: str(d.get("device_name_api") or d.get("device_name") or "").strip()
             for d in devs if isinstance(d, dict) and "device_id" in d}
 
@@ -1839,15 +1845,41 @@ def _dp_editor_api_pv(fonte, pid, est) -> dict:
     tela = _dp.inversores(est, _DP_OEM, pid)
     efetivo = _pv_inv_nomes_de(pid)
     hoje, erro = _dp_ids_hoje_api_pv(pid)
+    # o nome que a API dá ao inversor, o MESMO que a Sala usa (10/12/2026). Levi, na União 1 e 2: "Fui tirar a chave do
+    # supervisório UNI [...] a ligação ainda continuou ligada ao uni, modelo antigo". Desde 26/10/2026 a conta oem@ manda o
+    # nome dos inversores ("UG1 INVERSOR01".."UG2 INVERSOR06"), e o drill nomeia por ele (o plant_devices vem antes do
+    # de-para em código: `_pv_plant_inversores_busca`); este editor seguia mostrando o código ("UNI_Inv_1.1"), e os nomes
+    # do código entravam como alvo: o cartão do Nexus dizia "12 de 12 ligados" ao lado do aviso "12 de 12 sem esperadas",
+    # e tirar a chave UNI do cadastro não mudava nada nele. Agora a ordem é a do drill: o decidido na tela, o nome da API,
+    # o código e, sem nenhum deles, a ordem do cadastro. Só o guardado (nunca espera a API PV, que é paga)
+    api = {i: n for i, n in _dp_nomes_api(pid, rede=False).items() if n}
     ids = sorted(set(hoje) | set(codigo) | {int(i) for i in tela if str(i).isdigit()})
-    # sem de-para (a Tucano), o drill nomeia pela ORDEM do cadastro (_pv_nomes_por_ordem): é o nome que a tela mostra
-    ordem = {} if efetivo else _pv_nomes_por_ordem(cad, hoje)
-    linhas = [{"id": str(i), "nome": efetivo.get(i) or ordem.get(i),
-               "origem": "tela" if tela.get(str(i)) else ("codigo" if i in codigo else "ordem"),
-               "na_fonte_hoje": i in hoje, "codigo": codigo.get(i)} for i in ids]
+    # sem de-para nem nome da API (a Tucano antes de 26/10), o drill nomeia pela ORDEM do cadastro (_pv_nomes_por_ordem)
+    ordem = {} if (efetivo or api) else _pv_nomes_por_ordem(cad, hoje)
+    esp_cad, exib = ESPERADO_INV.get(cad) or {}, EQUIP_NAMES.get(cad) or {}
+    linhas = []
+    for i in ids:
+        decidido = tela.get(str(i)) or None
+        if decidido:
+            nome, origem = decidido, "tela"
+        elif api.get(i):
+            nome = api[i]
+            casa = _equip_lookup(esp_cad, nome) is not None or _equip_lookup(exib, nome) is not None
+            origem = "nome" if casa else "sem"
+        elif efetivo.get(i):
+            nome, origem = efetivo[i], "codigo"
+        else:
+            nome, origem = ordem.get(i), "ordem"
+        linhas.append({"id": str(i), "nome": nome, "nome_api": api.get(i), "origem": origem,
+                       "na_fonte_hoje": i in hoje, "codigo": codigo.get(i)})
+    # o alvo fora do cadastro só vale para o nome que a Sala USA sem a API (o código e a ordem: as abas da 2C sem linha no
+    # Equipamentos usam "Inversor 1.x"); o decidido para um nome que saiu do cadastro (a chave desligada) fica sem par
+    extras = [x["nome"] for x in linhas if x["nome"] and x["origem"] in ("codigo", "ordem")]
     out.update({"edita_inversor": True, "inversores": linhas, "fonte_hoje_erro": erro, "sugerir": True,
-                "alvos": _dp_alvos(cad, list(efetivo.values())),
-                "provisorio": None if tela else PV_INV_PROVISORIOS.get(pid)})
+                "alvos": _dp_alvos(cad, extras),
+                # a nota do de-para em código: sem decisão da tela (como antes) e só enquanto o código vale em alguma linha
+                "provisorio": None if tela or not any(x["origem"] == "codigo" for x in linhas)
+                else PV_INV_PROVISORIOS.get(pid)})
     return out
 
 
@@ -23966,11 +23998,18 @@ _pv_dev_names_cache = {}   # pid -> {ts, names}
 
 def _pv_inv_da_tela(pid) -> dict:
     """{id do inversor (int): Equipamento Supervisório} decidido na tela De-para para uma usina da conta principal da API
-    PV (12/10/2026). Vazio = vale o nome do plant_devices, como antes; "" na decisão (desfazer) também."""
+    PV (12/10/2026). Vazio = vale o nome do plant_devices, como antes; "" na decisão (desfazer) também. Na usina da conta
+    oem@ (10/12/2026), o decidido para a fonte dela (2capi, semp, alveslima): desde que a API passou a mandar o nome dos
+    inversores dessa conta (26/10/2026), o nome da API vencia o decidido, e a ligação feita no Nexus (a União 1 e 2) não
+    chegava à Sala."""
     if not DEPARA_LIGADO:
         return {}
+    try:
+        fontes = _DP_OEM if int(pid) in PV_OEM_PLANTS else ("pv",)
+    except (TypeError, ValueError):
+        fontes = ("pv",)
     out = {}
-    for i, n in _dp.inversores(_dp_estado(), ("pv",), pid).items():
+    for i, n in _dp.inversores(_dp_estado(), fontes, pid).items():
         try:
             if n:
                 out[int(i)] = n

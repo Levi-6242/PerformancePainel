@@ -1138,7 +1138,8 @@ fazia parecer que a API PV não tinha o nome (Levi: "como assim sem nome na font
   `usina_fonte` = o nome exatamente como a fonte escreve, `inversor_fonte` vazio (`linha_apelido`); o coletor as ignora
   (só lê semp/alveslima/2capi com ids numéricos).
 - **Onde vale**: a decisão VENCE a constante (livro ilegível sem cópia = só o código, como antes). Ponte: `_pv_nome_do_cadastro`
-  (no `get_plants`: vale na próxima leitura da lista, até 5 min). Inversor da conta oem@: `_pv_inv_nomes_de` (o
+  (no `get_plants`: vale na próxima leitura da lista, até 5 min). Inversor da conta oem@: o nome que a API dá, com o
+  decidido da fonte dela por cima (`_pv_inv_da_tela`, desde 10/12/2026); sem nome da API, `_pv_inv_nomes_de` (o
   `_pv_nome_2c` do drill, curvas, CSV e falhas; a qualidade; os ids do dia passado por inversor). scadaGridco:
   `scadagridco.SOBREPOR`, que o `nome_inversor` pergunta antes do mapa e da ordem. Apelido: `_aplica_alias_api_cadastro`
   (o MESMO caminho do `PV_NOME_API_ALIAS`: copia a entrada do cadastro para o nome da fonte, nunca sobrescreve), no fim do
@@ -1247,6 +1248,19 @@ ao kWp da string das Falhas. Agora o `pd.read_excel(... "Equipamentos")` mora s�
   `_pv_devs_cache`), na usina `desconsidera: true` (o Nexus oferece o botão), e mantém o desconsiderado na lista para o
   "Desfazer". O Nexus grava pela rota de sempre (`/api/admin/de-para/desconsiderar`, pela sessão do passe; gestor é 403,
   como no decidir). Conta oem@ e scadaGridco seguem como antes. Prova: `tests/test_depara_desconsiderar_tempo_real.py`.
+- **10/12/2026, a conta oem@ segue o nome que a Sala usa** (Levi, União 1 e 2: "Fui tirar a chave do supervisório UNI
+  [...] a ligação ainda continuou ligada ao uni, modelo antigo. Ao excluir a fonte UNI tem que desfazer os de-para na
+  ligação dos inversores tbm"). Desde 26/10/2026 a API manda o nome dos inversores dessa conta ("UG1 INVERSOR01".."UG2
+  INVERSOR06" na União) e o drill nomeia por ele; o editor seguia no de-para em código ("UNI_Inv_1.1") e punha esses
+  nomes como alvo, e o cartão do Nexus dizia "12 de 12 ligados" ao lado do aviso "12 de 12 sem esperadas" (a Sala nunca
+  usou o código ali). Tirar a chave do cadastro não mudava nada no cartão. Agora: (1) o editor da conta oem@ segue a
+  ordem do drill: o decidido na tela, o nome da API (`nome_api`, só o guardado: `_dp_nomes_api(pid, rede=False)`; origem
+  `nome` se casa com o cadastro, `sem` se não), o código, a ordem do cadastro. Só o código e a ordem entram como alvo
+  fora do cadastro: o decidido para um nome que saiu do cadastro (a chave desligada) fica sem par, à vista para ligar de
+  novo. (2) **O decidido para a fonte da conta oem@ vale na Sala** (`_pv_inv_da_tela` lê `_DP_OEM` na usina oem@, `pv` na
+  conta principal): antes só o da conta principal ia por cima do nome da API, e a ligação feita no Nexus na União não
+  chegaria à Sala. Os decididos que já existiam (Araputanga e Sete Lagoas, INVERSOR01..10) são iguais ao nome da API:
+  nada muda nelas. Prova: `tests/test_depara_oem_nome_da_api.py`.
 - **10/12/2026, caixa de junção não é inversor no editor**: sem a leitura de hoje (Segredo 1.3/1.4/1.5 sem dados), o
   editor caía no plant_devices e listava tudo que tinha "inv" no nome OU nome vazio, e as combiners (COMBINER, sem nome)
   viravam "id 753 (sem nome na fonte)" sem par. Com o tipo do dispositivo em memória (`_dp_dispositivos`), só INVERTER;
