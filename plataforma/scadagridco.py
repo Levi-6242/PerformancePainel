@@ -180,7 +180,12 @@ FONTES["athonscada"] = {
     "via": "mqtt",
     "usinas": [
         # "trackers": "ordem" = os trackers também vêm daqui, o N do supervisório é o TRK_N da SunOp (09/12/2026, conferido
-        # nos travados: `app._athon_sg_trk_cfg`). A TIM200 não é pela ordem e a JCD100 só tem 60 dos 119: ficam na SunOp.
+        # nos travados: `app._athon_sg_trk_cfg`). A JCD100 só tem 60 dos 119: fica na SunOp.
+        # "trackers": {equipamento do supervisório: N do TRK_N} = o de-para escrito, quando não é pela ordem. TIM200
+        # (10/12/2026), RODADA: o supervisório começa pelo tracker 46 da SunOp (o equipamento 1 é o TRK_46, o 66 o
+        # TRK_111, o 67 o TRK_1 e o 111 o TRK_45). Fechado pelas paradas que a SunOp já tinha dado (`trk_eventos.json`),
+        # contra a curva de lá em 5 dias de 24/11 a 02/12: 15 de 18 paradas no mesmo tracker pela regra e 4 de 18 pela
+        # ordem; "parado" o dia inteiro, 19 de 21 contra 2 de 21.
         {"id": "cpp_100", "usina": "CPP100", "trackers": "ordem",
          "inversores": {str(i): f"Inversor {(i + 1) // 2}.{2 - i % 2}" for i in range(1, 15)}},
         {"id": "smp_100", "usina": "SMP100", "trackers": "ordem",
@@ -189,7 +194,7 @@ FONTES["athonscada"] = {
                         "9": "Inversor 3.3", "10": "Inversor 3.4", "11": "Inversor 4.1", "12": "Inversor 4.2",
                         "13": "Inversor 5.1", "14": "Inversor 5.2", "15": "Inversor 6.1", "16": "Inversor 6.2",
                         "17": "Inversor 7.1", "18": "Inversor 7.2", "19": "Inversor 7.3", "20": "Inversor 7.4"}},
-        {"id": "tim_200", "usina": "TIM200",
+        {"id": "tim_200", "usina": "TIM200", "trackers": {str(n + 66 if n <= 45 else n - 45): n for n in range(1, 112)},
          "inversores": {"1": "Inversor 1.1", "2": "Inversor 1.2", "3": "Inversor 1.3", "4": "Inversor 1.4",
                         "5": "Inversor 2.4", "6": "Inversor 2.2", "7": "Inversor 2.3", "8": "Inversor 2.1",
                         "9": "Inversor 3.1", "10": "Inversor 3.2", "11": "Inversor 3.3", "12": "Inversor 3.4",

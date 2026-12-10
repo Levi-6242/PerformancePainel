@@ -9285,11 +9285,11 @@ def _athon_sg_hist(plant_name, meta, dia):
 
 
 # OS TRACKERS da Athon pelo scadaGridco, com a SunOp de reserva (09/12/2026). Levi: "a maioria agora está sendo pelo SCADA da
-# Grid (...) muita coisa dessa a gente pode tirar", e "faz" aos trackers. Só entra a usina com `"trackers": "ordem"` na
-# lista fixa (`scadagridco.FONTES["athonscada"]`): o tracker N do supervisório é o TRK_N da SunOp, conferido nos trackers
+# Grid (...) muita coisa dessa a gente pode tirar", e "faz" aos trackers. Só entra a usina com `"trackers"` na lista
+# fixa (`scadagridco.FONTES["athonscada"]`). "ordem": o tracker N do supervisório é o TRK_N da SunOp, conferido nos trackers
 # travados de 09/12/2026 às 17:45 (CPP100: o 28 em 55,11° contra 55,07°, o 39 em 0,32° contra 0,33°, o 41 em 54,52° contra
-# 54,53°; SMP100: o 18, o 49, o 78 e o 83 ao centésimo). A TIM200 NÃO é pela ordem (o TRK_45 da SunOp é o 111 de lá) e a
-# JCD100 tem 60 trackers no supervisório para os 119 da SunOp: ficam na SunOp até fecharem. Tudo o que a Athon tem
+# 54,53°; SMP100: o 18, o 49, o 78 e o 83 ao centésimo). A TIM200 NÃO é pela ordem: tem o de-para escrito, rodado
+# (10/12/2026, `_athon_sg_trk_equip`). A JCD100 tem 60 trackers no supervisório para os 119 da SunOp: fica na SunOp. Tudo o que a Athon tem
 # (a régua, os tickets, o "parado desde", as ocorrências) segue pela chave de sempre, porque a curva entra no MESMO cache
 # (`trk_hist`), nos pathnames da SunOp. `ATHON_SCADA_TRK=0` desliga.
 ATHON_SG_TRK_COBERTURA = 0.9      # o supervisório tem de trazer a curva de 90% dos trackers da usina; menos, a SunOp
@@ -9299,9 +9299,17 @@ TRK_SG_GRADE_MIN = 15             # a curva entra na grade de 15 min da SunOp (`
 def _athon_sg_trk_cfg(plant_name, inst: str = "gridco"):
     """A usina da Athon cujos TRACKERS o scadaGridco serve, ou None."""
     cfg = _athon_sg_cfg(plant_name, inst)
-    if not cfg or cfg.get("trackers") != "ordem" or os.environ.get("ATHON_SCADA_TRK", "1").strip() == "0":
+    marca = (cfg or {}).get("trackers")
+    if not (marca == "ordem" or isinstance(marca, dict) and marca) or os.environ.get("ATHON_SCADA_TRK", "1").strip() == "0":
         return None
     return cfg
+
+
+def _athon_sg_trk_equip(cfg) -> dict:
+    """{N do TRK_N da SunOp: equipamento do supervisório}, ou None quando é pela ordem (o N é o equipamento). A lista
+    fixa guarda o de-para do lado de lá, {equipamento: N}, como o dos inversores."""
+    marca = cfg.get("trackers")
+    return {int(n): str(eq) for eq, n in marca.items()} if isinstance(marca, dict) else None
 
 
 def _athon_sg_trk_hist(plant_name, dia, inst: str = "gridco"):
@@ -9315,37 +9323,62 @@ def _athon_sg_trk_hist(plant_name, dia, inst: str = "gridco"):
     if not posat:
         return None
     try:
-        curvas, _agora = _sg_trk_curvas_dia(ATHON_SG_FONTE, cfg, dia)
+        curvas, agora = _sg_trk_curvas_dia(ATHON_SG_FONTE, cfg, dia)
     except Exception as e:                                      # noqa: BLE001 — a SunOp segura a curva
         _athon_sg_marca(plant_name, "SunOp", f"os trackers do scadaGridco não vieram ({type(e).__name__})", "trackers")
         return None
-    if (ATHON_SG_FONTE, _sg.scada_id(ATHON_SG_FONTE, cfg["id"])) in _sg_trk_sem_hist and dia >= _sg.hoje():
+    hoje = dia >= _sg.hoje()
+    if (ATHON_SG_FONTE, _sg.scada_id(ATHON_SG_FONTE, cfg["id"])) in _sg_trk_sem_hist and hoje:
         # o histórico de hoje não respondeu e a curva seria só a que a plataforma juntou desde a falha: a SunOp tem o dia
         _athon_sg_marca(plant_name, "SunOp", "o histórico de trackers do scadaGridco não respondeu", "trackers")
         return None
+    if hoje:
+        # LEITURA VELHA (10/12/2026). A TIM200 parou de mandar tracker ao supervisório em 09/12 às 17:50, com a CPP100 e
+        # a SMP100 lendo, e só voltou às 08:20 de 10/12: os 111 seguiam na lista com a curva parada, e a cobertura por
+        # tracker (abaixo) não vê isso. Sem leitura nova de NENHUM tracker há 30 min (o prazo das strings), a SunOp.
+        ult = max((x.get("ts") or 0 for x in (agora or {}).values() if not x.get("sem_comunicacao")), default=0)
+        if time.time() - ult > ATHON_SG_VELHA_S:
+            _athon_sg_marca(plant_name, "SunOp", "nenhum tracker leu no scadaGridco nos últimos 30 min", "trackers")
+            return None
 
     def serie(pts):
-        """Os pontos na grade de 15 min, mais o último (o agora), na hora e no formato da SunOp."""
-        pts = [(t, v) for t, v in (pts or []) if v is not None]
+        """Os pontos na grade de 15 min, mais o último (o agora), na hora e no formato da SunOp. O 0,0 EXATO é buraco de
+        leitura, não ângulo (10/12/2026): o supervisório grava 0,0 para o tracker de que não tem ângulo (o 5 da SMP100,
+        288 de 288 pontos em 09/12 e o dia inteiro em 10/12: saía "parado" sem estar) e, na CPP100 de 10/12 às 08h, um
+        0,0 isolado em 55 dos 63 trackers e no alvo. Ângulo lido tem decimal (0,31°, -0,3°): nulo não é zero."""
+        pts = [(t, v) for t, v in (pts or []) if v is not None and v != 0]
         return [(t.strftime("%Y-%m-%dT%H:%M:%S"), v) for i, (t, v) in enumerate(pts)
                 if t.minute % TRK_SG_GRADE_MIN == 0 or i == len(pts) - 1]
 
-    out, com_curva = {}, 0
+    equip = _athon_sg_trk_equip(cfg)                            # None = pela ordem
+    out, com_curva, tamanhos, fim = {}, 0, [], ""
     for nome, path in posat.items():
         t = nome.rsplit("_", 1)[-1]
-        c = curvas.get(str(int(t))) if t.isdigit() else None
+        eq = (equip.get(int(t)) if equip else str(int(t))) if t.isdigit() else None
+        c = curvas.get(eq) if eq else None
         if not c:
             continue
         atual = serie(c.get("atual"))
         if atual:
             out[path] = atual
             com_curva += 1
+            tamanhos.append(len(atual))
+            fim = max(fim, atual[-1][0])
         if nome in posal:
             # o alvo do supervisório é o da usina; entra nos MESMOS instantes do ângulo (a disparidade casa pelo instante)
             alvo = dict(serie(c.get("alvo")))
             out[posal[nome]] = [(ts, alvo[ts]) for ts, _ in atual if ts in alvo]
     if com_curva < ATHON_SG_TRK_COBERTURA * len(posat):
         _athon_sg_marca(plant_name, "SunOp", f"o scadaGridco trouxe a curva de {com_curva} dos {len(posat)} trackers", "trackers")
+        return None
+    # DIA COM BURACO (10/12/2026). A cobertura acima conta trackers, não horas: a curva da TIM200 de 10/12 começa às
+    # 08:20 (às 10:05, 8 dos 40 quartos de hora) e a de 09/12 acaba às 17:50 (72 de 95), com os 111 trackers nas duas. A
+    # SunOp tem o dia inteiro, e a curva curta ainda perderia para a dela na guarda anti-encolhimento (`_sunop_trk_funde`),
+    # deixando a tela com a leitura velha. Vale o tracker do meio: hoje até o último ponto, dia fechado até as 23:45.
+    esperados = (int(fim[11:13]) * 60 + int(fim[14:16])) // TRK_SG_GRADE_MIN if hoje else 24 * 60 // TRK_SG_GRADE_MIN - 1
+    tem = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else 0
+    if tem < ATHON_SG_TRK_COBERTURA * esperados:
+        _athon_sg_marca(plant_name, "SunOp", f"o scadaGridco tem {tem} dos {esperados} quartos de hora do dia", "trackers")
         return None
     _athon_sg_marca(plant_name, "scadaGridco", "", "trackers")
     return out

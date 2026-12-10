@@ -5,6 +5,7 @@ Caso: a curva de tracker é o maior gasto da cota da SunOp, e o supervisório da
 SMP100 (Levi, 09/12/2026: "a maioria agora está sendo pelo SCADA da Grid (...) muita coisa dessa a gente pode tirar", e
 "faz"). O tracker N de lá é o TRK_N da SunOp, conferido nos travados das duas usinas no dia. A curva entra no MESMO cache
 (`trk_hist`), nos pathnames da SunOp: a régua, os tickets e o "parado desde" não mudam de chave. Sem rede."""
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -20,21 +21,29 @@ TRK = {f"TRK_{i}": {"atual": f"{U}.TRK_{i}.POSAT", "alvo": f"{U}.TRK_{i}.POSAL"}
 
 
 def _angulo(t):
-    return round(-50 + (t.hour * 60 + t.minute - 360) * 100 / 720, 2)        # de -50° às 06h a +50° às 18h
+    # de -50,4° às 06h a +49,6° às 18h: fora do 0,0 exato ao meio-dia, que o supervisório usa para o buraco de leitura
+    return round(-50.4 + (t.hour * 60 + t.minute - 360) * 100 / 720, 2)
 
 
 def _curvas(travado=3, sem=()):
-    """O dia pelo supervisório: 5 em 5 min desde 00:05, mais o ponto do agora (15:07). O `travado` fica em 12°."""
+    """O dia pelo supervisório: 5 em 5 min desde 00:05, mais o ponto do agora (15:07). O `travado` fica em 12°. À noite
+    o tracker lê 0,3° e não 0,0: o 0,0 exato é buraco de leitura (10/12/2026), e o recolhido de verdade tem decimal."""
     tempos = [datetime(2026, 12, 9, 0, 5) + timedelta(minutes=5 * k) for k in range(181)] + [AGORA]
     tempos = [t for t in tempos if t <= AGORA]
-    alvo = [(t, _angulo(t) if 6 <= t.hour < 18 else 0.0) for t in tempos]
+    alvo = [(t, _angulo(t) if 6 <= t.hour < 18 else 0.3) for t in tempos]
     return {str(i): {"atual": [(t, 12.0 if i == travado else v) for t, v in alvo], "alvo": list(alvo)}
             for i in range(1, N + 1) if i not in sem}
 
 
+def _agora(idade_s=20):
+    """O agora de cada tracker, como o `_sg_trk_curvas_dia` o devolve: {equipamento: leitura}, lida há `idade_s`."""
+    return {str(i): {"equip": str(i), "ts": time.time() - idade_s, "sem_comunicacao": False} for i in range(1, N + 1)}
+
+
 @pytest.fixture
 def athon(monkeypatch):
-    e = {"sunop": [], "scada": [], "curvas": _curvas(), "erro": None, "cfg": {"id": "aaa_100", "usina": U, "trackers": "ordem"}}
+    e = {"sunop": [], "scada": [], "curvas": _curvas(), "erro": None, "cfg": {"id": "aaa_100", "usina": U, "trackers": "ordem"},
+         "agora": _agora()}
 
     def sunop(paths, ini, fim, inst="gridco", period=None):
         e["sunop"].append(sorted({p.split(".")[0] for p in paths}))
@@ -44,7 +53,7 @@ def athon(monkeypatch):
         e["scada"].append((fonte, cfg["id"], dia))
         if e["erro"]:
             raise e["erro"]
-        return e["curvas"], {}
+        return e["curvas"], e["agora"]
 
     class _Parado(datetime):
         @classmethod
@@ -87,7 +96,8 @@ def test_a_regua_de_sempre_acha_o_travado_pelo_numero_da_sunop(athon, monkeypatc
     assert [t["id"] for t in a["trackers"] if t["status"] == "parado"] == ["Tracker 3"]
 
 
-@pytest.mark.parametrize("caso", ["caiu", "poucos", "historico_fora", "sem_a_marca", "desligado", "dia_velho"])
+@pytest.mark.parametrize("caso", ["caiu", "poucos", "historico_fora", "sem_a_marca", "desligado", "dia_velho",
+                                  "leitura_velha", "dia_com_buraco", "ontem_pela_metade"])
 def test_a_sunop_segura_quando_o_scadagridco_nao_serve(athon, monkeypatch, caso):
     dia = DIA
     if caso == "caiu":
@@ -100,11 +110,21 @@ def test_a_sunop_segura_quando_o_scadagridco_nao_serve(athon, monkeypatch, caso)
         athon["cfg"] = {"id": "aaa_100", "usina": U}             # a TIM200 e a JCD100: strings de lá, trackers da SunOp
     elif caso == "desligado":
         monkeypatch.setenv("ATHON_SCADA_TRK", "0")
+    elif caso == "leitura_velha":
+        # TIM200, 09/12/2026: parou de mandar tracker ao supervisório às 17:50 (as outras liam) e só voltou às 08:20 de
+        # 10/12. Os 111 seguiam na lista, com a curva parada: sem a reserva a usina fica muda em vez de ir pela SunOp
+        athon["agora"] = _agora(idade_s=31 * 60)
+    elif caso == "dia_com_buraco":
+        # TIM200, 10/12/2026 às 10:05: a curva do dia começa às 08:20 (8 dos 40 quartos de hora). A SunOp tem o dia inteiro
+        athon["curvas"] = {k: {"atual": [x for x in v["atual"] if x[0].hour >= 12], "alvo": [x for x in v["alvo"] if x[0].hour >= 12]}
+                           for k, v in _curvas().items()}
+    elif caso == "ontem_pela_metade":
+        dia = "2026-12-08"                                       # dia fechado com a curva até as 15:07 (61 de 95)
     else:
         dia = "2026-10-01"                                       # antes dos 45 dias que o supervisório guarda
     cur = app._sunop_trk_curvas(U, dia)
     assert athon["sunop"] == [[U]] and cur["posat"]["TRK_1"][0][1] == 1.0
-    if caso in ("caiu", "poucos", "historico_fora"):
+    if caso in ("caiu", "poucos", "historico_fora", "leitura_velha", "dia_com_buraco", "ontem_pela_metade"):
         assert app._athon_sg_estado[(U, "trackers")]["fonte"] == "SunOp"
     else:
         assert athon["scada"] == []
@@ -126,6 +146,41 @@ def test_a_curva_que_encolhe_nao_substitui_a_boa(athon):
     assert app._sunop_trk_curvas(U, DIA) is boa                  # a guarda de sempre (`_sunop_trk_funde`)
 
 
-def test_so_a_cpp100_e_a_smp100_tem_os_trackers_pelo_scadagridco():
+def test_o_de_para_dos_trackers_na_lista_fixa():
+    """CPP100 e SMP100 pela ordem; a TIM200 RODADA (10/12/2026): o supervisório começa pelo tracker 46 da SunOp, o
+    equipamento 1 é o TRK_46, o 66 o TRK_111, o 67 o TRK_1 e o 111 o TRK_45. MAB200 e JCD100 seguem na SunOp."""
     marca = {c["usina"]: c.get("trackers") for c in sg.FONTES["athonscada"]["usinas"]}
-    assert marca == {"CPP100": "ordem", "SMP100": "ordem", "TIM200": None, "MAB200": None, "JCD100": None}
+    assert (marca["CPP100"], marca["SMP100"], marca["MAB200"], marca["JCD100"]) == ("ordem", "ordem", None, None)
+    tim = marca["TIM200"]
+    assert (tim["1"], tim["66"], tim["67"], tim["111"]) == (46, 111, 1, 45)
+    assert len(tim) == 111 and sorted(tim.values()) == list(range(1, 112))
+
+
+def test_o_de_para_rodado_leva_o_equipamento_ao_trk_da_sunop(athon, monkeypatch):
+    """Com 10 trackers e a mesma rotação da TIM200: o equipamento 1 é o TRK_6 e o 6 o TRK_1. O travado é o equipamento
+    3 do supervisório, e a régua de sempre o acha como o Tracker 8, o número da SunOp (o dos tickets e do "parado desde")."""
+    athon["cfg"] = {"id": "aaa_100", "usina": U, "trackers": {str(q): (q + 5 if q <= 5 else q - 5) for q in range(1, N + 1)}}
+    monkeypatch.setattr(app, "_trk_cruza_tickets", lambda usina, lst: {})
+    monkeypatch.setattr(app, "_trk_parados_antes", lambda *a, **k: None)
+    a = app._sunop_trackers_plant_curva(U, "gridco", DIA)
+    assert athon["sunop"] == [] and a["total"] == N
+    assert [t["id"] for t in a["trackers"] if t["status"] == "parado"] == ["Tracker 8"]
+
+
+def test_o_zero_exato_do_supervisorio_e_buraco_de_leitura(athon, monkeypatch):
+    """SMP100, 09 e 10/12/2026: o tracker 5 lê 0,0 exato o dia inteiro (288 de 288 pontos em 09/12) e saía "parado" em
+    produção. CPP100, 10/12 às 08h: um 0,0 isolado em 55 dos 63 trackers e no alvo. Ângulo lido tem decimal (0,31°)."""
+    oito = datetime(2026, 12, 9, 8, 0)
+    cur = _curvas(travado=None)
+    for eq, c in cur.items():
+        c["atual"] = [(t, 0.0 if (eq == "5" or t == oito) else v) for t, v in c["atual"]]
+        c["alvo"] = [(t, 0.0 if t == oito else v) for t, v in c["alvo"]]
+    athon["curvas"] = cur
+    monkeypatch.setattr(app, "_trk_cruza_tickets", lambda usina, lst: {})
+    monkeypatch.setattr(app, "_trk_parados_antes", lambda *a, **k: None)
+    a = app._sunop_trackers_plant_curva(U, "gridco", DIA)
+    assert athon["sunop"] == [] and [t["id"] for t in a["trackers"] if t["status"] == "parado"] == []
+    c = app._sunop_trk_curvas(U, DIA)
+    assert not c["posat"].get("TRK_5")                           # sem ângulo lido, sem curva (nulo não é zero)
+    assert f"{DIA}T08:00:00" not in dict(c["posat"]["TRK_1"]) and f"{DIA}T08:00:00" not in dict(c["posal"]["TRK_1"])
+    assert f"{DIA}T08:15:00" in dict(c["posat"]["TRK_1"]) and f"{DIA}T08:15:00" in dict(c["posal"]["TRK_1"])
