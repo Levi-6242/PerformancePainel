@@ -394,7 +394,7 @@
      tabela dos chamados é a mesma dos parados (sem letra miúda embaixo), e a borda da esquerda segue dizendo se já tem
      tracker (azul) ou se falta ligar (amarela) */
   table.cht td{white-space:nowrap}
-  table.cht th{white-space:nowrap}table.cht td.sitc,table.cht td.trkc{white-space:normal}table.cht td.sitc{min-width:170px}
+  table.cht th{white-space:nowrap}table.cht td.sitc,table.cht td.trkc{white-space:normal}table.cht td.sitc{min-width:170px}table.cht td.locc{white-space:normal;min-width:130px}
   tr.lig>td:first-child{box-shadow:inset 3px 0 0 #3d8bff}
   tr.falta>td:first-child{box-shadow:inset 3px 0 0 var(--alerta)}
   .chsx{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center}
@@ -2453,7 +2453,7 @@ function chamadoCel(id) {
   if (!CHT.d) return CHT.erro ? T : '<span class="zero">…</span>';
   if (!CHT.d.chamados_ok) return `<span class="zero" title="${esc(CHT.d.motivo || "O livro de chamados do Nexus não foi lido.")}">—</span>`;
   const l = chamadosTrk(id), livres = (CHT.d.chamados || []).length > l.length;
-  return `<span class="chsx">${l.map(({c, manual}) => `<span class="tag ch" title="${esc([c.codigo, chStatus(c.status), manual ? "ligado à mão por " + (c.por || "—") : "pelo de-para dos trackers"].filter(Boolean).join(" · "))}">OS ${esc(c.os)}${manual && PODE ? `<button class="xch" data-chdes="${esc(c.os)}" data-cht="${esc(id)}" title="Desligar o ${esc(id)} deste chamado">×</button>` : ""}</span>`).join("")}${PODE && livres ? `<button class="chmais" data-escab="c" data-esck="${esc(id)}" title="Ligar este tracker a um chamado de tracker aberto desta usina">${l.length ? "+" : "Ligar"}</button>` : (l.length ? "" : T)}</span>`;
+  return `<span class="chsx">${l.map(({c, manual}) => `<span class="tag ch" title="${esc([c.codigo, c.local, chStatus(c.status), manual ? "ligado à mão por " + (c.por || "—") : "pelo de-para dos trackers"].filter(Boolean).join(" · "))}">OS ${esc(c.os)}${manual && PODE ? `<button class="xch" data-chdes="${esc(c.os)}" data-cht="${esc(id)}" title="Desligar o ${esc(id)} deste chamado">×</button>` : ""}</span>`).join("")}${PODE && livres ? `<button class="chmais" data-escab="c" data-esck="${esc(id)}" title="Ligar este tracker a um chamado de tracker aberto desta usina">${l.length ? "+" : "Ligar"}</button>` : (l.length ? "" : T)}</span>`;
 }
 function blocoChamadosTrk(ids) {
   CHIDS = ids;
@@ -2466,11 +2466,14 @@ function blocoChamadosTrk(ids) {
   const chip = (c, t, manual) => `<span class="tag ch" data-hl="${esc(t)}" data-hlc="var(--tinta)" title="${manual ? "Ligado à mão por " + esc(c.por || "—") + (c.em ? " em " + esc(c.em.slice(8, 10) + "/" + c.em.slice(5, 7) + " às " + c.em.slice(11)) : "") : "Ligado pelo de-para dos trackers: o código do ativo do chamado é o deste tracker"}">${esc(t.replace(/^Tracker\s*/i, "T"))}${manual && PODE ? `<button class="xch" data-chdes="${esc(c.os)}" data-cht="${esc(t)}" title="Desligar o ${esc(t)} deste chamado">×</button>` : ""}</span>`;
   const trk = c => escAberto("t", c.os) && PODE ? escCampo(c.os, "Tracker (nome ou número)", true)
     : `${c.auto.map(t => chip(c, t, false)).join("")}${c.manual.map(t => chip(c, t, true)).join("")}${c.trackers.length ? "" : c.depara ? `<span class="chfora" title="O de-para dos trackers liga este ativo ao ${esc(c.depara)}, que a fonte não lista hoje">${esc(c.depara)} fora do gráfico</span>` : '<span class="chfora">sem tracker</span>'}${PODE ? `<button class="chmais" data-escab="t" data-esck="${esc(c.os)}" title="Ligar este chamado a um tracker do gráfico">${c.trackers.length ? "+" : "Ligar"}</button>` : ""}`;
-  return `<div class="painel">${cab}<div class="rol" style="margin-top:10px"><table class="cht"><thead><tr><th>OS</th><th>Ativo</th><th>Fabricante</th><th>Situação</th><th>Aberto há</th><th>Aberto em</th><th>Tracker</th></tr></thead><tbody>` +
+  return `<div class="painel">${cab}<div class="rol" style="margin-top:10px"><table class="cht"><thead><tr><th>OS</th><th>Ativo</th><th>Fabricante</th><th title="Onde foi a falha, como está no Acompanhamento de chamados do Nexus: o que alguém escolheu na tela de Garantias, ou o levantamento de 10/12/2026">Local da falha</th><th>Situação</th><th>Aberto há</th><th>Aberto em</th><th>Tracker</th></tr></thead><tbody>` +
     l.map(c => `<tr class="${c.trackers.length ? "lig" : "falta"}"${c.trackers.length === 1 ? ` data-hl="${esc(c.trackers[0])}" data-hlc="var(--tinta)"` : ""}>` +
       `<td>${c.link ? `<a class="chos" href="${esc(c.link)}" target="_blank" rel="noopener" title="Abre a OS de acompanhamento no OS Creator">${esc(c.os)}</a>` : `<b>${esc(c.os)}</b>`}</td>` +
       `<td${c.componente ? ` title="${esc(c.componente)}"` : ""}>${esc(c.codigo) || "—"}</td>` +
       `<td>${c.fabricante ? esc(c.fabricante) : T}</td>` +
+      // O LOCAL DA FALHA (Levi, 10/12/2026: "criasse uma nova coluna com os motivos. Então, que é o local da falha"): o do
+      // Nexus (`local_falha` do livro de chamados), com a dica dizendo de onde veio. Sem escolha é traço, nunca o componente
+      `<td class="locc"${c.local ? ` title="${c.local_por === "levantamento" ? "Do levantamento de 10/12/2026: a sugestão pela nota do chamado, gravada em lote no Nexus" : "Escolhido na tela de Garantias do Nexus"}"` : ""}>${c.local ? esc(c.local) : '<span class="zero" title="Ninguém escolheu ainda o local da falha deste chamado na tela de Garantias do Nexus">—</span>'}</td>` +
       `<td class="sitc" title="${esc(c.status)}">${c.status ? esc(chStatus(c.status)) : T}${c.situacao === "verificacao" ? ' <span class="tag i">em verificação</span>' : ""}</td>` +
       `<td><b>${c.dias == null ? "—" : nf(c.dias) + (c.dias === 1 ? " dia" : " dias")}</b></td>` +
       `<td>${c.desde ? dm2(c.desde) : T}</td>` +

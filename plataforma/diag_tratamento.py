@@ -31,11 +31,15 @@ import disponibilidade as _disp   # a régua Fracttal → cadastro é dela (INV_
 
 # o cabeçalho do livro `nexus_chamados · fato_chamado` — CÓPIA do `nexus/dados/fato_chamado.py` (CAB_CHAMADO), o dono.
 # A leitura do banco é por NOME de coluna (`cobertura.Decisoes`): coluna nova lá não quebra aqui, só não chega.
+# `local_falha` e `local_falha_por` (10/12/2026, a coluna "Local da falha" dos chamados de tracker da Sala): o que a
+# pessoa escolhe na tela de Garantias do Nexus (um ou mais de uma lista fechada, juntos por " + ") ou a carga do
+# levantamento de 10/12; `local_falha_por` diz qual ("tela" ou "levantamento"). Sem escolha, os dois vazios.
 LIVRO_CHAMADO, ABA_CHAMADO = "nexus_chamados", "fato_chamado"
 NOME_LIVRO_CHAMADO = "Nexus · chamados de garantia (OS de acompanhamento de chamado do Fracttal)"
 CAB_CHAMADO = ("os", "data_id_abertura", "data_id_fim", "usina_id", "usina_ligada_por", "site_fracttal",
                "equipamento_id", "equipamento_ligado_por", "codigo_ativo", "situacao", "fabricante", "componente",
-               "duracao_min", "abertura_por", "status", "status_por")   # status: de quem o chamado espera (08/12/2026, a Sala)
+               "duracao_min", "abertura_por", "status", "status_por",   # status: de quem o chamado espera (08/12/2026, a Sala)
+               "local_falha", "local_falha_por")
 # a OS de acompanhamento em processo e a em verificação: o chamado não fechou (a concluída sai)
 CHAMADO_EM_ABERTO = ("aberto", "verificacao")
 

@@ -3717,14 +3717,26 @@ linha do tracker ficar em azul" ("é a linha no gráfico"). Regra pura em `sala_
   acende a linha. A resposta chega pelo `redesenhar` (quem digita no Ligar não perde o texto).
 - **A lista = uma tabela no estilo da "Parados agora"** (09/12/2026, Levi: "Quero no mesmo estilo da planilha trackers
   parados agora, mesma fonte [...] Ao invés de colocar informações com menos contraste abaixo coloque uma coluna de
-  Fabricante e outra de quando"): `<table class="cht">` com OS, Ativo (o componente na dica), Fabricante, Situação, Aberto
-  há, Aberto em e Tracker; nada de texto miúdo embaixo da linha. Borda da esquerda AZUL com tracker e AMARELA sem (esses
+  Fabricante e outra de quando"): `<table class="cht">` com OS, Ativo (o componente na dica), Fabricante, Local da falha
+  (10/12, abaixo), Situação, Aberto há, Aberto em e Tracker; nada de texto miúdo embaixo da linha. Borda da esquerda AZUL com tracker e AMARELA sem (esses
   primeiro); só Situação e Tracker quebram linha. O resumo "N com tracker · N sem tracker" segue no título.
 - **O seletor do padrão Grid** (Levi: "a lista aparece em um padrão todo feio"): o `<datalist>` nativo saiu. O campo de
   ligar abre a lista própria `#esclista` (fixa, acima ou abaixo do campo, navy, setas e Enter): na linha do chamado
   lista os trackers da usina (o número exato primeiro, depois os PARADOS, depois a ordem natural, com a etiqueta da
   situação e da OS); na linha do tracker parado lista os chamados abertos (filtra por OS, código, fabricante e status).
   Digitável sempre (a regra de ouro): o que não está na lista se liga digitando.
+- **Coluna "Local da falha" (10/12/2026)**, Levi: "abaixo fica os trackers em chamados. E aí eu queria que criasse uma
+  nova coluna com os motivos. Então, que é o local da falha". O dado é do Nexus, e a plataforma só lê e mostra: as
+  colunas `local_falha` e `local_falha_por` do mesmo livro (no FIM do `CAB_CHAMADO`, cópia do dono em
+  `diag_tratamento.py`; a leitura é por nome, e a cópia em disco de antes, com 16 valores, só fica sem o local até a
+  próxima leitura). `local_falha` = o que alguém escolheu na tela de Garantias do Nexus (um ou mais de uma lista
+  fechada, juntos por " + ") ou a carga do levantamento de 10/12 (a sugestão pela nota, gravada em lote);
+  `local_falha_por` diz qual (`tela` ou `levantamento`) e vai na dica da célula. **Sem escolha é traço**: o componente
+  da marca não entra no lugar (153 dos 173 dizem só "Tracker" ou "Estrutura Trackers"). Medido no livro em 10/12: 129
+  dos 173 chamados de tracker em aberto com o local (TCU 91, Motor / atuador 20, RSU 5, NCU 4, TCU + Motor 3,
+  Estrutura 3, Bateria, Placa de comunicação e Fonte 1 cada); os 44 vazios se preenchem na tela de Garantias do Nexus.
+  O local também entra na dica do chamado na coluna Chamado dos "Parados agora". Prova:
+  `tests/test_sala_chamados_local_falha_10_12.py` (a regra, a rota, a cópia antiga e a tabela no `node`).
 - **"Parados agora" ganhou duas colunas** (Levi: "quero duas colunas, quando parou e uma coluna para linkar com um
   tracker de chamado"): **Parou em** (`lerParou` → `/api/trackers/parado-desde`, o mesmo motor da data da OS e do
   `desde` do App; sem ele, a parada aberta do mês em `D.trkRows`, e a que começa no dia 01 diz "antes de dd/mm", que é o

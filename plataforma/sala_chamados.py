@@ -9,6 +9,9 @@ tracker ficar em azul" (e, perguntado: "é a linha no gráfico").
   cada 10 min (`diag_tratamento`): situação `aberto` ou `verificacao`, e de tracker = o componente diz Tracker, Estrutura
   Trackers, TCU, NCU ou RSU, ou o código do ativo tem ETKR/TCU/NCU/RSU (a OS 17307, "GDEN-GJR100-ETKR1", veio com o
   componente "Sem OS de abertura"). Medido em 08/12/2026: 169 abertos em 50 usinas.
+- O LOCAL DA FALHA (10/12/2026, Levi: "criasse uma nova coluna com os motivos. Então, que é o local da falha"): as colunas
+  `local_falha` e `local_falha_por` do mesmo livro, como o Nexus as publica. Medido em 10/12: 129 dos 173 em aberto com
+  o local (128 pelo levantamento, 1 pela tela); os 44 sem escolha saem vazios.
 - A USINA do chamado: o código exato de um tracker desta usina no de-para dos trackers; senão o site do Fracttal (a "Usina
   Fractall" do cadastro ou a "UFV Fracttal" do de-para) ou o code-base do código ("ALT100" de "ALT100-ETKR5.101") igual
   ao dos códigos desta usina no de-para. O código exato de OUTRA usina do de-para não entra, mesmo com o site igual: as
@@ -93,6 +96,9 @@ def chamados_da_usina(linhas, *, sites=(), codes_tracker=None, codes_depara=None
             "codigo": _texto(c.get("codigo_ativo")), "fabricante": _texto(c.get("fabricante")),
             "componente": _texto(c.get("componente")), "situacao": c.get("situacao"), "status": _texto(c.get("status")),
             "site": _texto(c.get("site_fracttal")),
+            # o local da falha é o do Nexus (a tela de Garantias ou o levantamento de 10/12/2026); sem escolha fica
+            # vazio, e o componente da marca NÃO entra no lugar (153 dos 173 dizem só "Tracker" ou "Estrutura Trackers")
+            "local": _texto(c.get("local_falha")), "local_por": _texto(c.get("local_falha_por")),
             "desde": ab.isoformat() if ab else None, "dias": max(0, (agora.date() - ab).days) if ab else None,
             # o de-para conhece o ativo, mas o tracker dele não está no gráfico (a fonte não o lista hoje)
             "depara": codes_depara.get(code) if code in codes_depara and not auto else None,
