@@ -309,7 +309,7 @@
      dela estão no bloco "A LATERAL EM TABELA", mais abaixo */
   .lado .ac{border-radius:5px}.lado .ac.ed{cursor:text}.lado .ac.ed:hover{background:rgba(148,163,184,.16)}
   .lado .aci{width:34px;padding:1px 2px;text-align:center;font:inherit;border-radius:5px;border:1px solid var(--verde);background:var(--fundo);color:var(--tinta)}
-  .cosm{margin-left:5px;font-size:9px;font-weight:700;letter-spacing:.04em;color:var(--info);border:1px solid var(--info);border-radius:4px;padding:0 3px;flex:none}
+  .cosm{display:inline-block;width:2px;height:11px;margin-left:7px;border-radius:1px;background:var(--info);opacity:.75;flex:none;vertical-align:middle}
   .dvg{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;margin-left:5px;border-radius:50%;border:1.5px solid var(--alerta);color:var(--alerta);font-size:9.5px;font-weight:700;line-height:1;cursor:pointer;flex:none}
   /* A lateral 10% maior (Levi, 17/11/2026: "Aumente a fonte também, dessa barra lateral [...] em 10%"): cada tamanho × 1,1 */
   .tela .lado{font-size:14.3px}.tela .lado .lt{font-size:12.1px}.tela .lado .campo{font-size:14.3px}
@@ -2023,9 +2023,13 @@ function prDoMes() { const G = D && D.ger; if (!G || G.usina !== SEL.u || !G.tot
   if (T.pr != null) p.push(tag("PR do mês", nf(T.pr * 100, 1) + "%" + (G.prMeta ? " · meta " + nf(G.prMeta * 100, 1) + "%" : ""), G.prMeta ? T.pr >= G.prMeta : null, `PR do mês em ${T.dias} dia${T.dias > 1 ? "s" : ""} fechado${T.dias > 1 ? "s" : ""}: a geração dos inversores nos dias com IPOA sobre o IPOA × kWp (a conta da aba Geração e PR)`));
   if (T.pct_meta != null) p.push(tag("Geração", nf(T.pct_meta, 1) + "% da meta", T.pct_meta >= 100, `Geração dos dias fechados do mês (${nf(T.ger)} kWh) sobre a meta de geração dos mesmos dias (${nf(T.meta)} kWh)`));
   return p.join(""); }
-let DVG = {}, COSU = {};     // COSU: a usina (de outra API) que tem logger no Monitoramento do COS → quantos loggers
+let DVG = {}, DVGI = {}, COSU = {};     // COSU: a usina (de outra API) que tem logger no Monitoramento do COS → quantos loggers
+// A FONTE SEM COMUNICAÇÃO COM O LOGGER DO COS LENDO NÃO GANHA O "!" (Levi, 10/12/2026, as Guatambu da API PV: "esse lance
+// de sem comunicação já está pintado em lilás; seria uma redundância"). A bolinha lilás da usina já diz que a fonte está
+// sem comunicação: o "!" fica para o que a lista não mostra (a quantidade de inversores, e a fonte lendo com o logger do
+// COS mudo). Que o COS está lendo segue no lado a lado (DVGI), e o traço do COS ao lado do nome diz que há logger.
 function calcDvg() {
-  DVG = {}; COSU = {};
+  DVG = {}; DVGI = {}; COSU = {};
   if (!D || !COS || COS.erro || !COS.usinas) return;
   const por = {};
   COS.usinas.forEach(x => { if (x.fonte !== "SCADA Grid") return; trDoCos(x).forEach(u => { const k = u.g + "|" + u.u; (por[k] = por[k] || {u, ms: []}).ms.push(x); }); });
@@ -2035,7 +2039,7 @@ function calcDvg() {
     const exato = !u.fis || u.fis === u.u || ms.every(m => nomesDoCos(m).includes(normN(u.u)));      // o logger é DESTA planta
     if (exato && tot && u.inv && tot !== u.inv) d.push(`a fonte tem ${u.inv} inversores e o logger do COS, ${tot}`);
     const semC = ms.every(m => m.grupo === "sem_comunicacao"), euSem = u.st === "sem_comm";
-    if (semC !== euSem && ms.every(m => m.minutos_atras != null && m.minutos_atras <= 15)) d.push(euSem ? "a fonte está sem comunicação e o logger do COS está lendo" : "a fonte está lendo e o logger do COS está sem comunicação");
+    if (semC !== euSem && ms.every(m => m.minutos_atras != null && m.minutos_atras <= 15)) { if (euSem) DVGI[k] = "a fonte está sem comunicação e o logger do COS está lendo"; else d.push("a fonte está lendo e o logger do COS está sem comunicação"); }
     if (d.length) DVG[k] = d.join("; "); });
 }
 const divergeCos = u => DVG[u.g + "|" + u.u] || "";
@@ -2568,7 +2572,7 @@ function arvore() {
       // tem menos; depois as que batem; por fim as sem string fora (aí vale a gravidade e os trackers, como antes).
       us.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
         (us.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
-        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate">COS</span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
+        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
   });
   $("arvore").innerHTML = h;
 }
@@ -3363,8 +3367,8 @@ function detalhe(u, bx) {
           <span>${PODE ? (o.ss.length ? `<button class="btnl" data-ocos="s" data-k="${esc(o.k)}">Criar OS${o.ts.length ? " (strings)" : ""}</button>` : "") + (o.ts.length ? ` <button class="btnl" data-ocos="t" data-k="${esc(o.k)}">Criar OS${o.ss.length ? " (trackers)" : ""}</button>` : "") : ""}</span></div>` +
           avisoOs(u, o) + (on ? `<div class="ocx">${grafOc(o)}</div>` : ""); }).join("") + "</div>" + (lista.length > 80 ? `<div class="mais">Mostrando as 80 mais recentes de ${lista.length}.</div>` : "");
   } else if (ABA === "cf") {
-    const c = D.conf.usinas[u.u], dv = divergeCos(u);
-    h += `<div class="painel" style="border-left:3px solid ${dv ? "var(--alerta)" : "var(--ok)"}"><h3>As fontes desta usina, lado a lado</h3><p>${dv ? "<b>Não batem:</b> " + esc(dv) + "." : "Nenhuma divergência agora entre a fonte desta usina e a segunda leitura."} A tela confere sozinha a cada 5 min e põe o aviso ao lado da usina.</p></div>`;
+    const c = D.conf.usinas[u.u], dv = divergeCos(u), di = DVGI[u.g + "|" + u.u];
+    h += `<div class="painel" style="border-left:3px solid ${dv ? "var(--alerta)" : di ? "var(--violeta)" : "var(--ok)"}"><h3>As fontes desta usina, lado a lado</h3><p>${dv ? "<b>Não batem:</b> " + esc(dv) + "." : di ? "<b>Comunicação:</b> " + esc(di) + " (a bolinha lilás da lista)." : "Nenhuma divergência agora entre a fonte desta usina e a segunda leitura."} A tela confere sozinha a cada 5 min e põe o aviso ao lado da usina.</p></div>`;
     if (!c) { lerConf(u); h += '<div class="carrega">Lendo esta usina no SCADA da Grid…</div>'; }
     else if (c.sit === "erro") h += `<div class="erro"><b>Não consegui conferir pela API do SCADA da Grid.</b> ${esc(c.erro)} <button class="btnl" data-denovo2="cf" style="margin-left:10px">Tentar de novo</button></div>` + cosConf(u, dr);
     else if (c.sit === "ja") h += `<div class="aviso">Esta usina já é lida da API do SCADA da Grid: não há segunda fonte para conferir aqui. A API do COS só entra para a usina que não temos e para a que o Tempo real lê de outra API.</div>`;

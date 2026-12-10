@@ -3709,6 +3709,11 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     **!** ao lado da usina quando a fonte e o logger do COS discordam na QUANTIDADE de inversores ou na COMUNICAÇÃO
     (igual ou não é: sem limiar). O clique abre o lado a lado (o conteúdo da aba antiga). Só para a usina lida de outra
     API (a regra do COS). Não compara potência nem inversores ligados: as duas fontes não dizem isso do mesmo jeito.
+    **A fonte sem comunicação com o logger do COS lendo não ganha o !** (10/12/2026, as Guatambu da API PV: "já está
+    pintado em lilás; seria uma redundância"): a bolinha lilás já diz. O ! fica para a quantidade e para a fonte lendo com
+    o logger mudo; o "COS está lendo" vai para o lado a lado (`DVGI`, faixa lilás "Comunicação:"). No mesmo dia o selo
+    "COS" ao lado do nome virou um **traço fino** azul (`.cosm`, 2 px, a dica e o `aria-label` seguem): "esse selo causa
+    muita poluição visual". Prova: `tests/test_sala_sem_redundancia_cos_10_12.py` (roda o `calcDvg` no node).
   - **De-para real** (`/api/sala/depara?usina=`, da mesma carga do `/api/admin/de-para/cadastro`, só leitura): a tabela
     do cadastro (na fonte, na plataforma, no Fracttal, cabine, strings esperadas, kWp) ao lado de quem lê agora; o que a
     fonte manda e o cadastro não conhece vai marcado. O editor ficou atrás do botão "Editar o de-para" (administrador).
