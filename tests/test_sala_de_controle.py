@@ -103,11 +103,11 @@ def test_a_seta_da_fonte_so_abre_e_recolhe():
     """Levi, 16/11/2026: "quando eu vou clicar para recolher o cliente e ver outro, ele sai da tela da usina"."""
     html = _html()
     g = html[html.index('if ((x = q(".g"))) { const id = x.dataset.g;'):]
-    g = g[:g.index("if (id) { CLICADAS.add")]
+    g = g[:g.index("if (id) { ABERTOS.add(id); SEL =")]
     # 16/11, noite: "Só aparece a visão da fonte caso eu clique no nome da fonte, se eu clicar no quadrado só expande"
     assert 'if (id && !q(".gn")) { if (ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id);' in g and "arvore(); return; }" in g
     assert "SEL =" not in g                                                    # o cartão e a seta não mexem no que está aberto
-    assert 'if (id) { CLICADAS.add("g|" + id); ABERTOS.add(id); SEL = {g: id, u: null};' in html      # só o nome recorta a tela
+    assert 'if (id) { ABERTOS.add(id); SEL = {g: id, u: null};' in html                                 # só o nome recorta a tela
     assert '<span class="gn" title="Ver só esta fonte na tela">' in html
 
 
@@ -606,9 +606,9 @@ def test_as_strings_com_mais_de_duas_horas_sem_corrente_hoje_aparecem_de_noite()
     html = _html()
     assert "const conta = e.d0 === hoje ? (e.h_sol || 0) >= 2 : !!(r && (r.dur_h || 0) >= 2 &&" in html
     assert "u.sd = sdU[u.u] || 0;" in html and 'D.sdI[u.u + "|" + i.n] || 0' in html
-    assert 'c("Strings", sd, "+2 h",' in html                                                  # a lateral, sem string fora agora
+    assert '<i class="h2">2h</i>' in html and "(agora nenhuma fora)" in html                   # a lateral, sem string fora agora (a marca "2h" da tabela, 10/12)
     assert '"com mais de 2 h sem corrente hoje"' in html                                        # o número do alto
-    assert "(u.sf || u.sd)}</span>" in html                                                     # a linha da usina (todas, desde 17/11)
+    assert "if (sd) return `<span title=" in html and "${cStr([u])}" in html                    # a linha da usina (todas, desde 17/11; a mesma célula da fonte desde 10/12)
 
 
 def test_a_aba_etm_mostra_os_sinais_que_a_entrada_conta():
@@ -776,7 +776,8 @@ def test_a_visao_de_strings_limpa_e_o_acompanhamento_na_lateral():
     gráfico"; "o botão de data e período solar fica na mesma linha de abrir todas as strings"."""
     html = _html()
     assert '<div class="faixa"><label>Strings em acompanhamento' not in html
-    assert "<span>Usina</span><span title=\"Todas as strings sem corrente" in html and ">Str.</span><span title=\"Strings em acompanhamento" in html
+    # desde 10/12/2026 a lateral é uma tabela: o cabeçalho é um só, no alto, e vale para a fonte e para a usina
+    assert "<span>Fonte · usina</span><span title=\"Todas as strings sem corrente" in html and ">Str.</span><span title=\"Strings em acompanhamento" in html
     assert 'if ((x = q(".ac.ed[data-ac]")))' in html and 'if (x.classList.contains("aci")) {' in html
     grava = html[html.index('if (x.classList.contains("aci")) {'):]
     assert 'grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null})' in grava[:900]     # a mesma chave do Tempo real
@@ -967,10 +968,12 @@ def test_a_lateral_mostra_todas_as_strings_sem_corrente_na_cor_do_tempo_real():
     """Levi, 17/11/2026: "mostrasse todas as linhas que estão sem corrente. Eu acho que está fazendo a diferença. [...] Se
     acompanhamento está igual com o que tem de string zerada, fica em azul [...] Se está diferente [...] O laranja"."""
     html = _html()
-    assert '(tot => tot ? `<b class="${u.sa === tot ? "az" : ""}">${tot}</b>`' in html and "(u.sf || u.sd)}</span><span class=\"ac" in html
+    assert "const cStr = l => {" in html and '${cStr([u])}<span class="ac ' in html           # a mesma célula para a fonte e para a usina
     assert "<span>${v(u.sf ? u.sn : u.sd)}</span>" not in html                                  # não é mais a diferença
-    assert ".tela .lado .f .u b.az,.tela .lado .tri b.az{color:var(--info)}" in html and 'c("Strings", sf, sf ? (sa ? "ac. " + nf(sa) : "sem ac.") : ""' in html
-    assert ".tela .lado{font-size:14.3px}" in html and ".tela .lado .f .u{font-size:13.2px}" in html   # a lateral 10% maior
+    # 10/12/2026, a lateral em tabela (o Levi escolheu "B, número neutro" no mockup): o que bate fica SEM cor (o azul
+    # saiu) e o laranja segue no que não bate; as linhas levam o tamanho do mockup, o resto da lateral segue 10% maior
+    assert ".lado .f span:not(.n)>b.nb{color:var(--severo);font-weight:600}" in html and "b.az" not in html
+    assert ".tela .lado{font-size:14.3px}" in html and ".tela .lado .f .u{font-size:12px}" in html
 
 
 def test_a_usina_le_strings_trackers_e_estacao_ao_mesmo_tempo():
@@ -1707,5 +1710,5 @@ def test_todas_as_fontes_em_preto_e_o_cliente_em_maiusculas():
     preto [...] para mostrar que não é igual"; "o nome dos clientes fosse todos em caps lock"."""
     html = _html()
     assert 'let h = `<div class="f todas"><div class="g ${!SEL.g ? "on" : ""}" data-g="">' in html
-    assert ".lado .f.todas{background:#000;border-color:#000;" in html and ".lado .f.todas .g{padding:14px 12px;" in html
+    assert ".lado .f.todas{background:#000;border-color:#000;" in html and ".lado .f.todas .g{height:42px;" in html     # na tabela (10/12): 42 px contra 34
     assert '<span class="cli">${esc(cl)}</span>' in html and ".lado .gn .cli{text-transform:uppercase;" in html

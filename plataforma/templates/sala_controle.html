@@ -305,33 +305,16 @@
   .kn .sub{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:18px}
   @media (max-width:1100px){.kn:nth-child(n){border:0;padding:14px 16px 15px}}
 
-  /* 14ª rodada: a lateral em cartões por fonte (o desenho C) */
-  .lado .cab{display:none}
-  .lado .f{background:var(--sup);border-radius:12px;margin-bottom:8px;overflow:hidden;border:1px solid transparent}
-  .lado .f .g{display:block;padding:11px 13px;border:0;border-radius:0}
-  .lado .f .g:hover{background:rgba(148,163,184,.06)}
-  .lado .f:has(>.g.on){border-color:var(--verde)}
-  .lado .f .g.on{background:rgba(163,217,0,.05)}
-  .lado .l1{display:flex;align-items:center;gap:8px}
-  .lado .l1 b{font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-  .lado .l1 small{color:var(--fraco);font-size:11px;white-space:nowrap}
-  .lado .tri{display:grid;grid-template-columns:repeat(3,1fr);margin-top:9px}
-  .lado .tri div{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--fraco)}
-  .lado .tri b{display:block;font-size:17px;letter-spacing:0;color:var(--severo);font-weight:600;line-height:1.25}
-  .lado .tri b.z{color:var(--fraco);font-weight:400}
-  .lado .tri i{font-style:normal;text-transform:none;letter-spacing:0;font-size:11px}
-  .lado .f .us{margin:0;border-left:0;border-top:1px solid rgba(255,255,255,.09);padding:6px 6px 8px}
-  .lado .uc,.lado .f .u{display:grid;grid-template-columns:minmax(0,1fr) 38px 38px 40px 30px;align-items:center;gap:0}
+  /* 14ª rodada: a lateral em cartões por fonte (o desenho C). Desde 10/12/2026 a lateral é uma TABELA: as regras
+     dela estão no bloco "A LATERAL EM TABELA", mais abaixo */
   .lado .ac{border-radius:5px}.lado .ac.ed{cursor:text}.lado .ac.ed:hover{background:rgba(148,163,184,.16)}
   .lado .aci{width:34px;padding:1px 2px;text-align:center;font:inherit;border-radius:5px;border:1px solid var(--verde);background:var(--fundo);color:var(--tinta)}
   .cosm{margin-left:5px;font-size:9px;font-weight:700;letter-spacing:.04em;color:var(--info);border:1px solid var(--info);border-radius:4px;padding:0 3px;flex:none}
   .dvg{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;margin-left:5px;border-radius:50%;border:1.5px solid var(--alerta);color:var(--alerta);font-size:9.5px;font-weight:700;line-height:1;cursor:pointer;flex:none}
   /* A lateral 10% maior (Levi, 17/11/2026: "Aumente a fonte também, dessa barra lateral [...] em 10%"): cada tamanho × 1,1 */
   .tela .lado{font-size:14.3px}.tela .lado .lt{font-size:12.1px}.tela .lado .campo{font-size:14.3px}
-  .tela .lado .l1 small{font-size:12.1px}.tela .lado .tri div{font-size:10.5px}.tela .lado .tri b{font-size:16.5px}.tela .lado .tri i{font-size:11.6px}
-  .tela .lado .uc{font-size:11px}.tela .lado .f .u{font-size:13.2px}.tela .lado .f .ug{font-size:11px}.tela .lado .f .ug small{font-size:11.6px}
-  .tela .lado .f .u b.az,.tela .lado .tri b.az{color:var(--info)}
-  .tela .lado .tri{grid-template-columns:1.2fr 1.3fr .7fr;column-gap:6px}      /* com a letra maior, a ETM (um número só) cede espaço */
+  /* as linhas da tabela (10/12/2026) levam o tamanho do mockup aprovado, não o × 1,1 */
+  .tela .lado .f .g{font-size:12.5px}.tela .lado .f .u{font-size:12px}.tela .lado .f .ug{font-size:11px}.tela .lado .f .ug small{font-size:11.6px}
   /* A linha de botões da aba Strings fica presa no topo ao rolar a lista de inversores (Levi, 17/11/2026) */
   .barrafix{position:sticky;top:0;z-index:18;margin-top:14px;padding:8px 0;background:var(--fundo);box-shadow:0 1px 0 var(--linha)}
   .barrafix .btn{padding:6px 13px;font-size:11.5px;white-space:nowrap}.barrafix .btn[disabled]{opacity:.55;cursor:default}
@@ -353,10 +336,6 @@
   html[data-tema="claro"] button.st.trancada{background:rgba(31,111,208,.06);border:1px dashed #1f6fd0;color:#1f6fd0}
   html[data-tema="claro"] button.st.inativa,html[data-tema="claro"] button.st.desligado{background:rgba(15,23,42,.04);border-color:rgba(15,23,42,.18);color:#475569}
   .coment small{min-width:108px}
-  .lado .uc{padding:0 8px 2px;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--fraco)}
-  .lado .uc span:not(:first-child),.lado .f .u>span:not(.n){text-align:right;font-variant-numeric:tabular-nums}
-  .lado .f .u{padding:5px 8px;font-size:12px;border-radius:7px}
-  .lado .f .u b{color:var(--severo);font-weight:600}
 
   /* 15ª rodada: o que tem ocorrência nova PULSA até alguém abrir. É movimento que informa, então roda mesmo com as
      animações do Windows desligadas (prefers-reduced-motion): não pôr atrás dessa regra.
@@ -542,28 +521,21 @@
   .cfgj .cfgl{flex:1;min-height:0;overflow:auto;max-height:calc(100vh - 330px)}
   .cfgj .cfgl td{padding:4px 8px}.cfgj .cfgl input.campo{width:100%;padding:5px 8px;background:var(--fundo)}
   .cfgj iframe{width:100%;height:calc(100vh - 190px);border:0;border-radius:10px;background:var(--fundo)}
-  /* retornos de 16/11 (noite): os valores no centro, a lista de inversores, a engrenagem */
-  .lado .tri div{text-align:center}
-  /* 1.16 (Levi, 16/11/2026: "reduza um pouco a altura desses cards, para ficar em um formato que caiba mais coisas"): o
-     rótulo, o número e o "de N" numa linha só, e menos respiro: o cartão da fonte cai de ~100 para ~60 px */
-  .lado .f{margin-bottom:6px}.lado .f .g{padding:8px 12px}
-  .lado .tri{margin-top:5px}
+  /* retornos de 16/11 (noite): a lista de inversores, a engrenagem */
   /* "TODAS AS FONTES" NÃO É UMA FONTE (Levi, 24/11/2026: "um pouquinho maior, um pouquinho mais alto, uns 20%, e ele fosse
      quadrado e preto, ou arredondado e preto [...] para dar uma sensação de contraste com os demais, para mostrar que não é
-     igual"): preto nos dois temas, arredondado como os outros, ~20% mais alto pelo respiro de cima e de baixo. O cartão
-     leva a paleta do tema escuro, para a letra e os números lerem sobre o preto também no tema claro */
+     igual"): preto nos dois temas, arredondado, ~20% mais alto. Leva a paleta do tema escuro, para a letra e os números
+     lerem sobre o preto também no tema claro. Na tabela (10/12/2026) é a 1ª linha: 42 px contra os 34 da fonte */
   .lado .f.todas{background:#000;border-color:#000;
     --tinta:#e9eef6;--mudo:#94a3b8;--fraco:#7d889c;--verde:#a3d900;--ok:#4ade80;--alerta:#ffd83d;--severo:#ff8f3c;--critico:#ff5b6e;--info:#7cb7ff}
-  .lado .f.todas .g{padding:14px 12px;color:var(--tinta)}
+  .lado .f.todas{border-radius:9px;margin:6px 0 2px;overflow:hidden}
+  .lado .f.todas .g{height:42px;border-bottom:0;color:var(--tinta)}
+  .lado .f.todas .g .n{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;line-height:1.25}
+  .lado .f.todas .g small{font-size:10.5px}
   .lado .f.todas .g:hover{background:rgba(255,255,255,.06)}
   .lado .f.todas .g.on{background:transparent}
-  .lado .f.todas:has(>.g.on){border-color:var(--verde)}
   /* o nome do cliente em maiúsculas (Levi, 24/11/2026: "o nome dos clientes fosse todos em caps lock"); a fonte não */
   .lado .gn .cli{text-transform:uppercase;letter-spacing:.02em}
-  .lado .tri div{display:flex;align-items:baseline;justify-content:center;gap:5px;white-space:nowrap;font-size:9.5px}
-  .lado .tri b{display:inline;font-size:15px;line-height:1.2}
-  .lado .tri i{font-size:10.5px}
-  .lado .uc span:not(:first-child),.lado .f .u>span:not(.n){text-align:center}
   .lado .g .gn{cursor:pointer}.lado .g .gn:hover{text-decoration:underline;text-decoration-color:rgba(163,217,0,.6)}
   .kpis[hidden]{display:none}
   .st.inativa{background:rgba(148,163,184,.14);color:var(--fraco)}
@@ -592,6 +564,38 @@
   .acoes .acao{position:static;margin:0}
   .lado .g .seta{display:inline-block;padding:6px 9px;margin:-6px 0 -6px -9px;cursor:pointer;border-radius:6px}
   .lado .g .seta:hover{background:rgba(148,163,184,.14)}
+  /* A LATERAL EM TABELA (Levi, 10/12/2026: "faz em formato de tabela essa parte de fontes do tempo real [...] algo está me
+     incomodando, acho que é esses número em laranja maiores"; do mockup docs/mockups/sala-fontes-tabela ele escolheu "B,
+     número neutro"). Um nível de superfície: a fonte deixa de ser cartão e vira linha, e a usina é linha da mesma tabela,
+     com as colunas do cabeçalho preso no alto. O número é dado, em letra clara; laranja só nas strings em que o
+     acompanhamento não bate (`nb`). Os tamanhos são os do mockup aprovado. */
+  .lado .cab,.lado .f .g,.lado .f .u{display:grid;grid-template-columns:minmax(0,1fr) 40px 34px 62px 28px;align-items:center;gap:0}
+  .lado .cab{position:sticky;top:0;z-index:3;background:var(--fundo);height:28px;padding:0 8px;border-bottom:1px solid var(--linha2);font-size:9.5px;letter-spacing:.06em}
+  .lado .cab span:not(:first-child){display:block;align-self:auto;padding:0;border-left:0;text-align:right}
+  .lado .f{background:transparent;border:0;border-radius:0;margin:0;overflow:visible}
+  .lado .f.aberto{background:rgba(148,163,184,.05)}
+  .lado .f .g{height:34px;padding:0 8px;border:0;border-radius:0;border-bottom:1px solid var(--linha)}
+  .lado .f .u{height:27px;padding:0 8px 0 23px;border:0;border-radius:0;border-bottom:1px solid rgba(148,163,184,.1)}
+  .lado .f .u.dg{padding-left:31px}
+  .lado .f .ug{padding-left:23px}
+  .lado .f .us{margin:0;padding:0;border:0}
+  .lado .f .g:hover,.lado .f .u:hover{background:rgba(148,163,184,.07)}
+  .lado .f .g.on,.lado .f .u.on{background:rgba(163,217,0,.06);box-shadow:inset 3px 0 0 var(--verde)}
+  .lado .f .n{display:flex;align-items:center;gap:5px;min-width:0}
+  .lado .f .g .n>b{min-width:0}
+  .lado .f .g .seta{padding:6px 5px;margin:-6px 0 -6px -5px}
+  .lado .f .fo{font-weight:400;color:var(--mudo)}
+  .lado .f .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lado .f .pt{flex:none;margin-right:0}
+  .lado .f .g>span:not(.n),.lado .f .u>span:not(.n){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .lado .f span:not(.n)>b{display:inline;font-weight:500;color:var(--tinta);overflow:visible}
+  .lado .f span:not(.n)>b.nb{color:var(--severo);font-weight:600}
+  .lado .de{font-style:normal;font-weight:400;font-size:10.5px;color:var(--fraco)}
+  .lado .h2{font-style:normal;font-weight:400;font-size:9px;color:var(--fraco);margin-left:2px}
+  .lado .f .ac{color:var(--mudo)}
+  /* a novidade (ocorrências novas) na lateral: um ponto vermelho com a contagem, parado e sem fundo */
+  .lado .nv{background:transparent;color:var(--critico);padding:0;margin-left:0;font-size:10px;font-weight:600;flex:none;white-space:nowrap}
+  .lado .nv::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--critico);margin-right:4px;vertical-align:1px}
   .dpj{display:block;width:100%;height:min(860px,calc(100vh - 200px));min-height:520px;border:0;border-radius:12px;background:var(--fundo)}
   /* quem só lê (perfil de gestor, chave de leitura): sem caixa de marcar, sem barra de OS, sem campo de comentário */
   .soleitura .selinv,.soleitura div.acao,.soleitura #novoComent,.soleitura #nickComent,.soleitura .delc{display:none !important}
@@ -613,7 +617,7 @@
      string e de status ficam com tinta escura sobre fundo suave; a janela é branca com sombra. */
   html[data-tema="claro"] .modal{background:rgba(15,23,42,.38)}
   html[data-tema="claro"] .modal>div{box-shadow:0 18px 50px rgba(15,23,42,.22)}
-  html[data-tema="claro"] .lado .f,html[data-tema="claro"] .painel,html[data-tema="claro"] .ilista,html[data-tema="claro"] .faixa{box-shadow:inset 0 0 0 1px rgba(15,23,42,.06)}
+  html[data-tema="claro"] .painel,html[data-tema="claro"] .ilista,html[data-tema="claro"] .faixa{box-shadow:inset 0 0 0 1px rgba(15,23,42,.06)}
   html[data-tema="claro"] .st{background:rgba(21,128,61,.12);color:#166534}
   html[data-tema="claro"] .st.sem_corrente{background:#be123c;color:#fff}
   html[data-tema="claro"] .st.baixa_perf{background:#c2410c;color:#fff}
@@ -621,13 +625,14 @@
   html[data-tema="claro"] .il.on{background:rgba(86,102,16,.10)}
   html[data-tema="claro"] .il:not(.cab):hover{background:rgba(15,23,42,.04)}
   html[data-tema="claro"] .gi{background:#ffffff;box-shadow:inset 0 0 0 1px rgba(15,23,42,.08)}
-  html[data-tema="claro"] .lado .tri b.z,html[data-tema="claro"] .zero{color:#94a3b8}
+  html[data-tema="claro"] .zero{color:#94a3b8}
   html[data-tema="claro"] .btn{color:#ffffff}
   html[data-tema="claro"] .btnl{background:#ffffff;color:#334155}html[data-tema="claro"] .legb{color:#334155}
   html[data-tema="claro"] .btnl:hover{border-color:#566610;color:#0f172a}
   html[data-tema="claro"] .btnl.on{background:rgba(86,102,16,.12);border-color:#566610;color:#3d4a0a}
   html[data-tema="claro"] .toast,html[data-tema="claro"] #dica,html[data-tema="claro"] .sino>div,html[data-tema="claro"] .acao{background:#ffffff;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.18)}
   html[data-tema="claro"] .sino>summary em,html[data-tema="claro"] .nv{color:#ffffff}
+  html[data-tema="claro"] .lado .nv{color:var(--critico)}
   html[data-tema="claro"] .expb,html[data-tema="claro"] .eng{color:#475569}
   html[data-tema="claro"] .campo{color:#0f172a}
   html[data-tema="claro"] .explica div{background:#ffffff;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.18)}
@@ -640,8 +645,8 @@
   <aside class="lado">
     <div class="lt"><span>Fontes do tempo real<button class="eng" id="eng" title="Configurar a Sala: o nome e o grupo de cada usina (só aqui) e o que entra no tempo real" aria-label="Configurar a Sala de controle"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></span> <span id="fresco1"></span></div>
     <label class="buscaN" title="Filtra as usinas e as fontes pelo nome"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar usina ou fonte…" aria-label="Buscar usina ou fonte"></label>
-    <div class="cab"><span>Fonte · usina</span><span>Strings<small>sem acomp. / fora</small></span><span>Trackers<small>sem OS / parados</small></span><span>ETM<small>alarme</small></span></div>
     <div id="cosfora" class="cosfora" role="status" hidden></div>
+    <div class="cab"><span>Fonte · usina</span><span title="Todas as strings sem corrente (ou, sem nenhuma fora agora, as que ficaram mais de 2 h sem corrente hoje, com a marca 2h). Em laranja quando o acompanhamento não é igual às zeradas (a regra do Tempo real)">Str.</span><span title="Strings em acompanhamento: quantas das que estão fora já estão sendo tratadas. Na linha da usina, quem edita clica no número para mudar">Ac.</span><span title="Trackers parados sem OS / todos os parados">Trk.</span><span title="Estações com alarme">ETM</span></div>
     <div id="arvore"></div>
   </aside>
   <main class="meio">
@@ -1108,7 +1113,7 @@ document.addEventListener("keydown", e => { const r = e.target;
   if ((e.key === "Enter" || e.key === " ") && r && r.matches && r.matches(".fd[data-fd], .oc[data-oc]")) { e.preventDefault(); r.click(); } });
 function criarDoFeed(it) { const {u, o} = it; if (!PODE) return;
   if (o.ts.length && !o.ss.length) { osDosTrackers(u, o.ts.map(e => e.id)); return; }
-  abrirUsina(u.g, u.u); CLICADAS.add("u|" + u.u); CLICADAS.add("g|" + u.g); ABA = "oc"; OC.aberta = o.k; desenhar(); scrollTo(0, 0);
+  abrirUsina(u.g, u.u); ABA = "oc"; OC.aberta = o.k; desenhar(); scrollTo(0, 0);
   quandoUsina(u).then(ok => { if (!ok || SEL.u !== u.u) return; MARC.clear(); o.invs.forEach(n => MARC.add(n)); abrirCriarOS(); }); }
 // o clique do feed; volta true quando tratou
 function cliqueFeed(q) { let x;
@@ -2179,7 +2184,7 @@ const FORA_DA_SALA = new Set(["salenergia"]);
 const naSala = id => !!NOME[id] && !FORA_DA_SALA.has(id);
 const CRIT = {sem_comm: 0, critico: 1, atencao: 2, desligada: 3, ok: 4};
 let BXM = "top", IDF = null, VG = "str";      // a aba da visão geral: Strings, Trackers, ETM ou Geração
-const CLICADAS = new Set();   // o que já foi clicado nesta sessão. Hoje só a aba ETM lê ("e|usina": para de pulsar no clique); as marcas "g|" e "u|" eram do pulso da lateral, que saiu em 10/12/2026      // a lista do abaixo: os 10 piores, todos os sem explicação (por usina) ou os explicados
+const CLICADAS = new Set();   // o que já foi clicado nesta sessão: só a aba ETM ("e|usina": para de pulsar no clique). As marcas "g|" e "u|" eram do pulso da lateral e saíram com ele em 10/12/2026      // a lista do abaixo: os 10 piores, todos os sem explicação (por usina) ou os explicados
 const SIT = {ok:"Normal",atencao:"Atenção",critico:"Crítico",sem_comm:"Sem comunicação",desligada:"Desligada"};
 const CORES = ["#7cb7ff","#a3d900","#ff8f3c","#b497ff","#4ade80","#ffd83d","#ff5b6e","#38d6c4","#f472b6","#94a3b8","#c084fc","#fbbf24","#60a5fa","#34d399","#fb7185","#e879f9","#a5b4fc","#fdba74","#86efac","#67e8f9"];
 const $ = id => document.getElementById(id);
@@ -2527,27 +2532,35 @@ function arvore() {
   // quem está digitando o acompanhamento de uma usina na lateral não perde o campo para a releitura de 5 min
   if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("aci")) return;
   const q = $("q").value.trim().toLowerCase();
-  // cada fonte é um cartão com os três números que pedem ação (e o total embaixo); as usinas abrem dentro dele
-  const tri = l => { const c = (rot, p, sub, tit, az) => `<div${tit ? ` title="${tit}"` : ""}>${rot}<b class="${p ? (az ? "az" : "") : "z"}">${nf(p)}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
-    const sf = soma(l, "sf"), sn = soma(l, "sn"), sd = soma(l, "sd"), tp = soma(l, "tp");
-    // sem string fora agora (de noite, por exemplo), o número é o do dia: as que ficaram mais de 2 h sem corrente no período solar
-    // TODAS as strings sem corrente (não a diferença), na cor do Tempo real: azul quando o acompanhamento cobre todas,
-    // laranja quando falta alguma (Levi, 17/11/2026)
-    // a MESMA regra do Tempo real (`bate = dif === -acomp` no Monitoramento): azul só quando o acompanhamento é IGUAL às
-    // zeradas, usina a usina; a mais ou a menos, laranja
-    const sa = soma(l, "sa"), ok = l.every(u => !(u.sf || u.sa) || u.sa === u.sf);
-    const str = sf || !sd ? c("Strings", sf, sf ? (sa ? "ac. " + nf(sa) : "sem ac.") : "", (sf ? nf(sf) + " sem corrente agora, " + nf(sa) + " em acompanhamento" + (ok ? " (batem)" : " (não batem em " + l.filter(u => (u.sf || u.sa) && u.sa !== u.sf).length + " usina(s))") : "") + (sd ? (sf ? " · " : "") + nf(sd) + " ficaram mais de 2 h sem corrente hoje" : ""), ok)
-      : c("Strings", sd, "+2 h", "Strings com mais de 2 h sem corrente no período solar de hoje, pelas falhas lidas às " + String(D.falhas_em || "").slice(11, 16) + " (agora nenhuma fora)", sa === sd);
-    return `<div class="tri">${str}${c("Trackers", tp - soma(l, "to"), tp ? "de " + nf(tp) : "")}${c("ETM", l.filter(u => u.ea).length, "")}</div>`; };
-  const v = n => n ? `<b>${n}</b>` : '<span class="zero">—</span>';
+  // A LISTA EM TABELA (Levi, 10/12/2026: "faz em formato de tabela essa parte de fontes do tempo real [...] algo está me
+  // incomodando, acho que é esses número em laranja maiores"; do mockup em docs/mockups/sala-fontes-tabela ele escolheu
+  // "B, número neutro"). Antes cada fonte era um cartão com três números grandes em laranja (33 na tela, todos do mesmo
+  // peso). Agora a fonte e a usina são linhas da MESMA tabela, com as mesmas quatro colunas, e a fonte é a soma das
+  // usinas dela. O NÚMERO É DADO, em letra clara: a cor fica só nas strings em que o acompanhamento NÃO é igual às sem
+  // corrente (laranja, `nb`), que é o que pede alguém. O azul de "bate" (17/11) saiu: o que bate é o normal, sem cor.
+  const tr0 = '<span class="zero">—</span>';
+  // Str.: TODAS as strings sem corrente (não a diferença; Levi, 17/11/2026). Sem string fora agora (de noite, por
+  // exemplo), o número é o do dia: as que ficaram mais de 2 h sem corrente no período solar, com a marca "2h".
+  // "Bate" é a MESMA regra do Tempo real (`bate = dif === -acomp` no Monitoramento): o acompanhamento IGUAL às zeradas,
+  // usina a usina; a mais ou a menos, não bate
+  const cStr = l => { const sf = soma(l, "sf"), sd = soma(l, "sd"), sa = soma(l, "sa"), ok = l.every(u => !(u.sf || u.sa) || u.sa === u.sf);
+    if (sf) return `<span title="${nf(sf)} sem corrente agora, ${nf(sa)} em acompanhamento${ok ? " (batem)" : " (não batem" + (l.length > 1 ? " em " + l.filter(u => (u.sf || u.sa) && u.sa !== u.sf).length + " usina(s)" : "") + ")"}${sd ? " · " + nf(sd) + " ficaram mais de 2 h sem corrente hoje" : ""}"><b${ok ? "" : ' class="nb"'}>${nf(sf)}</b></span>`;
+    if (sd) return `<span title="Strings com mais de 2 h sem corrente no período solar de hoje, pelas falhas lidas às ${String(D.falhas_em || "").slice(11, 16)} (agora nenhuma fora)"><b${sa === sd ? "" : ' class="nb"'}>${nf(sd)}</b><i class="h2">2h</i></span>`;
+    return `<span>${tr0}</span>`; };
+  // Trk.: os parados SEM OS e, depois da barra, todos os parados
+  const cTrk = l => { const tp = soma(l, "tp"), so = tp - soma(l, "to");
+    return tp ? `<span title="${nf(so)} tracker${so === 1 ? "" : "s"} parado${so === 1 ? "" : "s"} sem OS, de ${nf(tp)} parado${tp === 1 ? "" : "s"}"><b>${nf(so)}</b><i class="de">/${nf(tp)}</i></span>` : `<span>${tr0}</span>`; };
+  const cEtm = n => n ? `<span title="Estações com alarme"><b>${nf(n)}</b></span>` : `<span>${tr0}</span>`;
+  // a linha da fonte é a soma das usinas dela; o Ac. da fonte só mostra (quem edita é a linha da usina)
+  const somaL = l => cStr(l) + `<span class="ac" title="Strings em acompanhamento (a soma das usinas)">${soma(l, "sa") ? nf(soma(l, "sa")) : tr0}</span>` + cTrk(l) + cEtm(l.filter(u => u.ea).length);
   const totS = z => z.sf || z.sd, rkS = z => !totS(z) ? 2 : z.sa === totS(z) ? 1 : 0;
-  let h = `<div class="f todas"><div class="g ${!SEL.g ? "on" : ""}" data-g=""><div class="l1"><b>Todas as fontes</b><small>${D.grupos.length} fontes · ${todas().length} usinas</small></div>${tri(todas())}</div></div>`;
+  let h = `<div class="f todas"><div class="g ${!SEL.g ? "on" : ""}" data-g=""><span class="n"><b>Todas as fontes</b><small>${D.grupos.length} fontes · ${todas().length} usinas</small></span>${somaL(todas())}</div></div>`;
   D.grupos.forEach(g => {
     const us = g.usinas.filter(u => !q || u.u.toLowerCase().includes(q) || u.rot.toLowerCase().includes(q) || u.gr.toLowerCase().includes(q) || NOME[g.id].toLowerCase().includes(q));
     if (!us.length) return;
     const aberto = ABERTOS.has(g.id) || (q && us.length < g.usinas.length);
-    h += `<div class="f ${aberto ? "aberto" : ""}"><div class="g ${SEL.g === g.id && !SEL.u ? "on" : ""}" data-g="${g.id}"><div class="l1"><span class="seta" title="Abrir ou recolher as usinas desta fonte, sem sair da tela">›</span><b><span class="gn" title="Ver só esta fonte na tela">${(([cl, ...fo]) => `<span class="cli">${esc(cl)}</span>${fo.length ? " · " + esc(fo.join(" · ")) : ""}`)(NOME[g.id].split(" · "))}</span>${pill(nNovas(g.usinas))}</b><small>${g.usinas.length} usinas</small></div>${tri(g.usinas)}</div>` +
-      `<div class="us"><div class="uc"><span>Usina</span><span title="Todas as strings sem corrente (ou, sem nenhuma fora agora, as que ficaram mais de 2 h sem corrente hoje). Azul = o acompanhamento é igual às zeradas (a regra do Tempo real); laranja = os dois números não batem">Str.</span><span title="Strings em acompanhamento: quantas das que estão fora já estão sendo tratadas${PODE ? ". Clique no número para mudar" : ""}">Ac.</span><span>Trk.</span><span>ETM</span></div>` +
+    h += `<div class="f ${aberto ? "aberto" : ""}"><div class="g ${SEL.g === g.id && !SEL.u ? "on" : ""}" data-g="${g.id}" title="${esc(NOME[g.id])} · ${g.usinas.length} usinas"><span class="n"><span class="seta" title="Abrir ou recolher as usinas desta fonte, sem sair da tela">›</span><b><span class="gn" title="Ver só esta fonte na tela">${(([cl, ...fo]) => `<span class="cli">${esc(cl)}</span>${fo.length ? `<span class="fo"> · ${esc(fo.join(" · "))}</span>` : ""}`)(NOME[g.id].split(" · "))}</span></b>${pill(nNovas(g.usinas))}</span>${somaL(g.usinas)}</div>` +
+      `<div class="us">` +
       // os grupos da engrenagem primeiro (em ordem de nome), cada um com o cabeçalho dele; dentro, a ordem de sempre.
       // O grupo só JUNTA: cada usina segue com os números dela (Levi: "cada usina diferente!")
       // A ORDEM (Levi, 17/11/2026: "ordenadas por strings em ordem regressiva, as que não batem em cima e as que batem em
@@ -2555,7 +2568,7 @@ function arvore() {
       // tem menos; depois as que batem; por fim as sem string fora (aí vale a gravidade e os trackers, como antes).
       us.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
         (us.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
-        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span>${esc(u.rot)}${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate">COS</span>` : ""}${pill(nNovas([u]))}</span><span>${(tot => tot ? `<b class="${u.sa === tot ? "az" : ""}">${tot}</b>` : '<span class="zero">—</span>')(u.sf || u.sd)}</span><span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : '<span class="zero">—</span>'}</span><span>${v(u.tp - u.to)}</span><span>${v(u.ea ? 1 : 0)}</span></div>`).join("") + "</div></div>";
+        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate">COS</span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
   });
   $("arvore").innerHTML = h;
 }
@@ -3415,7 +3428,7 @@ function irParaNovo(g, u, aba, invs, trks) {
   const esta = achadas.find(x => x.g === g) || (nv && achadas.find(x => x.g === nv.g)) || achadas[0];
   if (!esta) { toast("A usina " + u + " não está na Sala nesta leitura (a fonte dela não respondeu): abra de novo em alguns minutos."); return false; }
   const inv = [...new Set((invs || []).map(String).filter(Boolean))], trk = [...new Set((trks || []).map(String).filter(Boolean))];
-  abrirUsina(esta.g, u); CLICADAS.add("u|" + u); CLICADAS.add("g|" + esta.g);
+  abrirUsina(esta.g, u); 
   FOCO.u = u; FOCO.inv = new Set(inv);
   inv.forEach(i => { EXPI.add(u + "|" + i); verS(u, i); });
   if (inv[0]) { INV = inv[0]; GRAF.add(u + "|" + inv[0]); }
@@ -3632,7 +3645,7 @@ document.addEventListener("click", e => {
   if ((x = q("[data-potdenovo]"))) { if (D.potd) delete D.potd.dias[x.dataset.potdenovo]; desenhar(); return; }
   if ((x = q("[data-vg]"))) { VG = x.dataset.vg; desenhar(); return; }
   if ((x = q("[data-idf]"))) { IDF = IDF === x.dataset.idf ? null : x.dataset.idf; desenhar(); return; }
-  if ((x = q("[data-pu]"))) { abrirUsina(x.dataset.pg, x.dataset.pu); CLICADAS.add("u|" + x.dataset.pu); CLICADAS.add("g|" + x.dataset.pg); ABA = x.dataset.pa || "str"; if (ABA === "trk") verT(SEL.u); if (x.dataset.pi) { INV = x.dataset.pi; verS(SEL.u, INV); } desenhar(); scrollTo(0, 0); return; }
+  if ((x = q("[data-pu]"))) { abrirUsina(x.dataset.pg, x.dataset.pu); ABA = x.dataset.pa || "str"; if (ABA === "trk") verT(SEL.u); if (x.dataset.pi) { INV = x.dataset.pi; verS(SEL.u, INV); } desenhar(); scrollTo(0, 0); return; }
   if ((x = q("[data-bxt]"))) { BXM = x.dataset.bxt; desenhar(); return; }
   if ((x = q("[data-kpi]"))) { const k = x.dataset.kpi; if (SEL.u) { ABA = k; if (k === "trk") verT(SEL.u); desenhar(); const a = document.querySelector(".abas"); if (a) a.scrollIntoView({block: "start"}); }
     else { VG = k === "bx" ? "ger" : k; if (k === "bx") BXM = "sem"; desenhar(); } return; }
@@ -3684,15 +3697,15 @@ document.addEventListener("click", e => {
     x.innerHTML = `<input class="aci" type="text" inputmode="numeric" value="${u.sa || ""}" aria-label="Strings em acompanhamento de ${esc(u.rot)} (de ${u.sf || u.sd})">`;
     const c = x.firstChild; c.focus(); c.select(); c.addEventListener("blur", () => setTimeout(arvore, 0)); c.addEventListener("keydown", ev => { if (ev.key === "Enter") c.dispatchEvent(new Event("change", {bubbles: true})); if (ev.key === "Escape") { c.value = u.sa || ""; c.blur(); } ev.stopPropagation(); });
     return; }
-  if ((x = q(".dvg[data-dvg]"))) { const r = x.closest(".u"); if (r) { abrirUsina(r.dataset.g, r.dataset.u); CLICADAS.add("u|" + r.dataset.u); } ABA = "cf"; desenhar(); scrollTo(0, 0); return; }
-  if ((x = q(".u, tr.cl[data-u]"))) { CLICADAS.add("u|" + x.dataset.u); CLICADAS.add("g|" + x.dataset.g); const mesma = SEL.u === x.dataset.u && SEL.g === x.dataset.g; if (mesma) { SEL = {g: x.dataset.g, u: null}; INV = null; IR_NOVO = null; } else { abrirUsina(x.dataset.g, x.dataset.u); ABA = "str"; IR_NOVO = novasS(x.dataset.u).length ? x.dataset.u : null; } desenhar(); scrollTo(0, 0); irAoNovo(); return; }
+  if ((x = q(".dvg[data-dvg]"))) { const r = x.closest(".u"); if (r) { abrirUsina(r.dataset.g, r.dataset.u); } ABA = "cf"; desenhar(); scrollTo(0, 0); return; }
+  if ((x = q(".u, tr.cl[data-u]"))) { const mesma = SEL.u === x.dataset.u && SEL.g === x.dataset.g; if (mesma) { SEL = {g: x.dataset.g, u: null}; INV = null; IR_NOVO = null; } else { abrirUsina(x.dataset.g, x.dataset.u); ABA = "str"; IR_NOVO = novasS(x.dataset.u).length ? x.dataset.u : null; } desenhar(); scrollTo(0, 0); irAoNovo(); return; }
   if ((x = q("#eng"))) { abrirConfig(); return; }
   if ((x = q(".g"))) { const id = x.dataset.g;
     // a seta só abre e recolhe a lista da fonte, sem sair da usina aberta (Levi, 16/11/2026: "quando eu vou clicar para
     // recolher o cliente e ver outro, ele sai da tela da usina que eu cliquei")
     // e (16/11, noite): "Só aparece a visão da fonte caso eu clique no nome da fonte, se eu clicar no quadrado só expande"
-    if (id && !q(".gn")) { if (ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id); CLICADAS.add("g|" + id); arvore(); return; }
-    if (id) { CLICADAS.add("g|" + id); ABERTOS.add(id); SEL = {g: id, u: null}; INV = null; desenhar(); return; } if (!id) SEL = {g: null, u: null}; else { if (SEL.g === id && !SEL.u && ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id); SEL = {g: id, u: null}; } INV = null; desenhar(); return; }
+    if (id && !q(".gn")) { if (ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id); arvore(); return; }
+    if (id) { ABERTOS.add(id); SEL = {g: id, u: null}; INV = null; desenhar(); return; } if (!id) SEL = {g: null, u: null}; else { if (SEL.g === id && !SEL.u && ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id); SEL = {g: id, u: null}; } INV = null; desenhar(); return; }
   document.querySelectorAll(".explica[open], .sino[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
 });
 $("q").addEventListener("input", () => { if (D) arvore(); });

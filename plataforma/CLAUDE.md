@@ -3143,7 +3143,7 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   `/api/pg/trackers/<id>` da mesma usina, e a tela esperava por ele (e pela estação) antes de desenhar. A consulta no
   banco da Thopen NÃO é o gargalo (62 ms no banco, 0,8 s ida e volta, com o índice certo: `idx_raw_tracker_plant`); o
   tempo é da análise da curva do dia no processo web, que fica bem pior na largada depois de um deploy. Agora `lerUsina` desenha quando a usina chega e cada aba diz "lendo" até a parte dela.
-- **O cartão da fonte** só abre e recolhe a lista, sem sair da usina aberta; a fonte recorta a tela só no clique do
+- **A linha da fonte** (cartão até 10/12/2026) só abre e recolhe a lista, sem sair da usina aberta; a fonte recorta a tela só no clique do
   NOME dela (`.gn`; 16/11, noite: "Só aparece a visão da fonte caso eu clique no nome da fonte").
 - **Trancar várias strings de uma vez:** o clique na string só ESCOLHE (`SELS`); a barra tem Trancar N / Destrancar N,
   com UMA confirmação (e o aviso de OS/ticket por inversor) e um POST por inversor.
@@ -3237,8 +3237,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   quase um minuto e as chamadas seguintes também falham: no pacote das 17:25 de 16/11 a Irecê 2, a Macaíba e a Cedro
   caíram junto com a Castelo.
 - **Retornos de 16/11 (noite), depois de usar à noite:**
-  - **Lateral:** os valores no centro; o cartão da fonte numa altura menor (~58 px, o rótulo, o número e o "de N" numa
-    linha: "para ficar em um formato que caiba mais coisas"); a **engrenagem** ao lado do título abre por cima a tela
+  - **Lateral:** o cartão da fonte numa altura menor ("para ficar em um formato que caiba mais coisas"; desde
+    10/12/2026 a fonte é uma linha de 34 px da tabela, com os valores à direita); a **engrenagem** ao lado do título abre por cima a tela
     Fontes do tempo real da administração (`/admin/tempo-real?janela=1`: o que cada fonte tem, o que entra, o que fica de
     fora), só para quem o `/api/eu` diz que administra; fechar relê a lateral.
   - **Nomes e grupos das UFVs, SÓ na Sala** (a 1ª aba da engrenagem; Levi, perguntado: "Só sala!", "cada usina
@@ -3313,9 +3313,10 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     ETM da Gravatá II, engrenagem) com dado real lido do servidor e o COS de mentira.
 - **Retornos de 16/11 (23h30), a visão limpa e as abas novas** (`tests/test_sala_de_controle.py`, os nove últimos):
   - **A coluna Str. da lateral (17/11):** TODAS as strings sem corrente (era a diferença, as sem acompanhamento), na
-    cor do Tempo real, pela regra EXATA de lá (`bate = dif === -acomp` no Monitoramento): azul só quando o
-    acompanhamento é IGUAL às zeradas, laranja quando os dois números não batem (a mais ou a menos); o cartão da fonte
-    é azul quando todas as usinas dele batem. A lateral ficou 10% maior.
+    regra EXATA do Tempo real (`bate = dif === -acomp` no Monitoramento): BATE só quando o acompanhamento é IGUAL às
+    zeradas (a mais ou a menos, não bate); a fonte bate quando todas as usinas dela batem. A lateral ficou 10% maior.
+    A cor mudou em 10/12/2026 (a lateral em tabela, abaixo): o que bate saía em azul e hoje fica SEM cor; o laranja
+    segue no que não bate. As linhas da tabela levam o tamanho do mockup aprovado (12,5 e 12 px), não o × 1,1.
   - **O detalhe da API PV pelo ciclo: DESLIGADO de 17/11 (11:36) a 19/11, RELIGADO em 19/11 sem ir à API.** Em 17/11
     foi ao ar às 11:15 com a API PV lenta (28 a 60 s, 504) e a tabela parada nas 10:57: o detalhe pedia o
     `plant_devices` da usina com o cache frio, dentro da volta da tabela, e isso somava falhas no disjuntor. Em 19/11
@@ -3393,8 +3394,32 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     pulsar escroto". Saiu o movimento da lateral: a fonte (a borda do cartão, `pulsoF`), a linha da usina e a etiqueta
     com a contagem (que só piscava dentro de quem pulsava). A contagem das novas segue na fonte e na usina, parada
     (`pill(nNovas(...))`). O pulso de dentro da usina (o inversor e a aba, o item acima) fica: não foi pedido para sair.
-    As marcas `CLICADAS` "g|" e "u|" ficaram sem leitor (só a "e|" da aba ETM é lida). Teste:
+    As marcas `CLICADAS` "g|" e "u|" eram só desse pulso e saíram no mesmo dia (fica a "e|" da aba ETM). Teste:
     `tests/test_sala_fontes_sem_pulsar_10_12.py`.
+  - **A lateral em tabela (10/12/2026).** Levi: "faz em formato de tabela essa parte de fontes do tempo real. Veja se
+    tem como melhorar o design, algo está me incomodando, acho que é esses número em laranja maiores". Do mockup
+    `docs/mockups/sala-fontes-tabela/` (local, com o dado de produção das 16:15) ele escolheu "B, número neutro". Antes
+    cada fonte era um cartão com três números grandes em laranja (33 na tela, todos do mesmo peso, nenhum se
+    destacava). Hoje:
+    - **Uma tabela só.** O cabeçalho (`.lado .cab`, preso no alto) vale para a fonte e para a usina: Fonte · usina, Str.
+      (sem corrente), Ac. (em acompanhamento), Trk. (sem OS / parados) e ETM (em alarme). A fonte (`.f > .g`, 34 px) é
+      a SOMA das usinas dela (`somaL`); a usina (`.us > .u`, 27 px) usa as mesmas células (`cStr`, `cTrk`, `cEtm`). Um
+      nível de superfície: a fonte não é mais cartão, é linha com fio embaixo. O DOM e as classes dos cliques seguem os
+      de antes (`.g`, `.gn`, `.seta`, `.u`, `.ac.ed[data-ac]`), então nenhum tratador mudou.
+    - **A cor.** O número é dado, em letra clara. Laranja (`b.nb`) só nas strings em que o acompanhamento NÃO é igual
+      às sem corrente, que é o que pede alguém. O azul de "bate" (17/11) saiu; tracker e ETM não levam cor.
+    - **Sem string fora agora** (de noite), o número é o do dia (as com mais de 2 h sem corrente) com a marca "2h" ao
+      lado, na fonte e na usina (antes a fonte dizia "+2 h" e a usina não dizia nada).
+    - **Trk.** mostra "sem OS/parados" também na usina (antes a usina só tinha o sem OS); com todos em OS sai "0/10".
+    - **A novidade** (ocorrências novas) é um ponto vermelho com a contagem, parado e sem fundo (`.lado .nv`).
+    - **"Todas as fontes"** segue preta e mais alta (42 px), na 1ª linha, com "N fontes · M usinas" embaixo do nome.
+      A contagem de usinas de cada fonte saiu da linha e ficou na dica dela.
+    - **O que não mudou:** a busca, a engrenagem, a seta (abre) e o nome (filtra a tela), o clique no Ac. da usina, a
+      ordem das usinas (as que não batem em cima) e os grupos da engrenagem.
+    - **Prova:** `tests/test_sala_fontes_em_tabela_10_12.py` roda a função REAL (`arvore`) no node com usinas de exemplo
+      e confere célula a célula. Conferência visual SEM janela: uma página com o `<style>` e a `arvore` do template mais
+      a Entrada de produção, fotografada pelo Edge `--headless` (com `timeout`, senão o processo não sai) a 1280 px:
+      na lateral de 430 px nenhuma das 10 fontes teve nome cortado nem célula estourada, nos dois temas.
   - **Trackers do scadaGridco sem o histórico do supervisório: a curva própria (17/11, noite).** O
     `/api/trackers/<usina>/historico` não responde para a Castelo do Piauí (128 trackers, 90 s sem resposta em 17/11
     22:40) nem para a Demerval Lobão (126 trackers desde a troca de 04/11), e cada tracker ficava com UM ponto: aba sem

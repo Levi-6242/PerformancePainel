@@ -12,11 +12,13 @@ novo. Ele pediu a partir do "Control room" de um portal de fora, sem o mapa, o d
 
 ## A tela
 
-- **Lateral: um cartão por fonte do tempo real**, com o nome por extenso ("Thopen · Banco de dados"). Em cada cartão,
-  três números: strings SEM acompanhamento, trackers SEM OS e estações com alarme, com o total embaixo ("de 52"). O que
-  pede ação vem na frente e pintado. Clicar abre as usinas dentro do cartão, por criticidade: sem comunicação (roxo),
-  crítica (vermelho), atenção (laranja), [desligada], normal (verde). Busca no padrão do Nexus (lupa, sem sugestão do
-  navegador). O frescor à vista ("a cada 5 min · 11:01"). "Todas as fontes" é o primeiro cartão.
+- **Lateral: uma tabela das fontes do tempo real** (10/12/2026; até então, um cartão por fonte com três números
+  grandes), com o nome por extenso ("Thopen · Banco de dados"). A fonte e a usina são linhas da mesma tabela, com as
+  mesmas colunas: Str. (strings sem corrente), Ac. (em acompanhamento), Trk. (trackers sem OS / parados) e ETM (estações
+  com alarme); a fonte é a soma das usinas dela. O número é dado, em letra clara: laranja só nas strings em que o
+  acompanhamento não é igual às sem corrente. A seta abre as usinas embaixo da fonte, com o ponto da situação: sem
+  comunicação (roxo), crítica (vermelho), atenção (laranja), [desligada], normal (verde). Busca no padrão do Nexus (lupa,
+  sem sugestão do navegador). O frescor à vista ("a cada 5 min · 11:01"). "Todas as fontes" é a primeira linha, preta.
 - **Quatro cartões de número no alto** (fundo e canto, SEM borda colorida, os números na mesma linha): strings sem
   acompanhamento, trackers sem OS, estações com alarme sem OS, inversores abaixo sem parada que explique. Clicáveis.
 - **Visão geral em abas** (todas as fontes ou uma fonte), cabendo na primeira tela, a tabela rolando por dentro:
