@@ -1235,7 +1235,22 @@ ao kWp da string das Falhas. Agora o `pd.read_excel(... "Equipamentos")` mora s�
   no estado da plataforma (`depara_desconsiderados`, chave `fonte|plant_id|id do inversor na fonte`, com nome, usina,
   quem e quando; rotas `GET /api/admin/de-para/desconsiderados` e `POST /api/admin/de-para/desconsiderar`), e na
   abertura seguinte o equipamento volta desconsiderado sem contar como mexido; o "desfazer" tira. Não vai ao livro do
-  de-para nem ao Nexus (que já não mexem no desconsiderado). Grava quem grava o de-para (`grava_admin`). (2) "Tire essas setas de cima e baixo para as strings": o campo virou texto numérico
+  de-para. Grava quem grava o de-para (`grava_admin`).
+- **10/12/2026, o desconsiderado vale no tempo real e no Nexus** (Levi, prints da Segredo: "Quando tiver inversores sem
+  par deve ter a opção de ignorar"; "Inversor 3.4 tem dois na fonte porém eu não consigo escolher qual eu quero
+  visualizar, acaba ficando ligado em dois"). Na Segredo 1.3 a API PV lista dois INVERSOR04: o 365073 (nº de série
+  `A2342902158@1787587001`, o "@" é a marca do SUBSTITUÍDO, 24/08/2026) e o 391033 (o novo); os dois ligavam pelo nome.
+  Agora, **só na conta principal (`pv`)**: `_dp_desconsiderados()` (memo pela data do `ufv_state.json`, olhada no máximo
+  a cada 10 s; a rota zera na gravação) e `_dp_desc_ids(pid)`; `_pv_dia_do_inversor` tira as leituras desconsideradas
+  (cobre a linha da usina, as curvas, o PR) e o drill `_pv_plant_inversores_busca` tira leitura e dispositivo. O editor
+  `/api/admin/de-para/usina` (fonte `pv`) diz por linha `desconsiderado` e `substituido` (esn com "@", do
+  `_pv_devs_cache`), na usina `desconsidera: true` (o Nexus oferece o botão), e mantém o desconsiderado na lista para o
+  "Desfazer". O Nexus grava pela rota de sempre (`/api/admin/de-para/desconsiderar`, pela sessão do passe; gestor é 403,
+  como no decidir). Conta oem@ e scadaGridco seguem como antes. Prova: `tests/test_depara_desconsiderar_tempo_real.py`.
+- **10/12/2026, caixa de junção não é inversor no editor**: sem a leitura de hoje (Segredo 1.3/1.4/1.5 sem dados), o
+  editor caía no plant_devices e listava tudo que tinha "inv" no nome OU nome vazio, e as combiners (COMBINER, sem nome)
+  viravam "id 753 (sem nome na fonte)" sem par. Com o tipo do dispositivo em memória (`_dp_dispositivos`), só INVERTER;
+  sem ele, a régua do nome de antes. (2) "Tire essas setas de cima e baixo para as strings": o campo virou texto numérico
   (`inputmode="numeric"`, 2 dígitos). (3) "A coluna do nome do inversor do supervisório tem que ter uma coluna própria aí
   a coluna inversor é digitável": a 1ª coluna é o Supervisório (o nome que a fonte manda e o id), a 2ª é o Inversor,
   campo de texto que vem preenchido (o do cadastro, senão o do Fracttal ligado) e vai no Salvar como `nome` quando
@@ -3218,6 +3233,12 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   pela leitura dela, e a aba Strings da planta sem comunicação avisa "Sem leitura nova da fonte"; a linha sem contagem de
   strings (`strings_ativas` nulo) não diz mais "Todas gerando". Naquele dia a tabela da Thopen · API PV estava parada
   desde as 11:09 (61 de 70 usinas em "Telemetria parada"), sem reinício: a Cipó-Guaçu era uma delas.
+  **O inversor sem visão por string (10/12/2026, a Segredo 1.2 com "— / —" e "Todas gerando"):** o de-para estava
+  certo; as 8 combiners da 1.2 (as strings da Segredo vêm delas) pararam de mandar à API PV em 16/11/2026 às 16:45, e o
+  drill marca o inversor `sem_visao` (esperadas fora da conta), que a Sala não lia: caía em "Todas gerando". Agora o
+  `invDoDrill` leva `sv`, a Situação diz "Sem corrente por string na fonte" e a aba Strings abre com o aviso amarelo
+  (quantos inversores e quais; conferir a comunicação das caixas de junção com a fonte). A causa da 1.2 é de campo / PV
+  Operation, não da plataforma.
 - **A trava vale na hora, na tela e na leitura** (23/11/2026, Levi, na Nova Iguaçu 2.2: "na diferença tem tudo zerado.
   Porém, esse mais de 2 horas hoje tem 3 [...] parece que tem string fora e não tem" e "quando eu tranquei ainda
   continua aparecendo [...] já é para sumir do gráfico"). Três furos: (1) o detalhe da API PV do ciclo (`?tabela=1`)

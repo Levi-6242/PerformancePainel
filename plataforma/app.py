@@ -1807,6 +1807,17 @@ def _dp_nomes_api(pid) -> dict:
             for d in devs if isinstance(d, dict) and "device_id" in d}
 
 
+def _dp_dispositivos(pid) -> dict:
+    """{id: {"tipo", "esn"}} do plant_devices que já está em memória (de qualquer idade; nunca vai à API). Vazio quando
+    a usina não foi lida: aí quem pergunta segue a régua do nome."""
+    out = {}
+    for d in ((_pv_devs_cache.get(pid) or {}).get("devs") or []):
+        if isinstance(d, dict) and "device_id" in d:
+            out[d["device_id"]] = {"tipo": str(d.get("device_type") or "").strip().upper(),
+                                   "esn": str(d.get("device_esn") or "")}
+    return out
+
+
 def _dp_editor_api_pv(fonte, pid, est) -> dict:
     p = _dp_planta(pid)
     nome = str((p or {}).get("nome") or "")
@@ -1846,10 +1857,18 @@ def _dp_editor_inv_pv(pid, cad, est) -> dict:
     casa com o cadastro da usina. O que não casa é SEM DE-PARA: as esperadas dele não entram e string morta não acusa."""
     tela = _dp.inversores(est, ("pv",), pid)
     devs = _dp_nomes_api(pid)
+    tipo = _dp_dispositivos(pid)
     hoje, erro = _dp_ids_hoje_api_pv(pid)
     ids = set(hoje) | {int(i) for i in tela if str(i).isdigit()}
     if not ids:                                  # a fonte não respondeu agora: os inversores do plant_devices
-        ids = {i for i, n in devs.items() if isinstance(i, int) and ("inv" in n.lower() or not n)}
+        # com o tipo do dispositivo na mão, só o INVERTER (10/12/2026, Segredo 1.3 e 1.4 sem leitura hoje: as 8 combiners
+        # de cada uma, "COMBINER" e sem nome, entravam pelo "sem nome" e viravam 8 "id 753 (sem nome na fonte)" sem par);
+        # sem ele (a cópia só com os nomes), a régua do nome de antes
+        ids = {i for i, n in devs.items() if isinstance(i, int) and (
+            tipo[i]["tipo"] == "INVERTER" if tipo.get(i, {}).get("tipo") else ("inv" in n.lower() or not n))}
+    # o desconsiderado não manda leitura ao tempo real (saiu das leituras), mas fica na lista para o "Desfazer"
+    desc = _dp_desc_ids(pid)
+    ids |= desc
     # o inversor casa com o cadastro pelas esperadas OU pelo nome do cadastro: a Sapopema (39) (10/12/2026, logo depois do
     # 0ade8e5) ligava pelo nome com os 20 inversores iguais ao cadastro (INVERSOR01..20), mas sem "Strings Ativas" o
     # editor marcava os 20 "sem de-para" e mandava "ligar a usina primeiro" — a usina já estava ligada
@@ -1861,9 +1880,13 @@ def _dp_editor_inv_pv(pid, cad, est) -> dict:
         casa = bool(nome) and (_equip_lookup(esp_cad, nome) is not None or _equip_lookup(exib, nome) is not None)
         linhas.append({"id": str(i), "nome": nome, "nome_api": nome_api,
                        "origem": "tela" if decidido else ("nome" if casa else "sem"),
-                       "na_fonte_hoje": i in hoje, "codigo": None})
+                       "na_fonte_hoje": i in hoje, "codigo": None, "desconsiderado": i in desc,
+                       # o nº de série com "@" é a marca que a API PV põe no dispositivo SUBSTITUÍDO (o 365073 da
+                       # Segredo 1.3, "A2342902158@1787587001"; o 365433 da Tanabi 2): ajuda a escolher qual fica
+                       "substituido": "@" in tipo.get(i, {}).get("esn", "")})
+    # `desconsidera`: o Nexus oferece o "Desconsiderar" (o mesmo do Modo de-para, gravado no estado desta plataforma)
     out = {"edita_inversor": True, "inversores": linhas, "fonte_hoje_erro": erro, "sugerir": False,
-           "alvos": _dp_alvos(cad), "provisorio": None}
+           "alvos": _dp_alvos(cad), "provisorio": None, "desconsidera": True}
     if not esp_cad and not exib:
         out["nota_inversor"] = ("A usina não está ligada a uma usina do cadastro: ligue a usina primeiro, e os inversores "
                                 "do cadastro aparecem aqui para escolher.")
@@ -2061,8 +2084,64 @@ def api_depara_desconsiderar():
         else:
             d.pop(chave, None)
         _save_state(st)
+    _DP_DESC_MEMO["lido"] = 0.0                  # o tempo real e o editor leem o desconsiderado novo já na próxima volta
     _dp_log(f"{chave} {'desconsiderado' if b.get('desconsiderar') else 'incluído de novo'}")
     return jsonify({"ok": True, "chave": chave, "desconsiderado": bool(b.get("desconsiderar"))})
+
+
+# ── O desconsiderado vale também no tempo real e no Nexus (10/12/2026) ─────────────────────────────────────────────────
+#   Levi, com os prints da Segredo: "Quando tiver inversores sem par deve ter a opção de ignorar" e "Inversor 3.4 tem dois
+#   na fonte porém eu não consigo escolher qual eu quero visualizar, acaba ficando ligado em dois". Na Segredo 1.3 a API PV
+#   lista dois INVERSOR04: o 365073 (nº de série com o "@1787587001" que a fonte põe no SUBSTITUÍDO, 24/08/2026) e o
+#   391033 (o novo). Os dois ligavam pelo nome ao Inversor 3.4, e ligação pelo nome não se desfaz pelo livro do de-para.
+#   O desconsiderado de 10/11 era só da tela Modo de-para; agora, na conta principal da API PV, ele sai também das
+#   leituras do tempo real (a linha da usina, o detalhe da Sala, as curvas) e do editor que o Nexus lê: um inversor
+#   desconsiderado é um inversor que a fonte lista e que NÃO é desta usina. Só a conta principal (`pv`): a conta oem@ e o
+#   scadaGridco seguem como antes (o editor delas não oferece).
+_DP_DESC_FONTES = ("pv",)
+_DP_DESC_MEMO = {"mtime": None, "itens": {}, "lido": 0.0}
+
+
+def _dp_desconsiderados() -> dict:
+    """{fonte|plant_id|id do inversor na fonte: {...}} do estado da plataforma. O `build_summary` pergunta por usina a cada
+    volta: relê o arquivo só quando ele mudou, e olha a data dele no máximo a cada 10 s (a rota zera na gravação)."""
+    agora = time.time()
+    if agora - _DP_DESC_MEMO["lido"] < 10:
+        return _DP_DESC_MEMO["itens"]
+    _DP_DESC_MEMO["lido"] = agora
+    try:
+        mt = os.path.getmtime(STATE_PATH)
+    except OSError:
+        _DP_DESC_MEMO.update(mtime=None, itens={})
+        return {}
+    if mt != _DP_DESC_MEMO["mtime"]:
+        # sem o _state_lock: a gravação é atômica (o .tmp substitui o arquivo), e quem lê aqui não espera quem grava
+        _DP_DESC_MEMO.update(mtime=mt, itens=dict((_load_state() or {}).get("depara_desconsiderados") or {}))
+    return _DP_DESC_MEMO["itens"]
+
+
+def _dp_desc_ids(pid) -> set:
+    """Os ids de inversor desconsiderados de uma usina da conta principal da API PV."""
+    p, out = str(pid), set()
+    for k in _dp_desconsiderados():
+        f, _, resto = str(k).partition("|")
+        u, _, inv = resto.partition("|")
+        if f in _DP_DESC_FONTES and u == p:
+            try:
+                out.add(int(inv))
+            except ValueError:
+                continue
+    return out
+
+
+def _pv_sem_desconsiderados(pid, recs):
+    """As leituras do day_inverter sem as dos inversores desconsiderados (o erro da API, um dict, passa como veio)."""
+    if not isinstance(recs, list) or not recs:
+        return recs
+    fora = _dp_desc_ids(pid)
+    if not fora:
+        return recs
+    return [r for r in recs if not (isinstance(r, dict) and r.get("idefinversor") in fora)]
 
 
 @app.route("/api/admin/de-para/sugerir")
@@ -5643,12 +5722,12 @@ def _pv_meteo_do_dia(pid, token, timeout):
 
 def _pv_dia_do_inversor(pid, token, timeout):
     """(registros do day_inverter da usina, "scadaGridco" | "API PV"): o SCADA da Grid primeiro (a 2C que ele lê), a API
-    PV de reserva. O erro da API PV sobe como antes."""
+    PV de reserva. O erro da API PV sobe como antes. Sem o inversor desconsiderado no de-para (10/12/2026)."""
     recs = _pv_scada_dia(pid)
     if recs:
-        return recs, "scadaGridco"
-    return _http().post(f"{BASE_URL}/day_inverter", headers={"x-access-token": token},
-                        json={"id": pid}, timeout=timeout).json(), "API PV"
+        return _pv_sem_desconsiderados(pid, recs), "scadaGridco"
+    return _pv_sem_desconsiderados(pid, _http().post(f"{BASE_URL}/day_inverter", headers={"x-access-token": token},
+                                                     json={"id": pid}, timeout=timeout).json()), "API PV"
 
 
 def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
@@ -5936,6 +6015,12 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
                                     _ex.submit(_nomes_dispositivos))
         records = _f_rec.result()          # erro de rede, ou o dict de erro da API, sobe (a rota devolve 504)
         plant_nome_api, dev_names = _f_nome.result(), _f_devs.result()
+    # o inversor desconsiderado no de-para (10/12/2026) não é desta usina: nem a leitura nem o dispositivo (sem isso, o
+    # substituído que a fonte ainda lista e não manda nada viraria um "desligado" ao lado do novo)
+    _desc = _dp_desc_ids(plant_id)
+    if _desc:
+        records = _pv_sem_desconsiderados(plant_id, records)
+        dev_names = {k: v for k, v in dev_names.items() if k not in _desc}
 
     # Usina TODA sem leitura hoje (ex.: 0 geração de madrugada) NÃO pode sumir com os inversores no
     # expand: monta a lista pelo plant_devices, tudo 'desligado' (o loop trata rec=None). Só devolve
