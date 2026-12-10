@@ -608,6 +608,21 @@
   table.tl th.n,table.tl td.n{text-align:right}
   /* revisão de layout (10/12/2026): o resultado da tela embaixo do título */
   .resultado{color:var(--severo);font-weight:600;font-size:14px;margin:2px 0 0}.resultado.ok{color:var(--ok)}.resultado[hidden]{display:none}
+  /* revisão de layout (10/12/2026): nenhum texto abaixo de 10,5 px */
+  .cab small,.ddl,.ddl.dp span,.oc.cab,.fd.fcab,.il.cab,svg text{font-size:10.5px}
+  .st{font-size:10.5px;width:27px}
+  .cosm{font-size:10.5px;padding:0 4px}
+  .dvg{width:16px;height:16px;font-size:10.5px}
+  .nv{font-size:10.5px}
+  /* revisão de layout (10/12/2026): nada estoura 360 px */
+  @media (max-width:560px){
+    .meio{padding:16px 14px 40px}.lado{padding:14px 12px 20px}
+    .kpis{gap:8px}.kn,.kn:first-child{padding:12px;height:auto;grid-template-rows:auto auto auto}.kn .num b{font-size:26px}
+    .prio,.grade2,.dois,.quatro{grid-template-columns:1fr}
+    .bh{flex-wrap:wrap}.bh span:first-child{width:auto}.bh span:last-child{width:100%;text-align:left}
+    .topo{position:relative;flex-wrap:wrap}.explica{position:static}.explica div{left:0;right:0;width:auto}
+    .rol table{min-width:560px}
+  }
 </style>
 </head>
 <body>
