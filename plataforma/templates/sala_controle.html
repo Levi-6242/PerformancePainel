@@ -606,6 +606,8 @@
      valores de uma coluna se compararem de cima a baixo; a unidade vai no cabeçalho, não em cada linha */
   table.tl th,table.tl td{text-align:left}
   table.tl th.n,table.tl td.n{text-align:right}
+  /* revisão de layout (10/12/2026): o resultado da tela embaixo do título */
+  .resultado{color:var(--severo);font-weight:600;font-size:14px;margin:2px 0 0}.resultado.ok{color:var(--ok)}.resultado[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -624,9 +626,9 @@
         <p><b>O que está em falha agora, o que ninguém está acompanhando e o que apareceu de novo?</b></p>
         <p>À esquerda, cada fonte do tempo real abre nas usinas dela. Em cada coluna, o primeiro número, em laranja, é o que ainda não tem acompanhamento (OS ou ticket) e o segundo é tudo o que está em falha. As usinas vêm por criticidade: sem comunicação, crítica, em atenção, desligada e normal.</p>
         <p>Clicar numa fonte recorta a tela; clicar numa usina abre o detalhe dela: os inversores com as strings, os trackers, a estação e a curva por string.</p>
-        <p>Strings, trackers e ETM vêm do Tempo real. Os Insights vêm das falhas do mês. "Abaixo dos demais" compara cada inversor com a média dos outros da usina no dia.</p>
+        <p>Strings, trackers e ETM vêm do Tempo real. Os Insights vêm das falhas do mês. "Abaixo dos demais" = inversor com 70% ou menos da média dos demais da usina no dia.</p>
       </div></details>
-    </h1></div>
+    </h1><div class="resultado" id="resultado" role="status"></div></div>
     <div style="display:flex;align-items:center">
     <details class="sino" id="sino"><summary aria-label="Notificações da Performance"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Novas <em id="sinoN"></em></summary><div id="sinoL"></div></details></div>
     </div>
@@ -635,7 +637,7 @@
     <div id="modal"></div>
     <div id="dica" hidden></div>
     <div class="frescor" id="frescor"></div>
-    <div class="aviso" id="aviso0" hidden style="margin:0 0 12px">Não consegui ler as falhas do mês agora: "há quanto tempo", os Insights e a perda ficam vazios até a próxima leitura.</div>
+    <div class="aviso" id="aviso0" hidden style="margin:0 0 12px">Falhas do mês sem leitura: idade das strings, Insights e perda ficam vazios. <button class="btnl" id="aviso0b" style="margin-left:8px">Tentar de novo</button></div>
     <div class="kpis" id="kpis"></div>
     <div id="abasFix"></div>
     <div id="corpo"></div>
@@ -2571,6 +2573,10 @@ function inspecao(u, n, idx) {
 function kpis(us, bx) {
   const sf = soma(us, "sf"), sn = soma(us, "sn"), tp = soma(us, "tp"), to = soma(us, "to"), ea = us.filter(u => u.ea).length, eo = us.filter(u => u.ea && u.eo).length;
   const nb = bx.filter(b => b.sem > 0).length;
+  // o resultado da tela, embaixo do título: quantas usinas do recorte têm algo sem acompanhamento (string, tracker ou estação)
+  const np = us.filter(u => u.sn || u.tp - u.to || (u.ea && !u.eo)).length;
+  $("resultado").textContent = np ? `${nf(np)} usina${np > 1 ? "s" : ""} com pendência sem acompanhamento` : "Nenhuma pendência sem acompanhamento";
+  $("resultado").classList.toggle("ok", !np);
   // o número grande é o que pede ação (o mesmo que vem pintado na lateral); o total fica embaixo
   const k = (id, rot, n, un, sub, cls) => `<button class="kn ${n ? cls : "bom"}" data-kpi="${id}" title="Clique para ver quais são"><small>${rot}</small><div class="num"><b>${nf(n)}</b><span>${un}</span></div><div class="sub">${sub}</div></button>`;
   $("kpis").innerHTML =
@@ -2608,7 +2614,7 @@ function prioridades(us) {
   const cartao = (tit, n, un, leg, itens, vazio) => `<div class="pc"><h4>${tit}</h4><div class="pn">${nf(n)}<small>${un}</small></div><div class="pleg">${leg}</div>${itens.length ? `<div class="lista">${itens.join("")}</div>` : `<div class="vazio">${vazio}</div>`}</div>`;
   const tot = FAIXAS.map(([k]) => { const l = id.filter(x => faixaDe(x) === k); return {k, sem: soma(l.filter(x => !x.os), "n"), com: soma(l.filter(x => x.os), "n"), inv: l.length}; }), mx = Math.max(1, ...tot.map(x => x.sem + x.com));
   const lista = IDF ? id.filter(x => faixaDe(x) === IDF).sort((a, b) => b.dias - a.dias || b.n - a.n) : [];
-  return `<div class="sec" style="margin-top:20px"><h2>O que olhar primeiro</h2><p>Do mais urgente ao que basta acompanhar. Clique num item para abrir a usina no inversor.</p>
+  return `<div class="sec" style="margin-top:20px"><h2>O que olhar primeiro</h2><p>Do mais urgente ao que basta acompanhar.</p>
     <div class="prio">
       ${cartao("Novo", ns.length + nt.length, "ocorrências", D.novas.desde ? "pararam desde " + dm(D.novas.desde.slice(0, 10)) + " e você ainda não abriu" : "o registro do que você já viu não abriu agora", nsG.slice(0, 2).map(x => it(x.g, x.u, x.i, x.u + " · " + x.i.replace("Inversor ", "Inv "), `${x.n} string${x.n > 1 ? "s" : ""} parou em ${dm(x.d)}`)).concat(ntG.slice(0, 1).map(x => it(x.g, x.u, "", x.u, `${x.n} tracker${x.n > 1 ? "s" : ""} parou em ${dm(x.d)}`, "trk"))), "Nada novo que você ainda não tenha aberto.")}
       ${cartao("Crítico agora", crit.length, "usinas", "sem comunicação ou críticas", crit.slice(0, 3).map(u => it(u.g, u.u, "", u.u, (SIT[u.st] || "") + (u.causa && u.causa !== SIT[u.st] ? " · " + esc(u.causa) : "") + (u.sn ? ` · ${u.sn} strings sem acompanhamento` : ""))), "Nenhuma usina crítica ou sem comunicação.")}
@@ -2652,14 +2658,14 @@ function visaoGeral(us, bx) {
   const lb = BXM === "sem" ? semx.slice().sort((a, b) => a.u.localeCompare(b.u) || b.sem - a.sem) : bx.slice().sort((a, b) => b.sem - a.sem || a.pior - b.pior).slice(0, 10);
   $("corpo").innerHTML = `
     ${prioridades(us)}
-    <div class="sec"><h2>Por usina</h2><p>Clique na usina para abrir os inversores, as strings, os trackers e a estação dela.</p>
+    <div class="sec"><h2>Por usina</h2><p>Mais pendências sem acompanhamento primeiro.</p>
       <div class="rol"><table class="tl"><thead><tr><th>Usina</th><th>Situação</th><th class="n">Strings fora</th><th class="n">Sem acompanhamento</th><th class="n">Trackers parados</th><th class="n">Sem OS</th><th>ETM</th><th class="n">Inversores abaixo</th><th class="n">Perda no mês (MWh)</th></tr></thead><tbody>` +
       lu.map(u => { const nb = D.baixos.filter(b => b.u === u.u && b.sem > 0).length;
         return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}"></span><b>${esc(u.rot)}</b></td><td>${esc(SIT[u.st] || "—")}</td><td class="n">${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td class="n">${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td class="n">${u.tp || Z}</td><td class="n">${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td class="n">${nb || Z}</td><td class="n">${perda[u.u] ? nf(perda[u.u] / 1000, 1) : T}</td></tr>`; }).join("") +
       `</tbody></table></div><div class="mais">${lu.length} de ${us.length} usinas têm ${VG === "trk" ? "tracker parado" : "string fora"}; as com mais ${VG === "trk" ? "trackers sem OS" : "strings sem acompanhamento"} primeiro.</div></div>
     ${(() => { const es = us.filter(u => D.etmG[u.g + "|" + u.u]).map(u => ({u, e: D.etmG[u.g + "|" + u.u]})); if (!es.length) return "";
       const ord = x => x.e.flags.some(f => f.tipo === "crit") ? 0 : x.e.flags.length ? 1 : 2;
-      return `<div class="sec"><h2>Estações (ETM)</h2><p>A estação solarimétrica de cada usina: o pico de hoje e os sinais. Clique para abrir a curva de irradiância.</p><div class="rol"><table class="tl"><thead><tr><th>Usina</th><th>Situação</th><th class="n">POA pico (W/m²)</th><th class="n">GHI pico (W/m²)</th><th>Sinais</th></tr></thead><tbody>` +
+      return `<div class="sec"><h2>Estações (ETM)</h2><p>Pico de hoje e sinais de cada estação.</p><div class="rol"><table class="tl"><thead><tr><th>Usina</th><th>Situação</th><th class="n">POA pico (W/m²)</th><th class="n">GHI pico (W/m²)</th><th>Sinais</th></tr></thead><tbody>` +
         es.sort((a, b) => ord(a) - ord(b)).slice(0, 8).map(x => { const c = x.e.flags.filter(f => f.tipo === "crit").length, s = x.e.sens;
           return `<tr class="cl" data-etm="1" data-g="${x.u.g}" data-u="${esc(x.u.u)}"><td><b>${esc(rotN(x.u.u, x.u.g))}</b></td><td><span class="tag ${c ? "c" : x.e.flags.length ? "a" : "o"}">${c ? "alarme" : x.e.flags.length ? "aviso" : "normal"}</span></td><td class="n">${s.poa && s.poa.status === "ok" ? nf(s.poa.pico) : T}</td><td class="n">${s.ghi && s.ghi.status === "ok" ? nf(s.ghi.pico) : T}</td><td style="text-align:left">${x.e.flags.map(f => esc(f.sensor + " · " + f.t)).join("; ") || '<span class="zero">nenhum</span>'}</td></tr>`; }).join("") +
         `</tbody></table></div><div class="mais">${es.length > 8 ? `As 8 primeiras de ${es.length} estações, as com alarme na frente.` : ""}</div></div>`; })()}
@@ -3151,7 +3157,7 @@ function desenhar() {
   $("fresco1").textContent = `a cada ${min} min · ${D.fresco.lido}`;
   $("frescor").innerHTML = `Tempo real <b>atualiza a cada ${min} min</b> · última leitura às <b>${esc(D.fresco.lido)}</b>` + (D.falhas_em ? ` · falhas do mês de ${dm(D.falhas_em.slice(0, 10))} às ${esc(D.falhas_em.slice(11, 16))}` : "");
   // dentro da usina não há números do alto (Levi, 16/11/2026: "Ao clicar na UFV não precisa de KPI, pode tirar todos!")
-  $("kpis").hidden = !!SEL.u;
+  $("kpis").hidden = !!SEL.u; $("resultado").hidden = !!SEL.u;
   if (!SEL.u) kpis(us, bx);
   $("corpo").classList.remove("geral");
   if (SEL.u && us[0]) detalhe(us[0], bx); else visaoGeral(us, bx);
@@ -3384,6 +3390,7 @@ document.addEventListener("click", e => {
   document.querySelectorAll(".explica[open], .sino[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
 });
 $("q").addEventListener("input", () => { if (D) arvore(); });
+$("aviso0b").addEventListener("click", () => ligar(false));
 // a partida: o tempo real e as falhas do mês; relê a cada 5 min (com a aba à vista) sem perder a usina aberta
 const ARR_LIDO = {v: null};
 // A ABA "FALHAS DO MÊS" NÃO BAIXA O PACOTE DE NOVO (Levi, 18/11/2026: "eliminar a requisição duplicada quando a aba Falhas
