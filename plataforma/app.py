@@ -2351,6 +2351,11 @@ def _pv_disj_aberto() -> bool:
     return time.time() < _pv_disj["ate"]
 
 
+# O tempo de rede da API PV de cada usina da tabela (10/12/2026, ver "O PULSO DO LAÇO"): quem mede põe `s` nesta
+# thread e o adaptador soma nela o tempo de cada chamada à API PV. Sem `s` (todo o resto), nada muda.
+_pv_rede_local = threading.local()
+
+
 class _PvDisjuntor(requests.adapters.HTTPAdapter):
     """Adaptador do host da API PV no _http(): conta as falhas de rede seguidas e abre o disjuntor."""
 
@@ -2359,9 +2364,12 @@ class _PvDisjuntor(requests.adapters.HTTPAdapter):
             raise PVForaDoAr("API PV sem resposta desde %s — disjuntor aberto até %s" % (
                 time.strftime("%H:%M", time.localtime(_pv_disj["desde"] or time.time())),
                 time.strftime("%H:%M:%S", time.localtime(_pv_disj["ate"]))), request=request)
+        _t_rede = time.monotonic()
         try:
             r = super().send(request, **kw)
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            if getattr(_pv_rede_local, "s", None) is not None:
+                _pv_rede_local.s += time.monotonic() - _t_rede
             with _pv_disj_lock:
                 _pv_disj["falhas"] += 1
                 if _pv_disj["falhas"] >= PV_DISJ_FALHAS:
@@ -2371,6 +2379,8 @@ class _PvDisjuntor(requests.adapters.HTTPAdapter):
                               f"API PV falham na hora por {PV_DISJ_ABERTO_S}s, e o ciclo segue para as outras fontes")
                     _pv_disj["ate"] = time.time() + PV_DISJ_ABERTO_S
             raise
+        if getattr(_pv_rede_local, "s", None) is not None:
+            _pv_rede_local.s += time.monotonic() - _t_rede
         if _pv_disj["falhas"]:
             with _pv_disj_lock:
                 if _pv_disj["desde"]:
@@ -5463,6 +5473,96 @@ def _largada_volta(v: dict) -> None:
         print(f"[largada] {type(e).__name__}: {e}")
 
 
+# ── O PULSO DO LAÇO (10/12/2026) ─────────────────────────────────────────────────────────────────────────────────
+# Em 09/12/2026 a tabela da API PV parou às 13:49 no servidor e só voltou às 23:08, depois do reinício das 22:07 (a
+# válvula de memória do worker), e essa 1ª volta levou 3.593 s. À 00:07 do dia 10 a MESMA montagem, pedida no web, saiu
+# em 92 s e a da SEMP em 3 s; no worker, a ETM, a SEMP, a Alves Lima e a 2C seguiam paradas desde 22:46 enquanto Athon,
+# Axis e o banco andavam. Sem o registro do servidor, o diário só via as 3 primeiras voltas e não dizia se a tabela
+# estava LENTA (a API PV, a disputa de processador, a memória em swap) ou PRESA (uma thread esperando para sempre).
+# Agora cada volta do laço deixa um pulso (as últimas `_LARGADA_PULSOS`): quanto cada etapa levou, o que do laço segue
+# rodando e há quanto tempo, a memória do worker e, para o que roda há mais de PULSO_PILHA_APOS_S, ONDE a thread está
+# (arquivo:linha função, do quadro mais fundo para cima). E a volta da tabela diz o tempo de cada passada e quanto dele foi
+# rede da API PV (`_pv_rede_local`). Só leitura: não muda nenhum dado nem o ritmo do laço. `/api/sala/largada`.
+_LARGADA_PULSOS = 12
+PULSO_PILHA_APOS_S = 600
+PULSO_PILHA_QUADROS = 8
+_PREWARM_EM_VOO_DESDE: dict = {}      # nome da tarefa do laço → (time.time() do começo, ident da thread)
+_TABELA_PV_THREADS = "tabela-apipv"   # o prefixo das threads da montagem da tabela da API PV (fetch_all)
+
+
+def _pulso_pilha(ident, quadros=PULSO_PILHA_QUADROS) -> list:
+    """Onde a thread `ident` está agora: ["arquivo:linha função", ...], do quadro mais fundo para cima — os
+    `quadros` mais fundos (a biblioteca onde ela espera: ssl, socket, threading) e os `quadros` mais fundos da própria
+    plataforma (quem chamou), sem repetir. Thread sem quadro da plataforma (a do pool parada na fila) → []."""
+    f = _sys._current_frames().get(ident)
+    todos = []
+    while f is not None and len(todos) < 200:
+        co = f.f_code
+        todos.append((co.co_filename, f"{os.path.basename(co.co_filename)}:{f.f_lineno} {co.co_name}"))
+        f = f.f_back
+    raiz = os.path.normcase(_AQUI)
+    nossos = [i for i, (arq, _t) in enumerate(todos) if os.path.normcase(os.path.abspath(arq)).startswith(raiz)]
+    if not nossos:
+        return []
+    fica = sorted(set(range(min(quadros, len(todos)))) | set(nossos[:quadros]))
+    return [todos[i][1] for i in fica]
+
+
+def _pulso_memoria() -> dict:
+    """{"rss_mb", "swap_mb"} deste processo (Linux); {} fora dele."""
+    kb = {}
+    for linha in _ler_status_proprio().splitlines():
+        campo, _, resto = linha.partition(":")
+        if campo in ("VmRSS", "VmSwap") and resto.split():
+            kb[campo] = int(resto.split()[0])
+    return {"rss_mb": round(kb["VmRSS"] / 1024), "swap_mb": round(kb.get("VmSwap", 0) / 1024)} if "VmRSS" in kb else {}
+
+
+def _pulso_rodando(agora=None) -> dict:
+    """O que do laço segue rodando: {"tarefas": {nome: segundos}, "tabela_s": segundos ou None, "pilhas": {...}}. A
+    pilha só sai do que roda há mais de PULSO_PILHA_APOS_S (no máximo 6), e da tabela as threads da montagem."""
+    agora = agora or time.time()
+    with _PREWARM_EM_VOO_LOCK:
+        voo = dict(_PREWARM_EM_VOO_DESDE)
+    tarefas = {n: int(agora - t0) for n, (t0, _i) in sorted(voo.items(), key=lambda x: x[1][0])}
+    pilhas = {}
+    for n, (t0, ident) in sorted(voo.items(), key=lambda x: x[1][0]):
+        if agora - t0 >= PULSO_PILHA_APOS_S and len(pilhas) < 6:
+            pilhas[n] = _pulso_pilha(ident)
+    desde = _data_refreshing.get("desde") if _data_refreshing.get("on") else None
+    if desde and agora - desde >= PULSO_PILHA_APOS_S:
+        for th in threading.enumerate():
+            if len(pilhas) >= 6:
+                break
+            if th.name.startswith(_TABELA_PV_THREADS) or th.ident == _data_refreshing.get("ident"):
+                pilha = _pulso_pilha(th.ident)
+                if pilha:                                    # [] = thread do pool parada na fila: não diz nada
+                    pilhas[th.name] = pilha
+    return {"tarefas": tarefas, "tabela_s": int(agora - desde) if desde else None, "pilhas": pilhas}
+
+
+def _largada_pulso(v: dict) -> None:
+    """Anota o pulso de uma volta do laço (ficam os últimos `_LARGADA_PULSOS`). Só o worker escreve o diário."""
+    if _MODO_WEB:
+        return
+    try:
+        pulso = dict(v, fim=time.strftime("%H:%M:%S"), **_pulso_memoria())
+        pulso.update(_pulso_rodando())
+        p = _largada_payload()
+        pulsos = p.setdefault("pulsos", [])
+        pulsos.append(pulso)
+        del pulsos[:-_LARGADA_PULSOS]
+        # o último relatório de memória do faxineiro (as variáveis que mais ocupam), o mesmo que o Raio-X do Nexus lê em
+        # /dev/shm: aqui ele chega a quem não tem o Raio-X (em 09/12 o worker bateu os 6,5 GB da válvula duas vezes
+        # seguidas, 22:02 e 00:12, com a tabela parada no meio)
+        if _RELATORIO_MEMORIA:
+            p["memoria"] = dict(_RELATORIO_MEMORIA[-1])
+        _largada_cache["ts"] = time.time()
+        _persist_mark()
+    except Exception as e:                                   # noqa: BLE001 — o diário nunca derruba o laço
+        print(f"[largada] pulso: {type(e).__name__}: {e}")
+
+
 # ── Processa uma usina (visão geral) ──────────────────────────────────────────
 # ── A 2C pelo SCADA da Grid, a API PV de reserva (26/11/2026) ─────────────────────────────────────────────────────────
 # Levi: "tem alguns [usinas] da 2C que estão entrando ali pelo SCADA" e, à proposta de ligar o SCADA como fonte principal
@@ -5605,11 +5705,31 @@ def fetch_all(fonte: str = None) -> list:
     plants = _pv_plantas_da_fonte(all_plants, fonte)
     plant_map = {p["id"]: p for p in plants}
     rows      = []
+    # a medida da volta (10/12/2026, "O PULSO DO LAÇO"): por usina, o tempo total, o de rede da API PV e o de processador
+    med, med_lock, passadas = {}, threading.Lock(), []
+
+    def _pp(tok, p, timeout=45):
+        t0, c0 = time.monotonic(), time.thread_time()
+        _pv_rede_local.s = 0.0
+        try:
+            return process_plant(tok, p, timeout)
+        finally:
+            dur, cpu, rede = time.monotonic() - t0, time.thread_time() - c0, _pv_rede_local.s
+            _pv_rede_local.s = None
+            with med_lock:
+                m = med.setdefault(p["id"], [0.0, 0.0, 0.0])
+                m[0] += dur
+                m[1] += rede
+                m[2] += cpu
+
+    def _passada(n, t0):
+        passadas.append({"n": n, "s": round(time.monotonic() - t0, 1)})
 
     # Concorrência moderada: um único token sob 20 requisições pesadas paralelas
     # faz a API throttlar as maiores (ex.: Saturnino, 2 MB) → vinham vazias/sem_dados.
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        futures = {ex.submit(process_plant, token, p, PV_TIMEOUT_1A_PASSADA): p for p in plants}
+    _t_passada = time.monotonic()
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix=_TABELA_PV_THREADS) as ex:
+        futures = {ex.submit(_pp, token, p, PV_TIMEOUT_1A_PASSADA): p for p in plants}
         for f in as_completed(futures):
             # UMA usina explodindo não pode derrubar o payload INTEIRO: o f.result() cru propagava
             # a exceção, o _refresh_data_cache abortava e a aba Strings ficava presa no stale — foi
@@ -5627,14 +5747,16 @@ def fetch_all(fonte: str = None) -> list:
                              "stringbox": _p["nome"].strip() in STRING_BOX, **_pv_cadastro_da_linha(_p)})
 
     rows_by_id = {r["plant_id"]: r for r in rows}
+    _passada(len(plants), _t_passada)
 
     # Passada 2 — retry paralelo leve (token renovado) para as que falharam
     sem_dados_ids = [pid for pid, r in rows_by_id.items() if r.get("sem_dados")]
     if sem_dados_ids:
+        _t_passada = time.monotonic()
         token2 = get_token()
         retry_plants = [plant_map[pid] for pid in sem_dados_ids if pid in plant_map]
-        with ThreadPoolExecutor(max_workers=4) as ex:
-            futures = {ex.submit(process_plant, token2, p): p for p in retry_plants}
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix=_TABELA_PV_THREADS) as ex:
+            futures = {ex.submit(_pp, token2, p): p for p in retry_plants}
             for f in as_completed(futures):
                 try:
                     r = f.result()
@@ -5643,25 +5765,42 @@ def fetch_all(fonte: str = None) -> list:
                     continue
                 if not r.get("sem_dados"):
                     rows_by_id[r["plant_id"]] = r
+        _passada(len(retry_plants), _t_passada)
 
     # Passada 3 — SEQUENCIAL (1 por vez, sem concorrência, timeout alto).
     # Resolve usinas pesadas que a API throttla sob carga paralela (ex.: Sorocaba).
     ainda_sem = [pid for pid, r in rows_by_id.items() if r.get("sem_dados")]
     if ainda_sem:
+        _t_passada = time.monotonic()
         token3 = get_token()
         for pid in ainda_sem:
             if pid not in plant_map:
                 continue
             try:
-                r = process_plant(token3, plant_map[pid], timeout=60)
+                r = _pp(token3, plant_map[pid], timeout=60)
             except Exception as e:
                 print(f"[fetch_all/seq] {plant_map[pid].get('nome')}: {type(e).__name__}: {e}")
                 continue
             if not r.get("sem_dados"):
                 rows_by_id[pid] = r
+        _passada(len(ainda_sem), _t_passada)
 
+    if fonte is None:                   # a tabela principal: a medida vai para o diário com a volta (_refresh_data_cache)
+        lentas = sorted(med.items(), key=lambda x: -x[1][0])[:5]
+        _pv_volta_medida.clear()
+        _pv_volta_medida.update({
+            "passadas": passadas,
+            "rede_s": round(sum(m[1] for m in med.values()), 1),
+            "cpu_s": round(sum(m[2] for m in med.values()), 1),
+            "usinas_s": round(sum(m[0] for m in med.values()), 1),
+            "lentas": [{"usina": nome_usina(pid, plant_map[pid]["nome"]) if pid in plant_map else str(pid),
+                        "s": round(m[0], 1), "rede_s": round(m[1], 1), "cpu_s": round(m[2], 1)} for pid, m in lentas]})
     rows = list(rows_by_id.values())
     return sorted(rows, key=lambda x: (severidade(x), x["usina"]))
+
+
+# a medida da última volta da tabela principal (ver `fetch_all` e "O PULSO DO LAÇO")
+_pv_volta_medida: dict = {}
 
 
 # ── Drill-down: detalhe de uma usina ──────────────────────────────────────────
@@ -7367,8 +7506,10 @@ def _refresh_data_cache():
         if _data_refreshing["on"]:
             return
         _data_refreshing["on"] = True
+        _data_refreshing["desde"], _data_refreshing["ident"] = time.time(), threading.get_ident()   # o pulso do laço
     _t0 = time.time()
     try:
+        _pv_volta_medida.clear()
         _novo = _build_data_payload()
         _cache["payload"] = _novo
         _cache["volta_ini"] = _t0           # o detalhe por inversor vale enquanto for desta volta (_pv_det_da_tabela)
@@ -7377,7 +7518,8 @@ def _refresh_data_cache():
         _largada_volta({"dur_s": round(time.time() - _t0, 1), "usinas": len(_rows),
                         "sem_dados": sum(1 for r in _rows if r.get("sem_dados")),
                         "sem_comunicacao": sum(1 for r in _rows if r.get("falha_comunicacao")),
-                        "detalhe": dict(_pv_det_volta, gasto=round(_pv_det_volta["gasto"], 1), na_fila=len(_pv_det_faltam))})
+                        "detalhe": dict(_pv_det_volta, gasto=round(_pv_det_volta["gasto"], 1), na_fila=len(_pv_det_faltam)),
+                        **({"medida": dict(_pv_volta_medida)} if _pv_volta_medida else {}), **_pulso_memoria()})
         _persist_mark()
     except Exception as e:
         print(f"[api/data] refresh falhou: {e}")
@@ -27141,6 +27283,7 @@ def _prewarm_paralelo(tarefas, workers=4, espera_max=None):
             if nome in _PREWARM_EM_VOO:
                 return None                   # a da volta anterior ainda está rodando: não empilha outra
             _PREWARM_EM_VOO.add(nome)
+            _PREWARM_EM_VOO_DESDE[nome] = (time.time(), threading.get_ident())   # o pulso do laço (10/12/2026)
         t1 = time.time()
         try:
             if fn() is False:
@@ -27152,6 +27295,7 @@ def _prewarm_paralelo(tarefas, workers=4, espera_max=None):
         finally:
             with _PREWARM_EM_VOO_LOCK:
                 _PREWARM_EM_VOO.discard(nome)
+                _PREWARM_EM_VOO_DESDE.pop(nome, None)
     lista = list(tarefas)
     ex = ThreadPoolExecutor(max_workers=workers)
     futs = {ex.submit(_um, t): t[0] for t in lista}
@@ -27329,6 +27473,7 @@ def _prewarm_loop():
         # overviews de trackers: senão o overview reconstrói com "disponibilidade_tempo" vazio
         # (cache de eventos ainda frio) e fica preso nesse payload até o próximo ciclo, porque
         # o SWR não invalida sozinho.
+        _t_etapa = _t.time()
         _prewarm_paralelo(_prewarm_filtra_noturno([
             ("PG disponibilidade",    _pg_disp_hoje),
             ("SunOp disponibilidade", lambda: _sunop_disp_hoje("gridco")),
@@ -27337,6 +27482,8 @@ def _prewarm_loop():
         ]))
         if ciclo == 1:
             _largada_marca("etapa 1 (disponibilidade de hoje) terminou")
+        _pulso = {"ciclo": ciclo, "comecou": time.strftime("%H:%M:%S", time.localtime(t0)),
+                  "etapa1_s": int(_t.time() - _t_etapa)}
         outros = [
             ("ETM",            _etm_cache,           _build_etm_payload),
             ("ETM análise",    _etm_analise_cache,   _build_etm_analise_payload),
@@ -27402,6 +27549,7 @@ def _prewarm_loop():
         if ciclo <= 3:
             _largada_marca(f"volta {ciclo}: tabela da API PV", saiu=bool(_saiu), s=int(_t.time() - t1),
                            **({"ja_rodava": True} if _saiu is None else {}))
+        _pulso.update(etapa2_s=int(_t.time() - t1), tabela="saiu" if _saiu else ("ja_rodava" if _saiu is None else "teto"))
         if _saiu:                             # a tabela saiu: os dispositivos que faltam, poucos por volta (ver _pv_devs_completa)
             try:
                 _pv_devs_completa(_t.time() - t1)
@@ -27426,7 +27574,12 @@ def _prewarm_loop():
             ("ETM problemas", _etm_prob_warm),
         ]
         leves = _prewarm_ordem_etapa3(leves)      # a API PV por último; quem o teto deixou para trás, na frente
+        _t_etapa = _t.time()
         _prewarm_paralelo(_prewarm_filtra_noturno(leves), workers=3)
+        _pulso["etapa3_s"] = int(_t.time() - _t_etapa)
+        with _PREWARM_EM_VOO_LOCK:
+            if _PREWARM_FICARAM:
+                _pulso["ficaram"] = sorted(_PREWARM_FICARAM)    # o teto da etapa deixou sem começar
 
         # ETAPA 4 — as CARAS, só de tempos em tempos. São telas de consulta ocasional
         # (PR por inversor, strings zeradas, trackers parados) e juntas custam mais que todo
@@ -27440,13 +27593,16 @@ def _prewarm_loop():
                 ("parados PV",    _pv_parados_rows),
                 ("parados PG",    _pg_parados_rows),
             ]
+            _t_etapa = _t.time()
             _prewarm_paralelo(_prewarm_filtra_noturno(caras), workers=2)
+            _pulso["etapa4_s"] = int(_t.time() - _t_etapa)
 
         _persist_mark()                       # o ciclo aqueceu coisa nova → salva o snapshot
         gasto = _t.time() - t0
         print(f"[prewarm] ciclo completo em {gasto:.0f}s")
         if ciclo <= 3:
             _largada_marca(f"volta {ciclo} completa", s=int(gasto))
+        _largada_pulso(dict(_pulso, s=int(gasto)))    # o pulso desta volta (10/12/2026, ver "O PULSO DO LAÇO")
         _prewarm_periodo["s"] = gasto + max(30, CACHE_TTL - 30 - gasto)   # período real desta volta
         # Dorme só o que SOBRA da validade: assim o período do ciclo cabe no TTL e o dado não
         # vence antes de ser reaquecido. Piso de 30 s para não virar laço apertado se o ciclo

@@ -3321,6 +3321,23 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
       leitura da anterior ainda rodando anota `saiu: false, ja_rodava: true` (19/11/2026, reinício das 16:20: a leitura
       da volta 1 levou 29 min e as voltas 2 e 3 diziam "saiu em 0 s" sem a tabela ter saído; o `_prewarm_aba_principal`
       agora devolve None nesse caso, e os dispositivos que faltam esperam a tabela sair de verdade).
+    - **O pulso do laço (10/12/2026)** (`_largada_pulso`, `_pulso_rodando`, `_pulso_pilha`; o mesmo
+      `/api/sala/largada`, chave `pulsos`, as últimas 12 voltas): em 09/12 a tabela parou às 13:49 no servidor e só
+      voltou às 23:08, depois do reinício das 22:07 (a válvula de memória do worker, 6,5 GB), com a 1ª volta em 3.593 s;
+      à 00:07 do dia 10 a mesma montagem pedida no web (`/api/data?force=1`) saiu em 92 s e a da SEMP em 3 s, enquanto a
+      do worker seguia rodando havia mais de 50 min. O diário só via as 3 primeiras voltas. Agora cada volta do laço
+      anota quanto cada etapa levou, o que do laço segue rodando e há quanto tempo (`tarefas`, `tabela_s`), o que o
+      teto da ETAPA 3 deixou sem começar (`ficaram`), a memória do worker (`rss_mb`, `swap_mb`, só no Linux) e, para o
+      que roda há mais de `PULSO_PILHA_APOS_S` (10 min), ONDE a thread está (`pilhas`: os quadros mais fundos e os da
+      plataforma, `arquivo:linha função`; as threads da montagem da tabela se chamam `tabela-apipv`). A volta da tabela
+      ganhou `medida`: o tempo de cada passada do `fetch_all` (`passadas`), a soma do tempo das usinas (`usinas_s`), a de
+      rede da API PV (`rede_s`, contada no `_PvDisjuntor` só na thread que mede, até o cabeçalho da resposta) e a de
+      processador (`cpu_s`), e as 5 usinas mais lentas. Leitura: `usinas_s` muito maior que `rede_s + cpu_s` = a thread
+      esperou o GIL, o disco (swap) ou uma trava, e a `pilhas` diz qual. O diário leva também o último relatório de
+      memória do faxineiro (`memoria`: as variáveis que mais ocupam, o mesmo do Raio-X do Nexus), para quem não tem o
+      Raio-X: em 09-10/12 o worker bateu os 6,5 GB da válvula duas vezes seguidas (reciclou às 22:07 e às 00:16, sem
+      deploy), e o novo montou a tabela em 55-62 s. Só leitura: não muda dado nem o ritmo do laço.
+      Teste: `tests/test_pulso_do_laco_10_12.py`.
   - **Os inversores da API PV sem esperar o portal (17/11):** cada abertura baixava de novo o `day_inverter` (o dia
     inteiro, fonte paga): Altair 504 aos 61,7 s e depois 38,9 s, Céu Azul 12,3 s. O ciclo do worker, que já baixa isso
     de 5 em 5 min para a tabela, passou a guardar o detalhe por inversor das MESMAS leituras (`_pv_det_guarda`, cache
