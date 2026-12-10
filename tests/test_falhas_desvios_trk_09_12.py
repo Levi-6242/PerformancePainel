@@ -64,6 +64,27 @@ def test_pulo_de_angulo_sem_volta_ate_as_18h_e_parado():
     assert (c["ini"], c["fim"], c["grau"], c["pulos"]) == ("08:00", "", "parado", ["09:00"])
 
 
+def test_congelou_4_h_ou_mais_e_nao_voltou_ate_as_18h_e_parado():
+    """Levi, 10/12/2026, sobre o desvio longo: "Se ele continuou como parado muda para parado". Congelou às 13:30 e não
+    retomou até as 18:00 (4 h 30), sem pulo de ângulo: o gráfico o dava como severo e os cards, em desvio."""
+    p = monta({"2026-09-01": dia("severo", ("13:30", None, 40.0))})
+    (d,) = p["trackers"]["desvios"]
+    c = dict(zip(falhas_job.DESVIOS_COLS, d))
+    assert (c["ini"], c["fim"], c["grau"], c["pulos"]) == ("13:30", "", "parado", [])
+
+
+def test_congelou_menos_de_4_h_ate_as_18h_segue_desvio():
+    p = monta({"2026-09-01": dia("severo", ("14:10", None, 40.0))})          # 3 h 50 até as 18:00
+    (d,) = p["trackers"]["desvios"]
+    assert dict(zip(falhas_job.DESVIOS_COLS, d))["grau"] == "severo"
+
+
+def test_congelou_4_h_ou_mais_e_retomou_no_dia_segue_desvio():
+    p = monta({"2026-09-01": dia("severo", ("08:00", "13:00", 40.0))})       # 5 h, mas retomou o curso
+    (d,) = p["trackers"]["desvios"]
+    assert dict(zip(falhas_job.DESVIOS_COLS, d))["grau"] == "severo"
+
+
 def test_medio_pela_regua_do_grafico_abaixo_de_15_graus_nas_transicoes():
     p = monta({"2026-09-01": dia("medio", ("08:00", "09:30", 14.0))})
     (d,) = p["trackers"]["desvios"]

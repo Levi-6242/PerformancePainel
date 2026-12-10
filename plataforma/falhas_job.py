@@ -44,6 +44,9 @@ DESVIOS_COLS = ("fonte", "plant_id", "usina", "tracker", "inversor", "dia", "ini
 # "ele inverte o ângulo e continua parado. E aí você diz que ele voltou e depois que ele parou de novo"). Na curva do
 # banco próprio, de 01 a 08/12/2026: 283 de 291 dessas voltas eram o tracker parado em outro ângulo.
 PULO_MAX_MIN = 20
+# O DESVIO LONGO é parado (Levi, 10/12/2026: "Se ele continuou como parado muda para parado"): congelou 4 h ou mais e
+# não retomou até o fim da janela (18:00; hoje, até agora). O gráfico o dava como severo e os cards, em desvio.
+DESVIO_LONGO_MIN = 240
 # frota parada junto (28/09/2026, Levi: "as ocorrências de trackers parados em aberto hoje batem com o tempo real?" — 359
 # de 738). O desvio do registro é medido contra a MEDIANA DA FROTA; com metade ou mais dela parada, a mediana é a própria
 # frota parada e o desvio dá ~0 — Brodowski 52 de 52 a 0,6° desde 24/09, Guatambu 4, Primavera 1 e 2, Santa Bárbara I.
@@ -1500,6 +1503,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 # congelou, pulou de ângulo e não voltou até as 18:00: a régua só o deu como severo porque o pulo parecia
                 # curso (Aparecida 3, trackers 21, 24 e 25 em 08/12/2026: 06:50–18:00 com dois pulos) = parado
                 grau = "parado"
+            elif b is None and dur >= DESVIO_LONGO_MIN:
+                grau = "parado"                          # sem pulo: congelou 4 h ou mais e não voltou (DESVIO_LONGO_MIN)
             elif dv is None:
                 grau = "sem_ref"
             elif dv < lim_medio and any(j0 <= a and fim_ <= j1 for j0, j1 in app.MEDIO_JANELAS):

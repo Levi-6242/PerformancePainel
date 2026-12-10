@@ -94,6 +94,27 @@ def test_desvio_do_worker_e_o_parado_que_pulou_de_angulo():
     assert r["kw"]["d"] == 15 and r["kw"]["p"] == 50
 
 
+def test_parou_4_h_ou_mais_ate_o_fim_do_dia_e_parado_mesmo_amanhecendo_girando():
+    """Levi, 10/12/2026, sobre o desvio longo: "Se ele continuou como parado muda para parado". A parada do pacote que
+    foi até o fim do dia e amanheceu girando era desvio; com 4 h ou mais é parado. Com menos, segue desvio."""
+    dd = {"trkRows": [row("TRK5", "2026-12-08 13:00", "2026-12-09", [["2026-12-08", "13:00", "18:00", 5, 20]]),
+                      row("TRK6", "2026-12-08 15:30", "2026-12-09", [["2026-12-08", "15:30", "18:00", 2.5, 8]])],
+          "eps": {}, "subp": {}, "dispOss": []}
+    r = _node(dd, {"cols": COLS, "rows": []}, RESUMO)["2026-12-08"]
+    assert r["par"] == [["TRK5", "n"]]
+    (d,) = r["des"]
+    assert d[0] == "TRK6" and d[4] == ["n"]
+    assert r["kw"]["p"] == 20 and r["kw"]["d"] == 8
+
+
+def test_parado_do_worker_sem_pulo_e_o_que_congelou_4_h_ou_mais():
+    dv = {"cols": COLS, "rows": [
+        ["pv", "7", "Altair", "TRK7", "", "2026-12-08", "13:30", "", 4.5, 22.0, 40.0, "parado", [], "severo"],
+        ["pv", "7", "Altair", "TRK4", "", "2026-12-08", "08:00", "", 10.0, 50.0, 50.0, "parado", ["09:00"], "severo"]]}
+    r = _node({"trkRows": [], "eps": {}, "subp": {}, "dispOss": []}, dv, RESUMO)["2026-12-08"]
+    assert sorted(r["par"]) == [["TRK4", "j"], ["TRK7", "l"]]
+
+
 def test_strings_dividem_a_perda_pelos_dias_e_o_card_e_do_dia_em_que_caiu():
     dd = {"trkRows": [], "subp": {}, "dispOss": [], "eps": {"Altair|Inversor 5.1": [
         {"s": "Ipv3", "d0": "2026-12-07", "d1": "2026-12-08", "ini": "2026-12-07 10:12", "antes": False, "dias": 2, "kwh": 30,

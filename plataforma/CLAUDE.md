@@ -3761,22 +3761,27 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
   desvio; não retomou = parado. A "volta" seguida de nova parada em até 20 min (`KB_PULO`, `falhas_job.PULO_MAX_MIN`) é
   **pulo de ângulo**, a mesma parada (Levi: "ele inverte o ângulo e continua parado. E aí você diz que ele voltou e depois
   que ele parou de novo"; na curva do banco próprio, 01 a 08/12/2026, 283 de 291 dessas voltas eram o tracker parado em
-  outro ângulo). A parada do pacote que voltou no mesmo dia, ou que parou até o fim do dia e amanheceu girando, vira
-  desvio; a de vários dias, a em aberto e a crônica seguem parado. A volta que virou o dia ("voltou em DD e parou de novo
+  outro ângulo). A parada do pacote que voltou no mesmo dia, ou que parou MENOS de 4 h até o fim do dia e amanheceu
+  girando, vira desvio; a de vários dias, a em aberto e a crônica seguem parado. **O desvio longo é parado (10/12/2026,
+  Levi: "Se ele continuou como parado muda para parado"):** parou 4 h ou mais (`KB_LONGO`, o mesmo número do
+  `falhas_job.DESVIO_LONGO_MIN`), foi até o fim do dia e amanheceu girando = parado, com o motivo escrito no card. A volta que virou o dia ("voltou em DD e parou de novo
   às HH") fica com a etiqueta "Volta a conferir" (sem a curva não se sabe se andou de manhã: das 149 conferidas no banco
   próprio, 101 não tinham andado). "Recorrente" = desvio em 3 dias ou mais do período (limitação física, batente,
   calibração). O card de desvio é por usina, **planta** e tracker (o "TRK2" das plantas da Mandaguaçu somava 37 h num card
-  só, na bancada). Em aberto com o Levi: o desvio longo (parou 4 h ou mais até o fim do dia) segue desvio; inversor desligado
-  sem OS não tem detecção.
+  só, na bancada). Em aberto com o Levi: inversor desligado sem OS não tem detecção.
   **Os desvios no worker** (`falhas_job.desvios_do_dia`, chamado no laço dos trackers): nos dias que o gráfico NÃO deu como
   parado (nem sem comunicação, que atravessa antes), as ocorrências da régua do registro, com o pulo juntado, só as de 30
   min ou mais na janela de sol ("a gente só vai para desvio severo"), com a perda pela conta das paradas (kWp do tracker ×
   geração do dia × horas ÷ horas de sol × (1 − cos desvio)) e o grau do gráfico (médio abaixo de 15°, 15,5° na Thopen,
   dentro das transições; sem ângulo = sem referência). Congelou 90 min ou mais, pulou de ângulo e não voltou até as 18:00
-  = `parado` (Aparecida 3, trackers 21, 24 e 25 em 08/12/2026: o gráfico os dava como severo por causa do pulo). Uma linha
+  = `parado` (Aparecida 3, trackers 21, 24 e 25 em 08/12/2026: o gráfico os dava como severo por causa do pulo). Sem pulo,
+  congelou 4 h ou mais e não voltou até as 18:00 (hoje, até agora) = `parado` também (`DESVIO_LONGO_MIN`, 10/12/2026); o
+  card separa os dois pelo pulo. Com menos de 4 h, ou tendo retomado no dia, segue desvio. Uma linha
   por ocorrência (`DESVIOS_COLS`); o `_falhas_publicar` tira a lista do pacote e grava `falhas_desvios_AAAA-MM.json` à
   parte (a Sala lê o pacote a cada volta; ~1.100 linhas por dia, ~140 KB por dia sem gzip). Prova: o registro do PC de
-  01 e 02/12, 2.192 desvios (1.673 severos, 390 médios, 102 sem referência, 27 parados de pulo) em 0,7 s; no Banco em
+  01 e 02/12, 2.192 linhas em 0,7 s (com o desvio longo, de 10/12: 1.645 severos, 390 médios, 88 sem referência e 69 parados,
+  27 de pulo e 42 de desvio longo, que levam 2.522 kWh do desvio para o parado; 14 dos 42 sem referência de ângulo, a
+  frota parada junto; antes eram 1.673, 390, 102 e 27); no Banco em
   01/12, 122 de 127 trackers com a mesma contagem do esboço (a diferença é sem comunicação, que a regra tira). Testes:
   `tests/test_falhas_desvios_trk_09_12.py` e `tests/test_sala_ocorrencias_cards_09_12.py`.
 - **Criar OS:** trackers abrem o OS Creator direto (`osDosTrackers`); strings abrem a usina na aba Ocorrências com a linha

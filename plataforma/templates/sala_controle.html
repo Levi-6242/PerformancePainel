@@ -1134,7 +1134,7 @@ function cliqueFeed(q) { let x;
 // continua parado": a "volta" seguida de nova parada em até 20 min é PULO DE ÂNGULO, a mesma parada (na curva do banco
 // próprio, de 01 a 08/12/2026, 283 de 291 eram isso). Os desvios dos dias que o gráfico não deu como parado vêm do worker
 // (/api/painel/falhas/desvios, a mesma conta de perda das paradas); o resto sai do pacote que a tela já tem.
-const KB_PULO = 20, KB_JAN = [[450, 600], [870, 1020]];
+const KB_PULO = 20, KB_LONGO = 240, KB_JAN = [[450, 600], [870, 1020]];
 const KB_ROT = {parado: "Parado", severo: "Severo", medio: "Médio", leve: "Leve", sem_ref: "Sem referência"};
 const KB_TAG = {parado: "c", severo: "s", medio: "a", leve: "i", sem_ref: "n"};
 const KB_COR = {parado: "var(--critico)", severo: "var(--severo)", medio: "#ffb43d", leve: "var(--alerta)", sem_ref: "var(--neutro)"};
@@ -1198,9 +1198,12 @@ function kbModelo(dd, dv, m) {
         if (sit === "ab") return;
         const s = g.segs[0] || [d0, g.ini.slice(11, 16), "", 0, 0], a = kbMin(s[1]), b = g.fim.length > 10 ? kbMin(g.fim) : 1080;
         if ((s[4] || 0) < kmin) return;
+        // o desvio longo é parado (Levi, 10/12/2026: "Se ele continuou como parado muda para parado"): parou 4 h ou mais,
+        // foi até o fim do dia e amanheceu girando. Com menos de 4 h segue desvio (`falhas_job.DESVIO_LONGO_MIN`)
+        if (g.fim.length <= 10 && a != null && b - a >= KB_LONGO) { const y = porDia[s[0]]; if (y) y.par.push({u, g, sit: "n", s}); return; }
         desv(s[0], u, g.t, {a, b: g.fim.length > 10 ? b : null, g: grau(g.dp, a ?? 0, b, g.thopen), h: s[3], kwh: s[4], dp: g.dp, pl: g.pl.map(p => p[1]), volta: g.fim.length > 10 ? "m" : "n", conf: g.conf}, String(g.r.plant_id)); }); }); }
   // ── os desvios do gráfico nos dias que ele não deu como parado (o worker); o "parado" deles é o que pulou de ângulo e
-  // não voltou até as 18:00
+  // não voltou até as 18:00 ("j") ou, sem pulo, o que congelou 4 h ou mais e não voltou ("l", 10/12/2026)
   if (verT && dv && dv.rows) { const ix = {}; (dv.cols || []).forEach((k, i) => ix[k] = i);
     dv.rows.forEach(r => { const y = porDia[r[ix.dia]]; if (!y) return;
       const u = uDe((dd.subp || {})[String(r[ix.plant_id])] || r[ix.usina]); if (!u) return;
@@ -1208,7 +1211,7 @@ function kbModelo(dd, dv, m) {
       const a = kbMin(r[ix.ini]), b = r[ix.fim] ? kbMin(r[ix.fim]) : null, pl = (r[ix.pulos] || []).map(kbMin);
       if (r[ix.grau] === "parado") { if (sit === "volt") return;
         const g = {t: String(r[ix.tracker]), ini: r[ix.dia] + " " + r[ix.ini], fim: "", dp: r[ix.desvio], pl: pl.map(p => [r[ix.dia], p]), conf: ""};
-        y.par.push({u, g, sit: "j", s: [r[ix.dia], r[ix.ini], "", +r[ix.horas] || 0, kwh]}); return; }
+        y.par.push({u, g, sit: pl.length ? "j" : "l", s: [r[ix.dia], r[ix.ini], "", +r[ix.horas] || 0, kwh]}); return; }
       if (sit === "ab") return;
       desv(r[ix.dia], u, String(r[ix.tracker]), {a, b, g: r[ix.grau], h: +r[ix.horas] || 0, kwh, dp: r[ix.desvio], pl, volta: b == null ? "s" : "m", conf: ""}, String(r[ix.plant_id])); }); }
   // ── strings: a perda do episódio dividida pelos dias dele; o card é do dia em que caiu, um por inversor
@@ -1249,7 +1252,7 @@ function kbHtml(dd, m) {
   if (!ds.length) return `<div class="aviso">Nenhum dia neste período.</div>`;
   if (!FEED.kdia || !ds.includes(FEED.kdia)) FEED.kdia = ds[0] === HOJE && ds[1] ? ds[1] : ds[0];
   const dvSem = !dv ? (x && x.erro ? "Não consegui ler os desvios do gráfico: " + esc(x.erro) : "Lendo os desvios do gráfico…") : dv.pronto === false ? "Os desvios do gráfico saem na próxima volta do worker (até 1 h depois da subida)." : "";
-  let h = `<div class="fres"><small>Um card por dia: clique no dia para abrir o Kanban. Tracker que congelou e <b>retomou</b> o curso é desvio (a régua do gráfico de trackers); o que não retomou é parado, e a "volta" seguida de nova parada em até ${KB_PULO} min é pulo de ângulo (a mesma parada).${FEED.os ? " O filtro de OS vale só para a lista." : ""}</small></div>`;
+  let h = `<div class="fres"><small>Um card por dia: clique no dia para abrir o Kanban. Tracker que congelou e <b>retomou</b> o curso é desvio (a régua do gráfico de trackers); o que não retomou, ou congelou 4 h ou mais até o fim do dia, é parado, e a "volta" seguida de nova parada em até ${KB_PULO} min é pulo de ângulo (a mesma parada).${FEED.os ? " O filtro de OS vale só para a lista." : ""}</small></div>`;
   h += `<div class="kbdias rol">${ds.map(d => { const y = M.porDia[d], kw = y.kw.p + y.kw.d + y.kw.s;
     return `<button class="kbdia${d === FEED.kdia ? " on" : ""}" data-kbdia="${d}"><span class="kbd">${dm(d)}<small>${DSEM[new Date(d + "T12:00:00").getDay()]}${d === HOJE ? " · hoje" : ""}</small></span><span class="kbc">
       ${M.verT ? `<span><i style="background:var(--critico)"></i><b>${nf(y.par.length)}</b> parados${y.vinham.length ? " + " + nf(y.vinham.length) : ""}</span><span><i style="background:var(--severo)"></i><b>${nf(y.nDes)}</b> em desvio</span>` : ""}
@@ -1258,6 +1261,8 @@ function kbHtml(dd, m) {
   const d = FEED.kdia, y = M.porDia[d];
   const par = y.par.slice().sort((a, b) => (b.s[4] || 0) - (a.s[4] || 0) || natural(a.u.u, b.u.u)).map(({u, g, sit, s}) => {
     const txt = sit === "c" ? "crônico: vem parado do mês anterior" : sit === "j" ? "trocou de ângulo e não voltou até as 18:00 (o gráfico contou como severo)"
+      : sit === "l" ? "congelou 4 h ou mais e não voltou até as 18:00 (o gráfico contou como severo)"
+      : sit === "n" ? "parou 4 h ou mais, foi até o fim do dia e amanheceu girando"
       : sit === "a" ? (n => n <= 0 ? "segue parado" : "segue parado há " + plu(n, "dia", "dias"))(Math.round((Date.parse(HOJE) - Date.parse(g.ini.slice(0, 10))) / 864e5))
       : "voltou a girar " + (g.fim.length > 10 ? "em " + dm(g.fim.slice(0, 10)) + " às " + g.fim.slice(11, 16) : "em " + dm(g.fim.slice(0, 10))) + " · " + plu(new Set(g.segs.map(z => z[0])).size, "dia parado", "dias parados");
     const pl = g.pl.filter(p => p[0] === d).map(p => p[1]);
