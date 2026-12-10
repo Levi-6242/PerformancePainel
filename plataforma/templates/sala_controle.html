@@ -600,6 +600,8 @@
   html[data-tema="claro"] .explica div{background:#ffffff;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.18)}
   html[data-tema="claro"] .lado .g .gn:hover{text-decoration-color:rgba(86,102,16,.6)}
   /* o cartão Novo (ocorrências desde a última vez) é da entrega 3 */
+  /* revisão de layout (10/12/2026): sem leitura é neutro, nunca o verde do "tudo certo" */
+  .kn.semleitura .num b{color:var(--fraco)}
 </style>
 </head>
 <body>
@@ -2572,8 +2574,8 @@ function kpis(us, bx) {
       : k("str", "Strings", soma(us, "sd"), "com mais de 2 h sem corrente hoje", "no período solar · agora nenhuma fora", "acao")) +
     k("trk", "Trackers", tp - to, "sem OS", `de ${nf(tp)} parados agora`, "acao") +
     k("etm", "Estações", ea - eo, "com alarme sem OS", `de ${nf(ea)} com IPOA ou GHI em zero`, "acao") +
-    (ABX ? k("bx", "Inversores abaixo", nb, "sem parada que explique", "70% ou menos dos demais, no mês", "crit")
-      : `<button class="kn bom" data-kpi="bx" title="Clique para ver"><small>Inversores abaixo</small><div class="num"><b>${lerAbaixo.indo ? "…" : "—"}</b><span>${lerAbaixo.indo ? "calculando" : "sem leitura"}</span></div><div class="sub">${lerAbaixo.indo ? "lendo a geração do mês no banco" : esc(ABX_ERRO || "ainda não lido")}</div></button>`);
+    (ABX ? k("bx", "Inversores abaixo", nb, "sem parada que explique", "70% ou menos dos demais, no mês", "acao")
+      : `<button class="kn semleitura" data-kpi="bx" title="Clique para ver"><small>Inversores abaixo</small><div class="num"><b>${lerAbaixo.indo ? "…" : "—"}</b><span>${lerAbaixo.indo ? "calculando" : "sem leitura"}</span></div><div class="sub">${lerAbaixo.indo ? "lendo a geração do mês no banco" : esc(ABX_ERRO || "ainda não lido")}</div></button>`);
 }
 // o que foi explicado: o inversor, os dias e O QUE explica cada um, para o analista conferir se faz sentido
 const tabExpl = bx => `<div class="rol"><table><thead><tr><th>Usina</th><th>Inversor</th><th>Dias explicados</th><th>Pior dia</th><th>O que explica</th></tr></thead><tbody>` +
