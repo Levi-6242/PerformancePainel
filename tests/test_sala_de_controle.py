@@ -641,13 +641,14 @@ def test_a_curva_vem_do_logger_do_cos_so_onde_a_fonte_e_lenta():
     html = _html()
     assert "if (COS_CURVA_LIGADA && !doScadaGrid(u) && !SEM_COS[k]) { const c = await curvaCos(u, dr, invNome, dia);" in html   # 09/12/2026: toda fonte fora do SCADA da Grid, não só a API PV
     # DESLIGADA desde 17/11 (15:50): na Rodrigues 1 a ligação pela ordem punha a curva de uma entrada no nome de outra
-    # 08/12/2026: hoje só com as strings conferidas agora; o dia que passou vale com a ligação pelo nome (ver
-    # test_sala_curva_dia_passado_cos_08_12.py)
-    assert "const COS_CURVA_LIGADA = true;" in html and "if (!provado && !passado) return {porque:" in html
+    # 08/12/2026: o dia que passou vale com a ligação pelo nome (test_sala_curva_dia_passado_cos_08_12.py); 11/12/2026: hoje
+    # também, sem esperar a prova, que virou etiqueta (test_sala_curva_logger_sempre_11_12.py)
+    assert "const COS_CURVA_LIGADA = true;" in html and "ainda não foi conferido" not in html
     cc = html[html.index("async function curvaCos(u, dr, invNome, dia) {"):]
     cc = cc[:cc.index("\n}\n")]
     assert 'nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia)' in cc
-    assert "const cf = confereCos(p), passado = dia < HOJE, eg = (await confGuardada(u))[chaveInv(invNome)] || \"\", provado = cf.ok || PROVADA.includes(eg);" in cc                                      # hoje, sem a conferência das strings, a curva é a da fonte
+    assert "const cf = confereCos(p), eg = (await confGuardada(u))[chaveInv(invNome)] || \"\", provado = cf.ok || PROVADA.includes(eg);" in cc
+    assert "if (!provado && cf.discorda) return {porque:" in cc and "passado" not in cc           # só o que DISCORDOU fica na fonte
     assert "const c = cosCurvaDe(r); if (!c) return {porque:" in cc                               # a conversão é a mesma do quadro do logger
     cd = html[html.index("function cosCurvaDe(r) {"):]
     cd = cd[:cd.index("\n}\n")]
@@ -1383,7 +1384,7 @@ def test_o_quadro_do_logger_abre_a_curva_das_entradas_no_clique():
     html = _html()
     assert 'if ((x = q("tr[data-cosinv]"))) { const k = SEL.u + "|" + x.dataset.cosinv; if (GRAFC.has(k)) GRAFC.delete(k); else GRAFC.add(k); desenhar(); return; }' in html
     assert "    levaCurvasCos(u, dr);\n    pinta();\n" in html                                   # ao chegar a lista da fonte
-    assert " disabled " not in html[html.index("function cosProv(u) {"):html.index("// A CURVA DE STRINGS PELO LOGGER DO COS")]   # botão desligado engole o clique e o mouse
+    assert " disabled " not in html[html.index("function cosProv(u, sobra) {"):html.index("// A CURVA DE STRINGS PELO LOGGER DO COS")]   # botão desligado engole o clique e o mouse
     if not shutil.which("node"):
         pytest.skip("sem o node nesta máquina")
     js = html[html.index("const chaveInv = n =>"):html.index("// A CURVA DE STRINGS PELO LOGGER DO COS")]

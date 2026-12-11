@@ -1835,16 +1835,22 @@ function cosCurvaDe(r) {
 async function lerCurvaCos(u, id, dia) {
   const k = id + "|" + dia; if (CURVC[k] !== undefined) return;
   CURVC[k] = null;
-  try { const r = await nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(id) + "&dia=" + dia); CURVC[k] = cosCurvaDe(r) || {vazia: true, primeiro: r.primeiro_dia || ""}; }
+  try { const r = await nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(id) + "&dia=" + dia); CURVC[k] = Object.assign(cosCurvaDe(r) || {vazia: true}, {primeiro: r.primeiro_dia || ""}); }
   catch (e) { CURVC[k] = {erro: String(e && e.message || e)}; }
-  if (SEL.u === u.u && ABA === "str" && !D.drill[u.u]) desenhar();      // `desenhar`, não `redesenhar`: com o foco no campo do dia a curva pedida tem de aparecer
+  if (SEL.u === u.u && ABA === "str") desenhar();      // `desenhar`, não `redesenhar`: com o foco no campo do dia a curva pedida tem de aparecer (e com a fonte na tela também: o quadro dos sem par, 11/12/2026)
 }
-// Chegou a lista da fonte: a curva aberta no quadro segue aberta no inversor de MESMO NOME, e só se a ligação conferir
-// (`confereCos`: aí a curva continua vindo do logger). Sem conferir, fecha: a tela não pede sozinha a curva à fonte paga.
+// Chegou a lista da fonte: a curva aberta no quadro passa para a linha do inversor de MESMO NOME, do jeito que o
+// `curvaCos` decide (11/12/2026): conferida, na hora; sem como conferir agora (de noite, pouca string), depois de ver que
+// a última comparação guardada não discordou. A que discorda fecha: a tela não pede sozinha a curva à fonte paga.
+// A do inversor do logger SEM par na fonte não fecha mais: ele segue no quadro dos sem par (`cosSobra`), com ela aberta.
 function levaCurvasCos(u, dr) {
   const meus = [...GRAFC].filter(k => k.startsWith(u.u + "|")); if (!meus.length) return;
-  const pr = paresCos(u, dr);
-  meus.forEach(k => { GRAFC.delete(k); const id = k.slice(u.u.length + 1), p = pr && pr.pares && pr.pares.find(z => z.s.id === id); if (p && confereCos(p).ok) GRAF.add(u.u + "|" + p.iv.n); });
+  const pr = paresCos(u, dr), ver = [];
+  meus.forEach(k => { const id = k.slice(u.u.length + 1), p = pr && pr.pares && pr.pares.find(z => z.s.id === id);
+    if (!p) return;
+    GRAFC.delete(k); const cf = confereCos(p); if (cf.ok) GRAF.add(u.u + "|" + p.iv.n); else if (!cf.discorda) ver.push(p); });
+  if (ver.length) confGuardada(u).then(est => { const l = ver.filter(p => (est || {})[chaveInv(p.iv.n)] !== "contradita"); l.forEach(p => GRAF.add(u.u + "|" + p.iv.n));
+    if (l.length && SEL.u === u.u && ABA === "str") desenhar(); });
 }
 // AS STRINGS PELO LOGGER DO COS ENQUANTO A FONTE NÃO RESPONDE (Levi, 18/11/2026, a Taguaí: "ali na lateral tá dizendo
 // que está lendo do COS; esperei 1 min e nada de carrega, fui lá em monitoramento no COS e carregou quase que
@@ -1928,11 +1934,32 @@ async function conferirPendentes() {
     }
   } catch (e) { VARREU = false; }
 }
-function cosProv(u) {
-  if (!COSU[u.g + "|" + u.u] || !ehApiPv(SKEY[u.g], u.pid)) return "";
-  if (!COSI) { if (!lerCosInv.p) lerCosInv().then(() => { if (SEL.u === u.u && ABA === "str" && !D.drill[u.u]) redesenhar(); });
+// OS INVERSORES DO LOGGER SEM PAR NA FONTE FICAM NA TELA (Levi, 11/12/2026, com o print da Tupi Paulista: "A curva das
+// strings, se tem no COS, tem que aparecer aí na sala de controle"). O quadro do logger sumia quando a fonte respondia, e
+// o inversor do logger que não casa pelo nome ficava sem lugar: a curva dele, gravada no COS, não aparecia em parte
+// alguma. Lido do COS nesse dia: 160 dos 846 inversores das usinas da API PV com logger não casam, porque o logger numera
+// pelo ENDEREÇO do equipamento (a Tupi Paulista: "INV11" a "INV20" em cada um dos dois loggers, e a API PV "Inversor 1.1"
+// a "2.10"; a Canarana 1 pula o 16; a Altair 1 tem o INV09 e o INV11 onde a API PV tem o 1.1 e o 1.3).
+// Ligar pela ORDEM segue proibido (a Rodrigues 1, 17/11): esses ficam num quadro próprio, no fim da aba Strings, com os
+// nomes e a numeração DO LOGGER e a curva no clique (o dia é o da barra da aba). Vale para toda fonte fora do SCADA da
+// Grid (o `COSU`), como a curva (09/12). O par certo só com uma chave que as duas fontes tenham (o nº de série).
+function cosSemPar(u, dr) {
+  if (!dr || !COSU[u.g + "|" + u.u] || !COSI || COSI.erro) return [];
+  const pr = paresCos(u, dr); if (!pr) return [];
+  const usados = new Set((pr.pares || []).map(p => p.s.id));
+  return pr.doCos.filter(s => !usados.has(s.id));
+}
+function cosSobra(u, dr) {
+  if (!COSU[u.g + "|" + u.u]) return "";
+  if (!COSI) { if (!lerCosInv.p) lerCosInv().then(() => { if (SEL.u === u.u && ABA === "str") redesenhar(); }); return ""; }
+  const l = cosSemPar(u, dr);
+  return l.length ? cosProv(u, l) : "";
+}
+function cosProv(u, sobra) {
+  if (!sobra && (!COSU[u.g + "|" + u.u] || !ehApiPv(SKEY[u.g], u.pid))) return "";
+  if (!sobra && !COSI) { if (!lerCosInv.p) lerCosInv().then(() => { if (SEL.u === u.u && ABA === "str" && !D.drill[u.u]) redesenhar(); });
     return '<div class="carrega" style="padding:14px 0 0">Lendo os inversores no logger do COS…</div>'; }
-  const l = invsCos(u); if (!l.length) return "";
+  const l = sobra || invsCos(u); if (!l.length) return "";
   const logs = {}; l.forEach(s => (logs[s.logger] = logs[s.logger] || []).push(s));
   const tem = v => v != null && v > 0.1;
   // o cartão da entrada não é `disabled`: botão desligado não repassa o clique à linha nem o mouse ao destaque da curva
@@ -1945,9 +1972,15 @@ function cosProv(u) {
       <div class="mais" style="margin-top:2px">Curva do <b>logger do COS</b>, gravada de ${c.passo} em ${c.passo} min${dia === HOJE ? "" : " · dia " + dm(dia)} · o mouse numa entrada acima destaca a dela em azul.</div></div>`; };
   const linha = s => { const ss = (s.ss || []).slice().sort((a, b) => a[0] - b[0]), com = ss.filter(z => tem(z[1])).length, pode = /^[\w-]+:\d+$/.test(s.id || ""), ab = pode && GRAFC.has(u.u + "|" + s.id);
     return `<tbody data-hlbox="1"><tr${pode ? ` class="cosl${ab ? " on" : ""}" data-cosinv="${esc(s.id)}" aria-expanded="${ab}" title="${ab ? "Clique para fechar a curva deste inversor" : "Clique para abrir a curva das entradas deste inversor, pelo logger do COS"}"` : ""}><td><b>${esc(s.nome || s.id)}</b></td><td>${s.kw == null ? "—" : nf(s.kw, 1) + " kW"}</td><td>${ss.length ? com + " de " + ss.length : "—"}</td><td>${ss.length ? `<div class="sts">${ss.map(z => chip(z, ab)).join("")}</div>` : '<span style="color:var(--mudo)">o logger não trouxe as entradas deste inversor</span>'}</td></tr>${ab ? `<tr><td colspan="4" style="padding:0 6px 6px">${grafC(s)}</td></tr>` : ""}</tbody>`; };
-  return `<div class="painel" data-cosprov="1" style="border-left:3px solid var(--info)"><h3>Strings pelo logger do COS · lido às ${horaSP(COSI_EM)}</h3>
-    <p>É o que o Monitoramento do COS mostra, com os nomes e a numeração <b>do logger</b> (não são os da ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}). O logger não sabe quais entradas estão sem cabo: a entrada sem corrente fica em cinza e não quer dizer defeito. As esperadas, as trancadas, as OS e a conta de strings fora chegam com a leitura da fonte. <b>Clique num inversor</b> para abrir a curva das entradas dele, pelo logger.</p>
-    <div class="diasel" style="gap:8px;margin:0 0 2px"><span>Dia da curva</span><input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${HOJE}" aria-label="Dia da curva das entradas, pelo logger"><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button><span style="color:var(--mudo);font-size:12px">o logger guarda a curva de 5 em 5 min, por 45 dias</span></div>` +
+  // Quanto o logger guarda é do COS, não nosso (a tela dizia "por 45 dias", e o Levi, "até 90"): o que se mostra é o
+  // primeiro dia que o próprio logger informa (`primeiro_dia`), quando uma curva dele já respondeu.
+  const fonteN = esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina"), um = l.length === 1;
+  const prim = l.map(s => (CURVC[s.id + "|" + dia] || {}).primeiro || "").filter(Boolean).sort()[0];
+  const guarda = `o logger guarda a curva de 5 em 5 min${prim ? " · o histórico deste logger começa em " + dm(prim) : ""}`;
+  return `<div class="painel" data-cosprov="${sobra ? "sobra" : "1"}" style="border-left:3px solid var(--info)"><h3>${sobra ? `Pelo logger do COS · ${l.length} ${um ? "inversor" : "inversores"} sem par na ${fonteN}` : "Strings pelo logger do COS"} · lido às ${horaSP(COSI_EM)}</h3>
+    ${sobra ? `<p>O logger do COS tem ${um ? "este inversor" : "estes inversores"}, e o nome ${um ? "dele" : "deles"} não casa com nenhum da ${fonteN} (o logger numera pelo endereço do equipamento). A leitura de agora e a curva ${um ? "dele" : "deles"} ficam aqui, com os nomes e a numeração <b>do logger</b>; a entrada sem corrente fica em cinza e não quer dizer defeito. <b>Clique num inversor</b> para abrir a curva das entradas dele no dia escolhido acima.</p>
+    <div class="mais" style="margin:0 0 2px">${guarda}</div>` : `<p>É o que o Monitoramento do COS mostra, com os nomes e a numeração <b>do logger</b> (não são os da ${fonteN}). O logger não sabe quais entradas estão sem cabo: a entrada sem corrente fica em cinza e não quer dizer defeito. As esperadas, as trancadas, as OS e a conta de strings fora chegam com a leitura da fonte. <b>Clique num inversor</b> para abrir a curva das entradas dele, pelo logger.</p>
+    <div class="diasel" style="gap:8px;margin:0 0 2px"><span>Dia da curva</span><input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${HOJE}" aria-label="Dia da curva das entradas, pelo logger"><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button><span style="color:var(--mudo);font-size:12px">${guarda}</span></div>`}` +
     Object.keys(logs).sort(natural).map(g => `<div class="rol" style="margin-top:8px"><table><thead><tr><th>${esc(g)}</th><th>Potência</th><th>Com corrente</th><th>Entradas · corrente de agora</th></tr></thead>${logs[g].slice().sort((a, b) => natural(a.nome || a.id, b.nome || b.id)).map(linha).join("")}</table></div>`).join("") + `</div>`;
 }
 // A CURVA DE STRINGS PELO LOGGER DO COS (Levi, 16/11/2026: "a leitura das strings e inversores na API COS > MONITORAMENTO
@@ -1997,11 +2030,16 @@ async function curvaCos(u, dr, invNome, dia) {
     const pr = paresCos(u, dr), p = pr && pr.pares && pr.pares.find(z => z.iv.n === invNome);
     if (!p || !p.s || !/^[\w-]+:\d+$/.test(p.s.id || "")) return {porque: "COS: o logger não tem um inversor com o nome deste"};
     // A PROVA É UMA VEZ SÓ (Levi, 08/12/2026: "tem que ser só uma vez e já era"): o inversor provado numa leitura vale
-    // para qualquer dia, hoje também, sem conferir de novo. Sem prova: hoje fica a fonte; o dia que passou vale pelo nome.
-    const cf = confereCos(p), passado = dia < HOJE, eg = (await confGuardada(u))[chaveInv(invNome)] || "", provado = cf.ok || PROVADA.includes(eg);
+    // para qualquer dia, hoje também, sem conferir de novo.
+    // SEM PROVA TAMBÉM VEM DO LOGGER, HOJE E NO DIA QUE PASSOU (Levi, 11/12/2026: "A curva das strings, se tem no COS, tem
+    // que aparecer aí na sala de controle"). Medido nesse dia: das 106 usinas da API PV com logger no COS, 686 dos 846
+    // inversores casavam pelo nome e só 374 tinham a prova; os outros iam à API PV, que baixa o dia da usina inteira
+    // (Cambé, 20 inversores: 14,4 s na primeira vez). A prova deixou de ser portão e virou etiqueta (`semConf`, no rodapé
+    // do gráfico). Só fica na fonte o inversor em que as duas leituras DISCORDARAM, agora ou na última comparação
+    // conclusiva guardada: é a Rodrigues 1 de 17/11 (a numeração do logger não era a da API PV).
+    const cf = confereCos(p), eg = (await confGuardada(u))[chaveInv(invNome)] || "", provado = cf.ok || PROVADA.includes(eg);
     if (!provado && cf.discorda) return {porque: "COS: as strings do logger não conferem com as da fonte agora (" + cf.motivo + ")"};
     if (!provado && eg === "contradita") return {porque: "COS: na última comparação as strings do logger não bateram com as da fonte"};
-    if (!provado && !passado) return {porque: "COS: este inversor ainda não foi conferido com a fonte (" + cf.motivo + ")"};      // hoje, sem prova, a curva é a da fonte
     const r = await nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia);
     const c = cosCurvaDe(r); if (!c) return {porque: "COS: o logger não tem leitura deste inversor neste dia" + (r && r.primeiro_dia ? " (o histórico dele começa em " + dm(String(r.primeiro_dia)) + ")" : "")};
     return {s: c.s, e: {}, un: "A", cos: {inv: p.s.nome || p.s.id, logger: p.s.logger || "", porNome: pr.porNome, passo: c.passo, comp: cf.comp, zer: cf.zer, vivo: !!cf.ok, guard: eg, semConf: provado ? "" : cf.motivo}};
@@ -3203,6 +3241,7 @@ function detalhe(u, bx) {
       `<div class="leg"><span><i class="st"></i>gerando</span><span><i class="st inativa"></i>sem geração agora</span><span><i class="st baixa_perf"></i>corrente baixa</span><span><i class="st sem_corrente"></i>sem corrente</span><span><i class="st trancada"></i>trancada</span><span><i class="st furto"></i>em furto${(n => n ? " (" + n + " nesta usina)" : "")(Object.keys(FURTO).filter(k => k.startsWith(u.pid + "|")).length)}${PODE ? ": botão direito na string marca ou desmarca" : ""}</span>${dr.inv.some(i => i.s.some(s => est(i, s) === "sem_leitura")) ? '<span><i class="st sem_leitura"></i>sem leitura (a fonte manda 32,77 A, o teto do campo)</span>' : ""}${PODE ? '<span><i class="st sel"></i>escolhida: clique nas strings e tranque (ou destranque) todas de uma vez</span>' : ""}<span><i class="st desligado"></i>inversor desligado</span><span><i class="nv" style="margin:0">nova</i>parou desde a última vez; some ao abrir</span><span><i class="ferr" style="margin:0;width:16px;height:16px"></i>tem OS de performance; clique para ver</span></div>
       ${MARC.size || SELS.size ? `<div class="acoes">${SELS.size ? (() => { const l = [...SELS.values()], a = l.filter(x => !x.trancada).length, b = l.length - a, por = {}; l.forEach(x => (por[x.inv] = por[x.inv] || []).push(String(x.sid).replace(/^\D+/, "")));
           return `<div class="acao"><b>${l.length} string${l.length > 1 ? "s" : ""} escolhida${l.length > 1 ? "s" : ""}</b><span style="color:var(--mudo);flex:1">${Object.entries(por).map(([n, ss]) => esc(n.replace("Inversor ", "")) + ": " + ss.join(", ")).join(" · ")}</span><button class="btn2" data-stacao="limpar">Limpar</button>${b ? `<button class="btn2" data-stacao="destrancar">Destrancar ${b}</button>` : ""}${a ? `<button class="btn" data-stacao="trancar">Trancar ${a}</button>` : ""}</div>`; })() : ""}${MARC.size ? `<div class="acao"><b>${MARC.size} inversor${MARC.size > 1 ? "es" : ""} escolhido${MARC.size > 1 ? "s" : ""}</b><span style="color:var(--mudo);flex:1">${[...MARC].map(n => n.replace("Inversor ", "")).join(", ")}</span><button class="btn2" data-acao="limpar">Limpar</button><button class="btn" data-acao="criar">Criar OS</button></div>` : ""}</div>` : ``}
+      ${cosSobra(u, dr)}
       <div class="painel"><h3>Comentários <span style="color:var(--mudo);font-weight:400">${cs.length}</span></h3>
         ${cs.slice().reverse().map(c => `<div class="coment"><small>${esc((c.ts || "agora").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1"))}</small><b>${esc(c.nick || "—")}</b><span style="flex:1;white-space:pre-line">${esc(c.texto)}</span>${c.pode && c.tsf ? `<button class="delc" data-delc="${esc(c.tsf)}" title="Apagar este comentário" aria-label="Apagar este comentário">apagar</button>` : ""}</div>`).join("") || '<p>Nenhum comentário nesta usina.</p>'}
         <div style="display:flex;gap:8px;margin-top:10px">${EU.identificado ? "" : `<input class="campo" id="nickComent" style="width:160px;background:var(--fundo)" placeholder="Seu nome" aria-label="Seu nome" value="${esc(nickGuardado())}">`}<input class="campo" id="novoComent" style="flex:1;background:var(--fundo)" placeholder="${EU.identificado ? "Escrever como " + esc(EU.nome) + " e apertar Enter…" : "Escrever comentário e apertar Enter…"}" aria-label="Escrever comentário"></div></div>`;
@@ -3693,7 +3732,7 @@ document.addEventListener("click", e => {
     if (n === "*") { const todos = dr.inv.every(i => EXPI.has(u.u + "|" + i.n)); dr.inv.forEach(i => { if (todos) EXPI.delete(u.u + "|" + i.n); else EXPI.add(u.u + "|" + i.n); }); }
     else if (EXPI.has(u.u + "|" + n)) { EXPI.delete(u.u + "|" + n); if (OSINV === n) OSINV = null; } else EXPI.add(u.u + "|" + n);
     desenhar(); return; }
-  if ((x = q("tr[data-cosinv]"))) { const k = SEL.u + "|" + x.dataset.cosinv; if (GRAFC.has(k)) GRAFC.delete(k); else GRAFC.add(k); desenhar(); return; }      // a curva do inversor DO LOGGER, no quadro de enquanto a fonte não responde
+  if ((x = q("tr[data-cosinv]"))) { const k = SEL.u + "|" + x.dataset.cosinv; if (GRAFC.has(k)) GRAFC.delete(k); else GRAFC.add(k); desenhar(); return; }      // a curva do inversor DO LOGGER: no quadro de enquanto a fonte não responde e no dos sem par
   if ((x = q(".il[data-inv]"))) { const n = x.dataset.inv, k = SEL.u + "|" + n;        // abre ou fecha a curva DESTE inversor; os outros ficam como estão
     FOCO.inv.delete(n);                                                                  // o citado pela notificação para de pulsar no clique
     if (novasS(SEL.u, n).length) { EXPI.add(k); GRAF.add(k); INV = n; verS(SEL.u, n); }      // o que pulsava: abre a curva, as strings ficam abertas e ele é dado como visto

@@ -126,6 +126,23 @@ para escolher o dia; na aba Strings, as setas em volta do dia. Em Strings e trac
 31/10), com as ocorrências que cruzaram o período e a parada que atravessa o mês numa linha só. Detalhe em
 `plataforma/CLAUDE.md`.
 
+## A curva das strings pelo logger do COS, sempre que ele a tem (11/12/2026)
+
+Levi: "o COS guarda os dados de string até 90 dias e a gente não está aproveitando [...] para o histórico demora uns 15,
+10, 20 segundos, e no monitoramento do COS é muito rápido"; e, à proposta, "Sim, tem que fazer. A curva das strings, se
+tem no COS, tem que aparecer aí na sala de controle".
+
+- **O que estava errado:** a curva do logger era atalho, não fonte. Só entrava com o inversor casado pelo nome E com a
+  prova das strings guardada; sem a prova, a curva de hoje ia à API PV, que baixa o dia da usina inteira (medido: Cambé
+  14,4 s na primeira vez). Das 106 usinas da API PV com logger no COS, 686 dos 846 inversores casavam e 374 tinham a prova.
+- **Agora:** com par pelo nome, a curva vem do logger hoje e em qualquer dia; a prova é só a etiqueta do rodapé. Fica na
+  fonte apenas o inversor em que as duas leituras discordaram. Passam a sair pelo logger 663 inversores.
+- **O inversor do logger sem par** (215 em 45 usinas: o logger numera pelo endereço do equipamento) fica num quadro no
+  fim da aba Strings, com os nomes e a numeração do logger e a curva no clique. Não se liga pela ordem.
+- **O prazo:** a tela não diz mais "45 dias"; mostra o primeiro dia que o logger informa.
+- **Falta:** casar esses 215 com os inversores da fonte por uma chave das duas (o nº de série). Regras e como medir de
+  novo: `plataforma/CLAUDE.md`. Prova: `tests/test_sala_curva_logger_sempre_11_12.py`.
+
 ## Em aberto com o Levi
 
 - (Fechado em 17/11) A Athon voltou ao histórico de potência ("pode ligar a Athon na potência"). A Axis segue fora.

@@ -10,7 +10,8 @@ conferidas AGORA, e a conferência nunca tinha concluído nesta usina (das 141 d
 A regra nova roda de verdade aqui (no node), com o COS e a fonte de mentira:
 - o dia que passou vale pelo logger com a ligação pelo nome; a conferência de agora inconclusiva (de noite) não segura;
 - não vale quando as duas leituras DISCORDARAM, agora ou na última comparação guardada (a Rodrigues 1);
-- hoje segue a regra de 17/11 (só com as strings conferidas);
+- hoje era só com as strings conferidas (a regra de 17/11) até 11/12/2026, quando o Levi mandou a curva vir do logger
+  sempre que o COS a tem: hoje vale como o dia que passou (test_sala_curva_logger_sempre_11_12.py);
 - sem curva, a tela diz o porquê (a cota da API PV, o token da reserva, o que faltou no COS).
 """
 import json
@@ -73,12 +74,13 @@ const pega = async url => ({conferencia: CASO.conf || {}});
 def test_o_dia_que_passou_vem_do_logger_mesmo_sem_a_conferencia_de_agora():
     r = _roda([{"dia": "2026-12-07", "ss": NOITE},                    # de noite: a conferência não conclui, o histórico vale
                {"dia": "2026-12-07", "ss": CERTO},                    # conferida: sem a nota de "não conferida"
-               {"dia": "2026-12-08", "ss": NOITE}])                   # hoje segue a regra de 17/11: fica a fonte
+               {"dia": "2026-12-08", "ss": NOITE}])                   # hoje também (desde 11/12/2026: sem prova, com a etiqueta)
     a, b, c = r["out"]
     assert a["curva"] is True and "de noite" in a["semConf"]
     assert b["curva"] is True and b["semConf"] == "" and b["zer"] == 1
-    assert c["curva"] is False and c["porque"].startswith("COS: este inversor ainda não foi conferido com a fonte")
-    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-07"] * 2
+    assert c["curva"] is True and "de noite" in c["semConf"]
+    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-07"] * 2 + [
+        "/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-08"]
 
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")
@@ -88,11 +90,11 @@ def test_provado_uma_vez_vale_sempre_hoje_tambem():
     so_inversor = {"1.3": {"ok_em": "2026-11-27T11:00:00"}}
     r = _roda([{"dia": "2026-12-08", "ss": NOITE, "conf": provado},       # hoje, de noite, provado antes: vem do logger
                {"dia": "2026-12-08", "ss": TROCADO, "conf": so_inversor},  # discordou agora, mas já provado: a prova fica
-               {"dia": "2026-12-08", "ss": NOITE}])                        # hoje sem prova nenhuma: fica a fonte
+               {"dia": "2026-12-08", "ss": NOITE}])                        # hoje sem prova nenhuma: do logger, com a etiqueta (11/12)
     a, b, c = r["out"]
     assert a["curva"] is True and a["semConf"] == "" and b["curva"] is True and b["semConf"] == ""
-    assert c["curva"] is False and "ainda não foi conferido" in c["porque"]
-    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-08"] * 2
+    assert c["curva"] is True and "de noite" in c["semConf"]                # a prova segue valendo: é ela que tira a etiqueta
+    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-08"] * 3
 
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")

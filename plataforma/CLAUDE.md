@@ -3481,9 +3481,24 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     em hora? tem que ser só uma vez e já era").** `confereCos` (as strings com e sem corrente iguais nas duas leituras;
     menos de 4 comparáveis ou de noite = não conclui) prova o inversor UMA vez; o servidor guarda (`sala_cos.Conferencias`)
     e a prova não cai mais (uma discordância depois não conta: a tabela da API PV tem até 30 min e o logger é de agora).
-    Provado, a curva vem do logger em QUALQUER dia, hoje também, sem conferir de novo. Sem prova: HOJE fica a fonte; **O
-    DIA QUE PASSOU** vem do logger com a ligação pelo nome, e só fica fora quando as leituras DISCORDARAM (agora,
-    `discorda`, ou guardado como contradita). **A varredura** (`conferirPendentes`): a Sala aberta das 9h às 16h, com o
+    Provado, a curva vem do logger em QUALQUER dia, hoje também, sem conferir de novo. **SEM PROVA TAMBÉM VEM DO LOGGER,
+    HOJE E NO DIA QUE PASSOU (11/12/2026; Levi: "A curva das strings, se tem no COS, tem que aparecer aí na sala de
+    controle").** A prova deixou de ser portão e virou etiqueta (o rodapé do gráfico diz "não conferida agora"); só fica
+    na fonte o inversor em que as leituras DISCORDARAM (agora, `discorda`, ou guardado como contradita: a Rodrigues 1).
+    Caso: "para o histórico demora uns 15, 10, 20 segundos, e no monitoramento do COS é muito rápido". Medido em produção
+    nesse dia, só leitura: das 147 usinas da API PV na Sala, 106 têm logger no COS; dos 846 inversores delas, 686 casam
+    pelo nome e só 374 tinham a prova (23 contraditos); o resto ia à API PV, que baixa o dia da usina inteira (Cambé, 20
+    inversores: 14,4 s na 1ª vez, 0,4 s guardada). Com a regra nova, 663 saem pelo logger. **O inversor do logger SEM PAR
+    não some mais** (`cosSemPar`, `cosSobra`): 215 inversores do logger em 45 usinas não casam pelo nome, porque o logger
+    numera pelo ENDEREÇO do equipamento (a Tupi Paulista: "INV11" a "INV20" em cada um dos dois loggers, e a API PV
+    "Inversor 1.1" a "2.10"; a Canarana 1 pula o 16; a Altair 1 tem o INV09 e o INV11 onde a API PV tem o 1.1 e o 1.3).
+    Eles ficam num quadro próprio no fim da aba Strings ("Pelo logger do COS · N inversores sem par na <fonte>"), com os
+    nomes e a numeração do logger e a curva no clique, no dia da barra da aba; a curva aberta no quadro não fecha quando a
+    fonte responde (`levaCurvasCos`). Ligar pela ordem ou pelo deslocamento do número segue PROIBIDO (17/11): o par certo
+    desses só com uma chave que as duas fontes tenham (o nº de série, que o COS tem; falta ver na API PV). Prova:
+    `tests/test_sala_curva_logger_sempre_11_12.py` (roda o JS no node, com os nomes reais). Como medir de novo (só leitura):
+    a `/t/performance/sala-de-controle/cos/usinas` e `/cos/inversores` do Nexus + `/api/sala/depara?usina=` +
+    `/api/sala/cos/conferencia?todas=1`, e a `paresCos` de verdade no node. **A varredura** (`conferirPendentes`): a Sala aberta das 9h às 16h, com o
     COS lido, passa UMA vez por carga pelas usinas da API PV com logger que ainda têm inversor sem prova, uma por vez,
     lendo o detalhe que a tabela já montou (`/api/plant/<id>?tabela=1&so_tabela=1`: sem ele, nada ao vivo) com até 20 min,
     e manda só o conclusivo do que falta (`?todas=1` diz o que já está provado). Caso: a
@@ -3492,7 +3507,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     curva para na reserva de 300) e a reserva em potência com token vencido em 30/11; das 141 usinas da API PV só 15
     tinham conferência guardada, então o logger quase nunca entrava no dia passado. A curva do dia passado sem conferência
     diz "numeração das entradas do logger, não conferida agora". Prova: `tests/test_sala_curva_dia_passado_cos_08_12.py`
-    (roda o JS no node). Quanto o logger guarda é da Ronda COS (o Nexus fala em 45 dias; o Levi, em até 90). A rota do
+    (roda o JS no node). Quanto o logger guarda é da Ronda COS (o Nexus fala em 45 dias; o Levi, em até 90): desde
+    11/12/2026 a tela não escreve mais um prazo, mostra o primeiro dia que o próprio logger informa (`primeiro_dia`). A rota do
     Nexus `/cos/inversores` passou a mandar `ss` (índice e corrente de agora de cada string). A lateral marca **COS** na
     usina da API PV com logger, e a linha de botões diz "COS: N de M inversores conferidos" (o mouse diz por que os
     outros não). Os cartões das strings seguem com a leitura da fonte: do COS vem a curva. **A conferência tem
@@ -3510,8 +3526,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     esperadas, trancadas, OS nem a conta de strings fora, que são da leitura da fonte. Chegou a fonte, o quadro some e
     entra a aba de sempre. **O clique no inversor do quadro abre a curva das entradas dele pelo logger** (`GRAFC`,
     `CURVC`, `lerCurvaCos`, a `/cos/entradas`; "mas gera gráfico? só vi cards e strings"), em cinza e com a numeração
-    do logger; ao chegar a lista da fonte, a curva segue aberta no inversor de mesmo nome só se a ligação conferir
-    (`levaCurvasCos`), senão fecha (a tela não pede sozinha a curva à fonte paga). A conversão da resposta do logger
+    do logger; ao chegar a lista da fonte, a curva passa para a linha do inversor de mesmo nome (`levaCurvasCos`): na
+    hora se a ligação conferir, e, sem como conferir agora, se a última comparação guardada não discordou; a que discorda
+    fecha (a tela não pede sozinha a curva à fonte paga) e a do inversor sem par segue aberta no quadro dos sem par. A conversão da resposta do logger
     é uma só (`cosCurvaDe`), a do `curvaCos`. **Desde 26/11 este quadro cru é só a reserva da reserva** (o item abaixo).
   - **As strings pelo logger do COS NO FORMATO DE SEMPRE (26/11/2026; `sala_cos.py`, `/api/sala/cos/strings`,
     `cosParaDrill`).** Levi, na Santo Anastácio com a API PV fora: o quadro cru estava "completamente fora do padrão
