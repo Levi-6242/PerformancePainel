@@ -91,8 +91,18 @@ def _derivar(segredo, sal, info):
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=sal, info=info).derive(segredo)
 
 
-def selar(texto, ctx, publica_b64):
-    """A receita do Nexus (nexus/contratos/acessos_clientes.py repete): aqui serve aos testes."""
+def publica_de(privada_b64):
+    """A chave pública da privada (base64): o 5080 sela com ela o que só ele abre (os Comentários adicionais)."""
+    try:
+        k = X25519PrivateKey.from_private_bytes(_b64d(privada_b64))
+    except Exception:              # noqa: BLE001
+        raise CifraErro("chave privada ausente ou inválida") from None
+    return _b64e(k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+
+
+def selar(texto, ctx, publica_b64, info=_INFO_SELO):
+    """A receita do Nexus (nexus/contratos/acessos_clientes.py repete): aqui serve aos testes e, com outro `info`, aos
+    Comentários adicionais (comentarios_extra.py), que o 5080 sela e abre com a própria chave."""
     try:
         destino = X25519PublicKey.from_public_bytes(_b64d(publica_b64))
     except Exception:              # noqa: BLE001
@@ -100,12 +110,12 @@ def selar(texto, ctx, publica_b64):
     ef = X25519PrivateKey.generate()
     pub_ef = ef.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     nonce = os.urandom(12)
-    corpo = AESGCM(_derivar(ef.exchange(destino), pub_ef, _INFO_SELO)).encrypt(nonce, texto.encode("utf-8"),
+    corpo = AESGCM(_derivar(ef.exchange(destino), pub_ef, info)).encrypt(nonce, texto.encode("utf-8"),
                                                                               ctx.encode("utf-8"))
     return PREFIXO_SELO + _b64e(pub_ef + nonce + corpo)
 
 
-def abrir(valor, ctx, privada_b64):
+def abrir(valor, ctx, privada_b64, info=_INFO_SELO):
     if not (isinstance(valor, str) and valor.startswith(PREFIXO_SELO)):
         raise CifraErro("valor não está selado")
     try:
@@ -113,7 +123,7 @@ def abrir(valor, ctx, privada_b64):
         pub_ef, nonce, corpo = bruto[:32], bruto[32:44], bruto[44:]
         segredo = X25519PrivateKey.from_private_bytes(_b64d(privada_b64)).exchange(
             X25519PublicKey.from_public_bytes(pub_ef))
-        return AESGCM(_derivar(segredo, pub_ef, _INFO_SELO)).decrypt(nonce, corpo, ctx.encode("utf-8")).decode("utf-8")
+        return AESGCM(_derivar(segredo, pub_ef, info)).decrypt(nonce, corpo, ctx.encode("utf-8")).decode("utf-8")
     except Exception:              # noqa: BLE001 — InvalidTag, chave errada, base64 quebrado: tudo "não confere"
         raise CifraErro("selo não confere: adulterado, de outra conta ou de outra chave") from None
 
@@ -244,6 +254,12 @@ def conta(conta_id):
     d = _dados()
     c = (d or {}).get("contas", {}).get(str(conta_id or ""))
     return _publica(c) if c and c["ativa"] else None
+
+
+def nome(conta_id):
+    """O nome de uma conta, ativa ou não (o autor de um comentário antigo), ou "" se ela não existe mais."""
+    c = ((_dados() or {}).get("contas") or {}).get(str(conta_id or ""))
+    return (c.get("nome") or c.get("usuario") or "") if c else ""
 
 
 def verificar(login, senha, agora=None):

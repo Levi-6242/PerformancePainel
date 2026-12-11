@@ -65,15 +65,15 @@ def test_entra_e_ve_so_as_usinas_das_carteiras_dela(cli):
     assert '"nome": "Ana Souza"' in html and '"papel": "cliente"' in html
 
 
-def test_cliente_nao_grava_comentario_nem_forca_a_releitura_e_a_grid_sim(cli, monkeypatch):
+def test_cliente_nao_forca_a_releitura_e_a_grid_sim(cli, monkeypatch):
+    # os Comentários adicionais são de toda conta desde 11/12/2026 (tests/test_thopen_comentarios_extra.py)
     _entra(cli, "ana@thopen.com.br")
-    assert cli.post("/api/t/comentario_extra", json={"usina": "Altair", "texto": "x"}).status_code == 403
     assert cli.get("/api/t/reload").status_code == 403
     grid = dth.app.test_client()
     _entra(grid, "levi@gridco.com.br")
     assert grid.get("/api/t/usinas").get_json()["usinas"] == USINAS                 # a Grid vê todas
-    # a Grid passa do portão: sem a usina a rota responde 400 (e nada é gravado no arquivo de verdade)
-    assert grid.post("/api/t/comentario_extra", json={"texto": "x"}).status_code == 400
+    # a Grid passa do portão: sem a usina a rota responde 400 (e nada é gravado no banco de verdade)
+    assert grid.post("/api/t/comentarios_extra", json={"texto": "x"}).status_code == 400
 
 
 def test_conta_desativada_sai_no_pedido_seguinte(cli):

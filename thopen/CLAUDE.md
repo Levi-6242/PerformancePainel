@@ -83,8 +83,8 @@ limite de tentativas), `livro_banco.py` (ler/acrescentar livro do banco, genéri
   usado ou de conta desativada: a tela diz qual e pede outro à Grid Co.
 - **Portão** (`before_request`): sem sessão, página → `/login` e `/api/...` → 401 (o `get` da tela volta à entrada).
   Usina ou carteira fora da conta → 403 (overview, diário, operação, rondas, geral, contestar); OS de ronda de outra
-  usina → 404. O papel `grid` vê todas as carteiras; só ele força a releitura do banco (`/api/t/reload`) e grava os
-  Comentários adicionais (403 aos outros). O Atualizar das normalizações é de todas as contas desde 12/11/2026 (o time
+  usina → 404. O papel `grid` vê todas as carteiras; só ele força a releitura do banco (`/api/t/reload`).
+  Os Comentários adicionais são de toda conta desde 11/12/2026 (ver abaixo). O Atualizar das normalizações é de todas as contas desde 12/11/2026 (o time
   que usa o dashboard pediu para "colocar pra atualizar"; Levi: liberar o botão): fora da Grid, o ícone só pede as
   normalizações ao Nexus (2 a 5 min até a tela). A contestação vai com o nome e o e-mail da conta.
 - **Tentativas.** 5 erradas em 15 min por IP ou por conta = "Muitas tentativas" (em memória, um processo).
@@ -372,7 +372,19 @@ a ser `date`) — por isso todos os leitores continuam sendo código de workshee
   a leitura hoje é aberta; vai assim mesmo). O `.env` entrou em 19/10/2026: o clone do cliente tinha só o `.env`, e no
   5080 com login a senha do link e a contestação não gravavam, caladas, de 16 a 19/10
   (`tests/test_thopen_fonte_api_token.py`).
-- O único dado que o app GRAVA: `comentarios_adicionais.json` (campo digitável do Diário; `COMENTARIOS_DIR`).
+- **Comentários adicionais (aba Diário) no banco, vários por usina (11/12/2026).** O cliente da Thopen não conseguia
+  gravar (a rota era só da Grid, 403) e o pedido foi: vários comentários por usina, e editar ou excluir só pelo login
+  que escreveu. Toda conta que vê a usina escreve (`LIBERADO_AO_CLIENTE["comentarios_extra"]`; False volta a deixar só a
+  Grid escrever); cada um mostra quem escreveu e a hora, e o "editado em". Nem a Grid edita o comentário de outra conta;
+  o texto que vinha do JSON de antes entra como da "Grid Co." e só a Grid mexe nele. Livro `thopen_comentarios ·
+  comentarios` (`comentarios_extra.py`, Conhecida no catálogo do Nexus): 1 linha por ação (criou, editou, apagou), só
+  acrescentada, com o texto SELADO pela chave do login (`THOPEN_ACESSOS_CHAVE_PRIVADA`, presa à linha) e quem escreveu só
+  como `conta_id`; o estado é a sequência de ações e o histórico fica. Sem a chave, a tela não lista e a gravação
+  responde 503. O `comentarios_adicionais.json` (`COMENTARIOS_DIR`) só é lido para levar o texto antigo ao livro, uma
+  vez (o id `antigo-<hash da usina>`, que não volta depois de excluído). Rotas: `POST /api/t/comentarios_extra`
+  ({usina, texto}), `.../<id>` ({texto}) e `.../<id>/apagar`; o `overview` traz a lista (`comentarios_extra`, 60 s em
+  memória; quem grava relê). No PDF vai só a lista; sem comentário, o card não vai. Prova:
+  `tests/test_thopen_comentarios_extra.py`.
 - Trocar a fonte, ou qualquer mudança no `dashboard_thopen.py`, se prova com número: `_snap_dash.py` fotografa as
   ~1.300 respostas das rotas e `_diff_snap.py` compara antes × depois (0 diferença). Os dois não estão no repositório;
   a última cópia ficou no scratchpad da sessão `7c3991ac-...` (`%TEMP%\claude\...\scratchpad\`).

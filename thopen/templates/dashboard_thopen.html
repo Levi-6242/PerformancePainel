@@ -185,8 +185,24 @@
   /* durante a montagem do relatório: #printArea fica medível (off-screen) pra calcular o fit-to-page */
   body.building #printArea{ display:block; position:fixed; left:-10000px; top:0; width:1400px; background:#fff; }
   body.exporting #pageMensal, body.exporting #pageDiario{ display:block !important; }
-  /* Comentários adicionais: editável na tela (textarea + botão); no PDF vira só o texto (.cx-view) */
+  /* Comentários adicionais (11/12/2026): a lista da usina, cada um com quem escreveu e a hora; quem escreveu edita e
+     exclui. No PDF vai só a lista (sem o campo e os botões); sem comentário, o card não vai */
   .cx-title{ color:#111 !important; }
+  .cx-lista{ display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+  .cx-item{ border:1px solid var(--line); border-radius:6px; padding:8px 11px; }
+  .cx-texto{ font-size:12.5px; line-height:1.55; color:#111; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .cx-meta{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px;
+            margin-top:4px; font-size:11px; color:var(--muted); }
+  .cx-acoes{ display:flex; gap:4px; }
+  .cx-lnk{ background:none; border:1px solid transparent; border-radius:5px; padding:4px 8px; min-height:28px;
+           font-size:11.5px; font-weight:600; color:var(--navy); cursor:pointer; font-family:inherit; }
+  .cx-lnk:hover{ border-color:var(--line); background:var(--bg); }
+  .cx-lnk:focus-visible{ outline:2px solid #F5820D; outline-offset:1px; }
+  .cx-del{ color:var(--neg); }
+  .cx-vazio{ font-size:12px; color:var(--muted); padding:2px 1px; }
+  .cx-edita .cx-input{ min-height:64px; }
+  .cx-save:focus-visible{ outline:2px solid var(--navy); outline-offset:2px; }
+  .cx-erro{ margin-top:4px; font-size:11.5px; font-weight:600; color:var(--neg); }
   .cx-input{ width:100%; box-sizing:border-box; border:1px solid #d7dce6; border-radius:6px;
              padding:9px 11px; font-size:12.5px; line-height:1.5; color:#111; resize:vertical;
              min-height:80px; font-family:inherit; }
@@ -198,7 +214,10 @@
   .cx-save:hover{ background:#e0740a; }
   .cx-save:disabled{ opacity:.6; cursor:default; }
   .cx-ok{ font-size:12px; color:var(--pos); font-weight:600; opacity:0; transition:opacity .2s; }
-  @media print{ .cx-input, .cx-actions{ display:none !important; } .cx-view{ display:block !important; }
+  .cx-ok.erro{ color:var(--neg); }
+  @media (max-width:600px){ .cx-lnk{ min-height:44px; padding:10px 12px; } .cx-save{ min-height:44px; } }
+  @media print{ .cx-novo, .cx-acoes, .cx-vazio{ display:none !important; } .cx-card.vazio{ display:none !important; }
+    .cx-item{ border:0; border-bottom:1px solid var(--line); border-radius:0; padding:4px 0; }
     .cx-card{ break-inside:avoid; page-break-inside:avoid; margin-top:10px !important; }
     .cmt-wrap{ min-height:150px !important; } }
   /* Operação no Mês (08/10/2026): strings, trackers e zeladoria; só de 10/2026 em diante */
@@ -769,13 +788,17 @@
         </div>
     </div>
     </div><!-- /.dg -->
-    <div class="card cx-card" style="margin-top:14px">
+    <div class="card cx-card" id="cxCard" style="margin-top:14px">
       <h3 class="cx-title">Comentários adicionais</h3>
-      <textarea id="comExtra" class="cx-input" placeholder="Escreva aqui observações adicionais sobre a usina..."></textarea>
-      <div class="cx-view" id="comExtraView"></div>
-      <div class="cx-actions">
-        <button id="btnComExtra" class="cx-save">Salvar</button>
-        <span id="comExtraOk" class="cx-ok">Salvo</span>
+      <div class="cx-lista" id="cxLista"></div>
+      <div class="cx-novo" id="cxNovo">
+        <textarea id="comExtra" class="cx-input" maxlength="2000" aria-label="Novo comentário sobre a usina"
+                  placeholder="Escreva um comentário sobre a usina..."></textarea>
+        <div class="cx-actions">
+          <button id="btnComExtra" class="cx-save" type="button"
+                  title="Adiciona o comentário à usina, com o seu nome e a hora">Adicionar</button>
+          <span id="comExtraOk" class="cx-ok" role="status" aria-live="polite"></span>
+        </div>
       </div>
     </div>
   </div>
@@ -975,7 +998,7 @@ const pct=v=>v==null?'—':(v*100).toLocaleString('pt-BR',{minimumFractionDigits
 const $=id=>document.getElementById(id);
 // Login por pessoa (14/10/2026): o app pode estar debaixo de um caminho (/performance no servidor da T.I.) — toda
 // chamada sai da RAIZ; e quem entrou (null com o login desligado). Sessão que terminou (401): volta para a entrada
-const RAIZ={{ raiz|tojson }}, USUARIO={{ usuario|tojson }};
+const RAIZ={{ raiz|tojson }}, USUARIO={{ usuario|tojson }}, CX_ESCREVE={{ (e_grid or libera.comentarios_extra)|tojson }};
 // 11/11/2026 (Levi: "quando fica muito tempo aberto para de ler os dados, fica tudo branco"): o 5xx (o proxy devolve
 // 502/504 em HTML) vira erro com nome, e o pedido que falha sem tratamento acende o aviso com o Tentar de novo — antes o
 // r.json() quebrava calado e os quadros ficavam em branco até recarregar a página
@@ -1051,7 +1074,7 @@ async function init(){
   document.querySelectorAll('.cbtn').forEach(b=>b.onclick=()=>setCarteira(b.dataset.cart));
   $('selUsina').onchange=loadUsina;
   $('btnComExtra').onclick=salvarComExtra;
-  $('comExtra').oninput=()=>{ $('comExtraView').textContent=$('comExtra').value; };  // espelha p/ o PDF
+  $('cxLista').addEventListener('click',_cxClique);
   $('selMes').onchange=()=>{const[a,m]=$('selMes').value.split('-');
     renderMensal(+m); renderAnual(+m); renderDiario(+a,+m);   // usina (OV já em memória, barato)
     if(PAGE==='geral') renderGeral(); else if(PAGE==='capa') renderCapa(); else if(PAGE==='registros') renderRegistros();
@@ -1480,7 +1503,7 @@ async function loadUsina(){
   $('subinfo').textContent=[OV.potencia_mwp?(nf2.format(OV.potencia_mwp)+' MWp'):'',
       pe?('dados de '+pe.slice(0,5)+' às '+pe.slice(11)):''].filter(Boolean).join(' · ');
   $('subinfo').title=[OV.cliente?('Cliente: '+OV.cliente):'', loc, pe?('Dados lidos em '+pe):''].filter(Boolean).join(' · ');
-  setComExtra(OV.comentario_extra||'');   // texto adicional da usina (por usina, independe do mês)
+  setComExtra(OV.comentarios_extra);   // os comentários da usina (por usina, independem do mês)
   // usa o filtro de MÊS GLOBAL (não repopula/reseta por usina) — mantém o mês escolhido ao trocar
   const mv=$('selMes').value || `${OV.ano}-${new Date().getMonth()+1}`;
   const [a,m]=mv.split('-');
@@ -1489,24 +1512,68 @@ async function loadUsina(){
   renderMensal(+m); renderAnual(+m); await renderDiario(+a,+m);
 }
 
-// ---------- Comentários adicionais (único campo GRAVÁVEL — por usina) ----------
-function setComExtra(txt){
-  const t=$('comExtra'), v=$('comExtraView');
-  if(t) t.value=txt||'';
-  if(v) v.textContent=txt||'';   // .cx-view é o espelho que aparece no PDF (só texto)
+// ---------- Comentários adicionais (11/12/2026: vários por usina, no banco; quem escreveu edita e exclui) ----------
+let _cx=[];
+const _cxEsc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _cxData=s=>s?`${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(0,4)} ${s.slice(11,16)}`:'';
+function setComExtra(lista){ _cx=Array.isArray(lista)?lista:[]; _cxDesenha(); }
+function _cxDesenha(){
+  $('cxCard').classList.toggle('vazio',!_cx.length);
+  $('cxLista').innerHTML=_cx.length?_cx.map(c=>`<div class="cx-item" data-id="${_cxEsc(c.id)}">
+      <div class="cx-texto">${_cxEsc(c.texto)}</div>
+      <div class="cx-meta"><span>${_cxEsc(c.autor)} · ${_cxData(c.em)}${c.editado_em?' · editado em '+_cxData(c.editado_em):''}</span>${
+        c.meu?`<span class="cx-acoes"><button type="button" class="cx-lnk" data-acao="editar" title="Editar o texto deste comentário">Editar</button><button type="button" class="cx-lnk cx-del" data-acao="apagar" title="Excluir este comentário da usina">Excluir</button></span>`:''}</div>
+    </div>`).join(''):'<div class="cx-vazio">Nenhum comentário nesta usina.</div>';
+}
+// o erro de Editar ou Excluir fica no próprio comentário, não lá embaixo, ao lado do Adicionar
+function _cxErroNoItem(it,txt){
+  let e=it.querySelector('.cx-erro');
+  if(!e){ e=document.createElement('div'); e.className='cx-erro'; e.setAttribute('role','alert'); it.appendChild(e); }
+  e.textContent=txt;
+}
+function _cxAviso(txt,erro){
+  const ok=$('comExtraOk'); ok.textContent=txt; ok.classList.toggle('erro',!!erro); ok.style.opacity='1';
+  clearTimeout(_cxAviso.t); _cxAviso.t=setTimeout(()=>{ok.style.opacity='0';},erro?6000:2200);
+}
+async function _cxPost(url,corpo){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo||{})});
+  let j={}; try{ j=await r.json(); }catch(_){}
+  if(!r.ok||!j.ok) throw new Error(j.erro||('HTTP '+r.status));
+  if(OV) OV.comentarios_extra=j.comentarios;
+  setComExtra(j.comentarios);
 }
 async function salvarComExtra(){
-  const usina=$('selUsina').value, txt=$('comExtra').value;
-  const btn=$('btnComExtra'), ok=$('comExtraOk');
+  const t=$('comExtra'), txt=t.value.trim(), btn=$('btnComExtra');
+  if(!txt){ t.focus(); return; }
   btn.disabled=true;
-  try{
-    const r=await fetch(RAIZ+'/api/t/comentario_extra',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({usina,texto:txt})});
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    if(OV) OV.comentario_extra=txt;
-    ok.style.opacity='1'; setTimeout(()=>{ok.style.opacity='0';},1600);
-  }catch(e){ alert('Não consegui salvar o comentário: '+(e&&e.message||e)); }
+  try{ await _cxPost(RAIZ+'/api/t/comentarios_extra',{usina:$('selUsina').value,texto:txt}); t.value=''; _cxAviso('Comentário adicionado'); }
+  catch(e){ _cxAviso('Não gravou: '+(e&&e.message||e),true); }
   finally{ btn.disabled=false; }
+}
+async function _cxClique(ev){
+  const b=ev.target.closest('button[data-acao]'); if(!b) return;
+  const it=b.closest('.cx-item'), id=it.dataset.id, c=_cx.find(x=>x.id===id); if(!c) return;
+  const url=RAIZ+'/api/t/comentarios_extra/'+encodeURIComponent(id);
+  switch(b.dataset.acao){
+    case 'editar':
+      it.querySelector('.cx-texto').outerHTML=`<div class="cx-edita"><textarea class="cx-input" maxlength="2000" aria-label="Editar o comentário">${_cxEsc(c.texto)}</textarea>
+        <div class="cx-actions"><button type="button" class="cx-save" data-acao="salvar">Salvar</button><button type="button" class="cx-lnk" data-acao="cancelar">Cancelar</button></div></div>`;
+      it.querySelector('.cx-acoes').style.display='none'; it.querySelector('textarea').focus();
+      return;
+    case 'cancelar': _cxDesenha(); return;
+    case 'salvar': {
+      const txt=it.querySelector('textarea').value.trim(); if(!txt){ it.querySelector('textarea').focus(); return; }
+      b.disabled=true;
+      try{ await _cxPost(url,{texto:txt}); _cxAviso('Comentário editado'); }
+      catch(e){ b.disabled=false; _cxErroNoItem(it,'Não gravou: '+(e&&e.message||e)); }
+      return;
+    }
+    case 'apagar':
+      if(!confirm('Excluir este comentário? Ele sai da tela e do PDF.')) return;
+      b.disabled=true;
+      try{ await _cxPost(url+'/apagar'); _cxAviso('Comentário excluído'); }
+      catch(e){ b.disabled=false; _cxErroNoItem(it,'Não excluiu: '+(e&&e.message||e)); }
+  }
 }
 
 // ---------- página mensal ----------
@@ -2145,16 +2212,15 @@ async function printRelatorioCarteira(){
   }
 }
 $('btnPdfAll').onclick=printRelatorioCarteira;
-// login por pessoa (14/10/2026): o nome de quem entrou e o Sair; forçar a releitura e gravar os Comentários adicionais é
-// só do papel Grid (o servidor responde 403 aos outros)
+if(!CX_ESCREVE) $('cxNovo').style.display='none';
+// login por pessoa (14/10/2026): o nome de quem entrou e o Sair; forçar a releitura é só do papel Grid (o servidor
+// responde 403 aos outros). Os Comentários adicionais são de toda conta desde 11/12/2026 (CX_ESCREVE)
 if(USUARIO){
   $('usuarioNome').textContent=USUARIO.nome||USUARIO.usuario; $('usuarioSair').href=RAIZ+'/logout';
   $('usuarioBox').style.display='';      // na faixa do topo (15/10/2026); o display vai inline
   if(USUARIO.papel!=='grid'){
     // 12/11/2026 (Levi: liberar o botão): o ícone fica para todos e, fora da Grid, só pede as normalizações ao Nexus
     $('btnRefresh').title='Trazer as normalizações do COS agora';
-    document.querySelectorAll('.cx-actions').forEach(e=>e.style.display='none');
-    $('comExtra').readOnly=true; $('comExtra').placeholder='';
   }
 }
 

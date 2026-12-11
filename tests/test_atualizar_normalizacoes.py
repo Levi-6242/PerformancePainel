@@ -91,10 +91,10 @@ def test_passado_o_prazo_a_tela_diz_onde_parou(monkeypatch):
 
 
 def test_toda_conta_pede_e_so_a_grid_rele_o_banco(monkeypatch):
-    # 12/11/2026 (Levi: liberar o botão): o Atualizar das normalizações é de toda conta; reler o banco inteiro e gravar
-    # os Comentários adicionais seguem só da Grid
+    # 12/11/2026 (Levi: liberar o botão): o Atualizar das normalizações é de toda conta; reler o banco inteiro segue só
+    # da Grid. Os Comentários adicionais são de toda conta desde 11/12/2026
     assert not {"atualizar_normalizacoes_pedir", "atualizar_normalizacoes_estado"} & dth._SO_GRID
-    assert {"reload_bd", "comentario_extra"} <= dth._SO_GRID
+    assert "reload_bd" in dth._SO_GRID and not dth._CX_ROTAS & dth._SO_GRID
     T = open(os.path.join(os.path.dirname(__file__), "..", "thopen", "templates", "dashboard_thopen.html"),
              encoding="utf-8").read()
     assert "$('btnRefresh').onclick=(USUARIO&&USUARIO.papel!=='grid')?atualizarNormalizacoes:refreshBD;" in T

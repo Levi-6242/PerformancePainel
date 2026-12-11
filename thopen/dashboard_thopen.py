@@ -60,6 +60,7 @@ import zeladoria_cliente     # ... e a tela da semana (puro)
 import disp_comentarios      # 30/10/2026: a disponibilidade pelos comentários do BD_Thopen (as usinas fora da Ronda COS)
 import disp_excecao          # 06/11/2026: a disponibilidade por exceção (outubro de dez usinas, da planilha do Levi)
 import disp_fechamento       # 13/11/2026: o mês fechado não muda mais (o número gravado no dia 10 do mês seguinte)
+import comentarios_extra    # 11/12/2026: os Comentários adicionais no banco, vários por usina, de quem escreveu (puro)
 import pvop_relatorio        # 26/11/2026: o relatório diário da PV Operation, conferido com a conta da Grid (puro)
 
 # ── Localização dos dados: não há ──────────────────────────────────────────────
@@ -71,13 +72,11 @@ import pvop_relatorio        # 26/11/2026: o relatório diário da PV Operation,
 
 ANO = 2026   # relatório do ano corrente (tabela Historico_2026 é 2026-específica)
 
-# ── Comentários adicionais (campo digitável por usina, aba Diário) ───────────────
-# ÚNICO dado que o app GRAVA (o resto é só leitura). Guardado num JSON {usina: texto}.
-# Em servidor efêmero (Railway) o disco some a cada re-deploy → apontar COMENTARIOS_DIR para um
-# VOLUME PERSISTENTE (ex.: /data). Sem a env, grava ao lado do script (ok local / máquina própria).
+# ── Comentários adicionais de antes (um texto por usina, num JSON ao lado do app) ───────────────
+# Desde 11/12/2026 os comentários moram no banco (comentarios_extra.py); o JSON só é lido para levar o texto antigo ao
+# livro uma vez (_cx_linhas). COMENTARIOS_DIR: onde o servidor guardava o arquivo.
 _COMENTARIOS_DIR = os.environ.get("COMENTARIOS_DIR") or os.path.dirname(os.path.abspath(__file__))
 _COMENTARIOS_PATH = os.path.join(_COMENTARIOS_DIR, "comentarios_adicionais.json")
-_com_lock = threading.Lock()
 
 
 def _load_comentarios():
@@ -87,14 +86,6 @@ def _load_comentarios():
         return data if isinstance(data, dict) else {}
     except (FileNotFoundError, ValueError, OSError):
         return {}
-
-
-def _save_comentarios(data):
-    with _com_lock:
-        tmp = _COMENTARIOS_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, _COMENTARIOS_PATH)   # troca atômica
 
 
 def _planilha_em():
@@ -1129,6 +1120,9 @@ def _e_grid():
 # Performance) vê assim que o servidor anda; a conta de cliente só quando o Levi liberar (trocar para True e subir).
 LIBERADO_AO_CLIENTE = {
     "zeladoria": False,   # a aba Zeladoria (26/10/2026); 27/10: "zeladoria pode tirar da visualização do cliente"
+    # escrever, editar e excluir os próprios Comentários adicionais (11/12/2026: o pedido veio do cliente, que não
+    # conseguia gravar; False volta a deixar só a Grid escrever, e o cliente só lê)
+    "comentarios_extra": True,
 }
 
 
@@ -1146,7 +1140,7 @@ _POR_USINA = {"overview", "diario", "api_operacao", "api_rondas"}       # ?usina
 # gravar e forçar a releitura do banco. O Atualizar das normalizações saiu daqui em 12/11/2026 (pedido do time que
 # usa o dashboard: "consegue liberar pra gente conseguir colocar pra atualizar"; Levi: liberar o botão): toda conta
 # pede as normalizações ao Nexus, que espaça dois pedidos em 2 min (PEDIDO_INTERVALO_S do Nexus)
-_SO_GRID = {"comentario_extra", "reload_bd", "pvop_conferencia", "pvop_conferencia_xlsx", "pvop_subir",
+_SO_GRID = {"reload_bd", "pvop_conferencia", "pvop_conferencia_xlsx", "pvop_subir",
             "pvop_justificar"}
 
 
@@ -1169,6 +1163,10 @@ def _portao():
     if ep in ("geral", "registros", "registros_xlsx", "api_zeladoria")             and request.args.get("carteira", "Thopen") not in _carteiras_vistas() + [PORTFOLIO]:
         return fora
     if ep == "api_contestar" and not _pode(str((request.get_json(silent=True) or {}).get("usina") or "").strip()):
+        return fora
+    if ep in _CX_ROTAS and not _liberado("comentarios_extra"):
+        return jsonify({"ok": False, "erro": "Só a Grid Co. pode escrever comentários aqui."}), 403
+    if ep == "cx_novo" and not _pode(str((request.get_json(silent=True) or {}).get("usina") or "").strip()):
         return fora
     if ep in ("api_ronda", "api_ronda_foto"):
         r = rondas_cliente.da_os(fonte_operacao.dados(), (request.view_args or {}).get("os_"))
@@ -1393,25 +1391,140 @@ def overview():
         "estado": reg.get("estado"), "cliente": reg.get("cliente"),
         "potencia_mwp": pot_mwp, "ano": ANO, "meses": meses,
         "anual": anual, "periodos": periodos, "planilha_em": _planilha_em(),
-        "comentario_extra": _load_comentarios().get(usina, ""),
+        "comentarios_extra": _cx_lista(usina),
     })
 
 
-@app.route("/api/t/comentario_extra", methods=["POST"])
-def comentario_extra():
-    """Salva/atualiza o texto livre 'Comentários adicionais' de uma usina (aba Diário)."""
-    data = request.get_json(force=True, silent=True) or {}
-    usina = (data.get("usina") or "").strip()
-    texto = (data.get("texto") or "").strip()[:5000]   # teto p/ evitar abuso (campo é aberto)
+# ── Comentários adicionais (aba Diário), no banco desde 11/12/2026: vários por usina, de toda conta que vê a usina; só
+# quem escreveu edita e exclui (comentarios_extra.py tem a regra e o porquê) ──────────────────────────────────────────
+CX_CACHE_S = 60          # s: o livro é pequeno, mas a leitura passa pela API; quem grava relê na hora
+_cx = {"ts": 0.0, "linhas": None, "erro": None}
+_cx_trava = threading.Lock()
+_CX_ROTAS = {"cx_novo", "cx_editar", "cx_apagar"}
+
+
+def _cx_conta():
+    """(conta_id, e_grid) de quem está na sessão; login desligado = sem conta, e a Grid."""
+    u = _usuario() if _login_ligado() else None
+    return (u or {}).get("conta_id") or "", _e_grid()
+
+
+def _cx_linhas(fresco=False):
+    """As linhas do livro (60 s em memória). Na 1ª leitura com os textos do JSON de antes, leva-os ao livro uma vez."""
+    import time as _t
+    with _cx_trava:
+        if not fresco and _cx["linhas"] is not None and _t.time() - _cx["ts"] <= CX_CACHE_S:
+            return _cx["linhas"]
+        tok = fonte_api._token()
+        linhas = livro_banco.ler(comentarios_extra.LIVRO, comentarios_extra.ABA, tok)
+        antigos, priv = _load_comentarios(), acessos._privada()
+        if antigos and priv:
+            try:
+                em = dt.datetime.fromtimestamp(os.path.getmtime(_COMENTARIOS_PATH), _BRT).isoformat(timespec="seconds")
+                novas = comentarios_extra.do_json(antigos, linhas, em, acessos.publica_de(priv))
+                if novas:
+                    livro_banco.acrescentar(comentarios_extra.LIVRO, comentarios_extra.NOME, comentarios_extra.ABA,
+                                            comentarios_extra.CAB, novas, tok)
+                    linhas = livro_banco.ler(comentarios_extra.LIVRO, comentarios_extra.ABA, tok)
+                    print("[comentarios] %d texto(s) do JSON antigo levados ao banco" % len(novas), flush=True)
+            except Exception as e:      # noqa: BLE001 — o JSON fica onde está e a próxima leitura tenta de novo
+                print("[comentarios] o JSON antigo não foi ao banco:", type(e).__name__, str(e)[:120], flush=True)
+        _cx.update(ts=_t.time(), linhas=linhas, erro=None)
+        return linhas
+
+
+def _cx_lista(usina):
+    """Os comentários da usina para a tela; banco fora = os últimos lidos (ou nenhum)."""
+    priv = acessos._privada()
+    if not priv:
+        return []
+    try:
+        linhas = _cx_linhas()
+    except Exception as e:              # noqa: BLE001 — o Diário abre sem os comentários, e o log diz por quê
+        print("[comentarios] não li o livro:", type(e).__name__, str(e)[:120], flush=True)
+        _cx["erro"] = type(e).__name__
+        linhas = _cx["linhas"] or []
+    conta_id, e_grid = _cx_conta()
+    nome_de = acessos.nome if _login_ligado() else (lambda _c: "")
+    return comentarios_extra.lista(comentarios_extra.estado(linhas), usina, priv, nome_de, conta_id, e_grid,
+                                   pode_escrever=_liberado("comentarios_extra"))
+
+
+def _cx_gravar(usina, id_, acao, texto):
+    priv = acessos._privada()
+    if not priv:
+        return jsonify({"ok": False, "erro": "o servidor está sem a chave do login (THOPEN_ACESSOS_CHAVE_PRIVADA)"}), 503
+    conta_id, _e = _cx_conta()
+    em = _agora().isoformat(timespec="seconds")
+    try:
+        livro_banco.acrescentar(comentarios_extra.LIVRO, comentarios_extra.NOME, comentarios_extra.ABA,
+                                comentarios_extra.CAB,
+                                [comentarios_extra.linha(id_, usina, conta_id, acao, em, texto,
+                                                         acessos.publica_de(priv))], fonte_api._token())
+    except livro_banco.GravacaoErro as e:
+        return jsonify({"ok": False, "erro": "não gravou no banco: %s" % e}), 502
+    finally:
+        _cx["ts"] = 0.0
+    return jsonify({"ok": True, "comentarios": _cx_lista(usina)})
+
+
+def _cx_texto(b):
+    texto = str(b.get("texto") or "").strip()
+    if not texto:
+        return None, (jsonify({"ok": False, "erro": "escreva o comentário"}), 400)
+    if len(texto) > comentarios_extra.TEXTO_MAX:
+        return None, (jsonify({"ok": False, "erro": "o comentário passa de 2.000 caracteres"}), 400)
+    return texto, None
+
+
+def _cx_do_autor(id_):
+    """O comentário vivo, se a conta da sessão pode mexer nele; senão a resposta de erro."""
+    try:
+        c = comentarios_extra.estado(_cx_linhas(fresco=True)).get(str(id_ or ""))
+    except Exception as e:              # noqa: BLE001
+        return None, (jsonify({"ok": False, "erro": "não li o banco: %s" % type(e).__name__}), 502)
+    if c is None or not _pode(c["usina"]):
+        return None, (jsonify({"ok": False, "erro": "comentário não encontrado"}), 404)
+    conta_id, e_grid = _cx_conta()
+    if not comentarios_extra.pode_mexer(c, conta_id, e_grid):
+        return None, (jsonify({"ok": False, "erro": "Só quem escreveu o comentário pode editar ou excluir."}), 403)
+    return c, None
+
+
+@app.route("/api/t/comentarios_extra", methods=["POST"])
+def cx_novo():
+    """{usina, texto} → um comentário novo de quem está na sessão. Devolve a lista da usina."""
+    b = request.get_json(silent=True) or {}
+    usina = str(b.get("usina") or "").strip()
     if not usina:
         return jsonify({"ok": False, "erro": "usina não informada"}), 400
-    com = _load_comentarios()
-    if texto:
-        com[usina] = texto
-    else:
-        com.pop(usina, None)   # texto vazio = apaga a entrada
-    _save_comentarios(com)
-    return jsonify({"ok": True})
+    if usina not in _usinas_do_5080():
+        return jsonify({"ok": False, "erro": "usina fora do dashboard"}), 400
+    texto, erro = _cx_texto(b)
+    if erro:
+        return erro
+    return _cx_gravar(usina, comentarios_extra.novo_id(), "criou", texto)
+
+
+@app.route("/api/t/comentarios_extra/<id_>", methods=["POST"])
+def cx_editar(id_):
+    """{texto} → o texto novo do comentário (só de quem escreveu)."""
+    texto, erro = _cx_texto(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    c, erro = _cx_do_autor(id_)
+    if erro:
+        return erro
+    return _cx_gravar(c["usina"], c["id"], "editou", texto)
+
+
+@app.route("/api/t/comentarios_extra/<id_>/apagar", methods=["POST"])
+def cx_apagar(id_):
+    """Tira o comentário da tela (só quem escreveu); a linha da exclusão fica no livro."""
+    c, erro = _cx_do_autor(id_)
+    if erro:
+        return erro
+    return _cx_gravar(c["usina"], c["id"], "apagou", "")
 
 
 @app.route("/api/t/diario")
