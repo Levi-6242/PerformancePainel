@@ -39,11 +39,13 @@ def novo_id():
 
 
 def linha(id_, usina, conta_id, acao, em, texto, publica):
-    """A linha de uma ação. O texto vai selado; a exclusão não leva texto."""
+    """A linha de uma ação. O texto vai selado; a exclusão não leva texto. Vazio vai como None (célula vazia), nunca
+    "": com "" o openpyxl grava a célula inlineStr sem o <is> e a API recusa a planilha inteira (11/12/2026, no ar: a
+    exclusão e o texto antigo da Grid, sem conta_id, davam 500 e não gravavam)."""
     if acao not in ACOES:
         raise ValueError("ação desconhecida: %s" % acao)
-    return {"id": id_, "usina": usina, "conta_id": conta_id or "", "acao": acao, "em": em,
-            "texto_selado": "" if acao == "apagou" else acessos.selar(texto, ctx(id_, em), publica, _INFO)}
+    return {"id": id_, "usina": usina, "conta_id": conta_id or None, "acao": acao, "em": em,
+            "texto_selado": None if acao == "apagou" else acessos.selar(texto, ctx(id_, em), publica, _INFO)}
 
 
 def _s(v):

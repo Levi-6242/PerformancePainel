@@ -1461,8 +1461,9 @@ def _cx_gravar(usina, id_, acao, texto):
                                 comentarios_extra.CAB,
                                 [comentarios_extra.linha(id_, usina, conta_id, acao, em, texto,
                                                          acessos.publica_de(priv))], fonte_api._token())
-    except livro_banco.GravacaoErro as e:
-        return jsonify({"ok": False, "erro": "não gravou no banco: %s" % e}), 502
+    except Exception as e:              # noqa: BLE001 — a API recusou (HTTPError) ou não conferiu: diz, não 500
+        print("[comentarios] não gravou:", type(e).__name__, str(e)[:160], flush=True)
+        return jsonify({"ok": False, "erro": "não gravou no banco (%s)" % type(e).__name__}), 502
     finally:
         _cx["ts"] = 0.0
     return jsonify({"ok": True, "comentarios": _cx_lista(usina)})

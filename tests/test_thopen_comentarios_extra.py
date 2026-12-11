@@ -59,7 +59,7 @@ def test_so_quem_criou_edita_e_exclui_no_livro():
 def test_o_texto_antigo_do_json_entra_uma_vez_como_da_grid():
     em = "2026-11-01T09:00:00-03:00"
     novas = cx.do_json({"Altair": "texto antigo", "Vazia": "  "}, [], em, PUB)
-    assert [l["usina"] for l in novas] == ["Altair"] and novas[0]["conta_id"] == ""
+    assert [l["usina"] for l in novas] == ["Altair"] and novas[0]["conta_id"] is None
     v = cx.estado(novas)
     grid = cx.lista(v, "Altair", PRIV, lambda c: "", "c3", True)
     cliente = cx.lista(v, "Altair", PRIV, lambda c: "", "c1", False)
@@ -77,6 +77,10 @@ def banco(monkeypatch, tmp_path):
     monkeypatch.setattr(livro_banco, "ler", lambda livro, aba, tok: [dict(l) for l in livros.get((livro, aba), [])])
 
     def acrescentar(livro, nome, aba, cab, novas, tok):
+        # a API recusa a planilha com texto vazio numa célula (o openpyxl grava inlineStr sem o <is>): no ar, a exclusão
+        # (sem texto) e o comentário da Grid (sem conta_id) davam 500 em 11/12/2026
+        if any(v == "" for l in novas for v in l.values()):
+            raise livro_banco.GravacaoErro("Célula inlineStr sem elemento <is>")
         livros.setdefault((livro, aba), []).extend({c: l.get(c) for c in cab} for l in novas)
         return len(livros[(livro, aba)])
     monkeypatch.setattr(livro_banco, "acrescentar", acrescentar)
