@@ -63,7 +63,8 @@ const lerCos = async () => {}, lerCosInv = async () => {};
 const cosDe = u => [{fonte: "SCADA Grid"}];
 const paresCos = (u, dr) => ({porNome: true, pares: [{iv: dr.inv[0], s: {id: "cmb:3", nome: "INV03", logger: "Cambé", ss: CASO.ss}}]});
 const nexusPega = async url => { PEDIDOS.push(url); return {ok: 1}; };
-const cosCurvaDe = r => r.ok ? {s: {"String 1": [["10:00"], [8.9]]}, passo: 5} : null;
+const cosCurvaDe = r => !r.ok ? null : CASO.zerada ? {s: {"String 1": [["10:00", "10:05"], [0, 0]], "String 2": [["10:00", "10:05"], [0, null]]}, passo: 5}
+  : {s: {"String 1": [["10:00"], [8.9]]}, passo: 5};
 const pega = async url => ({conferencia: CASO.conf || {}});
 """ % HOJE
     corpo = """
@@ -101,6 +102,21 @@ def test_o_inversor_que_discordou_segue_na_fonte_hoje_tambem(tmp_path):
     assert b["curva"] is False and "última comparação" in b["porque"]
     assert c == {"curva": True, "semConf": ""}
     assert len(r["pedidos"]) == 1
+
+
+@sem_node
+def test_sem_prova_e_logger_sem_corrente_no_dia_fica_a_fonte(tmp_path):
+    """12/12/2026, na comparação do histórico de 10/12 da API PV com o do logger (Levi: "puxa um horário de pico e compara
+    com o dado histórico do monitoramento do COS"): na Nova Londrina 2 o Inversor 2.9 tinha 20 strings com ~8,5 A na API PV
+    e as 21 entradas do logger em 0 A o dia inteiro. Sem a prova como portão (11/12), a Sala desenharia a curva zerada do
+    logger no lugar da da fonte. Logger que não viu corrente em entrada nenhuma não prova nada: sem a prova, fica a fonte."""
+    provado = {"1.3": {"ok_em": "2026-11-27T11:00:00"}}
+    r = _curva([{"dia": "2026-12-10", "ss": [], "zerada": True},                      # nunca conferido, logger em 0 A o dia todo
+                {"dia": "2026-12-10", "ss": [], "zerada": True, "conf": provado},     # provado: a prova é uma vez só (08/12)
+                {"dia": "2026-12-10", "ss": []}], tmp_path)                           # nunca conferido, logger com corrente
+    a, b, c = r["out"]
+    assert a["curva"] is False and "não registrou corrente" in a["porque"]
+    assert b["curva"] is True and c["curva"] is True
 
 
 def test_o_portao_da_prova_saiu_do_codigo():

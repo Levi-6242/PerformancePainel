@@ -136,7 +136,21 @@ tem no COS, tem que aparecer aí na sala de controle".
   prova das strings guardada; sem a prova, a curva de hoje ia à API PV, que baixa o dia da usina inteira (medido: Cambé
   14,4 s na primeira vez). Das 106 usinas da API PV com logger no COS, 686 dos 846 inversores casavam e 374 tinham a prova.
 - **Agora:** com par pelo nome, a curva vem do logger hoje e em qualquer dia; a prova é só a etiqueta do rodapé. Fica na
-  fonte apenas o inversor em que as duas leituras discordaram. Passam a sair pelo logger 663 inversores.
+  fonte apenas o inversor em que as duas leituras discordaram.
+- **O ganho real é pequeno (medido em 12/12 com o histórico de 10/12 dos dois lados):** dos 289 inversores casados pelo
+  nome e nunca comparados, 286 estão em 27 usinas cujo logger NÃO lê string (só a corrente total do inversor, um MPPT:
+  Altair, Barretos, Brodowski, Cambé, Ceilândia II, Cidade Gaúcha, Céu Azul, Mandaguaçu, Sapopema, Tanabi). Neles a curva
+  de strings segue vindo da API PV (o logger responde sem strings e a Sala cai na fonte). Com a regra de 11/12 a curva
+  pelo logger passou de 374 para 377 inversores, não para 663 (a conta de 11/12 era a dos nomes que casam).
+- **Sem prova e sem corrente no dia, fica a fonte (12/12):** o Inversor 2.9 da Nova Londrina 2 tem as 21 entradas do logger
+  em 0 A o dia inteiro, com 20 strings a ~8,5 A na API PV; a curva zerada do logger não entra no lugar da da fonte.
+- **O que a comparação de 10/12 mostrou (API PV x logger, pico de 11:00 a 13:00):** onde os dois têm string (Vertentes,
+  Nova Londrina 2), a de mesmo número difere 2 a 8% e os 5 inversores "contraditos" seguem contraditos (o logger marca 0 A
+  onde a API PV tem ~8 A); o logger tem 4 a 5 strings a menos com corrente por inversor (só lê até a entrada 24). Nas
+  usinas de um MPPT, a série única da API PV ("ST 01") vale cerca de 1/10 da corrente CC do inversor que o logger lê
+  (9,4 a 11,1 vezes conforme a usina), e a do logger fecha com a potência do inversor (tensão x corrente). **O histórico
+  da API PV do dia que acabou ainda não tem as horas de sol de madrugada** (11/12 pedido às 00:20 de 12/12: vazio das 07:30
+  às ~16:00 nas 28 usinas; 10/12 completo).
 - **O inversor do logger sem par** (215 em 45 usinas: o logger numera pelo endereço do equipamento) fica num quadro no
   fim da aba Strings, com os nomes e a numeração do logger e a curva no clique. Não se liga pela ordem.
 - **O prazo:** a tela não diz mais "45 dias"; mostra o primeiro dia que o logger informa.

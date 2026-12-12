@@ -3488,7 +3488,18 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     Caso: "para o histórico demora uns 15, 10, 20 segundos, e no monitoramento do COS é muito rápido". Medido em produção
     nesse dia, só leitura: das 147 usinas da API PV na Sala, 106 têm logger no COS; dos 846 inversores delas, 686 casam
     pelo nome e só 374 tinham a prova (23 contraditos); o resto ia à API PV, que baixa o dia da usina inteira (Cambé, 20
-    inversores: 14,4 s na 1ª vez, 0,4 s guardada). Com a regra nova, 663 saem pelo logger. **O inversor do logger SEM PAR
+    inversores: 14,4 s na 1ª vez, 0,4 s guardada). **O ganho real foi de 374 para 377, não para 663** (medido em 12/12
+    com o histórico de 10/12 dos dois lados): dos 289 casados pelo nome e nunca comparados, 286 estão em 27 usinas cujo
+    logger NÃO lê string (só um MPPT, a corrente total do inversor: Altair, Barretos, Brodowski, Cambé, Ceilândia II, Cidade
+    Gaúcha, Céu Azul, Mandaguaçu, Sapopema, Tanabi); o `cosCurvaDe` devolve nulo e a curva segue da API PV. **Sem prova e
+    sem corrente em entrada nenhuma no dia, fica a fonte** (12/12: o Inversor 2.9 da Nova Londrina 2, 21 entradas do logger
+    em 0 A o dia inteiro com 20 strings a ~8,5 A na API PV; o provado segue no logger). Como comparar de novo os dois
+    históricos: `/api/spv/usina/<pid>?full=1&data=` de um dia FECHADO HÁ MAIS DE UM DIA (o do dia que acabou vem de
+    madrugada sem as horas de sol: 11/12 pedido às 00:20 de 12/12, vazio das 07:30 às ~16:00 em 28 usinas; 1 consulta da
+    cota histórica por usina) contra `/cos/entradas?inv=&dia=` do Nexus; pico de 11:00 a 13:00, string de mesmo número.
+    Achado: onde os dois têm string a diferença é de 2 a 8% e o logger só lê até a entrada 24 (4 a 5 strings a menos por
+    inversor na Vertentes e na Nova Londrina 2); nas usinas de um MPPT a série única da API PV ("ST 01") vale ~1/10 da
+    corrente CC que o logger lê, e a do logger fecha com a potência do inversor. **O inversor do logger SEM PAR
     não some mais** (`cosSemPar`, `cosSobra`): 215 inversores do logger em 45 usinas não casam pelo nome, porque o logger
     numera pelo ENDEREÇO do equipamento (a Tupi Paulista: "INV11" a "INV20" em cada um dos dois loggers, e a API PV
     "Inversor 1.1" a "2.10"; a Canarana 1 pula o 16; a Altair 1 tem o INV09 e o INV11 onde a API PV tem o 1.1 e o 1.3).

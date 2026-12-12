@@ -2042,6 +2042,12 @@ async function curvaCos(u, dr, invNome, dia) {
     if (!provado && eg === "contradita") return {porque: "COS: na última comparação as strings do logger não bateram com as da fonte"};
     const r = await nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia);
     const c = cosCurvaDe(r); if (!c) return {porque: "COS: o logger não tem leitura deste inversor neste dia" + (r && r.primeiro_dia ? " (o histórico dele começa em " + dm(String(r.primeiro_dia)) + ")" : "")};
+    // SEM PROVA E SEM CORRENTE NENHUMA NO DIA, FICA A FONTE (12/12/2026). Na comparação do histórico de 10/12 da API PV com
+    // o do logger (Levi: "puxa um horário de pico e compara com o dado histórico do monitoramento do COS"), o Inversor 2.9
+    // da Nova Londrina 2 tinha 20 strings com ~8,5 A na API PV e as 21 entradas do logger em 0 A o dia inteiro: sem a prova
+    // como portão, a Sala desenharia essa curva zerada no lugar da da fonte. Logger que não viu corrente em entrada nenhuma
+    // não prova nada. O inversor PROVADO segue no logger (parado de verdade, a fonte mostraria o mesmo).
+    if (!provado && !Object.values(c.s).some(l => (l[1] || []).some(v => v > 0.1))) return {porque: "COS: o logger não registrou corrente em nenhuma entrada deste inversor neste dia, e ele nunca foi conferido com a fonte"};
     return {s: c.s, e: {}, un: "A", cos: {inv: p.s.nome || p.s.id, logger: p.s.logger || "", porNome: pr.porNome, passo: c.passo, comp: cf.comp, zer: cf.zer, vivo: !!cf.ok, guard: eg, semConf: provado ? "" : cf.motivo}};
   } catch (e) { return {porque: "COS: não respondeu (" + String(e && e.message || e) + ")"}; }
 }
