@@ -69,13 +69,23 @@ def test_o_maior_ofensor_e_o_de_mais_energia():
 
 # ── dado suspeito ────────────────────────────────────────────────────────────────────────
 def test_a_regua_do_dado_suspeito_e_a_ordem():
-    us = ip.usinas_do_mes(LINHAS, {"usinaa": {"mwh": 1.0, "quedas": 1, "of": None}})
+    """Levi, 12/12/2026: "Esse PR é calculado com geração e IPOA real. Se tiver alguma divergência pode ser falha nos
+    dados": a "meta acima de 110% / abaixo de 65%" é o PR sobre a META DE PR (no esboço tinha saído sobre o P50)."""
+    linhas = LINHAS + [_u("Usina E", "Cliente X", 50.0, 80.0, 100.0, 100.0, 100.0)]
+    us = ip.usinas_do_mes(linhas, {"usinae": {"mwh": 1.0, "quedas": 1, "of": None}})
     s = ip.suspeitos(us)
-    # A: geração a 60% (abaixo de 65) e tem queda no COS; C: PR 95 e geração a 120 e nada no COS; B e D dentro da régua
-    assert s["n"] == 2 and s["pr_alto"] == 1 and s["at_alto"] == 1 and s["at_baixo"] == 1 and s["sem_cos"] == 1
-    assert [x["u"] for x in s["linhas"]] == ["Usina C", "Usina A"]        # primeiro a que o COS não explica
-    assert s["linhas"][0]["motivos"] == ["PR acima de 90%", "Geração acima de 110% da meta"]
-    assert ip.motivos({"pr": 90.0, "at": 110.0}) == [] and ip.motivos({"pr": None, "at": 65.0}) == []
+    # C: PR 95 (acima de 90) e 119% da meta de PR, nada no COS; E: PR a 62,5% da meta e tem queda no COS.
+    # A (60% do P50, mas PR a 87,5% da meta) NÃO é mais suspeita: a régua deixou de olhar a geração sobre o P50
+    assert s["n"] == 2 and s["pr_alto"] == 1 and s["rel_alto"] == 1 and s["rel_baixo"] == 1 and s["sem_cos"] == 1
+    assert [x["u"] for x in s["linhas"]] == ["Usina C", "Usina E"]        # primeiro a que o COS não explica
+    assert s["linhas"][0]["motivos"] == ["PR acima de 90%", "PR acima de 110% da meta"] and s["linhas"][0]["rel"] == 119
+    assert s["linhas"][1]["motivos"] == ["PR abaixo de 65% da meta"] and s["linhas"][1]["rel"] == 62
+    assert s["barras"] == [["PR acima de 90%", 1], ["PR acima de 110% da meta", 1], ["PR abaixo de 65% da meta", 1]]
+    assert s["regua"] == {"pr": 90.0, "rel_alto": 110.0, "rel_baixo": 65.0} and "meta de PR" in s["regua_txt"]
+    # na régua exata não é suspeito; sem PR ou sem meta de PR a usina não é julgada (a geração sobre o P50 não conta)
+    assert ip.motivos({"pr": 88.0, "meta": 80.0}) == [] and ip.motivos({"pr": 52.0, "meta": 80.0}) == []
+    assert ip.motivos({"pr": None, "meta": 80.0, "at": 10.0}) == [] and ip.motivos({"pr": 70.0, "meta": None, "at": 200.0}) == []
+    assert ip.motivos({"pr": 90.0, "meta": 100.0}) == [] and ip.motivos({"pr": 90.1, "meta": 100.0}) == ["PR acima de 90%"]
 
 
 # ── parou e não voltou ───────────────────────────────────────────────────────────────────────

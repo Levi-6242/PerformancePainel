@@ -22,12 +22,13 @@ from datetime import date, timedelta
 import analise_usinas as _au
 
 # Dado suspeito (Levi, 12/12/2026: "PR acima de 90%, a meta [...] acima de 110%, ou meta abaixo de 65% também, que aí a
-# gente classifica como dado suspeito. E aí vai para uma investigação"). A "meta" é lida como a geração sobre o P50 (o
-# atingimento da Análise): foi como saiu no esboço que ele aprovou; a pergunta "é sobre o P50 ou sobre a meta de PR?" segue
-# aberta com ele.
+# gente classifica como dado suspeito. E aí vai para uma investigação"). A "meta" é o PR sobre a META DE PR da usina. No
+# esboço ela tinha saído como a geração sobre o P50, e o Levi corrigiu no mesmo dia: "Esse PR é calculado com geração e
+# IPOA real. Se tiver alguma divergência pode ser falha nos dados". Por isso a conta usa o PR medido (sem expurgo): o que
+# se procura é a geração ou a irradiância gravada errada, e a usina sem PR ou sem meta de PR não é julgada por esta régua.
 LIM_PR = 90.0
-LIM_AT_ALTO = 110.0
-LIM_AT_BAIXO = 65.0
+LIM_REL_ALTO = 110.0
+LIM_REL_BAIXO = 65.0
 DIAS_STRING = 3              # a string parada "há 3 dias ou mais" (a régua da tela de Ocorrências)
 CHAMADO_VELHO_DIAS = 30      # o chamado de tracker "há mais de 30 dias"
 LINHAS = 8                   # as linhas que a gaveta mostra; o total vai junto ("As 8 primeiras de N")
@@ -68,7 +69,8 @@ def usinas_do_mes(linhas, expurgos, prod_pr=None) -> list[dict]:
         prx = pe["pr"] if pe else None
         rx = (prx / u["meta"]) if (prx is not None and u.get("meta")) else None
         falta = (u["p50"] - u["prod"]) if (u.get("p50") and u.get("prod") is not None) else None
-        out.append({"u": u.get("u"), "c": u.get("c") or "Sem cliente", "pr": u.get("pr"), "meta": u.get("meta"),
+        rel = _pr_na_meta(u.get("pr"), u.get("meta"))
+        out.append({"u": u.get("u"), "c": u.get("c") or "Sem cliente", "pr": u.get("pr"), "meta": u.get("meta"), "rel": rel,
                     "at": u.get("at"), "prod": u.get("prod"), "p50": u.get("p50"), "peso": gp,
                     "prx": prx, "exp": (pe or {}).get("mwh") or 0.0, "quedas": int(ex.get("quedas") or 0),
                     "of": ex.get("of"), "pend": pend, "rx": rx, "sx": _au.sinal(rx), "falta": falta})
@@ -133,41 +135,68 @@ def resultado(us) -> dict:
 
 
 # ── dado suspeito ────────────────────────────────────────────────────────────────────────────
-def motivos(u) -> list[str]:
-    m = []
+def _rotulos() -> dict:
+    return {"pr": f"PR acima de {LIM_PR:.0f}%", "alto": f"PR acima de {LIM_REL_ALTO:.0f}% da meta",
+            "baixo": f"PR abaixo de {LIM_REL_BAIXO:.0f}% da meta"}
+
+
+def _pr_na_meta(pr, meta):
+    """O PR sobre a meta de PR, em %. Arredondado na 4ª casa: 88 sobre 80 dá 110,00000000000001 na conta do
+    computador, e a usina exatamente na régua viraria suspeita."""
+    return round(pr / meta * 100, 4) if (pr is not None and meta) else None
+
+
+def _rel(u):
+    return u["rel"] if u.get("rel") is not None else _pr_na_meta(u.get("pr"), u.get("meta"))
+
+
+def reguas(u) -> list[str]:
+    """As réguas que a usina passou: "pr" (PR acima de 90%), "alto" e "baixo" (o PR sobre a meta de PR)."""
+    r, rel = [], _rel(u)
     if u.get("pr") is not None and u["pr"] > LIM_PR:
-        m.append(f"PR acima de {LIM_PR:.0f}%")
-    if u.get("at") is not None and u["at"] > LIM_AT_ALTO:
-        m.append(f"Geração acima de {LIM_AT_ALTO:.0f}% da meta")
-    if u.get("at") is not None and u["at"] < LIM_AT_BAIXO:
-        m.append(f"Geração abaixo de {LIM_AT_BAIXO:.0f}% da meta")
-    return m
+        r.append("pr")
+    if rel is not None and rel > LIM_REL_ALTO:
+        r.append("alto")
+    if rel is not None and rel < LIM_REL_BAIXO:
+        r.append("baixo")
+    return r
+
+
+def motivos(u) -> list[str]:
+    rot = _rotulos()
+    return [rot[k] for k in reguas(u)]
 
 
 def _distancia(u) -> float:
     """Quanto o número passou da régua (em dezenas de pontos): quem está mais longe do possível vem primeiro."""
-    g = 0.0
+    g, rel = 0.0, _rel(u)
     if u.get("pr") is not None and u["pr"] > LIM_PR:
         g = max(g, (u["pr"] - LIM_PR) / 10)
-    if u.get("at") is not None and u["at"] > LIM_AT_ALTO:
-        g = max(g, (u["at"] - LIM_AT_ALTO) / 10)
-    if u.get("at") is not None and u["at"] < LIM_AT_BAIXO:
-        g = max(g, (LIM_AT_BAIXO - u["at"]) / 10)
+    if rel is not None and rel > LIM_REL_ALTO:
+        g = max(g, (rel - LIM_REL_ALTO) / 10)
+    if rel is not None and rel < LIM_REL_BAIXO:
+        g = max(g, (LIM_REL_BAIXO - rel) / 10)
     return g
 
 
 def suspeitos(us) -> dict:
     """As usinas com dado suspeito, primeiro as que o COS não explica (nenhuma queda da rede no mês), depois por quanto
-    passaram da régua. A usina com o expurgo ainda em cálculo não entra como "sem explicação": espera a conta."""
-    sus = [(u, motivos(u)) for u in us]
-    sus = [(u, m) for u, m in sus if m]
+    passaram da régua. A usina com o expurgo ainda em cálculo não entra como "sem explicação": espera a conta. Os
+    rótulos das réguas vão prontos (`barras`, `regua_txt`): o Nexus desenha sem repetir a regra do lado dele."""
+    sus = [(u, reguas(u)) for u in us]
+    sus = [(u, r) for u, r in sus if r]
     sus.sort(key=lambda x: (0 if (not x[0]["quedas"] and not x[0]["pend"]) else 1, -_distancia(x[0]), str(x[0]["u"])))
-    tem = lambda trecho: sum(1 for _, m in sus if any(trecho in t for t in m))   # noqa: E731
-    return {"ok": True, "n": len(sus), "pr_alto": tem("PR acima"), "at_alto": tem("Geração acima"), "at_baixo": tem("Geração abaixo"),
+    rot = _rotulos()
+    tem = lambda k: sum(1 for _, r in sus if k in r)   # noqa: E731
+    return {"ok": True, "n": len(sus), "pr_alto": tem("pr"), "rel_alto": tem("alto"), "rel_baixo": tem("baixo"),
             "sem_cos": sum(1 for u, _ in sus if not u["quedas"] and not u["pend"]),
-            "regua": {"pr": LIM_PR, "at_alto": LIM_AT_ALTO, "at_baixo": LIM_AT_BAIXO},
-            "linhas": [{"u": u["u"], "c": u["c"], "motivos": m, "pr": _r(u["pr"]), "meta": _r(u["meta"]), "at": _r(u["at"], 0),
-                        "quedas": u["quedas"], "exp": _r(u["exp"]), "pend": u["pend"]} for u, m in sus[:LINHAS_SUSPEITOS]]}
+            "regua": {"pr": LIM_PR, "rel_alto": LIM_REL_ALTO, "rel_baixo": LIM_REL_BAIXO},
+            "barras": [[rot[k], tem(k)] for k in ("pr", "alto", "baixo")],
+            "regua_txt": f"PR acima de {LIM_PR:.0f}%, PR acima de {LIM_REL_ALTO:.0f}% da meta de PR ou PR abaixo de "
+                         f"{LIM_REL_BAIXO:.0f}% da meta de PR",
+            "linhas": [{"u": u["u"], "c": u["c"], "motivos": [rot[k] for k in r], "pr": _r(u["pr"]), "meta": _r(u["meta"]),
+                        "rel": _r(_rel(u), 0), "at": _r(u["at"], 0), "quedas": u["quedas"], "exp": _r(u["exp"]),
+                        "pend": u["pend"]} for u, r in sus[:LINHAS_SUSPEITOS]]}
 
 
 # ── parou e não voltou: o pacote do mês das Ocorrências ──────────────────────────────────────────────────────────

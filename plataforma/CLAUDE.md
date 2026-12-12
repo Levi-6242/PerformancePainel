@@ -3109,7 +3109,7 @@ conta nova: cada parte é o número da tela dona, lido de onde ela lê.
 | Parte | De onde vem | O que traz |
 |---|---|---|
 | `resultado` | `_gerencial_payload()` + `_au.visao` (a Análise das usinas) + o expurgo do diagnóstico | por cliente: PR com expurgos x meta, usinas abaixo, expurgo em MWh, geração x P50, os quadrados das usinas e as 3 de maior impacto (energia abaixo do P50) com o maior ofensor |
-| `suspeitos` | as mesmas linhas | usinas com PR acima de 90%, geração acima de 110% do P50 ou abaixo de 65% do P50; primeiro as que o COS não explica |
+| `suspeitos` | as mesmas linhas | usinas com PR acima de 90%, ou com o PR acima de 110% ou abaixo de 65% da meta de PR; primeiro as que o COS não explica. Os rótulos das réguas vão prontos (`barras`, `regua_txt`) e cada linha leva o `rel` (PR sobre a meta, em %) |
 | `trackers`, `strings` | `_au_falhas(mes)` (o pacote de Ocorrências do mês) | o que parou e não voltou, a série por dia, as usinas com mais; nos trackers, os sem chamado ligado nem OS de acompanhamento |
 | `comunicacao` | `_entrada_tr_payload()` (o tempo real já montado) | usinas `sem_comm` de quantas, por cliente, com a última leitura |
 | `chamados_trk` | `/api/sala/chamados-trk/todas` | abertos, os de mais de 30 dias e o mais antigo |
@@ -3141,8 +3141,10 @@ diagnóstico falhou segue `pend` e não é tentada de novo a cada leitura, só q
 - **A conta por trás roda marcada como pedido do Nexus** (`_ln._marcado`): nada dentro dela abre a API PV.
 - **O tempo real é o que já está montado**: pelo Nexus a plataforma não reconstrói o tempo real
   (`_entrada_tr_disparar` recusa o pedido do Nexus); de madrugada o número é o da última leitura.
-- **Dado suspeito: "meta acima de 110% / abaixo de 65%" foi lido como a geração sobre o P50** (`LIM_AT_ALTO`,
-  `LIM_AT_BAIXO` no topo do `inicio_performance.py`). Em aberto com o Levi se é isso ou o PR sobre a meta de PR.
+- **Dado suspeito: "meta acima de 110% / abaixo de 65%" é o PR sobre a META DE PR** (`LIM_REL_ALTO`, `LIM_REL_BAIXO`
+  no topo do `inicio_performance.py`), com o PR medido, sem expurgo. No esboço tinha saído como a geração sobre o P50; o
+  Levi corrigiu em 12/12/2026: "Esse PR é calculado com geração e IPOA real. Se tiver alguma divergência pode ser falha
+  nos dados". A usina sem PR ou sem meta de PR não é julgada por esta régua (a geração sobre o P50 não entra).
 
 **Quem alcança.** A chave de leitura do Nexus, pela rota exata em `leitura_nexus._GET_EXATO` (só GET, sem subcaminho e
 sem parâmetro); a sessão da plataforma também.
