@@ -33875,6 +33875,184 @@ def api_sala_chamados_trk_todas():
     return jsonify(out)
 
 
+# ── O Início do Nexus para a Performance (12/12/2026) ───────────────────────────────────────────────────────────
+#   Levi, 12/12/2026: "na visão geral ali do início, eu queria que a performance enxergasse coisas da performance", e, com o
+#   esboço 3 aprovado (docs/mockups/inicio-performance): "pode implementar para o time de performance, inclusive os
+#   administradores". O Nexus desenha o Início; o que é DESTA plataforma sai de uma rota só, pela ponte de leitura: a
+#   Análise das usinas (PR com expurgos por cliente e os dados suspeitos), o pacote do mês das Ocorrências (trackers e
+#   strings que pararam e não voltaram), os chamados de tracker ligados e o tempo real (sem comunicação). As contas são
+#   de `inicio_performance.py`; aqui só a ligação com o que as telas donas já têm montado. Nenhuma fonte paga, nenhuma
+#   ida ao Fracttal nem à API PV: o tempo real é o já montado (o pedido do Nexus não dispara a montagem).
+#
+#   O PR com expurgos de uma usina com queda da rede pede o diagnóstico dela (`_au_diagnostico`: a perda de cada queda
+#   sai da curva e do dia por inversor, de 1 a 4 s por usina; em 12/12 eram 64 de 166 com expurgo). Por isso o expurgo é
+#   calculado POR TRÁS, uma usina de cada vez, só nas que precisam (as com queda da rede no COS e as 3 que mais puxam
+#   cada cliente para baixo, pelo maior ofensor), guardado por 3 h na memória e no disco (o reinício de um deploy não
+#   refaz a conta), e só quando alguém abre o Início. Enquanto calcula, a usina sai "pendente" (o Nexus diz quantas
+#   faltam); a usina sem queda no COS tem o PR com expurgos igual ao PR, pela mesma conta, sem diagnóstico.
+import inicio_performance as _ip  # noqa: E402
+_INI_PERF = {"mes": None, "t": 0.0, "exp": {}, "montando": False, "feitas": 0, "de": 0, "erros": 0, "disco": False, "volta": 0}
+_INI_PERF_RESP = {"t": 0.0, "out": None, "volta": -1}
+_INI_PERF_TTL = 3 * 3600
+_INI_PERF_RESP_TTL = 60
+_INI_PERF_PAUSA_S = 0.3              # entre uma usina e outra: a conta nunca disputa a plataforma com quem está na tela
+_INI_PERF_ARQ = os.path.join(_AQUI, "inicio_performance_expurgos.json")
+_INI_PERF_LOCK = threading.Lock()
+
+
+def _ini_perf_do_disco(mes):
+    """O expurgo guardado do mês, uma vez por processo (depois de um reinício a conta de antes ainda vale até vencer)."""
+    if _INI_PERF["disco"]:
+        return
+    _INI_PERF["disco"] = True
+    try:
+        with open(_INI_PERF_ARQ, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return
+    if d.get("mes") == mes and isinstance(d.get("exp"), dict):
+        with _INI_PERF_LOCK:
+            _INI_PERF.update(mes=mes, t=float(d.get("t") or 0), exp=dict(d["exp"]))
+
+
+def _ini_perf_montar(mes, nomes):
+    """A conta por trás: o diagnóstico de cada usina de `nomes`, uma de cada vez. A que falha fica sem expurgo lido (o
+    Nexus diz quantas) e é tentada de novo na próxima conta."""
+    try:
+        for nome in nomes:
+            k = _au.nrm(nome)
+            d = None
+            try:
+                ent = _AU_DIAG.get((k, mes))
+                d = ent[1] if ent and time.time() - ent[0] < _AU_DIAG_TTL else _au_diagnostico(nome, mes)
+            except Exception as e:                           # noqa: BLE001 — uma usina não derruba as outras
+                print(f"[inicio-performance] o diagnóstico de {nome} não montou: {type(e).__name__}: {str(e)[:160]}")
+            with _INI_PERF_LOCK:
+                if _INI_PERF["mes"] != mes:
+                    return                                   # o mês virou no meio da conta: a próxima recomeça
+                if d:
+                    pe = (d.get("ger") or {}).get("pr_exp") or {}
+                    # a chave do expurgo é a do `inicio_performance.nrm` (a que a conta de lá procura), não a do
+                    # `analise_usinas.nrm` de cima (a do diagnóstico guardado, que mantém o espaço): com as duas
+                    # trocadas a usina de nome composto saía sem expurgo nenhum, calada (o teste pegou, 12/12/2026)
+                    _INI_PERF["exp"][_ip.nrm(nome)] = {"mwh": pe.get("mwh") or 0.0, "quedas": pe.get("quedas") or 0,
+                                           "of": _ip.maior_ofensor(d.get("ofensores"))}
+                else:
+                    _INI_PERF["erros"] += 1
+                _INI_PERF["feitas"] += 1
+            time.sleep(_INI_PERF_PAUSA_S)
+        with _INI_PERF_LOCK:
+            _INI_PERF["t"] = time.time()
+            guardar = {"mes": mes, "t": _INI_PERF["t"], "exp": dict(_INI_PERF["exp"])}
+        try:
+            tmp = _INI_PERF_ARQ + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(guardar, f, ensure_ascii=False)
+            os.replace(tmp, _INI_PERF_ARQ)
+        except OSError as e:
+            print(f"[inicio-performance] não gravei os expurgos no disco: {e}")
+    finally:
+        _INI_PERF["montando"] = False
+        # a próxima leitura já sai com a conta nova. É um contador, e não zerar a hora da cópia: a conta de poucas
+        # usinas termina antes de o pedido que a disparou guardar a resposta, e a cópia velha ficava valendo 60 s
+        _INI_PERF["volta"] += 1
+
+
+def _ini_perf_precisa(linhas, disp) -> list:
+    """As usinas que pedem o diagnóstico: as que têm queda da rede no COS no mês (ocorrência que não é de inversor) e as
+    3 de cada cliente com mais energia abaixo do P50 (o "maior impacto" da linha do cliente)."""
+    hoje = datetime.now().date()
+    vivas = [u for u in linhas if not u.get("oculta")]
+    nomes = {u["u"] for u in vivas if u.get("pr") is not None
+             and any(not _au.e_inversor(o.get("escopo")) for o in _au.ocorrencias_usina(disp, u["u"], hoje))}
+    por_cli = {}
+    for u in vivas:
+        falta = (u["p50"] - u["prod"]) if (u.get("p50") and u.get("prod") is not None) else None
+        if falta and falta > 0:
+            por_cli.setdefault(u.get("c") or "", []).append((falta, u["u"]))
+    for lst in por_cli.values():
+        nomes.update(n for _, n in sorted(lst, reverse=True)[:_ip.IMPACTO])
+    return sorted(nomes)
+
+
+def _ini_perf_expurgos(mes, linhas, disp) -> dict:
+    """{nrm(usina): {"mwh", "quedas", "of"} | None} das usinas que pedem o diagnóstico (None = ainda não calculado), e
+    dispara a conta por trás quando venceu ou falta alguma. Nunca espera a conta."""
+    _ini_perf_do_disco(mes)
+    precisa = _ini_perf_precisa(linhas, disp)
+    agora = time.time()
+    with _INI_PERF_LOCK:
+        if _INI_PERF["mes"] != mes:
+            _INI_PERF.update(mes=mes, t=0.0, exp={}, erros=0)
+        exp = _INI_PERF["exp"]
+        vencido = agora - _INI_PERF["t"] > _INI_PERF_TTL
+        faltam = [n for n in precisa if _ip.nrm(n) not in exp]
+        fila = precisa if vencido else faltam
+        # a que falhou não é tentada a cada leitura: só quando a conta inteira vence (ou no próximo reinício)
+        if fila and not _INI_PERF["montando"] and (vencido or not _INI_PERF["t"] or len(faltam) > _INI_PERF["erros"]):
+            _INI_PERF.update(montando=True, feitas=0, de=len(fila), erros=0)
+            threading.Thread(target=_ln._marcado(_ini_perf_montar), args=(mes, fila), name="inicio-performance",
+                             daemon=True).start()
+        return {_ip.nrm(n): exp.get(_ip.nrm(n)) for n in precisa}
+
+
+@app.route("/api/inicio/performance")
+def api_inicio_performance():
+    """GET → o resumo da Performance do mês corrente para o Início do Nexus (ver o bloco acima e `inicio_performance.py`):
+    {ok, mes, gerado_em, frescor, expurgo: {montando, feitas, de, erros, pendentes}, resultado, suspeitos, trackers,
+    strings, comunicacao, chamados_trk}. Cada parte traz `ok`; a que não veio diz o motivo e as outras seguem. 60 s de
+    cópia (a conta do expurgo por trás derruba a cópia ao terminar)."""
+    agora = time.time()
+    r, volta = _INI_PERF_RESP, _INI_PERF["volta"]
+    if (r["out"] is not None and r["volta"] == volta
+            and agora - r["t"] < (10 if _INI_PERF["montando"] else _INI_PERF_RESP_TTL)):
+        return jsonify(r["out"])
+    mes = datetime.now().strftime("%Y-%m")
+    linhas = prod_pr = exp = None
+    frescor = {}
+    try:
+        g = _gerencial_payload()
+        if g.get("erro"):
+            raise RuntimeError(g["erro"])
+        with _state_lock:
+            ocultas = dict(_load_state().get("analise_ocultas") or {})
+        disp = _falhas_disp_mes(mes)
+        linhas = _au.visao(g, disp, ocultas, {})["usinas"]
+        # a geração que casa com a POA do PR, pela MESMA função do diagnóstico da usina (`_ger_prod_pr`)
+        prod_pr = {_ip.nrm(x.get("usina")): _ger_prod_pr(x) for x in g.get("usinas") or []}
+        frescor["analise"] = g.get("cache_ts")
+        exp = _ini_perf_expurgos(mes, linhas, disp)
+    except Exception as e:                                   # noqa: BLE001 — o Gerencial fora não derruba o resto
+        print(f"[inicio-performance] a Análise não respondeu: {type(e).__name__}: {str(e)[:160]}")
+        linhas = None
+    try:
+        fal = _au_falhas(mes)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[inicio-performance] o pacote do mês não abriu: {type(e).__name__}: {e}")
+        fal = None
+    try:
+        ch = _au_view(api_sala_chamados_trk_todas, "/api/sala/chamados-trk/todas", mes=mes)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[inicio-performance] os chamados de tracker não responderam: {type(e).__name__}: {e}")
+        ch = None
+    try:
+        tr = _entrada_tr_payload()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[inicio-performance] o tempo real não respondeu: {type(e).__name__}: {e}")
+        tr = None
+    out = _ip.resumo(linhas, exp, fal, ch, tr, prod_pr)
+    frescor.update(falhas=(fal or {}).get("gerado_em"), periodo=(fal or {}).get("periodo"),
+                   tempo_real=(tr or {}).get("cache_ts"), tempo_real_idade_s=(tr or {}).get("idade_s"),
+                   chamados=(ch or {}).get("lido_em"))
+    out.update(ok=True, mes=mes, gerado_em=datetime.now().strftime("%Y-%m-%d %H:%M"), frescor=frescor,
+               expurgo={"montando": bool(_INI_PERF["montando"]), "feitas": _INI_PERF["feitas"], "de": _INI_PERF["de"],
+                        "erros": _INI_PERF["erros"], "pendentes": sum(1 for v in (exp or {}).values() if v is None),
+                        "calculado_em": (datetime.fromtimestamp(_INI_PERF["t"]).strftime("%Y-%m-%d %H:%M")
+                                         if _INI_PERF["t"] else None)})
+    r.update(t=agora, out=out, volta=volta)
+    return jsonify(out)
+
+
 # ── As strings pelo logger do COS no formato da API PV (26/11/2026) ─────────────────────────────────────────────────
 #   Levi, na Santo Anastácio com a API PV fora: o quadro cru do logger "completamente fora do padrão criado"; e "sim" à
 #   proposta de fazer do COS a reserva por dentro da Sala. A tela manda a leitura de agora do logger (a `/cos/inversores`

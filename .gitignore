@@ -226,3 +226,6 @@ frac_mtta_linhas.json
 # as cópias em disco dos livros do Nexus que o worker lê (Registro mestre e de-para): dado do banco, nunca no git
 depara_registro_*.json
 disp_cos_*.json
+# o expurgo por usina do Início do Nexus (12/12/2026): estado de runtime, refeito sozinho
+inicio_performance_expurgos.json
+inicio_performance_expurgos.json.tmp

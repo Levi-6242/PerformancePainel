@@ -44,7 +44,11 @@ _GET = tuple(f"/api/{f}" for f in FONTES_API) + (
 # clique, pela ponte (a mesma leitura que o gestor da porta única já faz; os parâmetros que disparam trabalho seguem
 # negados acima, e o pedido do Nexus não abre a API PV); e o histórico desta plataforma (09/12/2026), que a aba
 # Atualizações do Início do Nexus mistura com o dela (Levi: "eu fiz várias coisas de performance e não está aparecendo")
-_GET_EXATO = frozenset({"/api/admin/de-para", "/api/admin/de-para/usina", "/api/cascata", "/api/atualizacoes"})
+# e o resumo da Performance para o Início do Nexus (12/12/2026, Levi: "na visão geral ali do início, eu queria que a
+# performance enxergasse coisas da performance"): uma rota só, que junta o que a Análise das usinas, as Ocorrências, a
+# Sala de controle e o tempo real já têm montado (`inicio_performance.py`); não dispara fonte nenhuma
+_GET_EXATO = frozenset({"/api/admin/de-para", "/api/admin/de-para/usina", "/api/cascata", "/api/atualizacoes",
+                        "/api/inicio/performance"})
 
 # POSTs que só consultam (corpo com a lista de usinas): contagem de OS, de-para do Fracttal, OS da ETM
 # ESPELHADA no Nexus (`nexus/performance/ponte.py`): mudou aqui, muda lá; divergência falha fechada (403 da plataforma).

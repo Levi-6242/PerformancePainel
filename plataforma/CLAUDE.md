@@ -3095,6 +3095,64 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
 - **Como provar sem o servidor:** a bancada do scratchpad (`bancada_analise.py`) sobe ESTE código com as fontes que só o
   servidor tem lidas da produção (só leitura) e a trava das fontes pagas do conftest.
 
+## Início do Nexus para a Performance (`/api/inicio/performance`, `inicio_performance.py`, 12/12/2026)
+
+Levi, 12/12/2026: "o início [do Nexus] vai ser baseado no setor da pessoa [...] vamos começar pela performance"; "ser um
+geralzão [...] KPIs com gráficos, e aí a pessoa clica e vai se direcionando"; aprovado o esboço
+(`docs/mockups/inicio-performance`, local): "pode implementar para o time de performance, inclusive os administradores".
+A tela mora no Nexus (`nexus/performance/inicio.py`, seção "Início do setor Performance" do `nexus/performance/CLAUDE.md`);
+aqui mora a conta, e sai num pedido só.
+
+**Para que serve.** `GET /api/inicio/performance` devolve o resumo do mês corrente que o Início do Nexus desenha. Nada é
+conta nova: cada parte é o número da tela dona, lido de onde ela lê.
+
+| Parte | De onde vem | O que traz |
+|---|---|---|
+| `resultado` | `_gerencial_payload()` + `_au.visao` (a Análise das usinas) + o expurgo do diagnóstico | por cliente: PR com expurgos x meta, usinas abaixo, expurgo em MWh, geração x P50, os quadrados das usinas e as 3 de maior impacto (energia abaixo do P50) com o maior ofensor |
+| `suspeitos` | as mesmas linhas | usinas com PR acima de 90%, geração acima de 110% do P50 ou abaixo de 65% do P50; primeiro as que o COS não explica |
+| `trackers`, `strings` | `_au_falhas(mes)` (o pacote de Ocorrências do mês) | o que parou e não voltou, a série por dia, as usinas com mais; nos trackers, os sem chamado ligado nem OS de acompanhamento |
+| `comunicacao` | `_entrada_tr_payload()` (o tempo real já montado) | usinas `sem_comm` de quantas, por cliente, com a última leitura |
+| `chamados_trk` | `/api/sala/chamados-trk/todas` | abertos, os de mais de 30 dias e o mais antigo |
+
+Cada parte traz `ok`; a que não veio traz `ok: false` e `motivo`, e as outras seguem (o Gerencial fora não derruba os
+trackers). A resposta ainda leva `frescor` (a hora de cada fonte) e `expurgo` (`montando`, `feitas`, `de`, `erros`,
+`pendentes`, `calculado_em`).
+
+**O PR com expurgos sem montar 166 diagnósticos.** O diagnóstico da usina (`_au_diagnostico`, 1 a 4 s) só é preciso em
+duas situações: a usina tem queda da rede no COS no mês (ocorrência que não é de inversor: é ela que vira expurgo) ou está
+entre as 3 do cliente com mais energia abaixo do P50 (para o maior ofensor). Para as outras, o PR com expurgos é o próprio
+PR, pela mesma `analise_usinas.pr_expurgado` com expurgo zero. As que precisam (cerca de 80 de 166 em 12/12) são
+calculadas por trás, numa thread só (`inicio-performance`), uma de cada vez com 0,3 s de pausa, disparada pelo primeiro
+pedido; a conta vale 3 h e fica em `inicio_performance_expurgos.json` (ignorado pelo git) para sobreviver ao reinício.
+Guarda-se só a energia do expurgo (`mwh`, `quedas`, o ofensor): o PR com expurgos é sempre refeito sobre o PR e a geração
+de agora. Enquanto a conta roda, a usina sai `pend` (fora da conta do cliente) e o Nexus diz "em cálculo"; a usina cujo
+diagnóstico falhou segue `pend` e não é tentada de novo a cada leitura, só quando a conta inteira vence.
+
+**Regras e os casos que as criaram.**
+- **Uma normalização de nome só para o expurgo**: a chave é a do `inicio_performance.nrm` (sem espaço). O
+  `analise_usinas.nrm` mantém o espaço e é a chave do diagnóstico guardado (`_AU_DIAG`); com as duas trocadas, toda usina
+  de nome composto saía sem expurgo, calada (o teste da rota pegou em 12/12/2026, antes de subir).
+- **Planta sem usina no Registro mestre fica fora da conta e é dita**: as linhas do pacote com `cliente` vazio (em 12/12,
+  Caroá 1.1 e 1.2 com 503 strings em aberto e uma planta "Aparecida do Taboado") saem do total e vão em `fora`
+  (`plantas`, `n`, `usinas`). Filtrar pela lista da Análise foi descartado: derrubaria usina de verdade por diferença de
+  nome ("Santo Antonio do Platina" x "da Platina").
+- **A cópia da resposta (60 s) cai por contador, não zerando a hora**: a conta de poucas usinas termina antes de o
+  pedido que a disparou guardar a resposta, e a cópia velha ficava valendo 60 s (`_INI_PERF["volta"]`).
+- **A conta por trás roda marcada como pedido do Nexus** (`_ln._marcado`): nada dentro dela abre a API PV.
+- **O tempo real é o que já está montado**: pelo Nexus a plataforma não reconstrói o tempo real
+  (`_entrada_tr_disparar` recusa o pedido do Nexus); de madrugada o número é o da última leitura.
+- **Dado suspeito: "meta acima de 110% / abaixo de 65%" foi lido como a geração sobre o P50** (`LIM_AT_ALTO`,
+  `LIM_AT_BAIXO` no topo do `inicio_performance.py`). Em aberto com o Levi se é isso ou o PR sobre a meta de PR.
+
+**Quem alcança.** A chave de leitura do Nexus, pela rota exata em `leitura_nexus._GET_EXATO` (só GET, sem subcaminho e
+sem parâmetro); a sessão da plataforma também.
+
+**Como provar.** `python -m pytest tests/test_inicio_performance.py -q` (as contas com dados de mentira e a rota com o
+Gerencial, a régua do COS, o pacote, os chamados, o tempo real e o diagnóstico dublados; termina com fonte paga: 0
+chamadas). No servidor: `GET /api/inicio/performance` e conferir `resultado.clientes` contra a Análise das usinas, os
+totais de trackers e strings contra Ocorrências e `expurgo.pendentes` chegando a 0 alguns minutos depois do primeiro
+pedido.
+
 ## Sala de controle da Performance (`/painel/sala-de-controle`, `templates/sala_controle.html`, 16/11/2026)
 
 **Para que serve.** Uma tela só para a Performance: o que está em falha agora, o que ninguém acompanha e o que apareceu
