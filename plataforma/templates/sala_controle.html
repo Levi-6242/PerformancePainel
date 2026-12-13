@@ -491,6 +491,7 @@
   .kbvz{color:var(--fraco);font-size:12px;padding:8px 2px}.kbmais{width:100%}
   .fres{color:var(--mudo);font-size:12.5px;margin:4px 0 2px}.fres b{color:var(--tinta);font-weight:600}
   .fres small{display:block;color:var(--fraco);font-size:11.5px;margin-top:2px}
+  .fcad{margin:8px 0 4px}.fcad p{color:var(--mudo);font-size:12px;line-height:1.5;margin:8px 0 6px;max-width:980px}
   .fdl{margin-top:8px;border-radius:10px;overflow:hidden;background:var(--sup)}
   .fd{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) 150px 78px 104px 84px;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid var(--linha);border-left:3px solid var(--fraco);cursor:pointer;font-size:12.5px}
   .fd.fcab{cursor:default;border-top:0;border-left-color:transparent;color:var(--fraco);font-size:10px;text-transform:uppercase;letter-spacing:.05em}
@@ -856,7 +857,7 @@ function osDosTrackers(u, ids, obs, origem) { const p = new URLSearchParams();
 // Fracttal só vêm quando a pessoa passa o mouse ou abre a linha.
 // f = a fonte digitada (em Todas as fontes), kmin = a perda mínima (kWh), vis = lista | cards, kdia = o dia aberto nos
 // cards, kmais = quantos cards cada coluna do Kanban mostra (09/12/2026)
-const FEED = {u: "", f: "", de: "", ate: "", tipo: "", sit: "", os: "", kmin: "", mes: "", n: 50, aberta: null, card: null, vis: "lista", kdia: "", kmais: {}};
+const FEED = {u: "", f: "", de: "", ate: "", tipo: "", sit: "", os: "", kmin: "", mes: "", n: 50, aberta: null, card: null, vis: "lista", kdia: "", kmais: {}, cad: false};
 const FEEDM = {};                 // o pacote de um mês anterior, montado pela mesma `montar`: {d | lendo | erro}
 let ENT_ULT = null, MESES_FAL = [];
 const mesAtual = () => HOJE.slice(0, 7);
@@ -1050,6 +1051,17 @@ function feedFiltra(l, dd) { const kmin = +String(FEED.kmin || "").replace(",", 
 const DSEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 function rotDia(d) { const ont = isoDe(new Date(Date.now() - 864e5)), w = DSEM[new Date(d + "T12:00:00").getDay()];
   return (d === HOJE ? "Hoje · " : d === ont ? "Ontem · " : "") + w + " " + dm(d); }
+// A LISTA DO CADASTRO INCOMPLETO (12/12/2026): o que saiu das ocorrências (`separaCadastro`) fica à vista numa linha do
+// cabeçalho do feed, com a tabela por inversor atrás de um botão (Levi, 12/11/2026: detalhe fechado; 10/12/2026: lista =
+// tabela, número neutro, sem pulsar). Só as usinas do recorte da lateral, como o feed; a linha abre o De-para da usina.
+function cadNota(dd) {
+  const rec = new Set(usinas().map(u => u.u)), l = ((dd && dd.cad) || []).filter(c => rec.has(c.u));
+  if (!l.length) return "";
+  const nE = soma(l, "n"), nU = new Set(l.map(c => c.u)).size, falta = {strings: "Número de strings do inversor", kwp: "Usina e inversor fora do cadastro (sem kWp)"};
+  return `<div class="fcad"><button class="btnl ${FEED.cad ? "on" : ""}" data-cadver="1" aria-expanded="${!!FEED.cad}">Cadastro incompleto: ${nf(nE)} ${nE === 1 ? "entrada" : "entradas"} sem corrente em ${plu(l.length, "inversor", "inversores")} de ${plu(nU, "usina", "usinas")}, fora das ocorrências</button>
+    ${FEED.cad ? `<p>Sem o cadastro completo do inversor, a régua não separa entrada vazia de string parada e a perda não se calcula; por isso estas entradas não contam como ocorrência. Completado o cadastro no Nexus (Base &gt; Equipamentos das usinas), o inversor volta às ocorrências. Clique na linha para abrir o de-para da usina.</p>
+    <div class="rol"><table><thead><tr><th>Usina</th><th>Inversor</th><th>Entradas sem corrente</th><th>O que falta no cadastro</th><th>Desde</th></tr></thead><tbody>${l.map(c => `<tr class="cl" data-pu="${esc(c.u)}" data-pg="${c.g}" data-pa="dp"><td><b>${esc(rotN(c.u, c.g))}</b></td><td>${esc(c.i.replace("Inversor ", ""))}</td><td>${nf(c.n)}</td><td>${falta[c.falta]}</td><td>${dm(c.d0)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+}
 function feedHtml() {
   const m = FEED.mes || mesAtual(), fechado = m !== mesAtual(), dd = feedDados(), x = FEEDM[m];
   lerOsFeed(m);
@@ -1069,6 +1081,7 @@ function feedHtml() {
     ${FEED.u || FEED.f || FEED.de || FEED.ate || FEED.tipo || FEED.sit || FEED.os || FEED.kmin ? '<button class="btnl" data-fflimpa="1">Limpar filtros</button>' : ""}
     <span style="flex:1"></span>${seg("vis", FEED.vis, [["lista", "Lista"], ["cards", "Cards"]])}<button class="btnl ${SOLAR ? "on" : ""}" data-solar="1">Período solar (06–18h)</button></div>`;
   if (!dd) return h + `<div class="aviso">${x && x.erro ? "Não consegui ler " + mesRot(m) + ": " + esc(x.erro) : "Lendo as ocorrências de " + mesRot(m) + "…"}</div>`;
+  h += cadNota(dd);
   if (FEED.vis === "cards") return h + kbHtml(dd, m);
   const tudo = feedTodas(dd), l = feedFiltra(tudo, dd), nAb = l.filter(i => i.o.aberta).length, nOs = l.filter(i => osDaOc(i.u, i.o, dd).length).length;
   h += `<div class="fres"><b>${nf(l.length)}</b> ${l.length === 1 ? "ocorrência" : "ocorrências"}${l.length !== tudo.length ? ` de ${nf(tudo.length)}` : ""} · <b>${nf(nAb)}</b> ${fechado ? "seguiam no fim do mês" : "em aberto"} · <b>${nf(nOs)}</b> com OS
@@ -1341,6 +1354,24 @@ function ultimoFechado(dias, hoje) {
   const v = new Date(hoje + "T12:00:00"); v.setDate(v.getDate() - 1); return isoDe(v);
 }
 
+// CADASTRO INCOMPLETO NÃO É OCORRÊNCIA (12/12/2026). Levi, na revisão das Ocorrências: "Se os dados são confiáveis, se não
+// tem nenhum dado que fica se repetindo ali diariamente"; e "Sim, começa" para tirar do feed o cadastro incompleto. O
+// caso: Monte Aprazível entrou na régua em 10/12 sem o número de strings dos inversores; a fonte manda 32 entradas por
+// inversor, só 6 ou 7 têm string, e sem o número a régua não separa entrada vazia de string parada: 255 "strings sem
+// corrente" em 10 inversores e 18.734 kWh de perda que não existe (o tempo real dizia 0). O que o falhas_job marca com
+// "sem kWp" (usina e inversor fora do cadastro) ou "strings esperadas ausentes (20)" sai do pacote ANTES de qualquer conta
+// da Sala (feed, cards, "o que olhar primeiro", total do dia, perda) e vai para uma lista própria, por inversor. A gêmea
+// do servidor é `sala_controle.cadastro_incompleto` (o sino e o aviso do tempo real).
+const cadFalta = x => { const fl = (x && x.flags) || []; return fl.includes("sem kWp") ? "kwp" : fl.some(f => String(f).startsWith("strings esperadas ausentes")) ? "strings" : ""; };
+function separaCadastro(fal) {
+  const st = fal.strings || {}, por = {};
+  (st.episodios || []).forEach(e => { const f = cadFalta(e); if (!f) return;
+    const k = e.usina + "|" + e.inversor, o = por[k] = por[k] || {usina: e.usina, inversor: e.inversor, cliente: e.cliente, fonte: e.fonte, plant_id: e.plant_id, falta: f, ss: new Set(), d0: e.d0, kwh: 0};
+    o.ss.add(String(e.string)); if (e.d0 < o.d0) o.d0 = e.d0; o.kwh += e.perda_kwh || 0; });
+  const cad = Object.values(por).map(o => { const {ss, ...r} = o; return Object.assign(r, {n: ss.size}); });
+  return {cad, fal: Object.assign({}, fal, {strings: Object.assign({}, st, {rows: (st.rows || []).filter(r => !cadFalta(r)), episodios: (st.episodios || []).filter(e => !cadFalta(e))})})};
+}
+
 function montar(ent, fal, idr, vis, arr) {
   // AS PLANTAS DE UMA USINA AGRUPADA, CADA UMA NA SUA LINHA (22/11/2026; Levi: "é a Barretos 2, separa e sobe", e na escolha
   // "Só na Sala e no aviso"). O cadastro junta várias plantas da API PV numa usina física (Barretos 1 e 2, Indaiatuba 1 a 4,
@@ -1366,7 +1397,10 @@ function montar(ent, fal, idr, vis, arr) {
   if (fal && fal.strings) { const fica = x => !FORA_DA_SALA.has(CLI[x.cliente]);
     fal = Object.assign({}, fal, {strings: Object.assign({}, fal.strings, {rows: (fal.strings.rows || []).filter(fica), episodios: (fal.strings.episodios || []).filter(fica)}),
       trackers: Object.assign({}, fal.trackers, {rows: ((fal.trackers || {}).rows || []).filter(fica)})}); }
-  const d = {fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, etmG: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
+  // o cadastro incompleto sai aqui, depois do nome da planta e da fonte fora da Sala: tudo o que vem abaixo já não o vê
+  let cad0 = [];
+  if (fal && fal.strings) { const x = separaCadastro(fal); fal = x.fal; cad0 = x.cad; }
+  const d = {cad: [], fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, etmG: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
     trkc: {usina: null, dias: {}}, trkp: [], trkRows: [], novas: {desde: "", s: [], t: []}, osHist: {}, osHistFalhou: [], osHistMotivo: {}, curva: {usina: null, dia: "", inv: {}}, curvaDias: {}, conf: {usinas: {}, scada_total: 0, scada_nomes: []}, depara: {usina: null}, ger: {usina: null}, pot: {usina: null}, insp: {usina: null, eps: {}, paradas: {}, abertas: []}};
   if (!fal || !fal.strings) return d;
   // a linha que só sabe a usina física (as OS do mês, o abaixo dos demais) vai para a planta pelo inversor, quando só uma
@@ -1375,6 +1409,7 @@ function montar(ent, fal, idr, vis, arr) {
   d.subDe = (usina, inv) => { const s = invSub[usina + "|" + inv]; return s && s.size === 1 ? [...s][0] : usina; };
   const dono = {}, db = new Set(); grupos.forEach(g => g.usinas.forEach(u => { if (!(u.u in dono)) dono[u.u] = g.id; if (g.id === "thopen-db") db.add(u.u); }));
   const grupo = r => r.cliente === "Thopen" ? (r.fonte === "pg" && db.has(r.usina) ? "thopen-db" : (dono[r.usina] === "thopen-db" ? "thopen-pv" : (dono[r.usina] || "thopen-pv"))) : (CLI[r.cliente] || dono[r.usina] || "?");
+  d.cad = cad0.map(c => ({g: grupo(c), u: c.usina, i: c.inversor, falta: c.falta, n: c.n, d0: c.d0, kwh: Math.round(c.kwh), pid: c.plant_id == null ? "" : String(c.plant_id)})).sort((a, b) => natural(a.u, b.u) || natural(a.i, b.i));
   const soma = {}, mais = (k, c, n) => { (soma[k] = soma[k] || {ns: 0, fs: 0, nt: 0, ft: 0})[c] += n; };
   const dias = new Set(), perda = {};
   (fal.strings.rows || []).forEach(r => { dias.add(r.dia); mais(grupo(r) + "|" + r.dia, "fs", +r.qtd || 0); const k = grupo(r) + "|" + r.usina + "|s"; perda[k] = (perda[k] || 0) + (r.perda_kwh || 0); });
@@ -3698,6 +3733,7 @@ document.addEventListener("click", e => {
   if ((x = q("[data-potcorr]"))) { POT.corr = !POT.corr; desenhar(); return; }
   if ((x = q("[data-potdenovo]"))) { if (D.potd) delete D.potd.dias[x.dataset.potdenovo]; desenhar(); return; }
   if ((x = q("[data-vg]"))) { VG = x.dataset.vg; desenhar(); return; }
+  if ((x = q("[data-cadver]"))) { FEED.cad = !FEED.cad; redesenhar(); return; }
   if ((x = q("[data-idf]"))) { IDF = IDF === x.dataset.idf ? null : x.dataset.idf; desenhar(); return; }
   if ((x = q("[data-pu]"))) { abrirUsina(x.dataset.pg, x.dataset.pu); ABA = x.dataset.pa || "str"; if (ABA === "trk") verT(SEL.u); if (x.dataset.pi) { INV = x.dataset.pi; verS(SEL.u, INV); } desenhar(); scrollTo(0, 0); return; }
   if ((x = q("[data-bxt]"))) { BXM = x.dataset.bxt; desenhar(); return; }

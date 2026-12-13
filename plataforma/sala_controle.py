@@ -409,6 +409,25 @@ def ultimo_fechado(dias, hoje):
     return (date.fromisoformat(hoje) - timedelta(days=1)).isoformat()
 
 
+# ── Cadastro incompleto não é ocorrência (12/12/2026) ───────────────────────────────────────────────────────────────
+# Levi, 12/12/2026, na revisão das Ocorrências: "Se os dados são confiáveis, se não tem nenhum dado que fica se repetindo
+# ali diariamente"; e "Sim, começa" para tirar do feed o cadastro incompleto. O caso: Monte Aprazível (API PV 18746473)
+# entrou na régua em 10/12 sem o número de strings dos inversores; a fonte manda 32 entradas por inversor, só 6 ou 7 têm
+# string, e sem o número a régua não separa entrada vazia de string parada: 255 "strings sem corrente" em 10 inversores,
+# 18.734 kWh de perda que não existe (o tempo real dizia 0). No pacote de dezembro eram 774 das 972 em aberto.
+# As marcas são as que o `falhas_job.perda_seg` escreve; a tela tem a gêmea (`cadFalta`, sala_controle.html). Mudou
+# uma, muda a outra (tests/test_sala_cadastro_incompleto_12_12.py prende as duas ao texto do falhas_job).
+def cadastro_incompleto(x) -> str:
+    """O que falta no cadastro do inversor da linha ou do episódio de string: "kwp" (usina e inversor fora do cadastro:
+    "sem kWp"), "strings" (sem o número de strings: "strings esperadas ausentes (20)") ou "" (cadastro completo)."""
+    flags = [str(f) for f in ((x or {}).get("flags") or [])]
+    if "sem kWp" in flags:
+        return "kwp"
+    if any(f.startswith("strings esperadas ausentes") for f in flags):
+        return "strings"
+    return ""
+
+
 def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
     """`pacote` = o pacote de falhas do mês (strings.rows, strings.episodios, trackers.rows); `idade` = o resultado do
     `idade_real` (a data real de quem já vinha parado no dia 1); `desde` = "AAAA-MM-DD HH:MM" da pessoa; `vistas` = as
@@ -438,6 +457,8 @@ def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
     for e in st.get("episodios") or []:
         if not ult or (e.get("d1") or "") < ult:
             continue                                     # já voltou: não é novidade
+        if cadastro_incompleto(e):
+            continue                                     # a régua não separa entrada vazia de string parada
         r = real.get(_chave_str(e)) if e.get("d0") == d1mes else None
         d0, ini = (r["d0"], r.get("inicio") or r["d0"]) if r else (e.get("d0"), e.get("inicio") or e.get("d0"))
         k = f"s|{nome(e)}|{e.get('inversor')}|{e.get('string')}|{d0}"
@@ -580,6 +601,8 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
     for e in (pacote.get("strings") or {}).get("episodios") or []:
         if e.get("d0") != hoje or (e.get("usina"), e.get("inversor"), str(e.get("string") or "")) in str_ontem:
             continue
+        if cadastro_incompleto(e):
+            continue                                     # cadastro incompleto não avisa (Monte Aprazível, 10/12/2026)
         u, s = nome(e), str(e.get("string") or "")
         junta(f"s|{u}|{e.get('inversor')}|{s}|{hoje}", "s", u, e.get("inversor"), s,
               str(e.get("inicio") or hoje), not e.get("fim"))

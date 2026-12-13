@@ -4011,6 +4011,34 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
   Santo Inácio XII, Tracker 24: parou 07/12 14:30, o pacote fechou em "08/12" e a curva deu "~05:20"; Tracker 21 voltou
   06/12 "~15:46". O sino abre exatamente os inversores da notificação (Elias Fausto, 1.9 e 3.1).
 
+**Cadastro incompleto não é ocorrência (12/12/2026).** Levi, pedindo a revisão das Ocorrências: "Se os dados são
+confiáveis, se não tem nenhum dado que fica se repetindo ali diariamente"; e, vendo o resultado, "Sim, começa". O caso: a
+Monte Aprazível (API PV 18746473) entrou na régua em 10/12 sem o número de strings dos inversores no cadastro. A fonte
+manda 32 entradas por inversor, só 6 ou 7 têm string, e sem o número a régua não separa entrada vazia de string parada
+(regra de 24/09): 255 "strings sem corrente" em 10 inversores e 18.734 kWh de perda que não existe (o tempo real dizia 0).
+No pacote de dezembro, 774 das 972 strings em aberto eram disso (as outras: Caroá e Aparecida do Taboado, "sem kWp").
+- **A regra:** o episódio e a linha de string que o `falhas_job.perda_seg` marca com `sem kWp` (usina e inversor fora do
+  cadastro) ou `strings esperadas ausentes (20)` (sem o número de strings) saem da Sala inteira e vão para uma lista
+  própria, por inversor. A marca é do inversor: no pacote de 12/12 eram 37 inversores, nenhum com episódio dos dois tipos.
+- **Onde:** na tela, `separaCadastro` tira do pacote dentro da `montar`, depois do nome da planta e do `FORA_DA_SALA` e
+  ANTES de qualquer conta; por isso feed, cards, aba Ocorrências da usina, "O que olhar primeiro", "Há quanto tempo as
+  strings estão paradas", o total de strings fora do dia e a perda já não as veem. O que saiu fica em `D.cad` e aparece
+  numa linha do cabeçalho do feed (`cadNota`: um botão; a tabela por inversor, com o que falta e desde quando, só abre no
+  clique; a linha abre o De-para da usina). Só as usinas do recorte da lateral. No servidor, a gêmea é
+  `sala_controle.cadastro_incompleto`, usada no sino (`novas_por_usina`) e no aviso do tempo real
+  (`ocorrencias_de_hoje`). Mudou o texto da marca no `falhas_job`, mudam as duas (o teste prende as três).
+- **O que NÃO muda:** o pacote de falhas, a aba Strings e trackers, o BD e a régua seguem iguais (lá a linha continua, com
+  a marca); o "sem corrente agora" da usina vem da leitura da fonte, não do pacote. Tracker não entra (a marca `sem kWp`
+  do tracker é outra conta). Usina fora da Sala (Caroá, sem cliente) não aparece na lista, como já não aparecia no feed.
+- **O conserto do dado é o cadastro:** preenchido o número de strings (ou o inversor) no Nexus, a régua deixa de pôr a
+  marca e o inversor volta às ocorrências sozinho. Em quanto tempo o cadastro novo chega à régua não foi medido.
+- **Medido no pacote real de 12/12 14:08 (a `montar` antiga e a nova, no node):** linhas do feed 1.492 → 1.489 (as 255
+  da Monte Aprazível caíam juntas em 3 linhas); strings em aberto nas usinas da Sala 688 → 417; "há quanto tempo paradas"
+  1.191 strings em 142 inversores → 417 em 105; perda de strings no mês 165.466 → 146.732 kWh; strings fora no último dia
+  1.102 → 328. A lista: Monte Aprazível 10 inversores (255) e Aparecida do Taboado 2 (16).
+- **Prova:** `tests/test_sala_cadastro_incompleto_12_12.py` (a regra no servidor, o sino, o aviso, a `separaCadastro` e a
+  `montar` inteira no node, a nota no cabeçalho).
+
 **O que o Monitoramento do COS lê (16/11/2026, noite).** Levi: "A lista de usinas do Monitoramento do COS [...] puxe a
 lista". O Monitoramento do COS NÃO lê a API do scadaGridco (a da Automação, 21 usinas): lê a Ronda COS (as usinas com
 logger e as do SunOP), pelo Andamento, com uma chave de máquina que só o servidor do Nexus tem. A Sala lê do Nexus, pela
