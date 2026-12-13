@@ -491,6 +491,17 @@
   .kbvz{color:var(--fraco);font-size:12px;padding:8px 2px}.kbmais{width:100%}
   .fres{color:var(--mudo);font-size:12.5px;margin:4px 0 2px}.fres b{color:var(--tinta);font-weight:600}
   .fres small{display:block;color:var(--fraco);font-size:11.5px;margin-top:2px}
+  /* Recorrentes (13/12/2026): o bloco acima do feed, uma linha por usina, e a régua dos dias do mês. Um nível de superfície;
+     número neutro; vermelho só no último quadrado de quem segue parado. */
+  .rcb{margin:14px 0 4px}.rch{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0 0 8px}.rch h3{margin:0;font-size:14px;font-weight:600}
+  .rch small{color:var(--mudo);font-size:12px}.rch small b{color:var(--tinta);font-weight:600}
+  .rcb table{min-width:0}.rcb td{font-size:12.5px}.rcb td:first-child b{font-weight:600}
+  .rcd{display:inline-flex;gap:2px;vertical-align:-1px;margin-right:8px}.rcd i{width:8px;height:12px;border-radius:2px;background:var(--linha2)}
+  .rcd i.p{background:var(--mudo)}.rcd i.h{background:var(--critico)}
+  .rcx>td{background:rgba(9,13,24,.4);padding:10px 14px 12px}.rcx table{background:transparent;border-radius:0}
+  .rcx th{background:transparent;padding:4px 10px}.rcx td{padding:5px 10px}.rco{margin:0 0 8px;font-size:12.5px;color:var(--mudo)}
+  .rcm{display:flex;gap:10px;align-items:center;margin-top:8px}.rcm small{color:var(--fraco);font-size:11.5px}
+  html[data-tema="claro"] .rcx>td{background:rgba(15,23,42,.04)}
   .fcad{margin:8px 0 4px}.fcad p{color:var(--mudo);font-size:12px;line-height:1.5;margin:8px 0 6px;max-width:980px}
   .fdl{margin-top:8px;border-radius:10px;overflow:hidden;background:var(--sup)}
   .fd{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) 150px 78px 104px 84px;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid var(--linha);border-left:3px solid var(--fraco);cursor:pointer;font-size:12.5px}
@@ -857,7 +868,7 @@ function osDosTrackers(u, ids, obs, origem) { const p = new URLSearchParams();
 // Fracttal só vêm quando a pessoa passa o mouse ou abre a linha.
 // f = a fonte digitada (em Todas as fontes), kmin = a perda mínima (kWh), vis = lista | cards, kdia = o dia aberto nos
 // cards, kmais = quantos cards cada coluna do Kanban mostra (09/12/2026)
-const FEED = {u: "", f: "", de: "", ate: "", tipo: "", sit: "", os: "", kmin: "", mes: "", n: 50, aberta: null, card: null, vis: "lista", kdia: "", kmais: {}, cad: false};
+const FEED = {u: "", f: "", de: "", ate: "", tipo: "", sit: "", os: "", kmin: "", mes: "", n: 50, aberta: null, card: null, vis: "lista", kdia: "", kmais: {}, cad: false, rec: null, recn: 8};
 const FEEDM = {};                 // o pacote de um mês anterior, montado pela mesma `montar`: {d | lendo | erro}
 let ENT_ULT = null, MESES_FAL = [];
 const mesAtual = () => HOJE.slice(0, 7);
@@ -1062,6 +1073,88 @@ function cadNota(dd) {
     ${FEED.cad ? `<p>Sem o cadastro completo do inversor, a régua não separa entrada vazia de string parada e a perda não se calcula; por isso estas entradas não contam como ocorrência. Completado o cadastro no Nexus (Base &gt; Equipamentos das usinas), o inversor volta às ocorrências. Clique na linha para abrir o de-para da usina.</p>
     <div class="rol"><table><thead><tr><th>Usina</th><th>Inversor</th><th>Entradas sem corrente</th><th>O que falta no cadastro</th><th>Desde</th></tr></thead><tbody>${l.map(c => `<tr class="cl" data-pu="${esc(c.u)}" data-pg="${c.g}" data-pa="dp"><td><b>${esc(rotN(c.u, c.g))}</b></td><td>${esc(c.i.replace("Inversor ", ""))}</td><td>${nf(c.n)}</td><td>${falta[c.falta]}</td><td>${dm(c.d0)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
 }
+// ── RECORRENTES: A REINCIDÊNCIA NUM CASO SÓ (13/12/2026) ────────────────────────────────────────────────────────────
+// Levi, 12/12/2026, pedindo a revisão das Ocorrências: "Se os dados são confiáveis, se não tem nenhum dado que fica se
+// repetindo ali diariamente. E aí a gente poderia unificar". Medido no pacote de 13/12 14:07: das 1.593 linhas do feed,
+// 710 só tinham equipamento que para e volta quase todo dia (Aparecida 3: 38 trackers nos 13 dias do mês), cada dia uma
+// linha nova. Visto o esboço com o dado real (docs/mockups/ocorrencias-reincidencia), ele escolheu: "A, corte de 5 dias".
+// A regra: o equipamento (a string do inversor, o tracker) que aparece em REC_DIAS ou mais DIAS do mês numa linha do feed
+// (o dia em que a parada começou) é recorrente. A linha sai da lista só quando TODO o equipamento dela é recorrente; a
+// mista fica e diz quantos são. Os recorrentes viram um caso por usina, no bloco acima da lista. Não muda: os cards, o
+// sino, a aba Ocorrências da usina e as Falhas do mês (a parada do recorrente segue lá, uma por dia).
+const REC_DIAS = 5, RECM = new WeakMap();
+const recChaves = (u, o) => o.ss.map(e => u.u + "|s|" + e.inv + "|" + e.s).concat(o.ts.map(e => u.u + "|t|" + e.id));
+// da lista do feed: `rec` (as chaves dos recorrentes), `fica` (as linhas que seguem na lista), `dob` (as que viraram
+// caso), `casos` (um por usina, com os equipamentos) e `nrec` (quantos recorrentes a linha tem). Refeito só quando a
+// lista muda (a `feedTodas` devolve o mesmo vetor enquanto nada mudou).
+function recModelo(l) {
+  let m = RECM.get(l); if (m) return m;
+  const eq = {};
+  l.forEach(it => { const {u, o} = it, ev = o.ss.concat(o.ts); it.rk = recChaves(u, o);
+    it.rk.forEach((k, i) => { const e = ev[i], st = i < o.ss.length;
+      const q = eq[k] = eq[k] || {k, u, tp: st ? "s" : "t", inv: st ? e.inv : "", id: st ? e.s : e.id, dias: new Set(), par: 0, ult: "", ab: false, kwh: 0, fim: "", linhas: []};
+      q.dias.add(o.dia); q.par++; q.kwh += e.kwh || 0; if (e.aberta) q.ab = true; if (o.t >= q.ult) { q.ult = o.t; q.fim = e.fim || ""; } q.linhas.push(it); }); });
+  const rec = new Set(Object.keys(eq).filter(k => eq[k].dias.size >= REC_DIAS)), nrec = it => it.rk.filter(k => rec.has(k)).length;
+  const fica = [], dob = [], por = {};
+  l.forEach(it => (it.rk.length && nrec(it) === it.rk.length ? dob : fica).push(it));
+  rec.forEach(k => { const q = eq[k]; (por[q.u.u] = por[q.u.u] || {u: q.u, eq: [], linhas: []}).eq.push(q); });
+  dob.forEach(it => por[it.u.u].linhas.push(it));
+  m = {rec, nrec, fica, dob, casos: Object.values(por)};
+  RECM.set(l, m); return m;
+}
+// os casos que a tela mostra: os filtros do feed valem aqui também (usina, fonte, tipo, período em que parou, situação,
+// OS e perda, esta a do mês). A OS do caso é a do EQUIPAMENTO recorrente, mesmo quando ela está numa linha mista
+// (Aparecida 3, 13/12/2026: a OS 17610 numa linha de 34 trackers, 24 deles recorrentes); a do tracker novo que só caiu
+// junto e a de string que cita outra string do inversor não são do caso. Com parado agora primeiro, depois a perda.
+function recCasos(m, dd) {
+  const kmin = +String(FEED.kmin || "").replace(",", ".") || 0, noP = d => (!FEED.de || d >= FEED.de) && (!FEED.ate || d <= FEED.ate), out = [];
+  m.casos.forEach(c => { if (!feedPassaU(c.u)) return;
+    const eq = c.eq.filter(q => (!FEED.tipo || q.tp === FEED.tipo) && [...q.dias].some(noP));
+    if (!eq.length) return;
+    const nt = eq.filter(q => q.tp === "t").length, x = {u: c.u, eq, nt, ns: eq.length - nt, ab: eq.filter(q => q.ab).length, ult: "", kwh: 0, dias: new Set(), os: [], lendo: false};
+    const invS = {}, trk = new Set(), vistas = new Set();
+    eq.forEach(q => { x.kwh += q.kwh; if (q.ult > x.ult) x.ult = q.ult; q.dias.forEach(d => x.dias.add(d));
+      if (q.tp === "t") trk.add(String(q.id)); else (invS[q.inv] = invS[q.inv] || new Set()).add(ocN(q.id)); });
+    eq.forEach(q => q.linhas.forEach(it => { if (vistas.has(it)) return; vistas.add(it); if (osLendo(it.o)) x.lendo = true;
+      osDaOc(it.u, it.o, dd).forEach(z => { if (x.os.some(y => y.os === z.os)) return;
+        if ((it.o.invs || []).includes(z.eq)) { const cit = (String(z.strings || "").match(/\d{1,2}/g) || []).map(ocN), meus = invS[z.eq];
+          if (!meus || (cit.length && !cit.some(n => meus.has(n)))) return; }
+        else if (!trk.has(String(z.eq))) return;
+        x.os.push(z); }); }));
+    x.os.sort((a, b) => String(b.ev || "").localeCompare(String(a.ev || "")));
+    if ((kmin && x.kwh < kmin) || (FEED.sit && (FEED.sit === "ab") !== (x.ab > 0)) || (FEED.os && (FEED.os === "com") !== (x.os.length > 0))) return;
+    out.push(x); });
+  return out.sort((a, b) => b.ab - a.ab || b.kwh - a.kwh || natural(a.u.u, b.u.u));
+}
+// o bloco: uma linha por usina; o clique abre os equipamentos do caso, e o equipamento leva à aba da usina (a curva e a
+// OS dele), pelo mesmo clique da lista do cadastro incompleto. Tabela, número neutro, sem pulsar (Levi, 10/12/2026).
+function recBloco(casos, mes, fechado) {
+  if (!casos.length) return "";
+  const nD = fechado ? new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate() : +HOJE.slice(8, 10), dias = [], ont = isoDe(new Date(Date.now() - 864e5));
+  for (let i = 1; i <= nD; i++) dias.push(mes + "-" + String(i).padStart(2, "0"));
+  // a régua dos dias do mês: cinza = dia em que parou; vermelho só no último, quando segue parado
+  const regua = (ds, ab) => { const ult = [...ds].sort().pop();
+    return `<span class="rcd" aria-hidden="true">${dias.map(d => `<i class="${ds.has(d) ? (ab && d === ult ? "h" : "p") : ""}" title="${dm(d)}${ds.has(d) ? ": parou" : ""}"></i>`).join("")}</span>${ds.size} de ${nD}`; };
+  const quando = t => { const d = String(t).slice(0, 10); return (d === HOJE ? "hoje" : d === ont ? "ontem" : dm(d)) + (String(t).length > 10 ? " " + String(t).slice(11, 16) : ""); };
+  const kwh = v => v ? nf(v) + " kWh" : T;
+  const osT = c => { const l = c.os;
+    if (!l.length && c.lendo) return '<span class="zero" title="Lendo as OS">…</span>';
+    if (!l.length && c.nt && FEEDCH.d && FEEDCH.d.chamados_ok === false) return '<span class="tag n" title="O Acompanhamento de chamados do Nexus não foi lido agora: sem ele, a OS do tracker não se sabe">OS ?</span>';
+    if (!l.length) return '<span class="tag n">sem OS</span>';
+    return `<span class="tag ${/^conclu/i.test(l[0].st) ? "o" : "a"}" title="${esc(l.map(z => "OS " + z.os + (z.st ? " · " + z.st : "") + " (" + (z.de || []).join(", ") + ")").join("\n"))}">OS ${esc(l[0].os)}${l.length > 1 ? " +" + (l.length - 1) : ""}</span>`; };
+  const det = c => { const l = c.eq.slice().sort((a, b) => b.ab - a.ab || b.dias.size - a.dias.size || natural(a.inv + " " + a.id, b.inv + " " + b.id));
+    return (c.os.length ? `<p class="rco">OS deste caso: ${c.os.map(z => `<a class="chos" href="/os/os/folio/${encodeURIComponent(z.os)}" target="_blank" rel="noopener">OS ${esc(z.os)}</a>${z.st ? " " + esc(String(z.st).toLowerCase()) : ""} <small class="fv">${esc(String(z.eq || "").replace("Inversor ", "Inv. "))}${(z.de || []).length ? " · " + esc(z.de.join(", ")) : ""}</small>`).join(" · ")}</p>` : "")
+      + `<table><thead><tr><th>Equipamento</th><th>Dias com parada no mês</th><th>Paradas</th><th>Última parada</th><th>${fechado ? "No fim do mês" : "Agora"}</th><th>Perda no mês</th></tr></thead><tbody>${l.map(q =>
+        `<tr class="cl" data-pu="${esc(c.u.u)}" data-pg="${c.u.g}" data-pa="${q.tp === "t" ? "trk" : "str"}"${q.tp === "s" ? ` data-pi="${esc(q.inv)}"` : ""} title="Abre a usina ${q.tp === "t" ? "nos trackers" : "neste inversor"}">
+          <td><b>${esc(q.tp === "t" ? trkRot(q.id) : q.inv.replace("Inversor ", "Inv. ") + " · st. " + String(q.id).replace(/^\D+/, ""))}</b></td><td>${regua(q.dias, q.ab)}</td><td>${nf(q.par)}</td><td>${quando(q.ult)}</td>
+          <td>${q.ab ? (fechado ? '<span class="tag a">seguia parado</span>' : '<span class="tag c">parado</span>') : `<span class="zero">voltou${q.fim ? " " + quando(q.fim) : ""}</span>`}</td><td>${kwh(q.kwh)}</td></tr>`).join("")}</tbody></table>`; };
+  const chave = c => c.u.g + "|" + c.u.u, nEq = casos.reduce((a, c) => a + c.eq.length, 0), nAb = soma(casos, "ab"), nOs = casos.filter(c => c.os.length).length, vis = casos.slice(0, FEED.recn);
+  return `<div class="rcb"><div class="rch"><h3>Recorrentes</h3><small><b>${nf(nEq)}</b> ${nEq === 1 ? "equipamento" : "equipamentos"} de <b>${nf(casos.length)}</b> ${casos.length === 1 ? "usina" : "usinas"} ${nEq === 1 ? "para e volta" : "param e voltam"} em ${REC_DIAS} ou mais dias do mês · <b>${nf(nAb)}</b> ${fechado ? (nAb === 1 ? "seguia parado" : "seguiam parados") + " no fim do mês" : nAb === 1 ? "parado agora" : "parados agora"} · <b>${nf(nOs)}</b> ${nOs === 1 ? "usina com OS" : "usinas com OS"}</small></div>
+    <div class="rol"><table><thead><tr><th>Usina</th><th>Trackers</th><th>Strings</th><th>Dias com parada no mês</th><th>${fechado ? "Seguiam no fim do mês" : "Parados agora"}</th><th>Última parada</th><th>Perda no mês</th><th>OS</th></tr></thead><tbody>${vis.map(c => { const on = FEED.rec === chave(c);
+      return `<tr class="cl" data-reccaso="${esc(chave(c))}" aria-expanded="${on}" title="${esc(rotN(c.u.u, c.u.g) + " · " + (NOME[c.u.g] || ""))}"><td><b>${esc(rotN(c.u.u, c.u.g))}</b></td><td>${c.nt ? nf(c.nt) : T}</td><td>${c.ns ? nf(c.ns) : T}</td><td>${regua(c.dias, c.ab)}</td><td>${c.ab ? nf(c.ab) : T}</td><td>${quando(c.ult)}</td><td>${kwh(c.kwh)}</td><td>${osT(c)}</td></tr>`
+        + (on ? `<tr class="rcx"><td colspan="8">${det(c)}</td></tr>` : ""); }).join("")}</tbody></table></div>
+    ${casos.length > 8 ? `<div class="rcm"><button class="btnl" data-recmais="1">${FEED.recn > 8 ? "Mostrar só as 8 primeiras" : "Mostrar as " + nf(casos.length) + " usinas"}</button><small>${nf(vis.length)} de ${nf(casos.length)}, as com equipamento ${fechado ? "que seguia parado" : "parado agora"} primeiro</small></div>` : ""}</div>`;
+}
 function feedHtml() {
   const m = FEED.mes || mesAtual(), fechado = m !== mesAtual(), dd = feedDados(), x = FEEDM[m];
   lerOsFeed(m);
@@ -1083,20 +1176,21 @@ function feedHtml() {
   if (!dd) return h + `<div class="aviso">${x && x.erro ? "Não consegui ler " + mesRot(m) + ": " + esc(x.erro) : "Lendo as ocorrências de " + mesRot(m) + "…"}</div>`;
   h += cadNota(dd);
   if (FEED.vis === "cards") return h + kbHtml(dd, m);
-  const tudo = feedTodas(dd), l = feedFiltra(tudo, dd), nAb = l.filter(i => i.o.aberta).length, nOs = l.filter(i => osDaOc(i.u, i.o, dd).length).length;
+  const tudo = feedTodas(dd), rm = recModelo(tudo), l = feedFiltra(rm.fica, dd), nAb = l.filter(i => i.o.aberta).length, nOs = l.filter(i => osDaOc(i.u, i.o, dd).length).length;
+  h += recBloco(recCasos(rm, dd), m, fechado);
   h += `<div class="fres"><b>${nf(l.length)}</b> ${l.length === 1 ? "ocorrência" : "ocorrências"}${l.length !== tudo.length ? ` de ${nf(tudo.length)}` : ""} · <b>${nf(nAb)}</b> ${fechado ? "seguiam no fim do mês" : "em aberto"} · <b>${nf(nOs)}</b> com OS
-    <small>Strings sem corrente e trackers parados do pacote de falhas de ${mesRot(m)}${!fechado && D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}; o que caiu junto (até ${OC_TOL_MIN} min) é uma linha só. Passe o mouse para preparar a curva; clique para ver.</small></div>`;
+    <small>Strings sem corrente e trackers parados do pacote de falhas de ${mesRot(m)}${!fechado && D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}; o que caiu junto (até ${OC_TOL_MIN} min) é uma linha só.${rm.dob.length ? ` Fora da lista, em Recorrentes: <b>${nf(rm.dob.length)}</b> ${rm.dob.length === 1 ? "linha" : "linhas"} só com equipamento que parou em ${REC_DIAS} ou mais dias do mês.` : ""} Passe o mouse para preparar a curva; clique para ver.</small></div>`;
   if (!l.length) return h + `<div class="aviso">${tudo.length ? "Nenhuma ocorrência com estes filtros." : "Nenhuma string sem corrente nem tracker parado neste recorte em " + mesRot(m) + "."}</div>`;
   const vis = l.slice(0, FEED.n), cont = {}; l.forEach(i => { cont[i.o.dia] = (cont[i.o.dia] || 0) + 1; });
   let dia = "";
   h += `<div class="fdl"><div class="fd fcab"><span>Hora</span><span>Usina</span><span>Equipamento</span><span>O que foi</span><span>Voltou</span><span class="nr">Perda</span><span>OS</span><span></span></div>`;
-  vis.forEach(it => { const {u, o, fk} = it, on = FEED.aberta === fk;
+  vis.forEach(it => { const {u, o, fk} = it, on = FEED.aberta === fk, nr = rm.nrec(it);
     if (o.dia !== dia) { dia = o.dia; h += `<div class="fdia"><b>${rotDia(dia)}</b><small>${plu(cont[dia], "ocorrência", "ocorrências")}</small></div>`; }
     const eq = ocEquip(o);
     h += `<div class="fd ${o.aberta ? "ab" : ""} ${on ? "on" : ""}" role="button" tabindex="0" data-fd="${esc(fk)}" aria-expanded="${on}">
       <span class="fh">${o.comHora ? o.t.slice(11, 16) : "—"}${o.antes ? '<small class="fv" title="Já vinha parada antes do primeiro dia que o pacote cobre">ou antes</small>' : ""}</span>
       <span title="${esc(rotN(u.u, u.g) + " · " + (NOME[u.g] || ""))}"><b>${esc(rotN(u.u, u.g))}</b></span>
-      <span title="${esc(eq)}">${esc(eq)}</span><span>${esc(ocOque(o))}</span>
+      <span title="${esc(eq)}">${esc(eq)}</span><span>${esc(ocOque(o))}${nr ? ` <small class="fv" title="Deste total, quantos já estão em Recorrentes. A linha fica na lista porque caiu junto com equipamento que não é recorrente">· ${nr} ${nr === 1 ? "recorrente" : "recorrentes"}</small>` : ""}</span>
       <span>${voltaHtml(u, o, fechado)}</span><span class="nr">${o.kwh ? nf(o.kwh) + " kWh" : Z}</span>
       <span>${osTag(u, o, dd, fk)}</span>
       <span>${PODE && !fechado ? `<button class="btnl" data-fdcria="${esc(fk)}" title="${o.ts.length && !o.ss.length ? "Abre o OS Creator com os trackers desta ocorrência" : "Abre a usina com os inversores desta ocorrência marcados para a OS"}">Criar OS</button>` : ""}</span></div>` +
@@ -3024,8 +3118,8 @@ async function lerEtmGeral() {
 // real"): o número é o de ocorrências que começaram hoje no recorte.
 function abasVg(us, bx) {
   const nEtm = us.filter(u => u.ea).length, nBx = bx.filter(b => b.sem > 0).length, ab = (id, rot, n, t) => `<button class="aba ${VG === id ? "on" : ""}" data-vg="${id}"${t ? ` title="${t}"` : ""}>${rot}<em class="${n ? "s" : ""}">${nf(n)}</em></button>`;
-  const nHoje = feedTodas(D).filter(i => i.o.dia === HOJE).length;
-  return `<div class="abas vg">${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o de hoje")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
+  const nHoje = recModelo(feedTodas(D)).fica.filter(i => i.o.dia === HOJE).length;
+  return `<div class="abas vg">${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
 }
 function visaoGeral(us, bx) {
   if (VG === "oc") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + `<div class="sec feed">${feedHtml()}</div>`; return; }
@@ -3734,6 +3828,8 @@ document.addEventListener("click", e => {
   if ((x = q("[data-potdenovo]"))) { if (D.potd) delete D.potd.dias[x.dataset.potdenovo]; desenhar(); return; }
   if ((x = q("[data-vg]"))) { VG = x.dataset.vg; desenhar(); return; }
   if ((x = q("[data-cadver]"))) { FEED.cad = !FEED.cad; redesenhar(); return; }
+  if ((x = q("[data-reccaso]"))) { FEED.rec = FEED.rec === x.dataset.reccaso ? null : x.dataset.reccaso; redesenhar(); return; }
+  if ((x = q("[data-recmais]"))) { FEED.recn = FEED.recn > 8 ? 8 : 9999; redesenhar(); return; }
   if ((x = q("[data-idf]"))) { IDF = IDF === x.dataset.idf ? null : x.dataset.idf; desenhar(); return; }
   if ((x = q("[data-pu]"))) { abrirUsina(x.dataset.pg, x.dataset.pu); ABA = x.dataset.pa || "str"; if (ABA === "trk") verT(SEL.u); if (x.dataset.pi) { INV = x.dataset.pi; verS(SEL.u, INV); } desenhar(); scrollTo(0, 0); return; }
   if ((x = q("[data-bxt]"))) { BXM = x.dataset.bxt; desenhar(); return; }

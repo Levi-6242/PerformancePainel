@@ -4039,6 +4039,30 @@ No pacote de dezembro, 774 das 972 strings em aberto eram disso (as outras: Caro
 - **Prova:** `tests/test_sala_cadastro_incompleto_12_12.py` (a regra no servidor, o sino, o aviso, a `separaCadastro` e a
   `montar` inteira no node, a nota no cabeçalho).
 
+**Reincidência num caso só: o bloco Recorrentes das Ocorrências (13/12/2026).** Levi, pedindo a revisão das
+Ocorrências (12/12): "se não tem nenhum dado que fica se repetindo ali diariamente. E aí a gente poderia unificar"; e,
+visto o esboço com o dado real (`docs/mockups/ocorrencias-reincidencia`, duas variantes e três cortes): "A, corte de 5
+dias". O caso: no pacote de 13/12 14:07, das 1.593 linhas do feed 710 só tinham equipamento que para e volta quase todo
+dia (Aparecida 3: 38 trackers nos 13 dias do mês; Xavantina 1: 11 strings em 11 dias), cada dia uma linha nova.
+- **A regra:** o equipamento (a string do inversor, o tracker) que aparece em **5 ou mais DIAS do mês** (`REC_DIAS`) numa
+  linha do feed é recorrente; o dia é o do INÍCIO da parada, e 5 paradas em 4 dias não contam. A linha sai da lista só
+  quando TODO o equipamento dela é recorrente; a mista fica inteira e diz quantos são ("· 8 recorrentes"). Os recorrentes
+  viram **um caso por usina**, no bloco acima da lista: trackers, strings, a régua dos dias do mês (cinza = parou; vermelho
+  só no último, quando segue parado), parados agora, última parada, perda no mês e a OS. O caso abre os equipamentos; o
+  equipamento leva à aba da usina (Trackers, ou Strings no inversor dele), que é onde ficam a curva e a OS.
+- **A OS do caso** é a do equipamento recorrente (o `eq` que a `osDaOc` devolve: o tracker, ou o inversor com a string
+  citada), mesmo quando ela está numa linha mista (Aparecida 3: a OS 17610 numa linha de 34 trackers, 24 recorrentes). A
+  do tracker novo que só caiu junto e a de string que cita outra string do inversor não são do caso.
+- **Onde:** só na tela, `recModelo` (da lista da `feedTodas`: `fica`, `dob`, `casos`; guardado por lista, refeito quando
+  ela muda), `recCasos` (os filtros do feed valem: usina, fonte, tipo, período em que parou, situação, OS e perda, esta a
+  do mês) e `recBloco`. A lista é `feedFiltra(rm.fica)` e o número da aba Ocorrências é o das linhas de hoje que ficaram.
+- **O que NÃO muda:** os cards, o sino e o aviso do tempo real (`novas_por_usina`, `ocorrencias_de_hoje`), a aba
+  Ocorrências da usina, as Falhas do mês, o pacote e a régua. Lá a parada do recorrente segue uma por dia.
+- **Medido (13/12 14:07, usinas da Sala):** 1.593 linhas → 883 na lista (ontem 119 → 61; hoje 48 → 28) e 46 casos com
+  367 equipamentos (329 trackers e 38 strings), 192 parados agora, 94.910 kWh no mês, 4 usinas com OS; 263 das 883 linhas
+  são mistas. Os mesmos números do esboço (feitos à parte). A conta leva 8 ms.
+- **Prova:** `tests/test_sala_recorrentes_13_12.py` (as regras no node e a ligação na tela).
+
 **O que o Monitoramento do COS lê (16/11/2026, noite).** Levi: "A lista de usinas do Monitoramento do COS [...] puxe a
 lista". O Monitoramento do COS NÃO lê a API do scadaGridco (a da Automação, 21 usinas): lê a Ronda COS (as usinas com
 logger e as do SunOP), pelo Andamento, com uma chave de máquina que só o servidor do Nexus tem. A Sala lê do Nexus, pela
