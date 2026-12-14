@@ -190,6 +190,14 @@ def _estado_de_runtime_isolado(tmp_path, monkeypatch):
         if isinstance(atual, str):
             monkeypatch.setattr(app, nome, str(tmp_path / os.path.basename(atual)))
     monkeypatch.setattr(app, "_SUNOP_USO_FLUSH", 10 ** 9, raising=False)
+    # O intervalo mínimo entre duas gravações do registro de trackers (`TRK_EV_GRAVA_S`, 10 min) é estado do PROCESSO,
+    # não do arquivo: o teste que gravava deixava os dos 10 min seguintes sem gravar. Pego em 14/12/2026: a aba de
+    # trackers da GreenYellow passou a gravar o registro, o teste da rota dela rodou antes e o
+    # `test_o_acervo_de_eventos_do_teste_nao_e_o_da_plataforma` não achou o arquivo que ele mesmo mandou gravar.
+    grav = getattr(app, "_trk_ev_gravacao", None)
+    if isinstance(grav, dict):
+        monkeypatch.setitem(grav, "ultima", 0.0)
+        monkeypatch.setitem(grav, "pendente", False)
 
 
 @pytest.fixture(autouse=True)

@@ -15559,7 +15559,8 @@ _TRK_EV_PATH = _p_dado("trk_eventos.json")   # historico multi-dia de eventos de
 # gravador escreve também a `fonte` ("pv", "pg", "sunop"/"axis", "owen"): sem ela, a aba de falhas tirava a fonte do
 # tamanho do id (até 5 dígitos = Banco) e a API PV de 5 dígitos — Indaiatuba 1 é o 21480 — saía como Banco no workbook
 # falhas_performance (revisão adversarial de 11/10; falhas_job.fonte_pelo_id). Registro de antes não tem o campo.
-_trk_eventos = {}      # {data_iso: {str(pid): {"nome","ts","cobertura","eventos":[...],"fonte"}}}
+_trk_eventos = {}      # {data_iso: {str(pid): {"nome","ts","cobertura","eventos":[...],"fonte"}}}; a fonte: pv, pg, sunop,
+#                        axis, owen e, desde 14/12/2026, greenyellow e apolo (`_sg_trk_registra`)
 _trk_eventos_lock = threading.Lock()
 _trk_ev_prog = {"running": False, "feito": 0, "total": 0, "atual": "", "fim_ts": 0.0, "erro": ""}
 
@@ -18222,8 +18223,50 @@ def _sg_trk_curvas_dia(fonte, cfg, dia):
     return _sg.junta_agora(curvas, agora), por_eq
 
 
-def _sg_trackers_analise(fonte, cfg, date=None) -> dict:
-    """A análise de trackers de uma usina do scadaGridco, no formato da 2C (`_owen_trackers_analise`)."""
+# OS TRACKERS DO SCADAGRIDCO NO REGISTRO (14/12/2026, item 5 da revisão das Ocorrências da Sala; Levi, 12/12/2026). A
+# GreenYellow e a Apolo montavam a aba de trackers e nunca gravavam no registro (`_trk_eventos`), que é de onde a régua
+# das falhas tira as paradas: a lateral da Sala mostrava tracker parado delas e nenhum chegava às Ocorrências. Agora o
+# WORKER grava o dia de cada usina na montagem da aba, com a MESMA curva que ela já leu — nenhum pedido a mais ao
+# supervisório (ele opera as usinas; uma chamada por vez é regra da Automação). Por isso também NÃO há recoleta dos dias
+# de antes: o registro delas começa em 14/12/2026 (os 45 dias do `/historico` seriam 7 usinas x 45 pedidos pesados na
+# fila que o tempo real usa). O nome é o da usina na Sala (o mesmo das strings, `_falhas_sg_varre`); a Cedro 1 e a
+# Cedro 2 são uma usina só no supervisório, com os 68 trackers numa NCU, e ficam na chave e no nome da Cedro 1 (como na
+# aba; ver `_sg_trk_grupos`). Medido com as curvas de 11 a 13/12/2026: os "parados" da lateral eram tracker SEM
+# COMUNICAÇÃO (Castelo do Piauí 94 a 98 dos 128, Demerval Lobão 25, Gravatá II os 48): o registro os guarda como tal e
+# a régua não faz deles parada nem perda (01/10/2026). Prova: tests/test_sg_trk_registro_14_12.py.
+def _sg_trk_curva_eventos(trks) -> dict:
+    """{tracker: {"atual": [(datetime, °)]}} do supervisório -> {tracker: [{x, y}]}, o formato do motor de eventos."""
+    return {n: [{"x": t.strftime("%Y-%m-%dT%H:%M:%S"), "y": v} for t, v in c["atual"]]
+            for n, c in (trks or {}).items() if c.get("atual")}
+
+
+def _sg_trk_registra(fonte, cfg, dia, trks):
+    """Grava no registro de trackers o dia de UMA usina do scadaGridco, da curva que a aba acabou de ler. Só o worker
+    (o web lê o que ele publicou). Usina sem curva não registra: a entrada vazia fecharia as paradas abertas dela como
+    se tivessem voltado."""
+    if _MODO_WEB:
+        return None
+    curva = _sg_trk_curva_eventos(trks)
+    if not curva:
+        return None
+    pid = str(cfg["id"])
+    nome = _macro_usina_nome(cfg["usina"]) or cfg["usina"]
+    data_br = datetime.strptime(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
+    res = _trk_eventos_do_dia(pid, nome, data_br, curve=curva, todos=sorted(trks))
+    if res.get("eventos") is None:
+        return None
+    with _trk_eventos_lock:
+        _trk_eventos.setdefault(dia, {})[pid] = {
+            "nome": nome, "ts": time.time(), "cobertura": res.get("cobertura", 0), "eventos": res["eventos"],
+            "classes": res.get("classes"), "regua": REGUA_VER, "inicio_rastreio": res.get("inicio_rastreio"),
+            "sem_comunicacao": res.get("sem_comunicacao"), "fonte": fonte}
+    _trk_ev_save()
+    return res
+
+
+def _sg_trackers_analise(fonte, cfg, date=None, registra=False) -> dict:
+    """A análise de trackers de uma usina do scadaGridco, no formato da 2C (`_owen_trackers_analise`). `registra`: a
+    montagem da aba (o worker) grava o dia no registro de ocorrências com a curva lida aqui (`_sg_trk_registra`)."""
     pid, dia = cfg["id"], date or _sg.hoje()
     base = {"usina": _sg_trk_nome(fonte, cfg), "plant_id": pid, "total": 0, "parados": 0, "desvios": 0, "atrasos": 0,
             "sem_alvo": False, "pior_disparidade": None, "ultima_leitura": None, "trackers": [], "tem_trackers": False}
@@ -18231,6 +18274,11 @@ def _sg_trackers_analise(fonte, cfg, date=None) -> dict:
     if not trks:
         return base
     base["tem_trackers"] = True
+    if registra:
+        try:
+            _sg_trk_registra(fonte, cfg, dia, trks)
+        except Exception as e:                       # noqa: BLE001 — o registro não derruba a aba
+            print(f"[scadaGridco] registro de trackers {cfg['id']} {dia}: {type(e).__name__}: {e}")
     out = _trk_analise_curvas(base, trks, pid, date, rotulo=lambda n: n)
     if dia >= _sg.hoje() and (fonte, _sg.scada_id(fonte, pid)) in _sg_trk_sem_hist:
         out["sem_historico"] = True                  # o histórico do supervisório não veio: a curva é a própria
@@ -18253,7 +18301,7 @@ def _build_sg_trk_payload(fonte):
     rows, por_pid, falhou = [], {}, []
     for cfg, _nome in _sg_trk_grupos(fonte):
         try:
-            a = _sg_trackers_analise(fonte, cfg)
+            a = _sg_trackers_analise(fonte, cfg, registra=True)
         except Exception as e:                       # noqa: BLE001 — uma usina não derruba a aba
             print(f"[scadaGridco] trackers {cfg['id']}: {type(e).__name__}: {e}")
             falhou.append(cfg["id"])

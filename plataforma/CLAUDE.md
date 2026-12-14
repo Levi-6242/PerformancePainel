@@ -2218,8 +2218,9 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
     no tempo real. Entrada: os parados contam pela chave, no card da Cedro 1.
   - Abas: `/api/greenyellow/trackers` e `/api/apolo/trackers` (+ drill `/<pid>` e gráfico `/<pid>/chart`), montadas pelo
     worker (`_gy_trk_cache`, `_apo_trk_cache`, no snapshot `gy_trk`/`apo_trk`); a Entrada conta os parados SÓ do pacote
-    (`_sg_parados_rows`), e só onde há o token. Fora da subaba Parados/Ocorrências (`_TRK_SUB_FONTES`) e do registro de
-    ocorrências (`trk_eventos`, `FONTES_TRK`), como antes. **Relés e ETM não entram.**
+    (`_sg_parados_rows`), e só onde há o token. Fora da subaba Parados/Ocorrências (`_TRK_SUB_FONTES`). No registro de
+    ocorrências (`trk_eventos`, `FONTES_TRK`) desde 14/12/2026, gravado pelo worker na montagem da aba (ver "Trackers
+    da GreenYellow e da Apolo no registro de ocorrências"). **Relés e ETM não entram.**
   - Custo no `_LOCK` (uma chamada por vez): a cada 15 min ~55 s de histórico (Castelo + Cedro + Rio do Peixe) na fila do
     supervisório, junto das strings; entre um e outro, só o agora (0,01–0,2 s por usina).
   - **O que o dado real deu (03/11, 10:03, passo 5)**: Castelo 128, **102 parados, todos "sem comunicação"**: 103 dos 128
@@ -4065,6 +4066,51 @@ dia (Aparecida 3: 38 trackers nos 13 dias do mês; Xavantina 1: 11 strings em 11
   são mistas. Os mesmos números do esboço (feitos à parte). A conta leva 8 ms.
 - **Prova:** `tests/test_sala_recorrentes_13_12.py` (as regras no node e a ligação na tela).
 
+**Frota parada = uma linha da usina, com a perda marcada como estimada (14/12/2026).** Item 4 da revisão das
+Ocorrências (Levi, 14/12: "Sim, item 4"). O caso: no pacote de 14/12 00:21, 2.151 das 5.740 paradas de tracker (158 MWh
+de 434) eram de dia em que a frota parou junta (SMP100 em 01/12: 88 trackers às 06:36), e cada tracker era uma linha
+ou um pedaço de linha; 2.130 tinham a perda pelo fator fixo de 25%, sem ângulo, misturada às medidas.
+- **A régua diz o dia** (`falhas_job.montar`): o pacote ganhou `trackers.frota_parada` = `[{dia, fonte, plant_id, usina,
+  cliente, parados, frota}]`, uma entrada por planta e dia em que os parados (sem contar o sem comunicação) chegam a
+  `FRAC_FROTA_PARADA` (metade) da frota do cadastro ou vista no registro: o MESMO conjunto `coletiva` que já tirava os
+  desvios do dia da perda. A marca da linha ("maioria da frota parada") diz só que o episódio passou por ALGUM dia
+  assim, não diz qual: por isso a lista. Pacote de mês antigo, sem a chave, fica como era.
+- **A tela junta** (`ocorrenciasDe`): o tracker cuja parada COMEÇA num dia de frota parada da planta dele vai para a
+  linha da frota daquela usina e dia ("Frota parada: 15 de 23 trackers no dia · 13 seguem parados"), fora da regra dos
+  10 min (a frota para em horas diferentes: Sarandi 08/12 às 06:20, 08:10 e 10:40). Quem só ATRAVESSOU o dia (parou
+  antes) fica na linha dele; string nunca entra. Usina de duas plantas soma parados e frota das plantas.
+- **Perda estimada:** `≈` antes do kWh quando há parte pelo fator fixo (marca "sem ângulo (fator 25%)"), na linha da
+  frota e em qualquer outra, com a dica dizendo quanto ("toda ela" ou "X kWh dela"). O total não muda.
+- **Recorrentes:** a frota parada é UM equipamento do caso (`tp: "f"`, chave `usina|f|frota`): entra com 5 dias de
+  frota parada no mês, a coluna Trackers diz "frota" ou "frota + N", e a OS do caso vale pelas linhas dela.
+- **O que NÃO muda:** a régua, a perda, o workbook, os cards, o sino e as Falhas do mês; `ocEquip`, `ocOque` e `ocPerda`
+  passaram a servir também a aba Ocorrências da usina (as cópias locais saíram).
+- **Medido na bancada (pacote de 14/12 00:21, com a lista aproximada pela marca; a da régua só sai no 1º pacote depois
+  do deploy):** linhas 1.689 → 1.556, eventos de tracker 5.324 = 5.324 e de string 1.125 = 1.125, perda 556.500 =
+  556.500 kWh; 86 linhas de frota com 1.811 trackers em 23 usinas; 108.875 kWh marcados como estimados em 127 linhas;
+  equipamentos recorrentes 390 → 232 (trackers 348 → 182); a conta foi de 17 para 20 ms.
+- **Prova:** `tests/test_sala_frota_parada_14_12.py` (no node e a ligação na tela) e `tests/test_falhas_job.py`
+  (`test_o_pacote_diz_em_que_dia_a_frota_parou_junta`).
+
+**Trackers da GreenYellow e da Apolo no registro de ocorrências (14/12/2026).** Item 5 da mesma revisão: a lateral
+mostrava tracker parado delas no tempo real e nenhum chegava às Ocorrências. Causa: as duas fontes do scadaGridco
+montavam a aba e nunca gravavam no registro (`trk_eventos.json`), e a régua nem as tinha em `FONTES_TRK`.
+- **Quem grava:** o WORKER, na montagem da aba (`_build_sg_trk_payload` → `_sg_trackers_analise(registra=True)` →
+  `_sg_trk_registra`), com a MESMA curva que a aba acabou de ler: nenhum pedido a mais ao supervisório. O dia que a
+  tela pede e o processo web não gravam. Usina sem curva não registra (a entrada vazia fecharia as paradas abertas).
+- **Sem recoleta dos dias de antes:** o registro delas começa em 14/12/2026. Encher os 45 dias do `/historico` seriam
+  centenas de pedidos pesados na fila de uma chamada por vez do servidor que opera as usinas; fica de fora de propósito.
+- **Nome e chave:** o `id` do `scadagridco.FONTES` e o nome da usina na Sala (o das strings). A Cedro 1 e a Cedro 2
+  (uma usina e uma NCU no supervisório, 68 trackers) ficam na chave e no nome da **Cedro 1**, como na aba.
+- **O que o dado real mostrou (curvas de 11 a 13/12, simuladas no motor e na régua):** os "parados" da lateral são
+  tracker SEM COMUNICAÇÃO (Castelo do Piauí 94 a 98 dos 128, Demerval Lobão 25, Gravatá II os 48): a régua não faz
+  deles parada nem perda nem dia de frota parada (regra de 01/10/2026); vão para `trackers.sem_comunicacao` (172). Em
+  3 dias não saiu NENHUMA parada dessas 7 usinas; Cedro e Macaíba têm só desvio (40 a 85 por dia). Parada só de quem
+  fala e não gira. Potência do tracker: a típica da carteira (não há quantidade de trackers no cadastro delas).
+- **Efeito colateral aceito:** com o registro, a regra do "parado do dia anterior" (`_trk_parados_antes`) passa a valer
+  para essas usinas na aba, como nas outras fontes.
+- **Prova:** `tests/test_sg_trk_registro_14_12.py`.
+
 **O que o Monitoramento do COS lê (16/11/2026, noite).** Levi: "A lista de usinas do Monitoramento do COS [...] puxe a
 lista". O Monitoramento do COS NÃO lê a API do scadaGridco (a da Automação, 21 usinas): lê a Ronda COS (as usinas com
 logger e as do SunOP), pelo Andamento, com uma chave de máquina que só o servidor do Nexus tem. A Sala lê do Nexus, pela
@@ -4279,6 +4325,12 @@ Acessos; a chave daqui é uma só). Uma rota por fonte, o MESMO contrato, nada g
   desde 13/11 e o 3.5 com o do 4.1 desde 16/11. Agora 11-15 = 3.1-3.5 e 16-20 = 4.1-4.5, igual ao coletor, e o
   `FORA_DE_PROPOSITO` ficou vazio. Conferido ao centavo contra o export do supervisório da Apolo (12, 14, 17 e 24/11).
   O de-para do TEMPO REAL (`scadagridco.FONTES["apolo"]`, 15 de fora) é outro e não foi mexido.
+- **scada: Ponto Belo e Macaíba 1 desde 14/12/2026** (13 plantas): o coletor as ganhou em 08 e 09/12 (`28ebd58`,
+  `1eb2f87`) e a cópia daqui não acompanhou; o `test_igual_ao_coletor_da_noite` ficou vermelho até alguém olhar.
+  Vieram o de-para (Ponto Belo 1-10 = 1.1-1.10; Macaíba 1-8 = 1.1-1.8 e 9-15 = 2.1-2.7, as duas "só vazio ou maior"),
+  a ETM das duas e a regra `irradiancia` (`irradiacao_pela_irradiancia`: a estação só manda W/m², o dia é a integral;
+  dia com buraco fica nulo), agora também comparada com o coletor no teste. **Teste vermelho desse arquivo = o coletor
+  mudou: portar no mesmo dia.**
 - **Riscos conhecidos (17/11)**: o IPOA da SolarEdge pela régua do coletor veio 0,26-0,71 kWh/m² no 05/11 (dia de sol) e
   o coletor não gravou de 06 a 16/11: conferir com chamada real antes de confiar; a Tupi Paulista por inversor no
   `energy` só entra no 400 "grande demais" e nunca foi testada na API de verdade; a comparação valor a valor do porte do

@@ -382,6 +382,9 @@ def trk(monkeypatch):
     monkeypatch.setattr(app, "_cob_entra", lambda fonte, chave: True)
     monkeypatch.setattr(app, "_sg_trk_hist", sg.HistoricoTrackers())
     monkeypatch.setattr(app, "DASH_PASSWORD", "", raising=False)
+    # a montagem da aba grava o registro de trackers desde 14/12/2026 (`_sg_trk_registra`): cada teste com o seu, para
+    # as usinas falsas daqui não ficarem na memória do processo para os testes seguintes
+    monkeypatch.setattr(app, "_trk_eventos", {})
     for c in (app._apo_trk_cache, app._gy_trk_cache):
         monkeypatch.setitem(c, "payload", None)
         monkeypatch.setitem(c, "ts", 0.0)
@@ -429,6 +432,11 @@ def test_trk_greenyellow_aba_drill_grafico_e_entrada(trk):
         assert ch["plant"] == "Cedro 1 e Cedro 2" and len(ch["trackers"]) == 68 and ch["alvo"]
         assert [r for r, _p in trk["pedidos"][n:] if r.endswith("/historico")] == []    # o histórico guardado
         assert cli.get("/api/greenyellow/trackers/nao_existe").status_code == 404
+    # a montagem da aba gravou o dia no registro de ocorrências (14/12/2026): uma entrada por usina do supervisório, com
+    # a fonte; a Cedro (1 e 2, uma NCU só) na chave e no nome da Cedro 1; o drill e o gráfico não gravam
+    reg = app._trk_eventos[hoje]
+    assert sorted(reg) == ["castelo_do_piaui", "cedro_1"] and {e["fonte"] for e in reg.values()} == {"greenyellow"}
+    assert reg["cedro_1"]["nome"] == "Cedro 1" and reg["castelo_do_piaui"]["nome"] == "Castelo do Piauí"
     par = app._sg_parados_rows("greenyellow")                       # a Entrada: o mesmo pacote, sem ir ao supervisório
     n = len(trk["pedidos"])
     esperado = sorted((a["usina"], t["id"]) for a in app._gy_trk_cache["payload"]["por_pid"].values()

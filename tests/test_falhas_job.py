@@ -571,6 +571,25 @@ def test_minoria_parada_no_alvo_continua_descartada(frota20):
     assert p["trackers"]["qualidade"]["descartado: no alvo o episódio todo (desvio < 2°)"] == 8
 
 
+def test_o_pacote_diz_em_que_dia_a_frota_parou_junta(frota20):
+    # 14/12/2026, item 4 da revisão das Ocorrências (Levi: "Sim, item 4"): a Sala junta num evento da usina os trackers
+    # que pararam no dia em que a régua deu a maioria da frota como parada. A marca da linha só diz que o episódio passou
+    # por um dia assim, não qual (em dezembro, 26 trackers de parada longa levavam a marca por um dia do meio): o pacote
+    # passa a dizer o dia, com os parados e a frota que a régua usou na conta
+    t = frota_parada(12, 0.0, dias=("01",))
+    t["2026-09-02"] = {PID: {"nome": "Inhapi", "cobertura": 1.0,
+                             "classes": {f"TRK{i}": {"status": "parado"} for i in range(1, 4)},
+                             "eventos": [{"tracker": f"TRK{i}", "parada": "06:00", "retorno": None, "desvio": 30.0}
+                                         for i in range(1, 4)]}}
+    (f,) = monta({}, t, fim="2026-09-02")["trackers"]["frota_parada"]
+    assert (f["dia"], f["plant_id"], f["fonte"], f["usina"]) == ("2026-09-01", PID, "pv", "Inhapi")
+    assert (f["parados"], f["frota"]) == (12, 20)             # 3 de 20 no dia 02 não é frota parada
+
+
+def test_minoria_parada_nao_e_dia_de_frota_parada(frota20):
+    assert monta({}, frota_parada(8, 0.5), fim="2026-09-01")["trackers"]["frota_parada"] == []
+
+
 def test_desvio_de_dia_com_a_frota_parada_nao_entra_na_perda(frota20):
     # parado sozinho no dia 01 (desvio de 40° contra a frota girando) e com a frota inteira no dia 02 (desvio 0 contra
     # ela): a perda usa só o desvio que tem referência

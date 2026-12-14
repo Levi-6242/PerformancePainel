@@ -114,8 +114,10 @@ PREFIXO_CLIENTE = {"THPN": "thopen", "2C": "2c", "GY": "greenyellow"}
 # duas são a API PV (revisão adversarial de 11/10/2026: Brodowski 297378, Mandaguaçu, Fernandópolis, Santo Antônio da
 # Platina e Sarandi saíam em duas linhas na cobertura, a da String Box com 0 dia de trackers e a da API PV com 0 de strings).
 FONTE_SISTEMA = {"pvsb": "pv"}
-# fontes que gravam no registro de trackers (trk_eventos.json, um store só para todas, chaveado pelo plant_id)
-FONTES_TRK = ("pv", "pg", "sunop", "axis", "owen")
+# fontes que gravam no registro de trackers (trk_eventos.json, um store só para todas, chaveado pelo plant_id). A
+# GreenYellow e a Apolo (scadaGridco) desde 14/12/2026 (`app._sg_trk_registra`): sem elas aqui a fonte gravada era
+# ignorada e o id em texto ("macaiba") caía na regra do formato e saía "Athon"
+FONTES_TRK = ("pv", "pg", "sunop", "axis", "owen", "greenyellow", "apolo")
 
 
 def _fim_do_dia(dia):
@@ -1517,13 +1519,19 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
 
     # dia em que a maioria da frota ficou parada (FRAC_FROTA_PARADA): o desvio desse dia não diz se o tracker está no
     # alvo. A frota é o cadastro ou, se maior, a vista no mês — o registro só guarda tracker com anomalia.
-    coletiva = set()
+    # `frota_dia` guarda os parados e a frota de cada dia assim e vai no pacote (`trackers.frota_parada`, 14/12/2026): a
+    # Sala junta num evento da usina os trackers que pararam NESSE dia. A marca da linha ("maioria da frota parada") só
+    # diz que o episódio passou por um dia assim, não qual — em dezembro, 26 trackers parados havia dias a levavam por um
+    # dia do meio (SMP100: 5 parados havia 13 dias).
+    coletiva, frota_dia = set(), {}
     for dia in dias_t:
         for pid, ent in trk_store[dia].items():
             n_par = sum(1 for t_, c in (ent.get("classes") or {}).items()
                         if (c or {}).get("status") == "parado" and t_ not in SC.get((pid, dia), ()))   # sem comunicação não
-            if n_par and n_par >= FRAC_FROTA_PARADA * max(trk_cadastro(nomes.get(pid, "")), len(frota_store.get(pid) or ())):
+            n_frota = max(trk_cadastro(nomes.get(pid, "")), len(frota_store.get(pid) or ()))
+            if n_par and n_par >= FRAC_FROTA_PARADA * n_frota:
                 coletiva.add((pid, dia))
+                frota_dia[(pid, dia)] = (n_par, n_frota)
 
     # crônico = o book da plataforma diz que o tracker já estava parado ANTES do período
     antes = set()
@@ -1854,6 +1862,12 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                          # o app tira daqui e publica à parte (falhas_desvios_AAAA-MM.json): só a visão em cards lê
                          "desvios": sorted(trk_desv, key=lambda d_: (d_[5], d_[6], d_[2], d_[3])),
                          "sem_comunicacao": sorted(sc_fora.values(), key=lambda v: (v["usina"], str(v["tracker"]))),
+                         # os dias em que a régua deu metade ou mais da frota como parada, por planta (ver `frota_dia`)
+                         "frota_parada": sorted(({"dia": d_, "fonte": fonte_de(p_), "plant_id": p_,
+                                                  "usina": canon(nomes.get(p_, "")), "cliente": cliente(canon(nomes.get(p_, ""))),
+                                                  "parados": n_, "frota": f_}
+                                                 for (p_, d_), (n_, f_) in frota_dia.items()),
+                                                key=lambda v: (v["dia"], v["usina"], str(v["plant_id"]))),
                          "por_cliente": resumo(trk_rows, "cliente")[:12],
                          "por_usina": resumo(trk_rows, "usina")[:25]},
             "cobertura": cobertura, "trackers_dia": trackers_dia,

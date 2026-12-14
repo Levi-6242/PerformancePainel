@@ -136,4 +136,5 @@ def test_a_tela_liga_o_bloco_acima_do_feed_e_o_numero_da_aba():
     assert "recModelo(feedTodas(D)).fica" in TPL[i:TPL.index("\n}\n", i)]       # o número da aba é o da lista
     assert 'q("[data-reccaso]")' in TPL and 'q("[data-recmais]")' in TPL
     # o equipamento do caso leva à aba da usina (a curva e a OS dele), pelo clique que a tela já tem
-    assert 'data-pa="${q.tp === "t" ? "trk" : "str"}"' in bloco
+    # (14/12/2026: a frota parada, tp "f", também abre nos trackers; só a string abre no inversor)
+    assert 'data-pa="${q.tp === "s" ? "str" : "trk"}"' in bloco
