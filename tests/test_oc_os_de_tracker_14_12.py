@@ -143,6 +143,12 @@ def test_o_worker_so_grava_o_de_tracker_com_a_chave_ligada(monkeypatch, capsys):
     assert app._fv_auto(pac) == 1 and len(gravadas) == 1
 
 
+def test_a_gravacao_do_de_tracker_nasce_ligada_e_so_o_zero_desliga():
+    """Levi, 14/12/2026 14:16, com o número do pacote das 12:08 na mão: "ligue agora"."""
+    fonte = open(app.__file__, encoding="utf-8").read()
+    assert 'FV_AUTO_TRK = os.environ.get("FALHAS_VINCULO_AUTO_TRK", "1") != "0"' in fonte
+
+
 class _Livro:
     def __init__(self):
         self.l, self.erro, self.lido_em = [], None, "agora"

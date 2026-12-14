@@ -4182,9 +4182,11 @@ uma ocorrência, eu criei um OS de recomposição de string, de tracker parado, 
   verificação, inspeção, acompanhamento de chamado. Sete Lagoas Tracker 1.58: parado desde 07/11 com a OS 17480 em
   andamento desde 25/10; só pela janela, 2 das 5 paradas da amostra real ganhavam OS). Vale também para a linha de sem
   comunicação. `OS_TRK_DIAS_ANTES` (tela) = `DIAS_ANTES_OS` (servidor): o teste cobra os dois iguais.
-- **Gravar o automático do tracker fica A SECO** (`FALHAS_VINCULO_AUTO_TRK`, padrão 0; `falhas_vinculos.automaticos_trk`,
-  mesma regra da tela): o worker só diz no log quantas ligaria, até o Levi ver o número e mandar ligar. As strings
-  seguem como eram (automático de 30/11, ligado).
+- **O automático do tracker GRAVA no livro** (`falhas_vinculos.automaticos_trk`, mesma regra da tela; origem "auto"):
+  nasceu a seco às 11:36 de 14/12 e o Levi mandou ligar às 14:16, depois de ver o número ("ligue agora").
+  `FALHAS_VINCULO_AUTO_TRK=0` volta ao seco numa máquina (o worker só diz no log quantas ligaria). Vínculo errado se
+  desliga na tela ("Desligar" grava `desvincular` e o automático não o refaz); o livro nunca se apaga. As strings seguem
+  como eram (automático de 30/11, ligado).
 - **Ligar e desligar à mão, no cartão da OS:** o número digitado liga a OS a TODOS os equipamentos da linha (origem
   "forcado"); "Ligar" na OS achada no Fracttal (origem "tela"); "Desligar" grava `desvincular` e a OS do índice não
   volta (a leitura dos vínculos devolve `desligados`). O POST aceita `itens` (até `FALHAS_VINC_LOTE_MAX` = 200).
@@ -4198,8 +4200,8 @@ uma ocorrência, eu criei um OS de recomposição de string, de tracker parado, 
   de 132 trackers em 42 usinas (176 concluídas, 83 em andamento). O automático A SECO ligaria 109 vínculos (88 OS, 86
   paradas, 31 plantas; 65 de OS em andamento e 44 de concluída dentro da janela; 33 dos 109 só pela regra da OS aberta);
   47 das 775 paradas em aberto ganham OS. Brodowski sozinha leva 28. Sem comunicação: 461 trackers em 47 usinas, 73
-  linhas, 353 seguem mudos (Castelo do Piauí 86 e Gravatá II 48 entraram com o 1º dia classificado delas). A gravação
-  no livro segue desligada, esperando o Levi.
+  linhas, 353 seguem mudos (Castelo do Piauí 86 e Gravatá II 48 entraram com o 1º dia classificado delas). Era a
+  medida antes de ligar a gravação.
 - **Prova:** `tests/test_sala_oc_semcom_desc_os_14_12.py` (no node e a ligação na tela), `tests/test_oc_os_de_tracker_14_12.py`
   (índice, pacote, automático, `desligados`) e `tests/test_falhas_trk_semcom.py` (`segue`).
 

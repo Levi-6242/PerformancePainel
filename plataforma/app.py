@@ -32756,10 +32756,11 @@ def _fv_log(texto):
 
 
 FV_AUTO = os.environ.get("FALHAS_VINCULO_AUTO", "1") != "0"
-# O do TRACKER grava no livro só com a chave ligada (14/12/2026): a regra é nova e a 1ª volta escreveria centenas de
-# linhas num livro que nunca se apaga. Desligada, a volta só diz quantas ligaria (a tela já mostra a OS pelo
-# `trackers_os`, sem o livro); FALHAS_VINCULO_AUTO_TRK=1 liga depois de o número ser conferido.
-FV_AUTO_TRK = os.environ.get("FALHAS_VINCULO_AUTO_TRK", "0") == "1"
+# O do TRACKER nasceu A SECO (14/12/2026 11:36): a regra era nova e a 1ª volta escreveria centenas de linhas num livro
+# que nunca se apaga. Medido no pacote das 12:08 (109 vínculos, 88 OS, 31 plantas), o Levi mandou ligar às 14:16
+# ("ligue agora"). FALHAS_VINCULO_AUTO_TRK=0 volta ao seco numa máquina: a volta só diz quantas ligaria (a tela mostra
+# a OS pelo `trackers_os` de qualquer jeito, sem o livro).
+FV_AUTO_TRK = os.environ.get("FALHAS_VINCULO_AUTO_TRK", "1") != "0"
 FALHAS_VINC_LOTE_MAX = 200             # vínculos por pedido (a linha da frota parada da SMP100, 01/12/2026, tem 88 trackers)
 
 
@@ -32784,7 +32785,7 @@ def _fv_auto(pacote) -> int:
         return len(novas) + len(do_trk)
     if do_trk:
         print(f"[falhas] vínculo automático a seco: {len(do_trk)} OS de tracker ligariam às paradas "
-              f"(FALHAS_VINCULO_AUTO_TRK=1 grava)")
+              f"(FALHAS_VINCULO_AUTO_TRK=0 nesta máquina: não grava)")
     return len(novas)
 
 
