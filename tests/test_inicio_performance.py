@@ -87,6 +87,23 @@ def test_a_regua_do_dado_suspeito_e_a_ordem():
     assert ip.motivos({"pr": None, "meta": 80.0, "at": 10.0}) == [] and ip.motivos({"pr": 70.0, "meta": None, "at": 200.0}) == []
     assert ip.motivos({"pr": 90.0, "meta": 100.0}) == [] and ip.motivos({"pr": 90.1, "meta": 100.0}) == ["PR acima de 90%"]
 
+def test_a_lista_do_dado_suspeito_leva_todas_as_que_o_cos_nao_explica():
+    """Levi, 14/12/2026: "pode fazer a gaveta listar todas". O painel dizia "11 sem explicação no COS" e a gaveta
+    entregava 10 linhas: a Ouro Branco V (a 11ª, a 110,9% da meta) contava e não aparecia. As sem explicação vão
+    TODAS; as que o COS explica só completam a lista até as 10 de sempre."""
+    sem = [_u(f"Sem {i:02d}", "Cliente X", 95.0 + i, 80.0, 100.0, 100.0, 100.0) for i in range(12)]
+    com = [_u(f"Com {i:02d}", "Cliente Y", 40.0, 80.0, 100.0, 100.0, 100.0) for i in range(5)]
+    exp = {ip.nrm(u["u"]): {"mwh": 1.0, "quedas": 1, "of": None} for u in com}
+    s = ip.suspeitos(ip.usinas_do_mes(sem + com, exp))
+    assert s["n"] == 17 and s["sem_cos"] == 12
+    assert len(s["linhas"]) == 12 and all(not x["quedas"] for x in s["linhas"])   # as 12, e nenhuma explicada no lugar
+    # com menos de 10 sem explicação a lista segue com 10: as que o COS explica completam
+    s = ip.suspeitos(ip.usinas_do_mes(sem[:3] + com + [_u(f"Mais {i}", "Cliente Y", 40.0, 80.0, 100.0, 100.0, 100.0)
+                                                          for i in range(6)],
+                                      dict(exp, **{ip.nrm(f"Mais {i}"): {"mwh": 1.0, "quedas": 2, "of": None} for i in range(6)})))
+    assert s["n"] == 14 and s["sem_cos"] == 3 and len(s["linhas"]) == ip.LINHAS_SUSPEITOS
+    assert [bool(x["quedas"]) for x in s["linhas"]] == [False] * 3 + [True] * 7
+
 
 # ── parou e não voltou ───────────────────────────────────────────────────────────────────────
 def _trk(usina, cli, tracker, inicio, fim=None, fonte="pv", pid="1", cronico=False):

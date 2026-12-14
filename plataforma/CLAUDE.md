@@ -3110,7 +3110,7 @@ conta nova: cada parte é o número da tela dona, lido de onde ela lê.
 | Parte | De onde vem | O que traz |
 |---|---|---|
 | `resultado` | `_gerencial_payload()` + `_au.visao` (a Análise das usinas) + o expurgo do diagnóstico | por cliente: PR com expurgos x meta, usinas abaixo, expurgo em MWh, geração x P50, os quadrados das usinas e as 3 de maior impacto (energia abaixo do P50) com o maior ofensor |
-| `suspeitos` | as mesmas linhas | usinas com PR acima de 90%, ou com o PR acima de 110% ou abaixo de 65% da meta de PR; primeiro as que o COS não explica. Os rótulos das réguas vão prontos (`barras`, `regua_txt`) e cada linha leva o `rel` (PR sobre a meta, em %) |
+| `suspeitos` | as mesmas linhas | usinas com PR acima de 90%, ou com o PR acima de 110% ou abaixo de 65% da meta de PR; primeiro as que o COS não explica, e essas vão TODAS na lista (14/12/2026: o painel dizia 11 e a gaveta entregava 10); as que o COS explica completam até 10. Os rótulos das réguas vão prontos (`barras`, `regua_txt`) e cada linha leva o `rel` (PR sobre a meta, em %) |
 | `trackers`, `strings` | `_au_falhas(mes)` (o pacote de Ocorrências do mês) | o que parou e não voltou, a série por dia, as usinas com mais; nos trackers, os sem chamado ligado nem OS de acompanhamento |
 | `comunicacao` | `_entrada_tr_payload()` (o tempo real já montado) | usinas `sem_comm` de quantas, por cliente, com a última leitura |
 | `chamados_trk` | `/api/sala/chamados-trk/todas` | abertos, os de mais de 30 dias e o mais antigo |

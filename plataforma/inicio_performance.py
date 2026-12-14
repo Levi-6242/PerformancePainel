@@ -32,7 +32,7 @@ LIM_REL_BAIXO = 65.0
 DIAS_STRING = 3              # a string parada "há 3 dias ou mais" (a régua da tela de Ocorrências)
 CHAMADO_VELHO_DIAS = 30      # o chamado de tracker "há mais de 30 dias"
 LINHAS = 8                   # as linhas que a gaveta mostra; o total vai junto ("As 8 primeiras de N")
-LINHAS_SUSPEITOS = 10
+LINHAS_SUSPEITOS = 10        # o mínimo da lista dos suspeitos; as que o COS não explica vão TODAS (ver `suspeitos`)
 IMPACTO = 3                  # as usinas que mais puxam o cliente para baixo, ao abrir a linha dele
 
 
@@ -182,21 +182,25 @@ def _distancia(u) -> float:
 def suspeitos(us) -> dict:
     """As usinas com dado suspeito, primeiro as que o COS não explica (nenhuma queda da rede no mês), depois por quanto
     passaram da régua. A usina com o expurgo ainda em cálculo não entra como "sem explicação": espera a conta. Os
-    rótulos das réguas vão prontos (`barras`, `regua_txt`): o Nexus desenha sem repetir a regra do lado dele."""
+    rótulos das réguas vão prontos (`barras`, `regua_txt`): o Nexus desenha sem repetir a regra do lado dele.
+    As linhas levam TODAS as sem explicação (Levi, 14/12/2026: "pode fazer a gaveta listar todas"; o painel dizia
+    11 e a gaveta entregava 10, a Ouro Branco V contava e não aparecia); as que o COS explica só completam a lista
+    até `LINHAS_SUSPEITOS`."""
     sus = [(u, reguas(u)) for u in us]
     sus = [(u, r) for u, r in sus if r]
     sus.sort(key=lambda x: (0 if (not x[0]["quedas"] and not x[0]["pend"]) else 1, -_distancia(x[0]), str(x[0]["u"])))
     rot = _rotulos()
     tem = lambda k: sum(1 for _, r in sus if k in r)   # noqa: E731
+    sem_cos = sum(1 for u, _ in sus if not u["quedas"] and not u["pend"])
     return {"ok": True, "n": len(sus), "pr_alto": tem("pr"), "rel_alto": tem("alto"), "rel_baixo": tem("baixo"),
-            "sem_cos": sum(1 for u, _ in sus if not u["quedas"] and not u["pend"]),
+            "sem_cos": sem_cos,
             "regua": {"pr": LIM_PR, "rel_alto": LIM_REL_ALTO, "rel_baixo": LIM_REL_BAIXO},
             "barras": [[rot[k], tem(k)] for k in ("pr", "alto", "baixo")],
             "regua_txt": f"PR acima de {LIM_PR:.0f}%, PR acima de {LIM_REL_ALTO:.0f}% da meta de PR ou PR abaixo de "
                          f"{LIM_REL_BAIXO:.0f}% da meta de PR",
             "linhas": [{"u": u["u"], "c": u["c"], "motivos": [rot[k] for k in r], "pr": _r(u["pr"]), "meta": _r(u["meta"]),
                         "rel": _r(_rel(u), 0), "at": _r(u["at"], 0), "quedas": u["quedas"], "exp": _r(u["exp"]),
-                        "pend": u["pend"]} for u, r in sus[:LINHAS_SUSPEITOS]]}
+                        "pend": u["pend"]} for u, r in sus[:max(LINHAS_SUSPEITOS, sem_cos)]]}
 
 
 # ── parou e não voltou: o pacote do mês das Ocorrências ──────────────────────────────────────────────────────────
