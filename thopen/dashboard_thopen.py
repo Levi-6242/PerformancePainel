@@ -1724,9 +1724,40 @@ def _ug_cfg(usina, ano, mes):
     if (ano, mes) < operacao_mes.UG_TODAS_DESDE:
         return None
     inv = _inv_por_cabine(usina)
+    if len(inv) < 2:
+        # o BD_Thopen com 1 cabine e o cadastro do Nexus com 2 ou mais, com os MESMOS inversores: valem as do Nexus (14/12/2026,
+        # a Pacaembu: 1.1 a 1.6 no BD, UG 01 com 2 e UG 02 com 4 no Nexus). O total igual é o que separa a usina inteira da
+        # usina que o BD divide em duas abas, uma cabine cada (Aparecida do Taboado 1 e 2, Boa Esperança do Sul 1 e 2,
+        # Ipixuna 1 e 2: 14 de 28 inversores, e não 2 cabines cada)
+        nx = _inv_por_cabine_nexus(usina)
+        if len(nx) >= 2 and all(nx.values()) and sum(nx.values()) == sum(inv.values()):
+            inv = nx
     if len(inv) < 2 or list(inv) != list(range(1, len(inv) + 1)):
         return None
     return {"n": len(inv), "inv": inv, "pvop": None}
+
+
+def _inv_por_cabine_nexus(usina):
+    """{cabine: inversores} pelo cadastro de equipamentos do Nexus (as cabines com potência e não excluídas, numeradas pelo
+    fim do nome: "UG 02" = 2; os inversores não excluídos de cada uma), ou {} (fora do de-para, sem cabines ou um nome sem
+    número)."""
+    dados = fonte_operacao.dados() or {}
+    ids = set(operacao_mes.ids_da_usina(dados.get("de_para") or [], usina))
+    if not ids:
+        return {}
+    vivo = lambda l: str(l.get("excluido") or "").strip().lower() != "sim"     # noqa: E731
+    out = {}
+    for c in dados.get("dim_cabine") or []:
+        if (operacao_mes._int(c.get("usina_id")) not in ids or not vivo(c) or str(c.get("nome") or "").upper() == "UFV"
+                or c.get("potencia_kwp") in (None, "")):
+            continue
+        m = re.search(r"(\d+)\s*$", str(c.get("nome") or ""))
+        if not m:
+            return {}
+        cid = operacao_mes._int(c.get("cabine_id"))
+        out[int(m.group(1))] = sum(1 for i in dados.get("dim_inversor") or []
+                                   if cid is not None and operacao_mes._int(i.get("cabine_id")) == cid and vivo(i))
+    return dict(sorted(out.items()))
 
 
 def _n_cabines(usina):
@@ -2628,10 +2659,19 @@ def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
             return int(m.group(1)) if m else None
         partes = True
     else:                               # as outras: o de-para que confere, ou nenhum (a Thopen de cada UG fica "—")
-        dela = [l for _d, l in do_mes if str(l.get("usina") or "").strip() == usina]
+        nomes = {usina}
+        if not any(str(l.get("usina") or "").strip() == usina for _d, l in do_mes):
+            # a PV Operation com outro nome para a usina (a Pacaembu vem como "Areia Branca", o nome do Gerencial): a
+            # mesma usina pelo usina_id do de-para do Nexus, só quando o nome do dashboard não aparece
+            dp = (dados or {}).get("de_para") or []
+            ids = operacao_mes.ids_da_usina(dp, usina)
+            if ids:
+                nomes |= {u for u in {str(l.get("usina") or "").strip() for _d, l in do_mes}
+                          if u and operacao_mes.ids_da_usina(dp, u) == ids}
+        dela = [l for _d, l in do_mes if str(l.get("usina") or "").strip() in nomes]
         partes = pvop_relatorio.partes_por_ug(dela, cfg["inv"])
         ug_da = lambda l: (partes or {}).get(pvop_relatorio.sem_id(l.get("nome"))) if (  # noqa: E731
-            str(l.get("usina") or "").strip() == usina) else None
+            str(l.get("usina") or "").strip() in nomes) else None
     for d, l in do_mes:
         k = ug_da(l)
         if k not in thopen:

@@ -391,3 +391,37 @@ def test_a_parte_sem_comunicacao_e_sem_dado_nao_cabine_parada(monkeypatch):
     assert ug[5]["thopen"] == 0 and ug[5]["dias_thopen"] == 1
     assert ug[1]["thopen"] == 97.5
     assert r["dias"][2][3]["thopen"] is None
+
+
+def test_a_usina_com_uma_cabine_no_bd_e_duas_no_nexus(monkeypatch):
+    """14/12/2026, a Pacaembu: o BD_Thopen com 1 cabine (Inversor 1.1 a 1.6) e o cadastro do Nexus com a UG 01 (2
+    inversores) e a UG 02 (4): valem as do Nexus. A usina que o BD divide em duas abas, uma cabine cada (Aparecida do
+    Taboado 1: 14 de 28 inversores), fica sem separar. A PV Operation chama a Pacaembu de "Areia Branca" (o Gerencial):
+    a mesma usina pelo usina_id do de-para."""
+    monkeypatch.setenv("THOPEN_LOGIN", "0")
+    import dashboard_thopen as d
+    dp = [{"usina_id": 9, "chave_externa": "Usina Fictícia"}, {"usina_id": 9, "chave_externa": "Nome do Gerencial"},
+          {"usina_id": 8, "chave_externa": "Usina Partida 1"}, {"usina_id": 8, "chave_externa": "Usina Partida 2"}]
+    cab = [{"usina_id": 9, "cabine_id": 1, "nome": "UG 01", "potencia_kwp": 532},
+           {"usina_id": 9, "cabine_id": 2, "nome": "UG 02", "potencia_kwp": 1332.21},
+           {"usina_id": 9, "cabine_id": 3, "nome": "UFV", "potencia_kwp": 1864},
+           {"usina_id": 8, "cabine_id": 4, "nome": "UG 01", "potencia_kwp": 500},
+           {"usina_id": 8, "cabine_id": 5, "nome": "UG 02", "potencia_kwp": 500}]
+    inv = ([{"cabine_id": 1, "nome": "Inversor 1.%d" % i} for i in (1, 2)]
+           + [{"cabine_id": 1, "nome": "Inversor 1.%d" % i, "excluido": "sim"} for i in (3, 4, 5, 6)]
+           + [{"cabine_id": 2, "nome": "Inversor 2.%d" % i} for i in (1, 2, 3, 4)]
+           + [{"cabine_id": c, "nome": "Inversor %d.%d" % (c - 3, i)} for c in (4, 5) for i in range(1, 15)])
+    dados = {"de_para": dp, "dim_cabine": cab, "dim_inversor": inv}
+    monkeypatch.setattr(d.fonte_operacao, "dados", lambda: dados)
+    monkeypatch.setattr(d, "_inv_por_cabine", lambda u: {"Usina Fictícia": {1: 6}, "Usina Partida 1": {1: 14}}.get(u, {}))
+    assert d._ug_cfg("Usina Fictícia", 2026, 12) == {"n": 2, "inv": {1: 2, 2: 4}, "pvop": None}
+    assert d._ug_cfg("Usina Fictícia", 2026, 11) is None
+    assert d._ug_cfg("Usina Partida 1", 2026, 12) is None
+    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados, inv=None: None)
+    pv = [{"dia": "2026-12-02", "nome": "Usina Fictícia - Sítio 1.1 (169)", "usina": "Nome do Gerencial", "kwp": 621.67,
+           "disp_geracao": 90, "disp_comunicacao": 100},
+          {"dia": "2026-12-02", "nome": "Usina Fictícia - Sítio 1.2 (170)", "usina": "Nome do Gerencial", "kwp": 1243.33,
+           "disp_geracao": 100, "disp_comunicacao": 100}]
+    r = d._ugs("Usina Fictícia", 2026, 12, dados=dados, pvop=pv)
+    assert r["thopen_por_ug"] is True
+    assert [(x["ug"], x["thopen"]) for x in r["ugs"]] == [(1, 90), (2, 100)]

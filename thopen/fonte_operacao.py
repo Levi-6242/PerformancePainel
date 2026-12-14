@@ -28,7 +28,8 @@ COOLDOWN = 60                                                 # s sem tentar de 
 CACHE = os.environ.get("THOPEN_OPERACAO_CACHE") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cache_operacao.json.gz")
 SISTEMA_5080 = "BD_Thopen · Dados Gerais Usinas"
-VERSAO_CACHE = 17       # 02/12/2026: as abertas da Ronda COS e a cabine corrigida pelo dashboard (conta_propria.py).
+VERSAO_CACHE = 18       # 14/12/2026: o cabine_id das cabines e os inversores do cadastro do Nexus (as cabines da Pacaembu).
+                        # 02/12/2026: as abertas da Ronda COS e a cabine corrigida pelo dashboard (conta_propria.py).
 # 16: 25/11/2026, 16:30: `usina_codigo` no comentário e nas ocorrências do COS — a parte (Ouro
 # Branco I a V) não tem usina_id no de-para e acha o relato pelo código da usina inteira (15: `registros` e `registro`, a
 # linha do equipamento da parte; 14: a parada fora do período solar, 16/11/2026)
@@ -83,7 +84,11 @@ ABAS = {
     ("cadastro_nexus", "de_para"): ("de_para", ("usina_id", "sistema", "chave_externa")),
     # as cabines de cada usina no cadastro de equipamentos do Nexus (30/10/2026): o "desligamento de cabine" do comentário
     # do BD_Thopen conta 1 ÷ nº de cabines da usina (disp_comentarios.py)
-    ("nexus_estrutura_usina", "dim_cabine"): ("dim_cabine", ("usina_id", "nome", "potencia_kwp", "excluido")),
+    ("nexus_estrutura_usina", "dim_cabine"): ("dim_cabine", ("usina_id", "cabine_id", "nome", "potencia_kwp", "excluido")),
+    # os inversores de cada cabine (14/12/2026, Levi: "mudei [a Pacaembu] para 2 cabines"): a usina que o BD_Thopen descreve
+    # com 1 cabine e o cadastro do Nexus com 2 ou mais, com os mesmos inversores, separa as cabines pelo Nexus
+    # (dashboard_thopen._ug_cfg)
+    ("nexus_estrutura_usina", "dim_inversor"): ("dim_inversor", ("usina_id", "cabine_id", "nome", "excluido")),
     # o comentário de cada dia que o COS escreve para o cliente (09/11/2026, Levi: "Os dados das normalizações ainda não
     # subiram no dashboard thopen"): o Nexus monta o relato da Ronda COS por usina × dia (regras fixas, sem o texto livre
     # do time; nexus/cos/normalizacoes_banco.comentarios_do_dia) e o 5080 só mostra (operacao_mes.cos_por_dia)

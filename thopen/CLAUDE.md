@@ -723,7 +723,13 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   "algo bem discreto"; "troca por UG 1, UG 2". **Quem tem** (`dashboard_thopen._ug_cfg`): a Segredo (`operacao_mes.UGS`)
   desde 11/2026 e, desde 12/2026 (`UG_TODAS_DESDE`; Levi, 14/12: "eu quero em todas as usinas a partir de dezembro"),
   toda usina com duas cabines ou mais no BD_Thopen, numeradas de 1 a n (`_inv_por_cabine`: os inversores de cada cabine
-  pelas colunas "Inversor N.M"; 29 usinas da Thopen em 14/12). **Cabines diferentes** (a Guatambu, 3, 5, 5 e 13
+  pelas colunas "Inversor N.M"; 29 usinas da Thopen em 14/12). **O BD com 1 cabine e o cadastro do Nexus com 2 ou
+  mais, com os mesmos inversores** (a Pacaembu, 14/12: 1.1 a 1.6 no BD; UG 01 com 2 e UG 02 com 4 no Nexus, Levi: "mudei
+  para 2 cabines"): valem as do Nexus (`_inv_por_cabine_nexus`, as tabelas `dim_cabine` e `dim_inversor` lidas pelo
+  `fonte_operacao`). O total igual separa a usina inteira da usina que o BD divide em abas de uma cabine (Aparecida do
+  Taboado 1 e 2, Boa Esperança do Sul 1 e 2, Ipixuna 1 e 2); o Nexus não manda em tudo porque Lyon, Mandaguaçu, Nova
+  Iguaçu, Tanabi e outras não têm cabines lá. A PV Operation chama a Pacaembu de "Areia Branca" (o nome do Gerencial):
+  sem o nome do dashboard nas linhas, a usina é achada pelo `usina_id` do de-para. **Cabines diferentes** (a Guatambu, 3, 5, 5 e 13
   inversores): a UG citada inteira perde as horas da parada e a de inversores citados a parte deles nos inversores DELA
   (`disp_comentarios.fracoes_citadas`, nas duas réguas); a 1ª conta, a UG como 1/n da usina, dava a cabine 1 da
   Guatambu parada o dia todo a 58%. **Um cadastro do Gerencial por cabine** (a Primavera 1 e 2, a Nova Londrina 1 e 2:
