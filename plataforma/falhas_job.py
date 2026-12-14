@@ -855,7 +855,9 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     # 1) SEGMENTOS de dia por string — da régua nova (curva) quando a usina-dia tem, senão das quedas gravadas
     segs = defaultdict(list)          # (fonte, pid, usina, inversor, string) → [segmento]
 
-    def add_seg(fonte, pid, usina, dia, inv_raw, string, a, voltou, metodo, ini_prod=None, flag=None):
+    def add_seg(fonte, pid, usina, dia, inv_raw, string, a, voltou, metodo, ini_prod=None, flag=None, zer=None):
+        # `zer`: os minutos do dia em que a string leu ZERO (o `criterio` da régua sobre a curva); None = a régua não
+        # separa (queda gravada, que já é <= 0,1 A; dia inferido; sombra que amanheceu morta). Ver `nulas`, na linha.
         b = voltou if voltou is not None else fim_janela(dia)
         x, y, mins, sem_estado = intersec(a, b, usina, dia)
         if sem_estado:
@@ -891,7 +893,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         kwp_str, y_, perda, perda_nom = perda_seg(usina, inv, dia, x, y, flags)
         segs[(fonte, str(pid), canon(usina), inv, str(string))].append(
             {"dia": dia, "a": a, "voltou": voltou, "x": x, "y": y, "mins": mins, "kwp_str": kwp_str, "yield": y_,
-             "perda": perda, "perda_nom": perda_nom, "flags": flags, "metodo": metodo, "ini_prod": ini_prod})
+             "perda": perda, "perda_nom": perda_nom, "flags": flags, "metodo": metodo, "ini_prod": ini_prod,
+             "zer": zer})
 
     for dia in dias:
         for fonte, usinas in str_store[dia].items():
@@ -932,7 +935,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                     for sa, sv in r.get("trechos") or []:
                         str_q["trechos da régua nova (curva)"] += 1
                         add_seg(fonte, pid, ent.get("usina") or pid, dia, r["inversor"], r["string"], _hm(sa),
-                                _hm(sv) if sv else None, "curva", ini_prod=_hm(r.get("ini_producao")))
+                                _hm(sv) if sv else None, "curva", ini_prod=_hm(r.get("ini_producao")),
+                                zer=(r.get("criterio") or {}).get("zerada"))
                 for x in ent.get("sombras") or []:
                     if sombra_amanheceu(fonte, pid, dia, x):
                         str_q["sombra que amanheceu morta: é falha"] += 1
@@ -948,7 +952,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 for sa, sv in r["trechos"]:
                     str_q["trechos da régua nova (curva)"] += 1
                     add_seg("owen", u, usina, dia, r["inversor"], r["string"], _hm(sa), _hm(sv) if sv else None, "curva",
-                            ini_prod=_hm(r.get("ini_producao")))
+                            ini_prod=_hm(r.get("ini_producao")), zer=(r.get("criterio") or {}).get("zerada"))
 
     # 2) EPISÓDIOS por string: aberto no fim do dia continua na próxima varredura da usina se a string amanhece
     #    zerada (caiu até 07:30). Na varredura seguinte sem ela zerada ao amanhecer = voltou de madrugada; com a usina
@@ -1115,6 +1119,11 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         r["min"] += s_["mins"]
         i_, f_, d_ = dur_relogio(s_)
         r["min_str"][string] += d_
+        # o `criterio` é do dia inteiro da string (os trechos do mesmo dia trazem o mesmo número): vale o maior; um
+        # trecho sem ele (None) deixa a string do dia sem a conta, e aí ela vale pelo relógio (ver `nulas`)
+        z = s_.get("zer")
+        r["zer_str"][string] = z if string not in r["zer_str"] else (
+            None if z is None or r["zer_str"][string] is None else max(z, r["zer_str"][string]))
         r["x"] = i_ if r["x"] is None else min(r["x"], i_)
         r["y"] = f_ if r["y"] is None else max(r["y"], f_)
         r["perda"] += s_["perda"]
@@ -1125,7 +1134,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
 
     def _nova():
         return {"strings": set(), "min": 0, "perda": 0.0, "perda_nom": 0.0, "flags": set(), "kwp_str": None,
-                "yield": None, "min_str": defaultdict(int), "x": None, "y": None}
+                "yield": None, "min_str": defaultdict(int), "zer_str": {}, "x": None, "y": None}
 
     # O CADASTRO de cada linha (o plant_id, 20/10/2026): o drill da tabela única casa o dia com a ocorrência do inversor
     # por fonte + plant_id + inversor, e cinco usinas têm mais de um cadastro (Altair 4, Guatambu 3, Indaiatuba 2,
@@ -1151,10 +1160,23 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         m = re.search(r"\d+", s_)
         return (int(m.group()) if m else 0, s_)
 
+    # AS STRINGS QUE FICARAM ZERADAS (Levi, 14/12/2026, com o print da Sala: "está mostrando uma referência de strings
+    # de 4 em Brodowski. E aí eu clico e é só porque essas strings estão [com] corrente [baixa]. Eu não acho que seria
+    # caso de ficar falando não"). No Inversor 2.4 de lá, Ipv6 a Ipv9 tinham o episódio de hoje (07:00 → 09:10) e,
+    # às 10:30, 1,6 a 1,8 A ao lado de vizinhas com 11 A. A régua dá como "sem corrente" também a string abaixo de 10%
+    # das vizinhas (o ruído da string morta, pedido de 24/09), e o "+2 h hoje" da Sala contava esse episódio como
+    # string parada. `nulas` são as strings da linha que leram ZERO (<= 0,1 A, o mesmo corte do chip vermelho do Tempo
+    # real) por 2 h ou mais no dia; na queda gravada, que já é esse corte, e no dia inferido, vale a duração do dia da
+    # string. A ocorrência, a perda e as outras colunas não mudam: é só o que a Sala conta como "+2 h sem corrente".
+    def _nulas(r, strs):
+        return [s for s in strs
+                if (r["zer_str"].get(s) if r["zer_str"].get(s) is not None else r["min_str"][s]) >= STR_MIN_MIN]
+
     def _linha(dia, fonte, usina, inv, r):
         strs = sorted(r["strings"], key=_ord)
         return {"dia": dia, "fonte": fonte, "cliente": cliente(usina), "usina": usina, "inversor": inv,
-                "qtd": len(strs), "strings": ", ".join(strs), "h_sol": round(r["min"] / 60, 2),
+                "qtd": len(strs), "strings": ", ".join(strs), "nulas": ", ".join(_nulas(r, strs)),
+                "h_sol": round(r["min"] / 60, 2),
                 "dur_h": round(max(r["min_str"].values()) / 60, 2),
                 "dur_min_h": round(min(r["min_str"].values()) / 60, 2),
                 "janela": f"{_fmt(r['x'])}–{_fmt(r['y'])}" if r["x"] is not None else None,

@@ -648,7 +648,7 @@ def test_a_curva_vem_do_logger_do_cos_so_onde_a_fonte_e_lenta():
     cc = cc[:cc.index("\n}\n")]
     assert 'nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia)' in cc
     assert "const cf = confereCos(p), eg = (await confGuardada(u))[chaveInv(invNome)] || \"\", provado = cf.ok || PROVADA.includes(eg);" in cc
-    assert "if (!provado && cf.discorda) return {porque:" in cc and "passado" not in cc           # só o que DISCORDOU fica na fonte
+    assert 'if (cf.discorda && eg !== "numeracao") return {porque:' in cc and "passado" not in cc  # só o que DISCORDOU fica na fonte (14/12/2026: o "inversor" também)
     assert "const c = cosCurvaDe(r); if (!c) return {porque:" in cc                               # a conversão é a mesma do quadro do logger
     cd = html[html.index("function cosCurvaDe(r) {"):]
     cd = cd[:cd.index("\n}\n")]

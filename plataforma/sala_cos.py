@@ -136,9 +136,15 @@ class Conferencias:
         discordância (comp >= COMP_MIN e não ok). O resto (pouca string, de noite) não muda nada. Devolve quantos mudou.
 
         A PROVA É UMA VEZ SÓ (Levi, 08/12/2026: "Precisa comparar de hora em hora? tem que ser só uma vez e já era"): o
-        inversor provado fica provado; uma discordância depois não o tira (a leitura da tabela da API PV tem até 30 min e a
-        do logger é de agora: a string que caiu no meio parecia "não bate"). A numeração ainda pode subir de "inversor"
-        para "numeracao". Discordância só conta no que nunca foi provado."""
+        par com a NUMERAÇÃO provada (uma string parada igual nas duas) fica provado; uma discordância depois não o tira (a
+        leitura da tabela da API PV tem até 30 min e a do logger é de agora: a string que caiu no meio parecia "não bate").
+
+        A PROVA "INVERSOR" NÃO SEGURA A DISCORDÂNCIA (Levi, 14/12/2026, a string 18 da Nova Londrina 2: "eu passo o mouse
+        [...] e destaca que está com corrente, não está zerado não"). "Inversor" é as duas leituras com todas as strings
+        com corrente, e quaisquer dois inversores sãos passam nisso: o Inversor 2.6 estava "provado" desde 09/12 com o
+        INV06 do logger, que é outro inversor (a string 18 parou no INV07, no mesmo minuto da API PV). Lidos nesse dia, 7
+        dos 93 pares assim em 12 usinas discordavam. A discordância conclusiva passa a valer também neles; a comparação
+        conclusiva seguinte que bater desfaz, como sempre. A numeração ainda pode subir de "inversor" para "numeracao"."""
         n = 0
         with self._trava:
             d = self._tudo()
@@ -154,7 +160,7 @@ class Conferencias:
                     if int(p.get("zer") or 0) > 0:
                         e["zer_em"] = agora_iso
                     n += 1
-                elif p.get("ok") is False and comp >= COMP_MIN and estado(us, ch) not in ("numeracao", "inversor"):
+                elif p.get("ok") is False and comp >= COMP_MIN and estado(us, ch) != "numeracao":
                     e["falhou_em"], e["motivo"] = agora_iso, str(p.get("motivo") or "")[:160]
                     n += 1
                 if not e:

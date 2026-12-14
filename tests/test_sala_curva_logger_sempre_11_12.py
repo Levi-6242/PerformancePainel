@@ -93,14 +93,17 @@ def test_hoje_sem_prova_a_curva_ja_vem_do_logger(tmp_path):
 @sem_node
 def test_o_inversor_que_discordou_segue_na_fonte_hoje_tambem(tmp_path):
     contradita = {"1.3": {"ok_em": "2026-11-20T10:00:00", "falhou_em": "2026-11-27T11:00:00", "motivo": "2 de 6 strings não batem"}}
-    provado = {"1.3": {"ok_em": "2026-11-27T11:00:00"}}
+    provado = {"1.3": {"ok_em": "2026-11-27T11:00:00", "zer_em": "2026-11-27T11:00:00"}}
+    so_inversor = {"1.3": {"ok_em": "2026-11-27T11:00:00"}}
     r = _curva([{"dia": HOJE, "ss": TROCADO},                           # discordam agora
                 {"dia": HOJE, "ss": NOITE, "conf": contradita},         # a última comparação conclusiva discordou
-                {"dia": HOJE, "ss": TROCADO, "conf": provado}], tmp_path)   # provado antes: a prova é uma vez só (08/12)
-    a, b, c = r["out"]
+                {"dia": HOJE, "ss": TROCADO, "conf": provado},          # a numeração provada antes: a prova é uma vez só (08/12)
+                {"dia": HOJE, "ss": TROCADO, "conf": so_inversor}], tmp_path)   # 14/12/2026: "inversor" não segura a discordância
+    a, b, c, d = r["out"]
     assert a == {"curva": False, "porque": "COS: as strings do logger não conferem com as da fonte agora (2 de 6 strings não batem)"}
     assert b["curva"] is False and "última comparação" in b["porque"]
     assert c == {"curva": True, "semConf": ""}
+    assert d == a                                                       # a Nova Londrina 2 (test_sala_strings_nulas_e_logger_contradito_14_12.py)
     assert len(r["pedidos"]) == 1
 
 
@@ -123,7 +126,8 @@ def test_o_portao_da_prova_saiu_do_codigo():
     cc = _trecho("async function curvaCos(u, dr, invNome, dia) {", "\n}\n")
     assert "ainda não foi conferido" not in SALA and "passado" not in cc
     assert 'const cf = confereCos(p), eg = (await confGuardada(u))[chaveInv(invNome)] || "", provado = cf.ok || PROVADA.includes(eg);' in cc
-    assert "if (!provado && cf.discorda) return {porque:" in cc and 'if (!provado && eg === "contradita") return {porque:' in cc
+    # 14/12/2026: a discordância de agora barra também o par provado só como "inversor" (a Nova Londrina 2)
+    assert 'if (cf.discorda && eg !== "numeracao") return {porque:' in cc and 'if (!provado && eg === "contradita") return {porque:' in cc
 
 
 # os nomes de verdade, lidos do COS e do cadastro em 11/12/2026

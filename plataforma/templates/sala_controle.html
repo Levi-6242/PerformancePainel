@@ -1719,11 +1719,21 @@ function montar(ent, fal, idr, vis, arr) {
   // contar quantas ficaram mais que 2 horas nulas em período solar para quando não tiver sol mesmo assim conseguirmos
   // ver"). De noite o "fora agora" é zero, e a parada do dia sumia da tela. Sai das falhas do dia: a parada que começou
   // hoje conta pelas horas de sol dela; a que já vinha conta se o inversor tem mais de 2 h de parada hoje com essa string.
+  // A STRING DE CORRENTE BAIXA NÃO CONTA (Levi, 14/12/2026, com o print da Brodowski - Skid 2: "está mostrando uma
+  // referência de strings de 4 [...] E aí eu clico e é só porque essas strings estão [com] corrente [baixa]. Eu não acho
+  // que seria caso de ficar falando não"). No Inversor 2.4, Ipv6 a Ipv9 liam 1,6 a 1,8 A ao lado de vizinhas com 11 A
+  // (laranja, corrente baixa), e a coluna Str. dava "4" com a marca 2h: a régua das falhas chama de "sem corrente" também
+  // a string abaixo de 10% das vizinhas, e o episódio dela (07:00 → 09:10) entrava na conta das paradas. A linha do dia
+  // do pacote diz agora quais strings ficaram 2 h ou mais ZERADAS (`nulas`, o corte de 0,1 A do chip vermelho): só essas
+  // contam. O pacote de antes do campo segue pela regra de cima.
+  const nulaHoje = (e, r) => {
+    const conta = e.d0 === hoje ? (e.h_sol || 0) >= 2 : !!(r && (r.dur_h || 0) >= 2 && String(r.strings || "").split(", ").includes(e.string));
+    return conta && (!r || r.nulas == null || String(r.nulas).split(", ").includes(e.string));
+  };
   const rowHoje = {}; (fal.strings.rows || []).forEach(r => { if (r.dia === hoje) rowHoje[r.usina + "|" + r.inversor] = r; });
   const sdU = {};
   (fal.strings.episodios || []).forEach(e => { if (e.d1 !== hoje) return; const k = e.usina + "|" + e.inversor, r = rowHoje[k];
-    const conta = e.d0 === hoje ? (e.h_sol || 0) >= 2 : !!(r && (r.dur_h || 0) >= 2 && String(r.strings || "").split(", ").includes(e.string));
-    if (conta) { sdU[e.usina] = (sdU[e.usina] || 0) + 1; d.sdI[k] = (d.sdI[k] || 0) + 1; (d.sdS[k] = d.sdS[k] || []).push(String(e.string)); } });
+    if (nulaHoje(e, r)) { sdU[e.usina] = (sdU[e.usina] || 0) + 1; d.sdI[k] = (d.sdI[k] || 0) + 1; (d.sdS[k] = d.sdS[k] || []).push(String(e.string)); } });
   grupos.forEach(g => g.usinas.forEach(u => { u.sd = sdU[u.u] || 0; }));
   d.idadeAte = (idr && idr.ate) || d1mes || ""; d.osMes = oss; d.donoDe = u => dono[u] || "?";
   (fal.strings.episodios || []).forEach(e => { const r = re0(e); (d.eps[e.usina + "|" + e.inversor] = d.eps[e.usina + "|" + e.inversor] || []).push({s: e.string, d0: r.d0, d1: e.d1, ini: r.ini, antes: r.antes, dias: e.dias || 0, kwh: e.perda_kwh || 0, aberta: !!ult && e.d1 >= ult, fim: e.fim || "", g: grupo(e), f: e.fonte || "", pid: e.plant_id == null ? "" : String(e.plant_id), ch: e.chave || "", k: "s|" + e.usina + "|" + e.inversor + "|" + e.string + "|" + r.d0}); });
@@ -2106,16 +2116,29 @@ const chaveCos = (nome, nLog, kLog) => { const t = String(nome || ""); let m = /
 // E SÓ VALE DEPOIS DE CONFERIDA: as strings com e sem corrente têm de ser AS MESMAS nas duas leituras (a da fonte, pelo
 // estado de cada string; a do logger, pela corrente de agora). Compara só o que as duas dizem (trancada e sem leitura
 // ficam fora); menos de 4 strings, ou nenhuma com corrente de um dos lados (de noite), não confere: fica a fonte.
+// A TRANCADA ENTRA PELA CORRENTE, E A DISCORDÂNCIA TEM DE SER CLARA (14/12/2026, a Nova Londrina 2 no print do Levi: "eu
+// passo o mouse ali na string 18 e destaca que está com corrente, não está zerado não"). A string 18 do Inversor 2.6
+// estava parada de verdade (a API PV a 0 A desde 13/12 07:10; no logger, a entrada 18 do INV07 zera no mesmo minuto); a
+// curva da tela era a do INV06, o par pelo nome, que é outro inversor. Na mesma leitura, o Inversor 2.4 e o INV04
+// "batiam" nas 11 strings comparadas e eram inversores diferentes: o INV04 tinha corrente nas entradas 13, 14, 15, 19,
+// 20 e 24, que a fonte dá como trancadas a 0 A. A trancada conta pelo que a fonte LÊ (0 A = parada; a recomposta que
+// ninguém destrancou lê corrente), mas parada nas duas não prova a numeração (`zer`): o desenho das entradas vazias é o
+// mesmo em todo inversor da usina. E a discordância só vale com um lado parado e o outro com COS_VIVA_A ou mais: no
+// amanhecer, com as leituras a minutos uma da outra, quatro pares deram "não batem" e bateram 16 min depois (10 e 11/12,
+// 09:10 a 09:39). Menos que isso, a string fica fora da comparação.
+const COS_VIVA_A = 1;      // A: o piso da janela de sol do Tempo real (STRING_JANELA_MIN_A)
 function confereCos(p) {
   const ss = (p && p.s && p.s.ss) || []; if (!ss.length) return {ok: false, comp: 0, bate: 0, motivo: "o logger não trouxe as strings deste inversor"};
   const cos = {}; ss.forEach(z => { cos[String(z[0])] = z[1]; });
   let comp = 0, bate = 0, ligM = 0, ligC = 0, zer = 0;      // zer: paradas NAS DUAS leituras (é o que prova a numeração)
-  p.iv.s.forEach(s => { const n = String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""), st = s[2];
-    if (!(n in cos) || cos[n] == null || !["ativa", "baixa_perf", "sem_corrente"].includes(st)) return;
-    const m = st !== "sem_corrente", c = cos[n] > 0.1; comp++; if (m === c) bate++; if (m) ligM++; if (c) ligC++; if (!m && !c) zer++; });
+  p.iv.s.forEach(s => { const n = String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""), st = s[2], a = typeof s[1] === "number" ? s[1] : null, tr = st === "trancada";
+    if (!(n in cos) || cos[n] == null || !["ativa", "baixa_perf", "sem_corrente", "trancada"].includes(st) || (tr && a == null)) return;
+    const m = tr ? a > 0.1 : st !== "sem_corrente", c = cos[n] > 0.1;
+    if (m !== c && Math.max(a == null ? (m ? COS_VIVA_A : 0) : a, cos[n]) < COS_VIVA_A) return;      // discordância fraca: fica fora
+    comp++; if (m === c) bate++; if (m) ligM++; if (c) ligC++; if (!m && !c && !tr) zer++; });
   if (comp < 4) return {ok: false, comp, bate, motivo: "poucas strings para comparar"};
   if (!ligM || !ligC) return {ok: false, comp, bate, motivo: "sem corrente numa das leituras (de noite não dá para conferir)"};
-  return {ok: bate === comp, discorda: bate !== comp, comp, bate, zer, motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
+  return {ok: bate === comp, discorda: bate !== comp, comp, bate, zer, viv: Math.min(ligM, ligC), motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
 }
 // A USINA DE UMA CABINE COM UM LOGGER SÓ (09/12/2026, a Guatambu 2 de 08/12 no print do Levi: "COS: o logger não tem um
 // inversor com o nome deste", e a curva das strings não veio de lugar nenhum, com a cota da API PV na reserva). Desde que a
@@ -2223,11 +2246,13 @@ function extrasDaUsina(u, inv) {
 // O que a tela vê ao comparar a API PV com o logger (o `confereCos`) fica guardado: é o que decide, com a API PV fora, se o
 // inversor entra pelo logger. Só o conclusivo (4 strings ou mais, e iguais ou "não batem"), uma vez a cada 10 min por usina.
 const CONF_ENV = {};
-// A PROVA É UMA VEZ SÓ (Levi, 08/12/2026). Só vai ao servidor o par conclusivo de inversor ainda não provado.
+// A PROVA É UMA VEZ SÓ (Levi, 08/12/2026). Só vai ao servidor o par conclusivo de inversor ainda não provado, e a
+// DISCORDÂNCIA do par provado só como "inversor" (14/12/2026: é ela que tira da curva o INV06 da Nova Londrina 2 também de
+// noite e no dia que passou). A do par com a numeração provada não vai: essa prova não se perde.
 function paresConclusivos(u, dr, est) {
   const pr = paresCos(u, dr); if (!pr || !pr.pares) return [];
   return pr.pares.map(p => { const v = confereCos(p); return {ch: chaveInv(p.iv.n), ok: !!v.ok, zer: v.zer || 0, comp: v.comp || 0, motivo: v.motivo || ""}; })
-    .filter(x => x.ch && x.comp >= 4 && (x.ok || /não batem/.test(x.motivo)) && !PROVADA.includes((est || {})[x.ch]));
+    .filter(x => x.ch && x.comp >= 4 && (x.ok ? !PROVADA.includes((est || {})[x.ch]) : /não batem/.test(x.motivo) && (est || {})[x.ch] !== "numeracao"));
 }
 function enviaConfCos(u, dr) {
   if (!dr || dr.cos || !dr.inv.length || Date.now() - (CONF_ENV[u.u] || 0) < 600000) return;
@@ -2362,7 +2387,12 @@ async function curvaCos(u, dr, invNome, dia) {
     // do gráfico). Só fica na fonte o inversor em que as duas leituras DISCORDARAM, agora ou na última comparação
     // conclusiva guardada: é a Rodrigues 1 de 17/11 (a numeração do logger não era a da API PV).
     const cf = confereCos(p), eg = (await confGuardada(u))[chaveInv(invNome)] || "", provado = cf.ok || PROVADA.includes(eg);
-    if (!provado && cf.discorda) return {porque: "COS: as strings do logger não conferem com as da fonte agora (" + cf.motivo + ")"};
+    // A DISCORDÂNCIA DE AGORA BARRA A CURVA, MESMO NO PAR "PROVADO" (14/12/2026, a string 18 da Nova Londrina 2: o chip a
+    // 0 A e a curva, do INV06, com corrente). A prova "inversor" é as duas leituras com todas as strings com corrente, o
+    // que quaisquer dois inversores sãos passam: 7 dos 93 pares assim, lidos nesse dia em 12 usinas, discordavam. Só o
+    // par com a prova de verdade (uma string parada igual nas duas, "numeracao") segue "uma vez só" (08/12): nele, a
+    // leitura que não bate agora é a string que caiu entre as duas leituras, e a curva do logger mostra a queda.
+    if (cf.discorda && eg !== "numeracao") return {porque: "COS: as strings do logger não conferem com as da fonte agora (" + cf.motivo + ")"};
     if (!provado && eg === "contradita") return {porque: "COS: na última comparação as strings do logger não bateram com as da fonte"};
     const r = await nexusPega("/t/performance/sala-de-controle/cos/entradas?inv=" + encodeURIComponent(p.s.id) + "&dia=" + dia);
     const c = cosCurvaDe(r); if (!c) return {porque: "COS: o logger não tem leitura deste inversor neste dia" + (r && r.primeiro_dia ? " (o histórico dele começa em " + dm(String(r.primeiro_dia)) + ")" : "")};
@@ -2372,7 +2402,7 @@ async function curvaCos(u, dr, invNome, dia) {
     // como portão, a Sala desenharia essa curva zerada no lugar da da fonte. Logger que não viu corrente em entrada nenhuma
     // não prova nada. O inversor PROVADO segue no logger (parado de verdade, a fonte mostraria o mesmo).
     if (!provado && !Object.values(c.s).some(l => (l[1] || []).some(v => v > 0.1))) return {porque: "COS: o logger não registrou corrente em nenhuma entrada deste inversor neste dia, e ele nunca foi conferido com a fonte"};
-    return {s: c.s, e: {}, un: "A", cos: {inv: p.s.nome || p.s.id, logger: p.s.logger || "", porNome: pr.porNome, passo: c.passo, comp: cf.comp, zer: cf.zer, vivo: !!cf.ok, guard: eg, semConf: provado ? "" : cf.motivo}};
+    return {s: c.s, e: {}, un: "A", cos: {inv: p.s.nome || p.s.id, logger: p.s.logger || "", porNome: pr.porNome, passo: c.passo, comp: cf.comp, viv: cf.viv, zer: cf.zer, vivo: !!cf.ok, guard: eg, semConf: provado ? "" : cf.motivo}};
   } catch (e) { return {porque: "COS: não respondeu (" + String(e && e.message || e) + ")"}; }
 }
 // AS FONTES QUE NÃO BATEM (Levi, 16/11/2026, 23h30: "Não faz sentido esse botão conferir fonte [...] Se já pedi para você
@@ -3523,7 +3553,7 @@ function detalhe(u, bx) {
       // sem a legenda das strings no gráfico (elas estão logo abaixo, com a corrente): só o que as cores dizem
       return `<div class="gi">${linhas(ser, "Curva por string · " + i.n, cv.un || "A", Object.assign({alto: 210}, SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}))}
         <div class="mais" style="margin-top:2px">Cinza = gerando · <b style="color:var(--severo)">laranja</b> = corrente baixa · <b style="color:var(--critico)">vermelho</b> = sem corrente · o mouse na string abaixo destaca a dela em azul.</div>
-        ${cv.cos ? `<div class="mais">Curva do <b>logger do COS</b>${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, gravada de ${cv.cos.passo} em ${cv.cos.passo} min: este inversor é o <b>${esc(cv.cos.inv)}</b> de lá, ligado pelo nome${cv.cos.semConf ? ` (a numeração das strings não foi conferida agora com a fonte: ${esc(cv.cos.semConf)}; o desenho é o das entradas do logger)` : !cv.cos.vivo ? ` e conferido numa leitura anterior${cv.cos.guard === "numeracao" ? " (string parada igual nas duas: a numeração está provada)" : " (com todas as strings com corrente: o inversor está provado, a numeração das strings não teve como ser)"}` : cv.cos.zer ? ` e conferido (${cv.cos.zer} ${cv.cos.zer === 1 ? "string parada é a mesma" : "strings paradas são as mesmas"} nas duas leituras)` : ` (as ${cv.cos.comp} strings têm corrente nas duas leituras: sem string parada, a numeração delas não tem como ser conferida agora)`}. <button class="btnl" data-curvafonte="${esc(i.n)}" style="margin-left:6px">Ver pela ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}</button></div>` : ""}</div>`; };
+        ${cv.cos ? `<div class="mais">Curva do <b>logger do COS</b>${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, gravada de ${cv.cos.passo} em ${cv.cos.passo} min: este inversor é o <b>${esc(cv.cos.inv)}</b> de lá, ligado pelo nome${cv.cos.semConf ? ` (a numeração das strings não foi conferida agora com a fonte: ${esc(cv.cos.semConf)}; o desenho é o das entradas do logger)` : !cv.cos.vivo ? ` e conferido numa leitura anterior${cv.cos.guard === "numeracao" ? " (string parada igual nas duas: a numeração está provada)" : " (as duas leituras tinham todas as strings com corrente: isso não prova que é o mesmo inversor nem a numeração; a prova é uma string parada igual nas duas)"}` : cv.cos.zer ? ` e conferido (${cv.cos.zer} ${cv.cos.zer === 1 ? "string parada é a mesma" : "strings paradas são as mesmas"} nas duas leituras)` : ` (as ${cv.cos.viv} strings com corrente são as mesmas nas duas leituras: sem string parada, isso não prova que é o mesmo inversor nem a numeração)`}. <button class="btnl" data-curvafonte="${esc(i.n)}" style="margin-left:6px">Ver pela ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}</button></div>` : ""}</div>`; };
     // os inversores por cabine (o N de "Inversor N.M"), cada cabine recolhe
     const cab = {}; dr.inv.forEach(i => { const c = (i.n.match(/(\d+)\.\d+\s*$/) || [0, "—"])[1]; (cab[c] = cab[c] || []).push(i); });
     const chips = i => `<div class="sts">${i.s.slice().sort((a, b) => natural(String(a[0]).replace(/^\D+/, ""), String(b[0]).replace(/^\D+/, ""))).map(s => { const e = est(i, s); return `<button class="st ${e}${SELS.has(i.n + "|" + s[0]) ? " sel" : ""}${FURTO[furtoChave(u.pid, i.id, s[0])] ? " furto" : ""}" data-st="${esc(s[0])}" data-sinv="${esc(i.n)}"${GRAF.has(u.u + "|" + i.n) ? ` data-hl="${esc(String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""))}"` : ""} title="String ${esc(s[0])}: ${e === "sem_leitura" ? "sem leitura · a fonte manda " + nf(s[1], 2) + " A, o teto do campo: o canal não mede (não é corrente)" : (e === "trancada" ? "trancada · " : "") + (s[1] == null ? "sem leitura" : nf(s[1], 2) + " A") + (e === "sem_corrente" ? " · sem corrente" : e === "baixa_perf" ? " · corrente baixa" : "")}${FURTO[furtoChave(u.pid, i.id, s[0])] ? " · marcada como furto" : ""}">${esc(String(s[0]).replace(/^\D+/, ""))}<small>${s[1] == null || e === "sem_leitura" ? "—" : nf(s[1], 2) + " A"}</small></button>`; }).join("")}</div>`;

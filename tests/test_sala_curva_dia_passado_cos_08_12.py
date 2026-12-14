@@ -89,12 +89,18 @@ def test_provado_uma_vez_vale_sempre_hoje_tambem():
     provado = {"1.3": {"ok_em": "2026-11-27T11:00:00", "zer_em": "2026-11-27T11:00:00"}}
     so_inversor = {"1.3": {"ok_em": "2026-11-27T11:00:00"}}
     r = _roda([{"dia": "2026-12-08", "ss": NOITE, "conf": provado},       # hoje, de noite, provado antes: vem do logger
-               {"dia": "2026-12-08", "ss": TROCADO, "conf": so_inversor},  # discordou agora, mas já provado: a prova fica
-               {"dia": "2026-12-08", "ss": NOITE}])                        # hoje sem prova nenhuma: do logger, com a etiqueta (11/12)
-    a, b, c = r["out"]
+               {"dia": "2026-12-08", "ss": TROCADO, "conf": provado},      # discordou agora, mas com a numeração provada: a prova fica
+               {"dia": "2026-12-08", "ss": NOITE},                         # hoje sem prova nenhuma: do logger, com a etiqueta (11/12)
+               {"dia": "2026-12-08", "ss": NOITE, "conf": so_inversor},    # só "inversor", sem nada que desminta agora: do logger
+               {"dia": "2026-12-08", "ss": TROCADO, "conf": so_inversor}])  # 14/12/2026: "inversor" não segura a discordância de agora
+    a, b, c, d, e = r["out"]
     assert a["curva"] is True and a["semConf"] == "" and b["curva"] is True and b["semConf"] == ""
     assert c["curva"] is True and "de noite" in c["semConf"]                # a prova segue valendo: é ela que tira a etiqueta
-    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-08"] * 3
+    assert d["curva"] is True and d["semConf"] == ""
+    # a Nova Londrina 2 de 14/12/2026 (test_sala_strings_nulas_e_logger_contradito_14_12.py): bater com tudo ligado não
+    # prova qual inversor é, e a curva de outro inversor desmentia o chip da string parada
+    assert e == {"curva": False, "porque": "COS: as strings do logger não conferem com as da fonte agora (2 de 6 strings não batem)"}
+    assert r["pedidos"] == ["/t/performance/sala-de-controle/cos/entradas?inv=lgmn%3A3&dia=2026-12-08"] * 4
 
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")

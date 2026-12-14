@@ -3350,6 +3350,24 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     pacote só entra na seguinte): o episódio que começou hoje conta pelas horas de sol dele (`h_sol >= 2`); o que já
     vinha, quando a linha de hoje do inversor tem `dur_h >= 2` com a string. Sem string fora agora, é o número da
     lateral e do alto ("+2 h"); com string fora, vai no texto de apoio.
+    **Só a string que ficou ZERADA conta; a de corrente baixa, não (14/12/2026; Levi, com o print da Brodowski - Skid 2:
+    "está mostrando uma referência de strings de 4 [...] e é só porque essas strings estão [com] corrente [baixa]. Eu não
+    acho que seria caso de ficar falando não").** No Inversor 2.4, Ipv6 a Ipv9 liam 1,6 a 1,8 A ao lado de vizinhas com
+    11 A e a coluna Str. dava "4" com a marca 2h: a régua das falhas dá como "sem corrente" também a string abaixo de 10%
+    das vizinhas (o ruído da string morta, 24/09), e o episódio de hoje (07:00 → 09:10) entrava na conta. A régua já
+    separava os minutos zerados dos só abaixo das vizinhas (`criterio`, em `falhas.avaliar_dia`); o pacote
+    (`falhas_job`) leva isso à linha do dia no campo **`nulas`**: as strings da linha com 2 h ou mais a ZERO (<= 0,1 A, o
+    corte do chip vermelho); na queda gravada (que já é esse corte) e no dia inferido vale a duração do dia da string. A
+    Sala conta pela `nulaHoje(e, r, hoje)`: a regra de antes E a string em `nulas` (pacote sem o campo = regra de antes).
+    A ocorrência, a perda, o `strings` da linha e o que vai ao banco (`falhas_publicar`, colunas fixas) não mudam.
+    O que eram essas quatro: SOMBRA da manhã. Em 13/12 a régua deu Ipv6, Ipv8 e Ipv9 como `sombras` (07:00 → 10:20, rampa
+    de saída de 80 a 90 min); em 14/12, no pacote das 10:02, a rampa ainda estava pela metade (16% das vizinhas às
+    10:30) e a régua as tinha como paradas que "voltaram" às 09:10. O dia de hoje é sempre avaliado pela metade: a
+    sombra em andamento parece parada até a rampa fechar. Das 134 strings do "+2 h hoje" desse pacote (16 usinas), só
+    as 4 da Brodowski já tinham voltado. Consequência a saber: a string morta que lê ruído (0,2 a 0,3 A) deixa de contar
+    no "2h", como já não contava no "fora agora" (o chip dela é laranja): os dois números passam a ter o mesmo corte.
+    Prova: `tests/test_sala_strings_nulas_e_logger_contradito_14_12.py`; no ar, a linha de hoje do
+    `/api/painel/falhas` traz `nulas` e a Brodowski sai da coluna Str. depois da primeira geração do pacote.
   - **Dentro da usina não há os números do alto** ("Ao clicar na UFV não precisa de KPI").
   - **Inversores em LISTA** (não mais cartões): potência, energia de hoje, **ativas / esperadas e a diferença** (os
     campos `strings_ativas`, `str_esp` e `diferenca` da leitura da usina, os do Tempo real), as com +2 h hoje e a
@@ -3542,7 +3560,27 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     em hora? tem que ser só uma vez e já era").** `confereCos` (as strings com e sem corrente iguais nas duas leituras;
     menos de 4 comparáveis ou de noite = não conclui) prova o inversor UMA vez; o servidor guarda (`sala_cos.Conferencias`)
     e a prova não cai mais (uma discordância depois não conta: a tabela da API PV tem até 30 min e o logger é de agora).
-    Provado, a curva vem do logger em QUALQUER dia, hoje também, sem conferir de novo. **SEM PROVA TAMBÉM VEM DO LOGGER,
+    Provado, a curva vem do logger em QUALQUER dia, hoje também, sem conferir de novo. **A PROVA "INVERSOR" NÃO SEGURA A
+    DISCORDÂNCIA; "UMA VEZ SÓ" É DA PROVA DE VERDADE (14/12/2026; Levi, na Nova Londrina 2: "eu passo o mouse ali na
+    string 18 e destaca que está com corrente, não está zerado não").** A string 18 do Inversor 2.6 estava parada de
+    verdade: a API PV a 0 A desde 13/12 07:10 e, no logger, a entrada 18 do **INV07** zerando no mesmo minuto. A curva da
+    tela era a do INV06, o par pelo nome, que é outro inversor (na Nova Londrina 2 o logger não numera como a API PV:
+    pelo desenho das entradas vazias, 2.2 = INV08, 2.5 = INV04, 2.6 = INV07, 2.8 = INV01). O par estava "provado" desde
+    09/12 como `inversor`: as duas leituras com todas as strings com corrente, o que quaisquer dois inversores sãos
+    passam. Lidos nesse dia (só leitura; a comparação da tela, a de antes e a nova, sobre 104 pares de 12 usinas): dos
+    93 pares `inversor`, 7 discordam agora (Poconé 1 1.1, 1.3 e 1.9, Bernardino de Campos 1.2, Nova Londrina 2 2.4, 2.6
+    e 2.7), 3 deles só à vista da trancada; 65 seguem batendo. Regra: (1) a discordância de AGORA barra a curva do logger
+    (`curvaCos`: `cf.discorda && eg !== "numeracao"`), e a fonte desenha a que bate com os chips; (2) a **trancada**
+    entra no `confereCos` pela corrente que a fonte lê (0 A = parada; com corrente no logger = discorda), mas parada nas
+    duas não conta como prova da numeração (`zer`): o desenho das entradas vazias é o mesmo em todo inversor da usina;
+    (3) a discordância só vale **clara**, um lado parado e o outro com `COS_VIVA_A` (1 A) ou mais: no amanhecer quatro
+    pares deram "não batem" e bateram 16 min depois (10 e 11/12, 09:10 a 09:39); a fraca deixa a string fora da conta;
+    (4) a discordância do par `inversor` vai ao servidor (`paresConclusivos`) e ele a guarda (`Conferencias.gravar`: só o
+    `numeracao` é imune), para valer de noite e no dia que passou; a comparação conclusiva seguinte que bater desfaz. O
+    que NÃO mudou: nenhuma comparação de hora em hora (a varredura segue uma vez por carga, só nas usinas com inversor
+    sem prova) e o `numeracao` segue "uma vez só". **O que isso não resolve:** o par errado em usina de desenho uniforme,
+    com as duas leituras sãs, não tem como ser visto pelas strings; o par certo só com uma chave das duas fontes (o nº de
+    série) ou um de-para do logger. Prova: `tests/test_sala_strings_nulas_e_logger_contradito_14_12.py`. **SEM PROVA TAMBÉM VEM DO LOGGER,
     HOJE E NO DIA QUE PASSOU (11/12/2026; Levi: "A curva das strings, se tem no COS, tem que aparecer aí na sala de
     controle").** A prova deixou de ser portão e virou etiqueta (o rodapé do gráfico diz "não conferida agora"); só fica
     na fonte o inversor em que as leituras DISCORDARAM (agora, `discorda`, ou guardado como contradita: a Rodrigues 1).
@@ -3620,7 +3658,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
       usina (`enviaConfCos`). `numeracao` = string parada igual nas duas (prova a numeração), `inversor` = bateu com tudo
       ligado, `sem_prova` = nunca comparadas com sol: os dois últimos ganham a marca "numeração do logger" na linha. **O
       inversor em que as duas DISCORDARAM fica fora até nova prova** (a Rodrigues 1 de 17/11, entrada 14); a prova de
-      numeração de antes de uma discordância não vale mais.
+      numeração de antes de uma discordância não vale mais. Desde 14/12/2026 a discordância também tira o `inversor`
+      (bater com tudo ligado não prova qual inversor é: a Nova Londrina 2); só o `numeracao` não se perde.
     - Sem os dispositivos da API PV em memória (o servidor nunca leu a usina) ou sem nenhum inversor casado: 409, e fica o
       quadro cru, dizendo por quê. Usina de String Box sai "sem visão" (a combiner guardada é da API PV: não se mistura).
     - Nenhuma ida à API PV (paga) nem ao memo dela; o gestor (só leitura) alcança as duas rotas
