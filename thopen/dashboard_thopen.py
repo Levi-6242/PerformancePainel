@@ -1686,22 +1686,47 @@ def _estrutura_bd(usina):
     de usina, cabines e inversores das usinas que seguem os comentários (Levi, 30/10/2026: "faça um de-para simples para
     esses que faltam sem especificações de strings só usina, cabines e inversores"; cinco delas nem estão no Registro
     mestre do Nexus). (None, None) sem as colunas."""
-    key = ("estrutura", usina)
+    inv = _inv_por_cabine(usina)
+    return (len(inv) or None, sum(inv.values()) or None)
+
+
+def _inv_por_cabine(usina):
+    """{cabine: inversores} pelas colunas "Inversor N.M" da aba do BD_Thopen da usina ({} sem elas). A Guatambu: {1: 3,
+    2: 5, 3: 5, 4: 13}; a Segredo, 8 em cada uma das 5."""
+    key = ("inv_por_cabine", usina)
     if key in _state["df"]:
         return _state["df"][key]
     wb = _wb()
     entry = _state["daily"].get(usina) or _state["daily"].get(_BD_ALIAS.get(usina, ""))
-    cab, inv = set(), set()
-    if entry:
+    inv = set()
+    if entry and wb is not None:
         hdr, _rows = _cols(_range_rows(wb[entry[0]], entry[1]))
         for h in hdr:
             m = re.match(r"(?i)\s*inversor\s*(\d+)\.(\d+)", str(h or ""))
             if m:
-                cab.add(int(m.group(1)))
                 inv.add((int(m.group(1)), int(m.group(2))))
-    out = (len(cab) or None, len(inv) or None)
+    out = {}
+    for c, _i in inv:
+        out[c] = out.get(c, 0) + 1
+    out = dict(sorted(out.items()))
     _state["df"][key] = out
     return out
+
+
+def _ug_cfg(usina, ano, mes):
+    """As cabines da usina no mês, ou None (sem separação): {"n", "inv": {ug: inversores} ou None (cabines iguais, a
+    média), "pvop": o padrão das partes na PV Operation ou None (o de-para que confere, `pvop_relatorio.partes_por_ug`)}.
+    A Segredo pelo `operacao_mes.UGS`, desde novembro/2026; desde dezembro/2026 (Levi, 14/12: "em todas as usinas"),
+    toda usina com duas cabines ou mais no BD_Thopen, numeradas de 1 a n."""
+    fixa = operacao_mes.UGS.get(usina)
+    if fixa:
+        return dict(fixa, inv=None) if (ano, mes) >= operacao_mes.UG_DESDE else None
+    if (ano, mes) < operacao_mes.UG_TODAS_DESDE:
+        return None
+    inv = _inv_por_cabine(usina)
+    if len(inv) < 2 or list(inv) != list(range(1, len(inv) + 1)):
+        return None
+    return {"n": len(inv), "inv": inv, "pvop": None}
 
 
 def _n_cabines(usina):
@@ -2101,11 +2126,11 @@ def _ger_por_ug(usina):
 def _ugs_do_registro(usina, ano, mes, dias):
     """A cabine na aba Registros (Levi, 09/12/2026: "na parte de registro de disponibilidade dê para selecionar a
     cabine"): [{"ug", "ger", "disp", "thopen", "dias": [{"data", "ger", "ipoa", "disp", "thopen"}]}] da usina de
-    `operacao_mes.UGS`, ou None. Os dias são os da usina (`dias`); a geração é a do SKID no BD_Thopen (None no dia ainda
+    `_ug_cfg`, ou None. Os dias são os da usina (`dias`); a geração é a do SKID no BD_Thopen (None no dia ainda
     não coletado, como a da usina), a irradiação a da usina, a disponibilidade a da linha das UGs (`_ugs`: a Grid, a
     mesma régua da usina, e a Thopen, a PV Operation), em fração como a da usina."""
-    cfg = operacao_mes.UGS.get(usina)
-    if not cfg or (ano, mes) < operacao_mes.UG_DESDE:
+    cfg = _ug_cfg(usina, ano, mes)
+    if not cfg:
         return None
     u, ger = _ugs(usina, ano, mes) or {}, _ger_por_ug(usina)
     if not u and not ger:
@@ -2544,16 +2569,16 @@ def _pvop_disp_sem_esperar():
     return _pvop["disp"]
 
 
-def _ugs_grid(usina, ano, mes, n, dados):
+def _ugs_grid(usina, ano, mes, n, dados, inv=None):
     """{ug: {dia: %}} pela Grid, na MESMA régua da usina no mês: o modelo antigo (os comentários do BD_Thopen) ou o novo
     (as OS da Ronda COS), e no mês do corte os dois juntos pelo dia, com os dias em que o COS fica abaixo do BD escolhidos
     pela conta da usina (`_pelo_corte`). A Segredo em novembro/2026: de 1 a 20 o BD, de 21 em diante o COS."""
     def modelo(novo):
         if _pelo_bd(usina, ano, mes, novo):
             regs, ate = _bd_do_mes(usina, ano, mes)
-            return disp_comentarios.por_dia_ug(regs, ano, mes, ate, n, _estrutura_bd(usina)[1])
+            return disp_comentarios.por_dia_ug(regs, ano, mes, ate, n, _estrutura_bd(usina)[1], inv)
         return (operacao_mes.disp_por_ug(dados, usina, ano, mes, n, n_inversores=_estrutura_bd(usina)[1],
-                                         **_da_parte(usina)) if dados else None)
+                                         inv_por_ug=inv, **_da_parte(usina)) if dados else None)
 
     c, novo = _modelo_do_mes(usina, ano, mes)
     if c is None:
@@ -2565,12 +2590,13 @@ def _ugs_grid(usina, ano, mes, n, dados):
 
 
 def _ugs(usina, ano, mes, dados=None, pvop=None):
-    """A disponibilidade de cada UG no mês, pela Grid e pela Thopen (operacao_mes.UGS: por ora a Segredo), ou None.
+    """A disponibilidade de cada UG no mês, pela Grid e pela Thopen (`_ug_cfg`: a Segredo desde novembro/2026, toda usina
+    com duas cabines ou mais desde dezembro), ou None.
     {"ugs": [{"ug", "grid", "thopen", "dias_thopen"}], "dias": {dia: {ug: {"grid", "thopen"}}}}: a Grid é a média dos
     dias fechados (operacao_mes.disp_por_ug); a Thopen, a "Disponibilidade geração" de cada parte no relatório diário da
     PV Operation, a média só dos dias que vieram (dia sem relatório = "—")."""
-    cfg = operacao_mes.UGS.get(usina)
-    if not cfg or (ano, mes) < operacao_mes.UG_DESDE:
+    cfg = _ug_cfg(usina, ano, mes)
+    if not cfg:
         return None
     if pvop is not None:                # as linhas dadas (os testes): a conta, sem guardar
         return _ugs_conta(usina, ano, mes, cfg, dados, pvop)
@@ -2593,15 +2619,25 @@ def _ugs(usina, ano, mes, dados=None, pvop=None):
 def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
     n = cfg["n"]
     dados = _op_dados() if dados is None else dados
-    grid = _ugs_grid(usina, ano, mes, n, dados)
+    grid = _ugs_grid(usina, ano, mes, n, dados, cfg["inv"])
     thopen = {k: {} for k in range(1, n + 1)}
-    for l in linhas or []:
-        d = operacao_mes._data(l.get("dia"))
-        m = re.search(cfg["pvop"], pvop_relatorio.n(l.get("nome")))
-        if not (d and m and (d.year, d.month) == (ano, mes) and int(m.group(1)) in thopen):
+    do_mes = [(d, l) for l in linhas or [] for d in [operacao_mes._data(l.get("dia"))] if d and (d.year, d.month) == (ano, mes)]
+    if cfg["pvop"]:                     # a Segredo: o padrão do nome da parte
+        def ug_da(l):
+            m = re.search(cfg["pvop"], pvop_relatorio.n(l.get("nome")))
+            return int(m.group(1)) if m else None
+        partes = True
+    else:                               # as outras: o de-para que confere, ou nenhum (a Thopen de cada UG fica "—")
+        dela = [l for _d, l in do_mes if str(l.get("usina") or "").strip() == usina]
+        partes = pvop_relatorio.partes_por_ug(dela, cfg["inv"])
+        ug_da = lambda l: (partes or {}).get(pvop_relatorio.sem_id(l.get("nome"))) if (  # noqa: E731
+            str(l.get("usina") or "").strip() == usina) else None
+    for d, l in do_mes:
+        k = ug_da(l)
+        if k not in thopen:
             continue
         try:
-            thopen[int(m.group(1))][d] = float(l.get("disp_geracao"))
+            thopen[k][d] = float(l.get("disp_geracao"))
         except (TypeError, ValueError):
             continue
     if not grid and not any(thopen.values()):
@@ -2611,7 +2647,9 @@ def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
     dias = sorted(set().union(*grid.values(), *thopen.values()))
     # "thopen_lidas": quantas linhas da PV Operation a conta tinha (0 = ainda não leu ou não leu; "thopen_erro" diz o
     # tipo do erro), para ver no ar por que a Thopen vem vazia sem abrir o servidor (09/12/2026)
-    return {"thopen_lidas": len(linhas or []), "thopen_erro": _pvop.get("erro"),
+    # "thopen_por_ug": False quando a PV Operation não separa a usina como as cabines da Grid (a Fernandópolis, a
+    # Ceilândia 1 e 2, a Parelhas): a Thopen de cada UG fica "—" e a tela diz por quê
+    return {"thopen_lidas": len(linhas or []), "thopen_erro": _pvop.get("erro"), "thopen_por_ug": bool(partes),
             "ugs": [{"ug": k, "grid": med(grid[k]), "thopen": med(thopen[k]), "dias_thopen": len(thopen[k])}
                     for k in range(1, n + 1)],
             "dias": {d.day: {k: {"grid": grid[k].get(d), "thopen": thopen[k].get(d)} for k in range(1, n + 1)}

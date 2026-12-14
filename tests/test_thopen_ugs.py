@@ -96,7 +96,7 @@ def _pvop(dia, parte, v):
 def test_a_resposta_com_a_grid_e_a_thopen(monkeypatch):
     monkeypatch.setenv("THOPEN_LOGIN", "0")
     import dashboard_thopen as d
-    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados: operacao_mes.disp_por_ug(dados, u, a, m, n))
+    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados, inv=None: operacao_mes.disp_por_ug(dados, u, a, m, n))
     pvop = [_pvop(2, "1.5 (892) ", 0), _pvop(2, "1.1 (643)", 96.99), _pvop(3, "1.3 (890)", 100),
             {"dia": "2026-11-02", "nome": "Pacaembu - Sítio Areia Branca 1.1 (169)", "usina": "Pacaembu",
              "disp_geracao": 50}]
@@ -249,7 +249,7 @@ def test_a_linha_das_ugs_fica_guardada_ate_o_dado_mudar(monkeypatch):
     monkeypatch.setenv("THOPEN_LOGIN", "0")
     import dashboard_thopen as d
     contas = []
-    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados: contas.append(1) or {k: {D(2026, 11, 1): 90.0}
+    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados, inv=None: contas.append(1) or {k: {D(2026, 11, 1): 90.0}
                                                                                         for k in range(1, n + 1)})
     monkeypatch.setattr(d, "_pvop_disp_sem_esperar", lambda: [])
     op = {"carregado_em": 100.0}
@@ -266,3 +266,110 @@ def test_a_linha_das_ugs_fica_guardada_ate_o_dado_mudar(monkeypatch):
     d._state["df"] = {}                               # o BD_Thopen recarregou
     d._ugs("Segredo", 2026, 11, dados={})
     assert len(contas) == 4
+
+
+# ── 14/12/2026: as cabines de TODAS as usinas desde dezembro (Levi: "Aquela separação por cabine, eu quero em todas as
+# usinas a partir de dezembro") ──────────────────────────────────────────────────────────────────────────────────────
+GUATAMBU = {1: 3, 2: 5, 3: 5, 4: 13}          # os inversores de cada cabine no BD_Thopen (cabines diferentes)
+POT_G = 6100.0
+
+
+def _os_g(dia, escopo, kwp, h, usina="Guatambu"):
+    return {"mes": "2026-12", "dia": "2026-12-%02d" % dia, "usina": usina, "escopo": escopo, "kwp": kwp,
+            "h_perdidas": h, "usina_ids": [127], "fonte": "cos"}
+
+
+def _dados_g(oss, disp):
+    return {"atualizacao": [{"mes": "2026-12", "disponibilidade_os_dia": len(oss)}], "disponibilidade_os_dia": oss,
+            "disponibilidade_dia": disp, "de_para": []}
+
+
+def test_cabines_diferentes_a_ug_pelos_inversores_dela():
+    """A Guatambu (3, 5, 5 e 13 inversores): "Inversor 4.6" parado o dia todo tira 1/13 da UG 4, não 1/6,5 (a média);
+    a cabine 1 parada o dia todo zera a UG 1 (a conta da UG como 1/n da usina dava 58%)."""
+    inv_kwp = POT_G / 26
+    oss = [_os_g(1, "Inversor 4.6", inv_kwp, 10 * inv_kwp / POT_G), _os_g(2, "Cabine 1", 3 * inv_kwp, 10 * 3 / 26)]
+    disp = [{"mes": "2026-12", "dia": "2026-12-%02d" % d, "usina": "Guatambu", "pot_kwp": POT_G,
+             "h_perdidas": h, "usina_ids": [127]} for d, h in ((1, 10 / 26), (2, 30 / 26), (3, 0.0))]
+    u = operacao_mes.disp_por_ug(_dados_g(oss, disp), "Guatambu", 2026, 12, 4, inv_por_ug=GUATAMBU)
+    assert [round(u[k][D(2026, 12, 1)], 2) for k in range(1, 5)] == [100.0, 100.0, 100.0, round(100 * 12 / 13, 2)]
+    assert [round(u[k][D(2026, 12, 2)], 2) for k in range(1, 5)] == [0.0, 100.0, 100.0, 100.0]
+    usina = operacao_mes.disp_por_dia(_dados_g(oss, disp), "Guatambu", 2026, 12)
+    for d, v in usina.items():                   # a média das UGs pelos inversores de cada uma é a usina
+        assert sum(GUATAMBU[k] / 26 * u[k][d] for k in u) == pytest.approx(v)
+
+
+def test_a_faixa_de_inversores_pelos_de_cada_cabine():
+    import disp_comentarios as c
+    # "1.2 a 2.1" na Guatambu: 1.2 e 1.3 (a cabine 1 tem 3) e 2.1
+    assert c.ugs_citadas("Inversores 1.2 a 2.1", 4, GUATAMBU) == {1: 2, 2: 1}
+    assert c.fracoes_citadas("Inversores 1.2 a 2.1", 4, GUATAMBU) == {1: pytest.approx(2 / 3), 2: pytest.approx(1 / 5)}
+    u = c.por_dia_ug([_bd(3, "Inversor 4.6 desligado de 03/11 as 07:30 a 03/11 as 17:30")], 2026, 11, D(2026, 11, 3), 4,
+                     26, GUATAMBU)
+    assert u[4][D(2026, 11, 3)] == pytest.approx(100 * 12 / 13, abs=0.001) and u[1][D(2026, 11, 3)] == 100
+
+
+def test_um_cadastro_do_gerencial_por_cabine():
+    """A Primavera (Primavera 1 e 2 no Gerencial, 1300 kWp cada): as linhas das OS são de cada cadastro, com as horas
+    pela potência DELE. A UG é o cadastro do mesmo número (somar as horas pela usina inteira dobrava: 76,7% nas duas UGs
+    com a usina a 94,17% em 13/12/2026)."""
+    oss = [_os_g(13, "Usina inteira", 1300, 1.167, "Primavera 1")]
+    disp = [{"mes": "2026-12", "dia": "2026-12-13", "usina": "Primavera %d" % k, "pot_kwp": 1300,
+             "h_perdidas": h, "usina_ids": [115 + k - 1]} for k, h in ((1, 1.167), (2, 0.0))]
+    dados = _dados_g(oss, disp)
+    usina = operacao_mes.disp_por_dia(dados, "Primavera", 2026, 12)
+    u = operacao_mes.disp_por_ug(dados, "Primavera", 2026, 12, 2, inv_por_ug={1: 4, 2: 4})
+    assert u[1][D(2026, 12, 13)] == pytest.approx(88.33) and u[2][D(2026, 12, 13)] == 100
+    assert (u[1][D(2026, 12, 13)] + u[2][D(2026, 12, 13)]) / 2 == pytest.approx(usina[D(2026, 12, 13)])
+    # sem um cadastro para cada UG, não se separa
+    assert operacao_mes.disp_por_ug(dados, "Primavera", 2026, 12, 3) is None
+
+
+def _pv(nome, kwp, usina="Guatambu"):
+    return {"usina": usina, "nome": nome, "kwp": kwp, "dia": "2026-12-01", "disp_geracao": 100}
+
+
+def test_o_de_para_das_partes_da_pv_operation():
+    import pvop_relatorio as p
+    # a ordem do número do nome, conferida pelo kWp de cada parte contra os inversores de cada cabine
+    g = [_pv("Guatambu 4 (128)", 3146.32), _pv("Guatambu 1 (127)", 642.11), _pv("Guatambu 2 (129)", 1155.79),
+         _pv("Guatambu 3 (130)", 1155.79)]
+    assert p.partes_por_ug(g, GUATAMBU) == {"guatambu 1": 1, "guatambu 2": 2, "guatambu 3": 3, "guatambu 4": 4}
+    junco = [_pv("Junco 1 (46)", 3194.64), _pv("Junco 2.1 (134)", 1284.12), _pv("Junco 2.2 (135)", 1284.12),
+             _pv("Junco 2.3 (136)", 626.4)]
+    assert list(p.partes_por_ug(junco, {1: 10, 2: 4, 3: 4, 4: 2}).values()) == [1, 2, 3, 4]
+    lyon = [_pv("Sol Maior GD %s (18%d)" % (r, i), 1441) for i, r in enumerate(("V", "I", "III", "II", "IV"))]
+    assert p.partes_por_ug(lyon, dict.fromkeys(range(1, 6), 7)) == {"sol maior gd %s" % r: k for k, r in
+                                                                       enumerate(("i", "ii", "iii", "iv", "v"), 1)}
+    # não confere: a Fernandópolis (a parte 2 é a menor, a cabine 3 é a menor), partes a menos, parte sem número
+    fern = [_pv("Fernandópolis 1 (123)", 1461.6), _pv("Fernandópolis 2 (125)", 730.8), _pv("Fernandópolis 3 (124)", 1461.6)]
+    assert p.partes_por_ug(fern, {1: 8, 2: 8, 3: 4}) is None
+    assert p.partes_por_ug(g[:3], GUATAMBU) is None
+    ceil = [_pv("Ceilandia II - Atena (92)", 910.11), _pv("Ceilandia II - Cedro Rosa (10)", 1213.49)]
+    assert p.partes_por_ug(ceil, {1: 6, 2: 8}) is None
+
+
+def test_desde_dezembro_toda_usina_com_duas_cabines(monkeypatch):
+    monkeypatch.setenv("THOPEN_LOGIN", "0")
+    import dashboard_thopen as d
+    inv = {"Guatambu": GUATAMBU, "Cambé": {1: 20}, "Torta": {1: 4, 3: 4}}
+    monkeypatch.setattr(d, "_inv_por_cabine", lambda u: inv.get(u, {}))
+    assert d._ug_cfg("Guatambu", 2026, 12) == {"n": 4, "inv": GUATAMBU, "pvop": None}
+    assert d._ug_cfg("Guatambu", 2026, 11) is None                  # antes de dezembro, só a Segredo
+    assert d._ug_cfg("Cambé", 2026, 12) is None                     # uma cabine: nada a separar
+    assert d._ug_cfg("Torta", 2026, 12) is None                     # cabines fora de 1..n: não se chuta
+    assert d._ug_cfg("Segredo", 2026, 11)["n"] == 5 and d._ug_cfg("Segredo", 2026, 12)["pvop"]
+    # a Thopen de cada UG pelo de-para que confere; a parte de outra usina com o mesmo número não entra
+    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados, inv=None: {k: {D(2026, 12, 1): 100.0} for k in range(1, n + 1)})
+    pv = [_pv("Guatambu %d (12%d)" % (k, k), kw) for k, kw in ((1, 642.11), (2, 1155.79), (3, 1155.79), (4, 3146.32))]
+    pv[3]["disp_geracao"] = 48.3
+    r = d._ugs("Guatambu", 2026, 12, dados={}, pvop=pv + [_pv("Junco 4 (9)", 1, "Junco")])
+    assert r["thopen_por_ug"] is True and [x["thopen"] for x in r["ugs"]] == [100, 100, 100, 48.3]
+    r = d._ugs("Guatambu", 2026, 12, dados={}, pvop=pv[:3])          # partes a menos: a Thopen de cada UG fica "—"
+    assert r["thopen_por_ug"] is False and all(x["thopen"] is None for x in r["ugs"])
+
+
+def test_a_tela_diz_quando_a_pv_operation_nao_separa():
+    src = open(os.path.join(os.path.dirname(operacao_mes.__file__), "templates", "dashboard_thopen.html"),
+               encoding="utf-8").read()
+    assert "thopen_por_ug===false" in src and "não separa as partes como as cabines da Grid" in src

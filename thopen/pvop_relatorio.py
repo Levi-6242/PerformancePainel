@@ -52,6 +52,47 @@ def sem_id(s):
     return " ".join(re.sub(r"\(\d+\)", " ", n(s)).replace("ufv ", "").split())
 
 
+_ROMANO = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
+
+
+def ordem_da_parte(nome):
+    """A ordem da parte pelo número no fim do nome: "Segredo 1.3 (890)" → (1, 3), "Junco 2" → (2,), "Céu Azul III" →
+    (3,), "Assis Chateaubriand Skid 5" → (5,); None no nome sem número ("Ceilandia II - Atena", "Parelhas")."""
+    t = sem_id(nome).split()
+    u = t[-1] if t else ""
+    if re.fullmatch(r"\d+(?:\.\d+)*", u):
+        return tuple(int(x) for x in u.split("."))
+    return (_ROMANO[u],) if u in _ROMANO else None
+
+
+def partes_por_ug(linhas, inv, tol=0.05):
+    """{parte (`sem_id`): ug} das partes de UMA usina no relatório diário (as linhas dela), ou None quando não dá para
+    dizer qual parte é qual cabine sem chutar (14/12/2026, as cabines de todas as usinas). `inv`: {ug: inversores} das
+    cabines da Grid (o BD_Thopen). A parte i, na ordem do número do nome, é a cabine i quando: o número de partes é o
+    de cabines, toda parte tem número e o kWp de cada parte é, na mesma ordem, a parte dos inversores da cabine (com
+    `tol` de folga). Medido em 14/12/2026 com as partes de novembro: 28 usinas conferem; não conferem a Fernandópolis
+    (a parte 2 da PV Operation é a menor e a cabine 3 do BD é a menor: a numeração é outra), a Ceilândia 1 (3 partes, 5
+    cabines), a Ceilândia 2 (partes pelo nome), a Parelhas (1 parte, 2 cabines) e a Pacaembu (2 partes, 1 cabine). Sem
+    kWp em nenhuma parte, fica só a ordem."""
+    kwp = {}
+    for l in linhas or ():
+        p = sem_id(l.get("nome"))
+        if p:
+            kwp[p] = _num(l.get("kwp"))
+    ugs = sorted(inv or {})
+    if len(ugs) < 2 or len(kwp) != len(ugs):
+        return None
+    ordem = {p: ordem_da_parte(p) for p in kwp}
+    if any(o is None for o in ordem.values()) or len(set(ordem.values())) != len(ordem):
+        return None
+    partes = sorted(kwp, key=ordem.get)
+    if any(v is not None for v in kwp.values()):
+        tk, ti = sum(v or 0 for v in kwp.values()), float(sum(inv[k] or 0 for k in ugs))
+        if not tk or not ti or any(abs((kwp[p] or 0) / tk - (inv[k] or 0) / ti) > tol for p, k in zip(partes, ugs)):
+            return None
+    return dict(zip(partes, ugs))
+
+
 # a usina da aba Equipamentos -> a usina do dashboard (quando o nome muda); e os nomes que o supervisório não casa sozinho
 # (os mesmos da planilha de outubro de 09/11/2026: nome sem id -> (usina do dashboard, parte no supervisório ou None))
 USINA_5080 = {"Primavera 1": "Primavera", "Primavera 2": "Primavera", "Nova Londrina 1": "Nova Londrina",

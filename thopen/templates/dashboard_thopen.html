@@ -348,14 +348,21 @@
      sobra das tabelas: sem ela, a tabela comprida esticava a linha do anual e empurrava o card da Operação para baixo.
      .grid, .grid2 e a coluna da direita viram "contents" (os cards são da grade). Só com o card: sem ele, o .dg é um
      bloco e o Diário é o de antes de 10/2026. Vale também no clone do PDF Carteira (.wrap.com-op).
-     15/10/2026 (Levi: "Bote a zeladoria acima de produção de energia anual"): o card da Zeladoria vem antes do anual */
+     15/10/2026 (Levi: "Bote a zeladoria acima de produção de energia anual"): o card da Zeladoria vem antes do anual.
+     14/12/2026: a Zeladoria e o anual numa coluna só (#opLado), e as tabelas numa linha só da grade. Com a tabela de
+     Comentários ocupando três linhas ("cmt rp op" "cmt rp anual" "cmt rp ."), o Chrome, ao partir a tabela em várias
+     folhas, não aumenta a linha da grade pelo que a quebra de página empurra (a linha que não se parte, o cabeçalho
+     repetido), e o bloco "Comentários adicionais" saía POR CIMA do fim da tabela: Guatambu, nov/2026, num PDF do
+     cliente, com a tabela em 4 folhas. Com uma linha só, a linha cresce com a tabela (medido no PDF do Edge) */
   .com-op .dg{ display:grid; grid-template-columns:1.6fr 1fr 1fr; gap:14px; align-items:start;
-               grid-template-areas:"graf graf acum" "graf graf irr" "graf graf disp" "cmt rp op" "cmt rp anual" "cmt rp .";
-               grid-template-rows:auto auto auto auto auto 1fr; }
+               grid-template-areas:"graf graf acum" "graf graf irr" "graf graf disp" "cmt rp lado";
+               grid-template-rows:auto auto auto auto; }
   .com-op .dg > .grid, .com-op .dg > .grid2, .com-op #colDiario{ display:contents; }
+  .op-lado{ display:contents; }
+  .com-op #opLado{ grid-area:lado; display:flex; flex-direction:column; gap:14px; min-width:0; }
   .com-op #grafCard{ grid-area:graf; align-self:stretch; } .com-op #acumCard{ grid-area:acum; }
   .com-op #irrChuva{ grid-area:irr; } .com-op #dispCard{ grid-area:disp; } .com-op #cmtCard{ grid-area:cmt; }
-  .com-op #rpCard{ grid-area:rp; } .com-op #anualCard{ grid-area:anual; } .com-op #opCard{ grid-area:op; }
+  .com-op #rpCard{ grid-area:rp; }
   #tblCmt.por-dia th:nth-child(1), #tblCmt.por-dia td:nth-child(1),
   #tblCmt.por-dia th:nth-child(2), #tblCmt.por-dia td:nth-child(2){ text-align:center !important; }
   #tblCmt.por-dia th.op-n, #tblRp th.op-n{ width:84px; text-align:center; }
@@ -776,16 +783,20 @@
       <div class="card hidden" id="rpCard"><h3>Ronda e Performance</h3>
         <div class="cmt-wrap"><table id="tblRp"><thead></thead><tbody></tbody></table></div>
       </div>
-      <!-- rodada 4 (Levi, 09/10/2026): com o card Operação no Mês na tela, a Produção Anual sobe para a coluna da
-           direita (abaixo da Disponibilidade) e o card fica aqui, ao lado da tabela — _anualLugar. Sem o card, o anual
-           fica aqui, como sempre foi -->
+      <!-- rodada 4 (Levi, 09/10/2026): com o card Operação no Mês na tela, a Produção Anual vai para a coluna da
+           Zeladoria (#opLado, abaixo dela) — _anualLugar. Sem o card, o anual fica aqui, ao lado da tabela, como sempre
+           foi -->
       <div class="card" id="anualCard"><h3>Produção de Energia Anual <span class="un">(kWh)</span></h3><div id="chAnual" style="height:250px"></div></div>
+      <!-- 14/12/2026: Zeladoria e Produção Anual numa coluna só (#opLado), para as tabelas ocuparem UMA linha da grade.
+           Sem o card, a coluna some (display:contents) e o anual fica ao lado da tabela, como antes de 10/2026 -->
+      <div class="op-lado" id="opLado">
       <div class="card op-card hidden" id="opCard"><button class="op-fotos" id="opFotos" type="button"
           title="Fotos das rondas do mês" aria-label="Fotos das rondas do mês"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 16l-5.2-5.2L6 19.5"/></svg></button>
           <div class="op-zt" id="opZt">Zeladoria</div>
           <div id="opZel"></div>
           <div class="op-nota" id="opNota"></div>
         </div>
+      </div><!-- /#opLado -->
     </div>
     </div><!-- /.dg -->
     <div class="card cx-card" id="cxCard" style="margin-top:14px">
@@ -1205,7 +1216,7 @@ const _rgAbertas=new Set();
 const _SETA='<svg class="rg-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 const _rgF=v=>v==null?'—':nf2.format(v);
 // a cabine (Levi, 09/12/2026: "na parte de registro de disponibilidade dê para selecionar a cabine"): a usina com UGs
-// (a Segredo) ganha a escolha "Usina inteira, UG 1…"; a UG mostra a geração do SKID dela, a irradiação da usina e a
+// (a Segredo desde 11/2026; toda usina com duas cabines ou mais desde 12/2026) ganha a escolha "Usina inteira, UG 1…"; a UG mostra a geração do SKID dela, a irradiação da usina e a
 // disponibilidade da UG pela Grid e pela Thopen (a PV Operation). A escolha fica ao recolher e abrir de novo
 const _rgUg={};
 function _rgDias(u){
@@ -1691,8 +1702,8 @@ function _opAjusta(){
 // gráfico diário cortado) — sem o card, o anual volta para o lado da tabela, o Diário de antes de 10/2026
 function _anualLugar(){
   const card=$('anualCard'), com=$('pageDiario').classList.contains('com-op');
-  if(com){ if(card.parentNode!==$('colDiario')) $('colDiario').appendChild(card); }
-  else if(card.nextElementSibling!==$('opCard')) $('opCard').before(card);
+  if(com){ if(card.parentNode!==$('opLado')) $('opLado').appendChild(card); }   // abaixo da Zeladoria (14/12/2026)
+  else if(card.nextElementSibling!==$('opLado')) $('opLado').before(card);
   const c=$('chAnual');
   if(c&&c.data&&c.data.length){ const h=_anualAltura(c.data[0].y.length); c.style.height=h+'px'; Plotly.relayout(c,{height:h,autosize:true}); }
 }
@@ -2450,7 +2461,8 @@ function abrirDisponibilidade(){
     +` pela potência.</td>`+(ug?ug.ugs.map(x=>ugc(x.grid,x.thopen)).join(''):'')+'</tr>'
     +(ug?ugl(k=>ug.ugs.find(x=>x.ug===k)).replace('class="ug-cel"','class="ug-cel tot"'):'')+'</tbody></table>'
     +(ug?'<p class="ug-leg">Nas UGs, a Grid em negrito: as paradas registradas pelo COS em cada UG, de 07h30 a 17h30; a '
-      +'Thopen em cinza: o relatório diário da PV Operation ("—" no dia sem relatório).</p>':'');
+      +(ug.thopen_por_ug===false?'Thopen fica em "—": nesta usina a PV Operation não separa as partes como as cabines da Grid.'
+        :'Thopen em cinza: o relatório diário da PV Operation ("—" no dia sem relatório).')+'</p>':'');
   $('dpSub').textContent=`${OV.nome||o.usina} · ${mm}/${o.ano}${apuracaoTxt(o.d.apuracao)}`;
   $('dpFundo').querySelector('.rd-modal').classList.toggle('largo',!!ug);
   $('dpCorpo').innerHTML=h;
@@ -2464,7 +2476,8 @@ function _ugsLinha(op){
   const u=op&&op.ugs, el=$('dispUgs');
   if(!u||!u.ugs||!u.ugs.length){ el.classList.add('hidden'); el.innerHTML=''; return; }
   el.innerHTML=u.ugs.map(x=>`<span class="${x.grid!=null&&x.grid<95?'baixa':''}" title="UG ${x.ug}: Grid ${_ugF(x.grid)}%`
-    +` · Thopen ${x.thopen==null?'sem relatório':_ugF(x.thopen)+'% ('+x.dias_thopen+' dias com relatório)'}">`
+    +` · Thopen ${u.thopen_por_ug===false?'não separada por cabine na PV Operation':x.thopen==null?'sem relatório'
+      :_ugF(x.thopen)+'% ('+x.dias_thopen+' dias com relatório)'}">`
     +`UG ${x.ug} <b>${_ugF(x.grid)}</b></span>`).join('');
   el.classList.remove('hidden');
 }

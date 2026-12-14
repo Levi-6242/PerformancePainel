@@ -51,16 +51,26 @@ def test_layout_da_rodada_4_anual_abaixo_da_disponibilidade_e_card_ao_lado_da_ta
                                                                   'id="anualCard"', 'id="opCard"'))
     assert i_grid2 < i_cmt < i_rp < i_anual < i_card
     a = corpo("_anualLugar")
-    assert "com-op" in a and "$('colDiario').appendChild(card)" in a and "$('opCard').before(card)" in a
+    # 14/12/2026: com o card, o anual vai para a coluna da Zeladoria (#opLado); sem ele, ao lado da tabela
+    assert "com-op" in a and "$('opLado').appendChild(card)" in a and "$('opLado').before(card)" in a
     assert "_anualLugar()" in corpo("_opAjusta")
     # rodada 5 (13/10, "lado a lado") e 14/10 ("limita [o gráfico] ao tamanho de Energia Acumulada até Disponibilidade.
     # O resto sobe!"): uma grade só, com o gráfico na altura dos três cards e as tabelas embaixo dele — só com o card
     (dg,) = [d for s, d in regras(CSS) if s == ".com-op .dg"]
     # 15/10/2026: a Zeladoria acima da Produção Anual
-    assert ('"graf graf acum" "graf graf irr" "graf graf disp" "cmt rp op" "cmt rp anual" "cmt rp ."' in dg
-            and "auto auto auto auto auto 1fr" in dg)                        # a sobra da tabela fica na última linha
-    contents = [s for s, d in regras(CSS) if "display:contents" in d.replace(" ", "")]
+    # 14/12/2026: as tabelas numa linha SÓ da grade. Partida em várias folhas, a tabela que ocupava três linhas
+    # ("cmt rp op" "cmt rp anual" "cmt rp .") não fazia a linha crescer no Chrome, e "Comentários adicionais" saía por
+    # cima do fim dela (Guatambu, nov/2026, PDF do cliente)
+    assert ('"graf graf acum" "graf graf irr" "graf graf disp" "cmt rp lado"' in dg and dg.count('"cmt rp') == 1
+            and "auto auto auto auto;" in dg.replace(" ;", ";"))
+    (lado,) = [d for s, d in regras(CSS) if s == ".com-op #opLado"]
+    assert "grid-area:lado" in lado and "display:flex" in lado and "flex-direction:column" in lado
+    (sem,) = [d for s, d in regras(CSS) if s == ".op-lado"]
+    assert "display:contents" in sem                                     # sem o card, a coluna não existe
+    contents = [s for s, d in regras(CSS) if "display:contents" in d.replace(" ", "") and s != ".op-lado"]
     assert contents and all("com-op" in x for s in contents for x in s.split(","))
+    i_lado = T.index('id="opLado"')
+    assert i_lado < T.index('id="opCard"') < T.index("</div><!-- /#opLado -->") < T.index("</div><!-- /.dg -->")
     i_dg, i_graf, i_cx = T.index('<div class="dg">'), T.index('id="grafCard"'), T.index('class="card cx-card"')
     assert i_dg < i_graf < T.index('id="opCard"') < T.index("</div><!-- /.dg -->") < i_cx
     # na folha com o card, barras do anual mais finas: a Altair mandava "Comentários adicionais" sozinho para a 3ª folha

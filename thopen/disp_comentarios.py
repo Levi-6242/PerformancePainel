@@ -218,7 +218,8 @@ def ugs_citadas(texto, n_ugs, por_ug=None):
     """{ug: quantos inversores dela o texto cita, ou None = a UG inteira} das UGs de 1 a `n_ugs`; {} sem nenhuma. Os
     inversores ("Inversor 2.5", "Inversores 1.3 e 1.4", "Inversores 1.1 a 4.8": a UG é o número antes do ponto) vencem
     as cabines ("Cabine 5", "Cabines 1 a 4", "SKID 1, 2 e 4"). A faixa de inversores que cruza UGs conta pelos
-    `por_ug` inversores de cada uma; sem ele, cada UG da faixa inteira."""
+    `por_ug` inversores de cada uma (um número, a média; ou {ug: inversores}, as cabines diferentes entre si: a Guatambu
+    tem 3, 5, 5 e 13); sem ele, cada UG da faixa inteira."""
     t = _norm(texto)
     inv, inteira = set(), set()
     if "inversor" in t:
@@ -231,7 +232,8 @@ def ugs_citadas(texto, n_ugs, por_ug=None):
                 inv.update((a, i) for i in range(b, d + 1))
             elif por_ug:
                 for k in range(a, c + 1):
-                    inv.update((k, i) for i in range(b if k == a else 1, (d if k == c else int(por_ug)) + 1))
+                    ult = d if k == c else int(por_ug.get(k) or 0) if isinstance(por_ug, dict) else int(por_ug)
+                    inv.update((k, i) for i in range(b if k == a else 1, ult + 1))
             else:
                 inteira.update(range(a, c + 1))
     if not inv and not inteira:
@@ -246,25 +248,34 @@ def ugs_citadas(texto, n_ugs, por_ug=None):
     return {k: v for k, v in out.items() if 1 <= k <= n_ugs}
 
 
-def _fracoes_por_ug(tipo, linha, n_ugs, n_inversores=None):
+def fracoes_citadas(texto, n_ugs, por_ug=None):
+    """{ug: fração da UG que o texto tira} das UGs citadas (`ugs_citadas`), {} sem nenhuma: a cabine citada inteira
+    (1,0), os inversores citados a parte deles nos inversores da UG. `por_ug`: a média de inversores por UG ou
+    {ug: inversores} (14/12/2026, as cabines de todas as usinas: "Inversor 4.6" é 1/13 da cabine 4 da Guatambu, não 1/6,5)."""
+    c = ugs_citadas(texto, n_ugs, por_ug)
+    tam = (lambda k: por_ug.get(k)) if isinstance(por_ug, dict) else (lambda k: por_ug)    # noqa: E731
+    return {k: 1.0 if (q is None or not tam(k)) else min(1.0, q / tam(k)) for k, q in c.items()}
+
+
+def _fracoes_por_ug(tipo, linha, n_ugs, n_inversores=None, inv_por_ug=None):
     """{ug: fração da UG que a linha tira} (09/12/2026, a linha das UGs da Segredo). A usina inteira tira todas; as
-    cabines citadas, as UGs delas; os inversores citados, a parte deles nos inversores de cada UG (`ugs_citadas`). A linha
-    que não diz qual UG tira de todas a fração dela na usina (`fracao`): a média das UGs segue a usina."""
+    cabines citadas, as UGs delas; os inversores citados, a parte deles nos inversores de cada UG (`fracoes_citadas`). A
+    linha que não diz qual UG tira de todas a fração dela na usina (`fracao`): a média das UGs segue a usina."""
     todas = range(1, n_ugs + 1)
     if tipo == "usina":
         return dict.fromkeys(todas, 1.0)
     if tipo in ("cabine", "inversor"):
-        por_ug = (n_inversores / n_ugs) if n_inversores else None
-        c = ugs_citadas(linha, n_ugs, por_ug)
+        c = fracoes_citadas(linha, n_ugs, inv_por_ug or ((n_inversores / n_ugs) if n_inversores else None))
         if c:
-            return {k: 1.0 if (q is None or not por_ug) else min(1.0, q / por_ug) for k, q in c.items()}
+            return c
     f = fracao(tipo, linha, n_ugs, n_inversores)
     return dict.fromkeys(todas, f)
 
 
-def por_dia_ug(registros, ano, mes, ate, n_ugs, n_inversores=None):
+def por_dia_ug(registros, ano, mes, ate, n_ugs, n_inversores=None, inv_por_ug=None):
     """{ug: {dia: disponibilidade %}} pelos comentários do BD_Thopen, a mesma leitura de `por_dia` (o mesmo evento
-    escrito em vários dias conta uma vez; dia sem evento = 100), com a fração de cada linha em cada UG."""
+    escrito em vários dias conta uma vez; dia sem evento = 100), com a fração de cada linha em cada UG. `inv_por_ug`:
+    {ug: inversores} da usina de cabines diferentes; sem ele, a média (`n_inversores` ÷ `n_ugs`)."""
     eventos = {k: set() for k in range(1, n_ugs + 1)}
     for r in registros:
         d = r.get("data")
@@ -272,7 +283,7 @@ def por_dia_ug(registros, ano, mes, ate, n_ugs, n_inversores=None):
             continue
         for tipo, ini, fim, linha in periodos(r["com"], d):
             if tipo in ("usina", "cabine", "inversor"):
-                for k, f in _fracoes_por_ug(tipo, linha, n_ugs, n_inversores).items():
+                for k, f in _fracoes_por_ug(tipo, linha, n_ugs, n_inversores, inv_por_ug).items():
                     eventos[k].add((ini, fim, f))
     out = {k: {} for k in eventos}
     d = date(ano, mes, 1)

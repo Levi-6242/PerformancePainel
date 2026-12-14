@@ -464,6 +464,29 @@ def disp_por_dia(dados, nome, ano, mes, pot_kwp=None):
     return {d: a / b for d, (a, b) in soma.items() if b > 0}
 
 
+def disp_por_cadastro(dados, nome, ano, mes):
+    """{cadastro do Gerencial: {dia: disponibilidade %}} da usina do 5080 com MAIS DE UM cadastro no Gerencial (a
+    Primavera 1 e 2, a Nova Londrina 1 e 2), a mesma escolha de linhas de `disp_por_dia`; {} com um cadastro só. Nelas
+    cada cadastro é uma cabine (o kWp do cadastro é o da parte da PV Operation) e as linhas das OS são do cadastro: as
+    horas perdidas pela potência DELE e "Inversor 1.1" do cadastro 2 é o 1º inversor da cabine 2 (14/12/2026)."""
+    if conta_propria.pela_ronda(nome, ano, mes) or parte(nome):
+        return {}
+    ids, nomes = ids_da_usina(dados.get("de_para"), nome), _nomes(nome)
+    linhas, nomes_mes = _disp_mes(dados, ano, mes)
+    por_nome = bool(set(nomes) & nomes_mes)
+    out = defaultdict(dict)
+    for r, dia, k, u in linhas:
+        if not (k in nomes if por_nome else bool(u & set(ids))):
+            continue
+        try:
+            h = r.get("h_perdidas")
+            out[str(r.get("usina") or "").strip()][dia] = (100.0 * (1 - float(h) / HORAS_SOL) if h not in (None, "")
+                                                         else float(r.get("disp")))
+        except (TypeError, ValueError):
+            continue
+    return dict(out) if len(out) > 1 else {}
+
+
 def _gerencial_por_nome(dados, nome, ano, mes):
     """A usina do 5080 tem linha com o MESMO nome na disponibilidade do Gerencial no mês? Então liga só pelo nome (a
     disponibilidade e as OS); senão, pelos usina_ids que a leitura achou pelo nome do Fracttal."""
@@ -629,6 +652,10 @@ def _os_da_usina(dados, nome, ano, mes, pot_kwp=None):
 # e na PV Operation as partes "Segredo 1.1" a "1.5" são as UGs 1 a 5 (a geração bate kWh a kWh com os SKIDs do BD_Thopen).
 UGS = {"Segredo": {"n": 5, "pvop": r"^segredo 1\.(\d)\b"}}
 UG_DESDE = (2026, 11)
+# 14/12/2026 (Levi: "Aquela separação por cabine, eu quero em todas as usinas a partir de dezembro"): toda usina com duas
+# cabines ou mais no BD_Thopen (as colunas "Inversor N.M"), pelo de-para da PV Operation que confere (`pvop_relatorio.
+# partes_por_ug`). A Segredo segue com o dela (UGS), desde novembro
+UG_TODAS_DESDE = (2026, 12)
 
 
 def ug_do_escopo(escopo, n, por_ug=None):
@@ -650,18 +677,34 @@ def ug_do_escopo(escopo, n, por_ug=None):
     return {k: 1.0 / len(c) for k in c}
 
 
-def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None, n_inversores=None):
+def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None, n_inversores=None, inv_por_ug=None):
     """{ug: {dia: disponibilidade %}} da usina no mês pela conta da Grid (as linhas da disponibilidade_os_dia, a mesma
     régua da usina), ou None sem a aba das OS no mês. As horas perdidas da linha estão pela potência da USINA
-    (`h_perdidas` = horas × kWp atingido ÷ kWp da usina); na UG que ela atinge viram horas × kWp atingido ÷ kWp da UG
-    (a UG é 1/n da usina). A usina inteira tira as horas de todas. Assim a média das UGs pela potência é o número da
-    usina no dia (o teste prova). Os dias: os que a usina tem número (os fechados); dia sem linha = 100."""
+    (`h_perdidas` = horas × kWp atingido ÷ kWp da usina): as horas da parada são `h_perdidas` × kWp da usina ÷ kWp
+    atingido. A UG citada inteira perde essas horas; a de inversores citados, a parte deles nos inversores da UG
+    (`disp_comentarios.fracoes_citadas`, a mesma régua do BD). Não depende do tamanho de cada UG (14/12/2026: com a 1ª
+    conta, a UG como 1/n da usina, a cabine 1 da Guatambu, 3 dos 26 inversores, parada o dia todo saía a 58%). A usina
+    inteira tira as horas de todas. Na usina de cabines iguais (a Segredo) a média das UGs é o número da usina no dia (o
+    teste prova). Os dias: os que a usina tem número (os fechados); dia sem linha = 100."""
     ok = _os_da_usina(dados, nome, ano, mes, pot_kwp) if dados else None
     if not ok or not ok[1]:
         return None
     por_dia, pot = ok
     dias = sorted(disp_por_dia(dados, nome, ano, mes, pot_kwp) or {}) or sorted(por_dia)
     out = {k: {} for k in range(1, n + 1)}
+    cad = disp_por_cadastro(dados, nome, ano, mes)
+    if cad:
+        # a usina de um cadastro por cabine: a UG é o cadastro do mesmo número ("Nova Londrina 2" = UG 2), o número que
+        # o Gerencial já dá; sem um cadastro para cada UG, não se separa (as linhas são de cada cadastro e somar as
+        # horas pela potência da usina dobrava a perda: a Primavera em 13/12/2026 saía a 76,7% nas duas UGs com a
+        # usina a 94,17%)
+        num = {int(m.group(1)): c for c in cad for m in [re.search(r"(\d+)$", chave(c))] if m}
+        if sorted(num) != list(range(1, n + 1)):
+            return None
+        for k, c in num.items():
+            out[k] = {d: cad[c][d] for d in dias if d in cad[c]}
+        return out
+    por_ug = inv_por_ug or ((n_inversores / n) if n_inversores else None)
     for d in dias:
         perda = dict.fromkeys(out, 0.0)
         for o in por_dia.get(d, []):
@@ -671,13 +714,24 @@ def disp_por_ug(dados, nome, ano, mes, n, pot_kwp=None, n_inversores=None):
                 continue
             if h <= 0:
                 continue
-            ug = ug_do_escopo(o.get("escopo"), n, (n_inversores / n) if n_inversores else None)
+            ug = ug_do_escopo(o.get("escopo"), n, por_ug)
             if ug == 0 and kr > 0:
                 for k in perda:
                     perda[k] += h * pot / kr
             elif ug:
-                for k, w in ug.items():          # as horas da linha pela potência da UG, repartidas pelas citadas
-                    perda[k] += h * n * w
+                # a UG citada inteira perde as horas da parada; a de inversores citados, a parte deles nos inversores
+                # da UG. Sem saber quantos inversores a UG tem (ou sem o kWp atingido), a conta de antes: as horas pela
+                # potência da UG como 1/n da usina
+                citadas = disp_comentarios.ugs_citadas(chave(o.get("escopo")), n, por_ug)
+                tam = (lambda k: por_ug.get(k)) if isinstance(por_ug, dict) else (lambda k: por_ug)  # noqa: E731
+                for k, w in ug.items():
+                    q = citadas.get(k)
+                    if kr > 0 and q is None:
+                        perda[k] += h * pot / kr
+                    elif kr > 0 and tam(k):
+                        perda[k] += h * pot / kr * min(1.0, q / tam(k))
+                    else:
+                        perda[k] += h * n * w
             else:
                 for k in perda:
                     perda[k] += h

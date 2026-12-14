@@ -720,8 +720,21 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
 
 - **As UGs debaixo do número da disponibilidade (09/12/2026)**, Levi: "abaixo do número da disponibilidade separe
   direitinho as [cabines] (...) ao expandir, ver o dia a dia por cabine, pela conta da Grid e da Thopen, caso tenha";
-  "algo bem discreto"; "troca por UG 1, UG 2". Só a usina de `operacao_mes.UGS` (a Segredo, 5 UGs) de `UG_DESDE`
-  (11/2026) em diante: uma linha pequena "UG 1 100,00 · UG 2 …" no card (vermelho abaixo de 95; a Thopen no título de
+  "algo bem discreto"; "troca por UG 1, UG 2". **Quem tem** (`dashboard_thopen._ug_cfg`): a Segredo (`operacao_mes.UGS`)
+  desde 11/2026 e, desde 12/2026 (`UG_TODAS_DESDE`; Levi, 14/12: "eu quero em todas as usinas a partir de dezembro"),
+  toda usina com duas cabines ou mais no BD_Thopen, numeradas de 1 a n (`_inv_por_cabine`: os inversores de cada cabine
+  pelas colunas "Inversor N.M"; 29 usinas da Thopen em 14/12). **Cabines diferentes** (a Guatambu, 3, 5, 5 e 13
+  inversores): a UG citada inteira perde as horas da parada e a de inversores citados a parte deles nos inversores DELA
+  (`disp_comentarios.fracoes_citadas`, nas duas réguas); a 1ª conta, a UG como 1/n da usina, dava a cabine 1 da
+  Guatambu parada o dia todo a 58%. **Um cadastro do Gerencial por cabine** (a Primavera 1 e 2, a Nova Londrina 1 e 2:
+  as linhas das OS são do cadastro, com as horas pela potência dele): a UG é o número que o Gerencial dá ao cadastro do
+  mesmo número (`operacao_mes.disp_por_cadastro`); somar as horas pela usina dobrava (a Primavera em 13/12 com 76,7% nas
+  duas UGs e a usina a 94,17%). Medido em 14/12 com dezembro: a média das UGs pelos inversores fica a até 0,4 p.p. da
+  usina em cada dia (a Rodrigues 2, 1,2 p.p.: o kWp das cabines não segue os inversores). **A Thopen de cada UG** pelo
+  de-para das partes da PV Operation que confere (`pvop_relatorio.partes_por_ug`: a ordem do número do nome, "Junco 1,
+  2.1, 2.2, 2.3", "Céu Azul I a III", conferida pelo kWp de cada parte contra os inversores de cada cabine); sem ele
+  (a Fernandópolis, com a numeração trocada; a Ceilândia 1, 3 partes e 5 cabines; a Ceilândia 2, partes pelo nome; a
+  Parelhas, 1 parte), a Thopen de cada UG fica "—" e a janela diz por quê (`thopen_por_ug`). Na tela: uma linha pequena "UG 1 100,00 · UG 2 …" no card (vermelho abaixo de 95; a Thopen no título de
   cada uma). "Deixa tudo junto" (09/12): o clique na linha ou na tabelinha abre a MESMA janela da disponibilidade, com uma
   coluna por UG no fim (a Grid em negrito, a Thopen embaixo; vermelho abaixo de 99, a régua das colunas ao lado); no
   celular as colunas das UGs viram uma linha debaixo de cada dia, presa à largura visível. Na aba Registros, a usina com
@@ -741,8 +754,8 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   Operation (`_pvop_disp_sem_esperar`: relê por trás, sem esperar a trava; `thopen_lidas` e `thopen_erro` na resposta
   dizem quantas linhas ela tinha e o erro da última leitura). A linha fica guardada
   no `_state["df"]` até a operação recarregar, a PV Operation ser relida, o dia virar ou o BD_Thopen recarregar: refeita a
-  cada abertura, somava ~0,45 s ao card (medido no ar em 09/12/2026). Usina nova com UGs:
-  uma linha em `UGS`, com o padrão do nome das partes dela na PV Operation. Prova: `tests/test_thopen_ugs.py`.
+  cada abertura, somava ~0,45 s ao card (medido no ar em 09/12/2026). Os Registros da Thopen de dezembro com as 29
+  usinas: 1,5 s na 1ª conta, depois do guardado (medido em 14/12 com o banco de verdade). Prova: `tests/test_thopen_ugs.py`.
 
 - **O cabeçalho em duas faixas** (Levi, 26/10/2026: "estou achando esse cabeçalho meio bagunçado"; "Proposta A com
   certeza!"): em cima as páginas (`.nav`, botões `.tab` com `data-page`), com o traço laranja na aberta e a Metodologia à
@@ -754,8 +767,13 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
 - **Layout (rodada 4, Levi 09/10; 15/10)**: com o card na tela (`.com-op`), a coluna da direita fica Energia Acumulada,
   Irradiação, Disponibilidade e, abaixo delas, o card da **Zeladoria** e depois a "Produção de Energia Anual" (15/10/2026,
   Levi: "Bote a zeladoria acima de produção de energia anual"; desde 14/10, a grade única abaixo). **Só com o card**: sem ele o HTML é o de antes (o anual ao lado da tabela) —
-  `_anualLugar` move o `#anualCard` entre `#colDiario` e a `.grid2` a cada `_opAjusta`. Com o anual em cima também em
-  setembro, a folha saiu com a tabela partida em duas e o gráfico diário cortado.
+  `_anualLugar` move o `#anualCard` entre a coluna `#opLado` (abaixo da Zeladoria) e a `.grid2` a cada `_opAjusta`. Com o
+  anual em cima também em setembro, a folha saiu com a tabela partida em duas e o gráfico diário cortado. **As tabelas
+  numa linha SÓ da grade** (14/12/2026, `"cmt rp lado"`, a Zeladoria e o anual numa coluna `#opLado`): com a tabela de
+  Comentários em três linhas da grade, o Chrome, ao partir a tabela em várias folhas, não aumentava a linha pelo que a
+  quebra empurra, e "Comentários adicionais" saía POR CIMA do fim da tabela (Guatambu, nov/2026, PDF do cliente, tabela
+  em 4 folhas). Prova na folha: imprimir o Diário de um mês de tabela longa com o Edge sem tela (`--print-to-pdf`) e
+  ler as posições pelo PyMuPDF (o título de "Comentários adicionais" abaixo da última linha da tabela).
 - **Card da Zeladoria** (`#opCard`; até 15/10/2026 "Operação no Mês"; Levi: "Desse card tire OPERAÇÃO DO MÊS, deixe só
   zeladoria!"): o título é "Zeladoria" com a data da ronda, a sujidade e a vegetação com a cor do nível e a frase (a
   escala inteira no título), o ícone das fotos das rondas e a nota "Última ronda do mês, de 1 (limpo) a 5 (crítico)".
