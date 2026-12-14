@@ -4194,7 +4194,12 @@ uma ocorrência, eu criei um OS de recomposição de string, de tracker parado, 
   desconsiderada só some deles na volta seguinte do pacote. A aba Ocorrências da usina ganhou só a linha dos mudos.
 - **Medido na bancada** (tela real, pacote de produção de 14/12 10:02, OS reais de 4 trackers lidas no Fracttal): 320
   trackers mudos em 45 usinas viram 72 linhas; com o filtro "Sem comunicação", 85 ocorrências de 1.662, 44 em aberto.
-  O `trackers_os` de produção e a contagem a seco do automático só existem depois do deploy: conferir e levar ao Levi.
+- **Medido no ar** (fa2f4a6, no ar 14/12 11:36; 1º pacote do worker novo, 12:08): `trackers_os` com 259 linhas, 237 OS
+  de 132 trackers em 42 usinas (176 concluídas, 83 em andamento). O automático A SECO ligaria 109 vínculos (88 OS, 86
+  paradas, 31 plantas; 65 de OS em andamento e 44 de concluída dentro da janela; 33 dos 109 só pela regra da OS aberta);
+  47 das 775 paradas em aberto ganham OS. Brodowski sozinha leva 28. Sem comunicação: 461 trackers em 47 usinas, 73
+  linhas, 353 seguem mudos (Castelo do Piauí 86 e Gravatá II 48 entraram com o 1º dia classificado delas). A gravação
+  no livro segue desligada, esperando o Levi.
 - **Prova:** `tests/test_sala_oc_semcom_desc_os_14_12.py` (no node e a ligação na tela), `tests/test_oc_os_de_tracker_14_12.py`
   (índice, pacote, automático, `desligados`) e `tests/test_falhas_trk_semcom.py` (`segue`).
 
