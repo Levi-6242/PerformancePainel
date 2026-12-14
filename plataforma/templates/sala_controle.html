@@ -2953,6 +2953,14 @@ function arvore() {
   const cTrk = l => { const tp = soma(l, "tp"), so = tp - soma(l, "to");
     return tp ? `<span title="${nf(so)} tracker${so === 1 ? "" : "s"} parado${so === 1 ? "" : "s"} sem OS, de ${nf(tp)} parado${tp === 1 ? "" : "s"}"><b>${nf(so)}</b><i class="de">/${nf(tp)}</i></span>` : `<span>${tr0}</span>`; };
   const cEtm = n => n ? `<span title="Estações com alarme"><b>${nf(n)}</b></span>` : `<span>${tr0}</span>`;
+  // O ACOMPANHAMENTO QUE SOBROU TAMBÉM ABRE (Levi, 14/12/2026, com o print da AXIS: "eu não consigo editar as strings de
+  // acompanhamento quando não tem nenhuma string aberta, que eu queria trocar por 0 [...] Libera aí pra eu editar"). A
+  // célula só aceitava o clique com string fora (ou com mais de 2 h sem corrente no dia): as strings da PEII voltaram, o
+  // 2 digitado ficou e não havia como tirar. O teto do campo é o que está fora; sem nenhuma, o que se grava é zero.
+  const acEd = u => PODE && !!(u.sf || u.sd || u.sa);
+  const acTit = u => u.sf || u.sd || !u.sa
+    ? `Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${acEd(u) ? ". Clique para mudar" : ""}`
+    : `Em acompanhamento: ${u.sa}, e nenhuma string fora agora (sobrou de quando havia)${acEd(u) ? ". Clique para zerar" : ""}`;
   // a linha da fonte é a soma das usinas dela; o Ac. da fonte só mostra (quem edita é a linha da usina)
   const somaL = l => cStr(l) + `<span class="ac" title="Strings em acompanhamento (a soma das usinas)">${soma(l, "sa") ? nf(soma(l, "sa")) : tr0}</span>` + cTrk(l) + cEtm(l.filter(u => u.ea).length);
   const totS = z => z.sf || z.sd, rkS = z => !totS(z) ? 2 : z.sa === totS(z) ? 1 : 0;
@@ -2970,7 +2978,7 @@ function arvore() {
       // tem menos; depois as que batem; por fim as sem string fora (aí vale a gravidade e os trackers, como antes).
       us.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
         (us.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
-        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${PODE && (u.sf || u.sd) ? "ed" : ""}" data-ac="1" title="Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${PODE && (u.sf || u.sd) ? ". Clique para mudar" : ""}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
+        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${acEd(u) ? "ed" : ""}" data-ac="1" title="${acTit(u)}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
   });
   $("arvore").innerHTML = h;
 }
@@ -3934,7 +3942,7 @@ document.addEventListener("change", e => { const x = e.target;
     x.blur();
     if (!PODE || v === ant) { desenhar(); return; }
     poeAcomp(u, v); desenhar();
-    grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null}).then(() => toast("Em acompanhamento: " + v + " de " + u.sf + " fora"))
+    grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null}).then(() => toast(teto ? "Em acompanhamento: " + v + " de " + u.sf + " fora" : "Acompanhamento zerado: nenhuma string fora agora"))
       .catch(e => { poeAcomp(u, ant); desenhar(); toast("Não gravou o acompanhamento: " + e.message); }); }
   if (x.dataset.sdiaCampo && x.value) { DIA = x.value === HOJE ? null : x.value; desenhar(); }
   if (x.dataset.navdiaCampo && x.value) moverDia(x.dataset.navdiaCampo, 0, x.value);

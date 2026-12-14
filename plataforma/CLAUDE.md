@@ -3182,6 +3182,14 @@ real faz hoje tem de estar aqui, transformado.
   vale para toda tela que chama a rota).
 - **Acompanhamento:** digitável, por usina, em `/api/state/tracking` (a chave `VKEY:pid` do Tempo real). A lateral e os
   números mudam na hora (sem acompanhamento = fora - acompanhadas, a conta da Entrada), sem esperar os 5 min.
+  O teto do campo é o que está fora (ou com mais de 2 h sem corrente no dia). **O acompanhamento que SOBROU numa usina
+  sem string fora também abre (14/12/2026; Levi, com o print da AXIS: "eu não consigo editar as strings de
+  acompanhamento quando não tem nenhuma string aberta, que eu queria trocar por 0 [...] Libera aí pra eu editar"):** as
+  strings da PEII voltaram, o 2 digitado ficou e a célula não aceitava o clique (só abria com string fora). Agora abre
+  (`acEd`: com string fora, com +2 h no dia OU com acompanhamento); sem nenhuma fora o teto é zero, então o que se grava
+  é zero (a chave sai do estado). Usina sem string fora e sem acompanhamento segue sem campo. A plataforma NÃO zera
+  sozinha o acompanhamento quando as strings voltam: é número de quem acompanha. Prova:
+  `tests/test_sala_acomp_sobrando_14_12.py`.
 - **Comentários:** `/api/state/comment/add` e `/del`; o autor é o da sessão (pela senha compartilhada, o nome digitado e
   guardado em `gcAnalistaNick`, como no Tempo real); só aparece o "apagar" de quem pode.
 - **Criar OS:** marcar um ou vários inversores e "Criar OS". SÓ nesse clique a tela consulta o Fracttal
