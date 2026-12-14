@@ -144,11 +144,10 @@ def _como_dict(lin) -> dict:
     return dict(zip(CAB, lin)) if isinstance(lin, (list, tuple)) else dict(lin)
 
 
-def vigentes(linhas) -> list:
-    """Os vínculos que valem: a última decisão de cada (tipo, fonte, plant_id, equipamento, data_id_inicio, os) — a mais
-    recente; no empate, a que veio depois — quando ela é `vincular`. Linha que não se lê (tipo, fonte, data ou OS fora
-    do formato) não conta. → [{tipo, fonte, plant_id, equipamento, dia_inicio "AAAA-MM-DD", os, decidida_em, origem}], em ordem
-    de chave (o dia volta ao formato da API da tela)."""
+def _estado(linhas) -> dict:
+    """A última decisão de cada (tipo, fonte, plant_id, equipamento, dia_inicio, os): {chave: (decisao, quando, origem)} —
+    a mais recente; no empate, a que veio depois. Linha que não se lê (tipo, fonte, data ou OS fora do formato) não
+    conta."""
     marcadas = []
     for i, lin in enumerate(linhas or []):
         d = _como_dict(lin)
@@ -166,9 +165,27 @@ def vigentes(linhas) -> list:
     estado = {}
     for quando, _i, chave, dec, origem in sorted(marcadas):
         estado[chave] = (dec, quando, origem)
+    return estado
+
+
+def _lista(linhas, decisao) -> list:
     return [{"tipo": k[0], "fonte": k[1], "plant_id": k[2], "equipamento": k[3], "dia_inicio": k[4], "os": k[5],
              "decidida_em": quando, "origem": origem}
-            for k, (dec, quando, origem) in sorted(estado.items()) if dec == "vincular"]
+            for k, (dec, quando, origem) in sorted(_estado(linhas).items()) if dec == decisao]
+
+
+def vigentes(linhas) -> list:
+    """Os vínculos que valem: a última decisão de cada (tipo, fonte, plant_id, equipamento, data_id_inicio, os) quando
+    ela é `vincular`. → [{tipo, fonte, plant_id, equipamento, dia_inicio "AAAA-MM-DD", os, decidida_em, origem}], em
+    ordem de chave (o dia volta ao formato da API da tela)."""
+    return _lista(linhas, "vincular")
+
+
+def desligados(linhas) -> list:
+    """Os vínculos que a pessoa DESLIGOU (a última decisão da chave é `desvincular`), no formato dos vigentes. A Sala
+    mostra, sem gravar nada, a OS que o índice do Fracttal aponta para o equipamento (14/12/2026); sem esta lista a OS
+    desligada ali voltava a aparecer, porque o que a tela mostrava não vinha do livro."""
+    return _lista(linhas, "desvincular")
 
 
 # ── O VÍNCULO AUTOMÁTICO (30/11/2026) ──────────────────────────────────────────────────────────────────────────────────
@@ -256,6 +273,73 @@ def automaticos(episodios, strings_os, linhas, quando: str | None = None) -> lis
                 continue
             try:
                 lin = linha("strings", f, pid, inv, d0, n_os, "vincular", origem="auto", quando=quando)
+            except ValueError:
+                continue
+            vistos.add(k)
+            out.append(lin)
+    return out
+
+
+# ── O VÍNCULO AUTOMÁTICO DO TRACKER (14/12/2026) ───────────────────────────────────────────────────────────────────────
+# Levi, 14/12/2026: "ter essas ligações de OS também automático. Então, tá tendo uma ocorrência, eu criei um OS de
+# recomposição de string, de tracker parado, já vai ligar direto". No pacote de 14/12 10:02, das 781 paradas de tracker
+# em aberto só 32 tinham OS (os chamados do Acompanhamento do Nexus). A OS do ativo do tracker (o `trackers_os` do
+# pacote: a OS da varredura do Fracttal ligada ao tracker pelo "Code Fracttal" do de-para) liga à parada pela regra das
+# strings: não cancelada, com o evento de até DIAS_ANTES_OS antes do início, e, na parada que já voltou, até o dia da
+# volta. O INÍCIO é o de verdade: a linha do mês que "vem do mês anterior" começa no dia 1º e traz o início em `desde`
+# (Sete Lagoas 1.51: a linha de dezembro em 01/12, o tracker parado desde 07/11). A decisão da pessoa vence, como nas
+# strings.
+def automaticos_trk(rows, trackers_os, linhas, quando: str | None = None) -> list:
+    """As decisões "vincular" de origem "auto" que faltam no livro para as paradas de tracker, na ordem do CAB.
+    `rows` = o `trackers.rows` do pacote do mês; `trackers_os` = o `trackers_os` dele."""
+    decididas, com_mao = set(), set()
+    for lin in linhas or []:
+        d = _como_dict(lin)
+        try:
+            k = (_txt(d.get("tipo")), _txt(d.get("fonte")), _txt(d.get("plant_id")), _txt(d.get("equipamento")),
+                 dia_de_data_id(d.get("data_id_inicio")), _os(d.get("os")))
+        except ValueError:
+            continue
+        decididas.add(k)
+        if _txt(d.get("origem")) in ("tela", "forcado") and _txt(d.get("decisao")) == "vincular":
+            com_mao.add(k[:5])
+    oss = {}
+    for o in trackers_os or []:
+        if _txt(o.get("status")).lower().startswith("cancel"):
+            continue
+        try:
+            n_os, ev = _os(o.get("os")), _dia(o.get("data_evento"))
+        except ValueError:
+            continue
+        aberta = not _txt(o.get("status")).lower().startswith("conclu")
+        oss.setdefault((_txt(o.get("fonte")), _txt(o.get("plant_id")), _txt(o.get("tracker"))), []).append((n_os, ev, aberta))
+    quando = quando or agora_utc()
+    out, vistos = [], set()
+    for r in rows or []:
+        f, pid, trk = _txt(r.get("fonte")), _txt(r.get("plant_id")), _txt(r.get("tracker"))
+        cand = oss.get((f, pid, trk))
+        if not cand or f not in FONTES:
+            continue
+        try:
+            d0 = _dia(r.get("inicio"))
+            real = _dia(r.get("desde")) if r.get("desde") else d0
+        except ValueError:
+            continue
+        fim = _txt(r.get("fim"))[:10]
+        limite = (datetime.strptime(min(real, d0), "%Y-%m-%d") - timedelta(days=DIAS_ANTES_OS)).strftime("%Y-%m-%d")
+        for n_os, ev, os_aberta in cand:
+            # na janela (de DIAS_ANTES_OS dias antes do início de verdade até a volta), ou a OS AINDA ABERTA no ativo de
+            # um tracker que segue parado: a OS de tracker vive semanas (Verificação de Tracker Parado → Inspeção para
+            # chamado → Acompanhamento de chamado). Sete Lagoas Tracker 1.58, 14/12/2026: parado desde 07/11 com a OS
+            # 17480 em andamento desde 25/10; só pela janela ela ficava de fora e a parada aparecia "sem OS"
+            na_janela = ev >= limite and not (fim and ev > fim)
+            if not (na_janela or (os_aberta and not fim)):
+                continue
+            k = ("trackers", f, pid, trk, d0, n_os)
+            if k in decididas or k[:5] in com_mao or k in vistos:
+                continue
+            try:
+                lin = linha("trackers", f, pid, trk, d0, n_os, "vincular", origem="auto", quando=quando)
             except ValueError:
                 continue
             vistos.add(k)

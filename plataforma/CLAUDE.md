@@ -4118,6 +4118,47 @@ montavam a aba e nunca gravavam no registro (`trk_eventos.json`), e a régua nem
   para essas usinas na aba, como nas outras fontes.
 - **Prova:** `tests/test_sg_trk_registro_14_12.py`.
 
+**Sem comunicação, Desconsiderar e OS nas Ocorrências (14/12/2026).** Levi, 14/12: "os trackers sem comunicação tem
+que estar ali [...] tem que ter a opção da pessoa desconsiderar ocorrência, que aí a gente vai usar para os cálculos de
+relatório, e também a opção da pessoa ligar a um OS [...] ter essas ligações de OS também automático. Então, tá tendo
+uma ocorrência, eu criei um OS de recomposição de string, de tracker parado, já vai ligar direto".
+- **Tracker sem comunicação é ocorrência** (`ocorrenciasDe`): uma linha por usina e DIA em que os trackers ficaram mudos
+  (`trackers.sem_comunicacao` do pacote; chave `dia|semcom`, `sc: [{id, de, ate, dias, segue}]`), sem perda ("—": a régua
+  não calcula perda de quem não fala), fora dos Recorrentes e sem Desconsiderar (não há chave nem conta de onde tirar).
+  A linha aberta mostra a tabela dos trackers; filtro próprio "Sem comunicação" (`tipo: "c"`). O registro guarda o DIA,
+  não a hora: a linha diz "desde hoje / há N dias", nunca horas. A lista do pacote é a dos mudos que a régua contaria
+  como parados; quem também tem parada em aberto aparece nas duas linhas (113 dos 320 no pacote de 14/12 10:02).
+- **`segue`** (`falhas_job`): o item do `sem_comunicacao` diz se o tracker ainda estava mudo no ÚLTIMO dia que o registro
+  CLASSIFICOU a planta dele (`ult_cls`). Comparar com hoje daria "voltou" para todos toda manhã, antes da 1ª leitura do
+  dia. Pacote de antes, sem a marca: a tela usa `ate >=` o último dia do período (`scSegue`).
+- **Desconsiderar na linha:** botão ao lado do Criar OS, pela rota de sempre (`/api/painel/falhas/desconsiderar`, lotes
+  de 60 = `FALHAS_DESC_LOTE_MAX`); a linha some na hora (`DESC`, lido de `/desconsideradas`) e a conta do mês se refaz
+  na volta seguinte do pacote. "Desconsideradas: N" acima da lista abre a tabela com Devolver. **Só no mês corrente**: o
+  worker não remonta mês fechado (`_falhas_meses_a_montar`), então o botão não aparece nele. Sem campo de motivo.
+- **OS de tracker sozinha:** a varredura da Disponibilidade publica `os_tracker` (`_falhas_os_tracker`: OS não cancelada
+  em ativo com ETKR) e o pacote ganha `trackers_os` (`_falhas_trk_os_pacote`: a OS ligada ao tracker pelo "Code Fracttal"
+  do de-para, a régua do Criar OS, sem chute; `None` = a varredura ainda não publicou). A tela mostra a OS no cartão
+  (`osDaOc`), sem gravar nada, quando: o evento é de até 7 dias antes do início DE VERDADE da parada (`desde`, quando vem
+  do mês anterior) até a volta; **ou a OS segue aberta e o tracker segue parado** (a OS de tracker vive semanas:
+  verificação, inspeção, acompanhamento de chamado. Sete Lagoas Tracker 1.58: parado desde 07/11 com a OS 17480 em
+  andamento desde 25/10; só pela janela, 2 das 5 paradas da amostra real ganhavam OS). Vale também para a linha de sem
+  comunicação. `OS_TRK_DIAS_ANTES` (tela) = `DIAS_ANTES_OS` (servidor): o teste cobra os dois iguais.
+- **Gravar o automático do tracker fica A SECO** (`FALHAS_VINCULO_AUTO_TRK`, padrão 0; `falhas_vinculos.automaticos_trk`,
+  mesma regra da tela): o worker só diz no log quantas ligaria, até o Levi ver o número e mandar ligar. As strings
+  seguem como eram (automático de 30/11, ligado).
+- **Ligar e desligar à mão, no cartão da OS:** o número digitado liga a OS a TODOS os equipamentos da linha (origem
+  "forcado"); "Ligar" na OS achada no Fracttal (origem "tela"); "Desligar" grava `desvincular` e a OS do índice não
+  volta (a leitura dos vínculos devolve `desligados`). O POST aceita `itens` (até `FALHAS_VINC_LOTE_MAX` = 200).
+- **Atraso do automático:** até ~1 h entre criar a OS e ela aparecer (varredura de 30 min + pacote de 30 min). Ligar na
+  hora pelo aviso de OS criada ficou de fora (formato do aviso não confirmado).
+- **O que NÃO muda:** a régua, a perda, o workbook e as Falhas do mês. Os cards (kanban) leem o pacote direto: a
+  desconsiderada só some deles na volta seguinte do pacote. A aba Ocorrências da usina ganhou só a linha dos mudos.
+- **Medido na bancada** (tela real, pacote de produção de 14/12 10:02, OS reais de 4 trackers lidas no Fracttal): 320
+  trackers mudos em 45 usinas viram 72 linhas; com o filtro "Sem comunicação", 85 ocorrências de 1.662, 44 em aberto.
+  O `trackers_os` de produção e a contagem a seco do automático só existem depois do deploy: conferir e levar ao Levi.
+- **Prova:** `tests/test_sala_oc_semcom_desc_os_14_12.py` (no node e a ligação na tela), `tests/test_oc_os_de_tracker_14_12.py`
+  (índice, pacote, automático, `desligados`) e `tests/test_falhas_trk_semcom.py` (`segue`).
+
 **O que o Monitoramento do COS lê (16/11/2026, noite).** Levi: "A lista de usinas do Monitoramento do COS [...] puxe a
 lista". O Monitoramento do COS NÃO lê a API do scadaGridco (a da Automação, 21 usinas): lê a Ronda COS (as usinas com
 logger e as do SunOP), pelo Andamento, com uma chave de máquina que só o servidor do Nexus tem. A Sala lê do Nexus, pela
@@ -5254,10 +5295,13 @@ ao servidor. Nenhuma régua, filtro ou limiar novo: tudo reaproveita a régua qu
   `[A-Za-z0-9_.:-]{1,40}`, equipamento `[\w .,#/()+-]{1,40}` com um número (medido nos pacotes de set. e out.: todos
   passam, o maior tem 13 caracteres), OS de 1 a 10⁹.
   - `GET /api/painel/falhas/vinculos` → `{ok, vinculos: [{tipo, fonte, plant_id, equipamento, dia_inicio, os,
-    decidida_em}], lido_em, erro?}` (só os `vincular`); banco fora = a última leitura boa + `erro`; nenhuma = `ok: false`.
+    decidida_em}], desligados: [...], lido_em, erro?}` (`vinculos` = só os `vincular`; `desligados`, desde 14/12/2026 =
+    a chave cuja ÚLTIMA decisão é `desvincular`, para a Sala não mostrar de novo a OS que a pessoa tirou); banco fora =
+    a última leitura boa + `erro`; nenhuma = `ok: false`.
   - `POST` `{tipo, fonte, plant_id, equipamento, dia_inicio, os, decisao: vincular|desvincular}` → confere tudo (400 com
     o motivo), acrescenta (relê, grava, confere; e a trava contra apagar o histórico, em "Fontes do tempo real") →
-    `{ok, vinculos}`; não gravou → 500 com o motivo. **Fonte = as do pacote da aba** (`pv, pvsb, pg, sunop, axis, owen,
+    `{ok, vinculos, desligados}`; não gravou → 500 com o motivo. Em lote (14/12/2026): `{itens: [os mesmos campos], origem}`
+    até `FALHAS_VINC_LOTE_MAX` (200), tudo conferido antes, uma gravação só. **Fonte = as do pacote da aba** (`pv, pvsb, pg, sunop, axis, owen,
     solaredge, greenyellow, salenergia, apolo`, o `FONTE_ROT` do workbook), não as da `cobertura.FONTES`, onde a 2C é `2capi`:
     a 2C dos trackers (owen) e a String Box (pvsb) seriam recusadas. Em `GRAVACOES_GESTOR`: o gestor leva 403.
 - **Tirar da conta em lote**: o `POST /api/painel/falhas/desconsiderar` aceita `chaves: [...]` (até 60, cada uma

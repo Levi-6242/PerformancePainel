@@ -177,3 +177,15 @@ def test_marca_fora_do_formato_e_recusada(cli, corpo):
     assert cli.post("/api/painel/falhas/trk-semcom", json=corpo).status_code == 400
 
 
+
+
+def test_a_lista_diz_quem_segue_sem_comunicacao():
+    """As Ocorrências da Sala (Levi, 14/12/2026: "os trackers sem comunicação tem que estar ali"): `segue` = ainda mudo
+    no último dia em que o registro CLASSIFICOU a planta. O dia lido e não classificado (cobertura baixa: toda manhã,
+    antes de o sol dar leitura) não fecha ninguém."""
+    t = {**_dia("01", {"TRK1": P, "TRK2": P}, [ev("TRK1"), ev("TRK2")], sc=["TRK1", "TRK2"]),
+         **_dia("02", {"TRK1": P}, [], sc=["TRK1"]),
+         "2026-09-03": {PID: {"nome": "Inhapi", "cobertura": 0.2, "classes": None, "eventos": []}}}
+    sc = {s["tracker"]: s for s in monta(t)["trackers"]["sem_comunicacao"]}
+    assert (sc["TRK1"]["ate"], sc["TRK1"]["segue"]) == ("2026-09-02", True)
+    assert (sc["TRK2"]["ate"], sc["TRK2"]["segue"]) == ("2026-09-01", False)

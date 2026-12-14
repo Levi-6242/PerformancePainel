@@ -30382,6 +30382,12 @@ def _frac_disp_montar(meses, wos, vereditos, resumo, equip, ts, versao):
         dados["os_string"] = _falhas_os_string(wos)
     except Exception as e:                                   # noqa: BLE001
         _log_arquivo("fracttal.log", f"[disp] OS de string fora do índice: {type(e).__name__}: {e}")
+    # as OS de ativo de tracker, da mesma varredura (14/12/2026): o pacote das falhas liga cada uma ao tracker pelo
+    # de-para (_falhas_trk_os_pacote). Sem a chave, o pacote sai sem `trackers_os` e a tela não diz "sem OS"
+    try:
+        dados["os_tracker"] = _falhas_os_tracker(wos)
+    except Exception as e:                                   # noqa: BLE001
+        _log_arquivo("fracttal.log", f"[disp] OS de tracker fora do índice: {type(e).__name__}: {e}")
     tmp = _FRAC_DISP_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False)
@@ -31260,6 +31266,79 @@ def _falhas_os_string_indice():
     return _frac_disp_dados().get("os_string")
 
 
+# A OS DO TRACKER LIGADA SOZINHA À OCORRÊNCIA (14/12/2026). Levi: "ter essas ligações de OS também automático. Então, tá
+# tendo uma ocorrência, eu criei um OS de recomposição de string, de tracker parado, já vai ligar direto". A string já
+# ligava (o `strings_os`, acima); o tracker só tinha os chamados do Acompanhamento do Nexus (32 das 781 paradas em
+# aberto no pacote de 14/12 10:02). No Fracttal a parada de um tracker vira até três OS no ATIVO dele, lidas em 14/12 na
+# Coração 1, TRK34 (COR100-ETKR34.100): a 18650 "Verificação de Tracker Parado" (Corretiva), a 19525 "Inspeção para
+# chamado Axial" (Inspeção) e a 19600 "Acompanhamento de chamado Axial" (Administrativa). Todas contam: é o ativo do
+# tracker que diz que a OS é dele, sem filtro de texto.
+_RX_OS_TRK_CODE = re.compile(r"-ETKR\d", re.I)
+FALHAS_OS_TRK_DESC_MAX = 80
+
+
+def _falhas_os_tracker(wos):
+    """Varredura da Disponibilidade ({folio: [tarefas]}) → [OS não cancelada num ativo de tracker (o código com ETKR),
+    uma por OS e ativo]: {os, code (comparável: sem espaço, maiúsculo), evento (dia de Brasília), status, tipo,
+    descricao}. A usina e o tracker saem do de-para, no pacote (_falhas_trk_os_pacote)."""
+    out = []
+    for fol, tarefas in (wos or {}).items():
+        grupos = {}
+        for t in tarefas or []:
+            if t.get("id_status_work_order") == 4:
+                continue
+            code = re.sub(r"\s+", "", str(t.get("code") or "")).upper()
+            if _RX_OS_TRK_CODE.search(code):
+                grupos.setdefault(code, []).append(t)
+        for code, ts in grupos.items():
+            evs = [d for d in (_frac_dt_local(t.get("event_date") or t.get("creation_date")) for t in ts) if d]
+            tipos = dict.fromkeys(" ".join(str(t.get("tasks_log_task_type_main") or "").split()) for t in ts)
+            out.append({"os": str(fol), "code": code, "evento": min(evs).strftime("%Y-%m-%d") if evs else None,
+                        "status": FRAC_WO_STATUS.get(_falhas_os_status(ts), "—"),
+                        "tipo": ", ".join(x for x in tipos if x),
+                        "descricao": " ".join(str(ts[0].get("description") or "").split())[:FALHAS_OS_TRK_DESC_MAX]})
+    out.sort(key=lambda o: (o["evento"] or "", int(o["os"]) if o["os"].isdigit() else 0, o["code"]))
+    return out
+
+
+def _falhas_os_tracker_indice():
+    """As OS de tracker que a Disponibilidade publicou no índice dela; None = ainda não publicadas."""
+    return _frac_disp_dados().get("os_tracker")
+
+
+def _falhas_trk_os_pacote(pacote, idx):
+    """O `trackers_os` do pacote: cada OS do índice (`_falhas_os_tracker`) ligada ao tracker do pacote cujo "Code
+    Fracttal" no de-para é o ativo da OS, pela régua do Criar OS de tracker (`_falhas_os_trk_par`, sem chute). Entram os
+    trackers das paradas e os sem comunicação. → [{os, status, tipo, data_evento, descricao, code, fonte, plant_id,
+    usina, tracker}], ou None sem o índice (a varredura ainda não publicou: "não sei" não é "nenhuma OS")."""
+    if idx is None:
+        return None
+    por_code = {}
+    for o in idx:
+        por_code.setdefault(str(o.get("code") or ""), []).append(o)
+    trk = pacote.get("trackers") or {}
+    grupos = {}
+    for r in list(trk.get("rows") or []) + list(trk.get("sem_comunicacao") or []):
+        f, pid, us, t = str(r.get("fonte") or ""), str(r.get("plant_id") or ""), str(r.get("usina") or ""), r.get("tracker")
+        if f and pid and us and t not in (None, ""):
+            grupos.setdefault((f, pid, us), set()).add(str(t))
+    todos = _sala_ch_todos_codes()
+    out = []
+    for (f, pid, us), ids in sorted(grupos.items()):
+        try:
+            codes = _sala_ch_contexto(f, pid, us, sorted(ids), todos=todos, fr={})["codes_tracker"]
+        except Exception as e:                               # noqa: BLE001 — uma usina não derruba as outras
+            print(f"[falhas] OS de tracker, {us} ({f}|{pid}): {type(e).__name__}: {e}")
+            continue
+        for code, trks in sorted(codes.items()):
+            for o in por_code.get(code, ()):
+                for t in trks:
+                    out.append({"os": str(o.get("os")), "status": o.get("status"), "tipo": o.get("tipo"),
+                                "data_evento": o.get("evento"), "descricao": o.get("descricao"), "code": code,
+                                "fonte": f, "plant_id": pid, "usina": us, "tracker": t})
+    return out
+
+
 def _falhas_travas_com_os(idx, pv_dev):
     """Strings TRANCADAS que uma OS de recomposição aberta cita. Casa pela chave da trava: API PV
     plant|idefinversor|IpvN (o de-para nome → id do falhas_pv_dev, o mesmo que confere a trava na aba) e Athon
@@ -31794,6 +31873,12 @@ def _falhas_recalcular():
                                    pv_dev=pv_dev, mortas_curva=mortas, str_store=store, trk_store=trk, book=book,
                                    abertos_antes=antes, desconsideradas=_falhas_desc_chaves(),
                                    trk_semcom=_falhas_trk_semcom_hist(), os_string=_falhas_os_string_indice())
+        try:                                               # a OS de cada tracker (14/12/2026); sem ela o mês sai igual
+            _tos = _falhas_trk_os_pacote(pacote, _falhas_os_tracker_indice())
+            if _tos is not None:
+                pacote["trackers_os"] = _tos
+        except Exception as e:                             # noqa: BLE001
+            print(f"[falhas] OS de tracker fora do pacote de {mes}: {type(e).__name__}: {e}")
         if mes == hoje.strftime("%Y-%m"):                  # a auditoria de travas é de agora: vai no mês corrente
             try:
                 idx = _falhas_os_abertas()
@@ -32671,6 +32756,11 @@ def _fv_log(texto):
 
 
 FV_AUTO = os.environ.get("FALHAS_VINCULO_AUTO", "1") != "0"
+# O do TRACKER grava no livro só com a chave ligada (14/12/2026): a regra é nova e a 1ª volta escreveria centenas de
+# linhas num livro que nunca se apaga. Desligada, a volta só diz quantas ligaria (a tela já mostra a OS pelo
+# `trackers_os`, sem o livro); FALHAS_VINCULO_AUTO_TRK=1 liga depois de o número ser conferido.
+FV_AUTO_TRK = os.environ.get("FALHAS_VINCULO_AUTO_TRK", "0") == "1"
+FALHAS_VINC_LOTE_MAX = 200             # vínculos por pedido (a linha da frota parada da SMP100, 01/12/2026, tem 88 trackers)
 
 
 def _fv_auto(pacote) -> int:
@@ -32686,6 +32776,15 @@ def _fv_auto(pacote) -> int:
     if novas:
         _FV_DECISOES.acrescentar(novas)
         print(f"[falhas] vínculo automático: {len(novas)} OS ligadas às ocorrências de string")
+    do_trk = _fv.automaticos_trk((pacote.get("trackers") or {}).get("rows") or [], pacote.get("trackers_os") or [],
+                                 linhas + novas)
+    if do_trk and FV_AUTO_TRK:
+        _FV_DECISOES.acrescentar(do_trk)
+        print(f"[falhas] vínculo automático: {len(do_trk)} OS de tracker ligadas às paradas")
+        return len(novas) + len(do_trk)
+    if do_trk:
+        print(f"[falhas] vínculo automático a seco: {len(do_trk)} OS de tracker ligariam às paradas "
+              f"(FALHAS_VINCULO_AUTO_TRK=1 grava)")
     return len(novas)
 
 
@@ -32693,7 +32792,8 @@ def _fv_vigentes() -> dict:
     """{ok, vinculos, lido_em, erro?}: os vínculos que valem. Banco fora = a última leitura boa (memória ou disco) com o
     erro dito; nenhuma leitura boa nesta máquina = ok false e a lista vazia."""
     linhas = _FV_DECISOES.linhas()
-    out = {"ok": linhas is not None, "vinculos": _fv.vigentes(linhas or []), "lido_em": _FV_DECISOES.lido_em}
+    out = {"ok": linhas is not None, "vinculos": _fv.vigentes(linhas or []),
+           "desligados": _fv.desligados(linhas or []), "lido_em": _FV_DECISOES.lido_em}
     if _FV_DECISOES.erro:
         out["erro"] = (f"o banco do Nexus não respondeu ({_FV_DECISOES.erro}): "
                        + (f"vale a última leitura boa, de {_FV_DECISOES.lido_em}" if linhas is not None
@@ -32705,27 +32805,41 @@ def _fv_vigentes() -> dict:
 def api_painel_falhas_vinculos():
     """GET → os vínculos vigentes (o que a tela mostra sem clique, do banco — nunca do Fracttal).
     POST {tipo, fonte, plant_id, equipamento, dia_inicio, os, decisao: vincular|desvincular} → confere tudo, acrescenta
-    no livro (relê, grava inteiro, confere a contagem) → {ok, vinculos}. Gestor leva 403 no portão (GRAVACOES_GESTOR)."""
+    no livro (relê, grava inteiro, confere a contagem) → {ok, vinculos}. Gestor leva 403 no portão (GRAVACOES_GESTOR).
+
+    `itens: [{...}, ...]` (14/12/2026, a Sala): a ocorrência de vários equipamentos (a frota parada da SMP100 de 01/12
+    tem 88 trackers) liga ou desliga a OS de todos num pedido e numa gravação só, até FALHAS_VINC_LOTE_MAX; tudo ou
+    nada (um item fora do formato recusa o pedido inteiro). A `origem` do corpo vale para todos."""
     if flask_request.method == "GET":
         return jsonify(_fv_vigentes())
     b = flask_request.get_json(silent=True)
     if not isinstance(b, dict):
         return jsonify({"ok": False, "motivo": "mande {tipo, fonte, plant_id, equipamento, dia_inicio, os, decisao}"}), 400
+    if b.get("itens") is not None:
+        itens = b.get("itens")
+        if not isinstance(itens, list) or not 1 <= len(itens) <= FALHAS_VINC_LOTE_MAX or not all(isinstance(x, dict) for x in itens):
+            return jsonify({"ok": False, "motivo": f"itens: de 1 a {FALHAS_VINC_LOTE_MAX} vínculos"}), 400
+    else:
+        itens = [b]
     try:
-        lin = _fv.linha(b.get("tipo"), b.get("fonte"), b.get("plant_id"), b.get("equipamento"), b.get("dia_inicio"),
-                        b.get("os"), b.get("decisao"), origem=b.get("origem") or "tela")   # "forcado": o nº digitado à mão
+        quando = _fv.agora_utc()
+        lins = [_fv.linha(x.get("tipo"), x.get("fonte"), x.get("plant_id"), x.get("equipamento"), x.get("dia_inicio"),
+                          x.get("os"), x.get("decisao"), origem=b.get("origem") or "tela",     # "forcado": o nº digitado à mão
+                          quando=quando) for x in itens]
     except ValueError as e:
         return jsonify({"ok": False, "motivo": str(e)}), 400
     try:
-        _FV_DECISOES.acrescentar([lin])
+        _FV_DECISOES.acrescentar(lins)
     except _cob.GravacaoErro as e:
         return jsonify({"ok": False, "motivo": f"não gravou — {e}"}), 500
     except Exception as e:                                      # noqa: BLE001 — rede, API: diz o tipo, não grava pela metade
         return jsonify({"ok": False, "motivo": f"não gravou — o banco do Nexus não aceitou ({type(e).__name__})"}), 500
-    d = dict(zip(_fv.CAB, lin))
-    _fv_log(f"{d['decisao']} OS {d['os']} · {d['tipo']} {d['fonte']}|{d['plant_id']}|{d['equipamento']}|"
-            f"{d['data_id_inicio']} · {d['origem']}")
-    return jsonify({"ok": True, "vinculos": _fv.vigentes(_FV_DECISOES.linhas() or [])})
+    for lin in lins:
+        d = dict(zip(_fv.CAB, lin))
+        _fv_log(f"{d['decisao']} OS {d['os']} · {d['tipo']} {d['fonte']}|{d['plant_id']}|{d['equipamento']}|"
+                f"{d['data_id_inicio']} · {d['origem']}")
+    depois = _FV_DECISOES.linhas() or []
+    return jsonify({"ok": True, "vinculos": _fv.vigentes(depois), "desligados": _fv.desligados(depois)})
 
 
 # ── Exportar Excel da aba Strings e trackers (Levi, 20/10/2026: "1.4 botão de download"; depois, "Exportar Excel", como

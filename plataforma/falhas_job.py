@@ -1524,8 +1524,11 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     # diz que o episódio passou por um dia assim, não qual — em dezembro, 26 trackers parados havia dias a levavam por um
     # dia do meio (SMP100: 5 parados havia 13 dias).
     coletiva, frota_dia = set(), {}
+    ult_cls = {}                      # planta → o último dia que o registro classificou (ver `segue`, no pacote)
     for dia in dias_t:
         for pid, ent in trk_store[dia].items():
+            if (ent or {}).get("classes") is not None:
+                ult_cls[pid] = dia
             n_par = sum(1 for t_, c in (ent.get("classes") or {}).items()
                         if (c or {}).get("status") == "parado" and t_ not in SC.get((pid, dia), ()))   # sem comunicação não
             n_frota = max(trk_cadastro(nomes.get(pid, "")), len(frota_store.get(pid) or ()))
@@ -1861,7 +1864,12 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             "trackers": {"rows": trk_rows, "desconsideradas": trk_desc, "qualidade": dict(trk_q),
                          # o app tira daqui e publica à parte (falhas_desvios_AAAA-MM.json): só a visão em cards lê
                          "desvios": sorted(trk_desv, key=lambda d_: (d_[5], d_[6], d_[2], d_[3])),
-                         "sem_comunicacao": sorted(sc_fora.values(), key=lambda v: (v["usina"], str(v["tracker"]))),
+                         # `segue` (14/12/2026, as Ocorrências da Sala): ainda mudo no último dia em que o registro
+                         # CLASSIFICOU a planta. Comparar com hoje dava "voltou" para a frota inteira toda manhã,
+                         # antes de o registro do dia ter leitura para classificar
+                         "sem_comunicacao": sorted((dict(v, segue=v["ate"] == ult_cls.get(v["plant_id"]))
+                                                    for v in sc_fora.values()),
+                                                   key=lambda v: (v["usina"], str(v["tracker"]))),
                          # os dias em que a régua deu metade ou mais da frota como parada, por planta (ver `frota_dia`)
                          "frota_parada": sorted(({"dia": d_, "fonte": fonte_de(p_), "plant_id": p_,
                                                   "usina": canon(nomes.get(p_, "")), "cliente": cliente(canon(nomes.get(p_, ""))),

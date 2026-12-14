@@ -96,7 +96,10 @@ def _node(js):
             + _bloco("function ultimoFechado(", "\n}\n")
             + _bloco("const cadFalta = ", "\n") + _bloco("function separaCadastro(", "\n}\n")
             + _bloco("function montar(", "\n  return d;\n}\n")
-            + _bloco("const OC_TOL_MIN = ", "}).reverse();\n}\n"))
+            # do OC_TOL_MIN ao fim de `ocorrenciasDe` (desde 14/12/2026 ela fecha com a linha dos sem comunicação,
+            # não mais no `.reverse()`, e lê o `DESC` e o `scSegue`, que moram no meio do caminho)
+            + _bloco("const OC_TOL_MIN = ", "\nfunction ocorrenciasDe(")[:-len("function ocorrenciasDe(")]
+            + _bloco("function ocorrenciasDe(", "\n}\n"))
     p = subprocess.run([node, "-e", base + js], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert p.returncode == 0, p.stderr
     return json.loads(p.stdout)

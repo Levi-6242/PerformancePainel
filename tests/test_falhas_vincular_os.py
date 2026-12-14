@@ -423,7 +423,7 @@ def test_sem_leitura_nenhuma_o_get_diz_que_nao_sabe(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "_FV_DECISOES", app._cob.Decisoes("https://x/db", "tok", str(tmp_path / "nada.json"), ttl=0,
                                                                sessao=b, livro=fv.LIVRO, aba=fv.ABA, cab=fv.CAB))
     j = app.app.test_client().get("/api/painel/falhas/vinculos").get_json()
-    assert j == {"ok": False, "vinculos": [], "lido_em": None,
+    assert j == {"ok": False, "vinculos": [], "desligados": [], "lido_em": None,
                  "erro": "o banco do Nexus não respondeu (ConnectionError): nenhuma leitura boa nesta máquina"}
 
 
