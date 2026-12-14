@@ -734,7 +734,10 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   de-para das partes da PV Operation que confere (`pvop_relatorio.partes_por_ug`: a ordem do número do nome, "Junco 1,
   2.1, 2.2, 2.3", "Céu Azul I a III", conferida pelo kWp de cada parte contra os inversores de cada cabine); sem ele
   (a Fernandópolis, com a numeração trocada; a Ceilândia 1, 3 partes e 5 cabines; a Ceilândia 2, partes pelo nome; a
-  Parelhas, 1 parte), a Thopen de cada UG fica "—" e a janela diz por quê (`thopen_por_ug`). Na tela: uma linha pequena "UG 1 100,00 · UG 2 …" no card (vermelho abaixo de 95; a Thopen no título de
+  Parelhas, 1 parte), a Thopen de cada UG fica "—" e a janela diz por quê (`thopen_por_ug`). A parte com geração e
+  comunicação a 0% é a PV Operation sem dado, não a cabine parada (a regra da usina, `pvop_relatorio.por_usina`): a
+  Segredo 1.3 a 1.5 vieram assim de 02 a 10/12/2026, com a Grid a 100%, e a cabine saía com a Thopen a 0,00. **O número
+  da cabine é o da Grid** (as ocorrências do COS); a Thopen fica só para ver a diferença (Levi, 14/12). Na tela: uma linha pequena "UG 1 100,00 · UG 2 …" no card (vermelho abaixo de 95; a Thopen no título de
   cada uma). "Deixa tudo junto" (09/12): o clique na linha ou na tabelinha abre a MESMA janela da disponibilidade, com uma
   coluna por UG no fim (a Grid em negrito, a Thopen embaixo; vermelho abaixo de 99, a régua das colunas ao lado); no
   celular as colunas das UGs viram uma linha debaixo de cada dia, presa à largura visível. Na aba Registros, a usina com

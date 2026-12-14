@@ -2476,7 +2476,7 @@ function _ugsLinha(op){
   const u=op&&op.ugs, el=$('dispUgs');
   if(!u||!u.ugs||!u.ugs.length){ el.classList.add('hidden'); el.innerHTML=''; return; }
   el.innerHTML=u.ugs.map(x=>`<span class="${x.grid!=null&&x.grid<95?'baixa':''}" title="UG ${x.ug}: Grid ${_ugF(x.grid)}%`
-    +` · Thopen ${u.thopen_por_ug===false?'não separada por cabine na PV Operation':x.thopen==null?'sem relatório'
+    +` · Thopen ${u.thopen_por_ug===false?'não separada por cabine na PV Operation':x.thopen==null?'sem dado na PV Operation'
       :_ugF(x.thopen)+'% ('+x.dias_thopen+' dias com relatório)'}">`
     +`UG ${x.ug} <b>${_ugF(x.grid)}</b></span>`).join('');
   el.classList.remove('hidden');

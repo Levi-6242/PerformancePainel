@@ -2636,10 +2636,13 @@ def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
         k = ug_da(l)
         if k not in thopen:
             continue
-        try:
-            thopen[k][d] = float(l.get("disp_geracao"))
-        except (TypeError, ValueError):
+        g = pvop_relatorio._num(l.get("disp_geracao"))
+        # a parte sem comunicação e sem geração é a PV Operation sem dado, não a cabine parada (a mesma regra da usina,
+        # `pvop_relatorio.por_usina`, "sem_dado"): a Segredo 1.3 a 1.5 vieram assim todo dia em dez/2026, com a
+        # Grid a 100% nas três, e a cabine saía com a Thopen a 0,00
+        if g is None or (g <= 0 and (pvop_relatorio._num(l.get("disp_comunicacao")) or 0) <= 0):
             continue
+        thopen[k][d] = g
     if not grid and not any(thopen.values()):
         return None
     grid = grid or {k: {} for k in range(1, n + 1)}

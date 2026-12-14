@@ -89,8 +89,9 @@ def test_sem_a_aba_das_os_no_mes_nao_ha_conta():
     assert operacao_mes.disp_por_ug(dados, "Segredo", 2026, 11, 5) is None
 
 
-def _pvop(dia, parte, v):
-    return {"dia": "2026-11-%02d" % dia, "nome": "Segredo %s" % parte, "usina": "Segredo", "disp_geracao": v}
+def _pvop(dia, parte, v, com=100):
+    return {"dia": "2026-11-%02d" % dia, "nome": "Segredo %s" % parte, "usina": "Segredo", "disp_geracao": v,
+            "disp_comunicacao": com}
 
 
 def test_a_resposta_com_a_grid_e_a_thopen(monkeypatch):
@@ -373,3 +374,20 @@ def test_a_tela_diz_quando_a_pv_operation_nao_separa():
     src = open(os.path.join(os.path.dirname(operacao_mes.__file__), "templates", "dashboard_thopen.html"),
                encoding="utf-8").read()
     assert "thopen_por_ug===false" in src and "não separa as partes como as cabines da Grid" in src
+
+
+def test_a_parte_sem_comunicacao_e_sem_dado_nao_cabine_parada(monkeypatch):
+    """Segredo 1.3 a 1.5 em dez/2026: geração e comunicação a 0% todo dia, com a Grid a 100% nas três. É a PV Operation
+    sem dado (a regra da usina, `pvop_relatorio.por_usina`): a cabine fica "—", não 0,00. Com comunicação, o 0 é parada."""
+    monkeypatch.setenv("THOPEN_LOGIN", "0")
+    import dashboard_thopen as d
+    monkeypatch.setattr(d, "_ugs_grid", lambda u, a, m, n, dados, inv=None: operacao_mes.disp_por_ug(dados, u, a, m, n))
+    pvop = [_pvop(2, "1.3 (890)", 0, com=0), _pvop(2, "1.4 (891)", 0, com=None), _pvop(2, "1.5 (892)", 0, com=100),
+            _pvop(2, "1.1 (643)", 97.5, com=0)]
+    r = d._ugs("Segredo", 2026, 11, dados=_dados(), pvop=pvop)
+    ug = {x["ug"]: x for x in r["ugs"]}
+    assert ug[3]["thopen"] is None and ug[3]["dias_thopen"] == 0
+    assert ug[4]["thopen"] is None
+    assert ug[5]["thopen"] == 0 and ug[5]["dias_thopen"] == 1
+    assert ug[1]["thopen"] == 97.5
+    assert r["dias"][2][3]["thopen"] is None
