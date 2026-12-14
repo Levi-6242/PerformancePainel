@@ -101,12 +101,15 @@ def test_contrato_e_as_plantas_do_coletor_da_noite():
     assert (sc.FONTE, sc.PAGA, sc.TETO) == ("scada", False, None) and sc.MAX_PLANTAS >= 1
     assert sc.custo(["cedro_1"], [D1], True, True, False) == 0
     pl = sc.plantas(None)
+    # a Ponto Belo e a Macaíba 1 entraram no coletor da noite em 08 e 09/12/2026 e vieram para cá em 14/12
     assert {p["usina"] for p in pl} == {"Castelo do Piauí", "Demerval Lobão", "Irece 2", "Cedro 1", "Cedro 2",
-                                        "Gravatá II", "Iramaia II", "Rio do Peixe I e II", "Marialva", "PEII", "PEIII"}
-    assert len({p["id"] for p in pl}) == len(pl) == 11
+                                        "Gravatá II", "Iramaia II", "Rio do Peixe I e II", "Marialva", "PEII", "PEIII",
+                                        "Ponto Belo", "Macaiba 1"}
+    assert len({p["id"] for p in pl}) == len(pl) == 13
     assert all(p["destino"] == "BD_Performance" and isinstance(p["id"], str) for p in pl)
     ids = {p["usina"]: p["id"] for p in pl}
     assert ids["Cedro 1"] == "cedro_1" and ids["Cedro 2"] == "cedro_2" and ids["PEII"] == "pe_ii"
+    assert ids["Ponto Belo"] == "ponto_belo" and ids["Macaiba 1"] == "macaiba"
 
 
 def test_contexto_usa_o_cliente_e_o_mapa_da_plataforma():
@@ -238,6 +241,23 @@ def test_etm_da_irece_2_pelo_contador_ghi_da_pe_ii_e_multimedidor_da_rio_do_peix
     assert sc.buscar(_ctx(Scada()), ["rio_do_peixe_1_2"], [D1], False, True, False)["escalares"] == []  # só ETM: sem medidor
 
 
+def test_etm_da_ponto_belo_e_da_macaiba_pela_irradiancia_integrada():
+    """08 e 09/12/2026 no coletor da noite, 14/12 aqui: a estação delas só manda a irradiância instantânea (W/m²); o dia
+    é ela integrada, e o dia com buraco fica nulo (nunca zero)."""
+    def dia(equip, campo, w_m2, furo=False):
+        return [_reg("%02d:%02d" % (h, m), (w_m2 if 6 <= h < 18 else -2.0), campo=campo, equip=equip, tipo="weather")
+                for h in range(24) for m in range(0, 60, 10) if not (furo and h == 11)]
+    api = Scada(tele={("ponto_belo", "estacao-1", "2026-11-10", "weather"): dia("estacao-1", "irradiance_poa", 600.0),
+                      ("macaiba", "1", "2026-11-10", "weather"): dia("1", "irradiance_poa", 500.0, furo=True)})
+    res = sc.buscar(_ctx(api), ["ponto_belo", "macaiba"], [D1], False, True, False)
+    esc = {(e["usina"], e["coluna"]): e["valor"] for e in res["escalares"]}
+    assert abs(esc[("Ponto Belo", "IPOA (kWh/m²)")] - 7.2) < 0.11            # 600 W/m² de 06h às 18h
+    assert esc[("Ponto Belo", "GHI (kWh/m²)")] is None                       # a estação não mandou o GHI: nulo
+    assert esc[("Macaiba 1", "IPOA (kWh/m²)")] is None                       # uma hora sem leitura ao meio-dia: nulo
+    av = " | ".join(res["avisos"])
+    assert "Ponto Belo: no BD a ETM desta aba só entra onde está vazio" in av
+
+
 # ── O que é da recoleta ────────────────────────────────────────────────────────────────────────────────────────────
 def test_mais_de_45_dias_vira_aviso_sem_chamada():
     velho, limite = HOJE - dt.timedelta(days=46), HOJE - dt.timedelta(days=45)
@@ -324,7 +344,7 @@ def _do_coletor():
     nomes = {"COM_OK", "HORA_MIN", "HORA_FIM_DIA", "LIMITE", "USINAS", "ETM", "TETO_WH_M2", "MEDIDOR", "SOL_MAX_W_M2",
              "HORA_INI_CONTADOR", "QUEDA_RUIDO_WH", "BURACO_MAX_S", "TETO_KWH_M2", "FIM_KWH_HORA"}
     funcs = {"_num", "energia_do_dia", "irradiacao_do_dia", "abas_so_vazio_ou_maior", "irradiacao_pelo_contador",
-             "irradiacao_fim_do_dia_kwh", "energia_exportada_do_dia"}
+             "irradiacao_fim_do_dia_kwh", "energia_exportada_do_dia", "irradiacao_pela_irradiancia"}
     corpo = [n for n in arv.body
              if (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in nomes for t in n.targets))
              or (isinstance(n, ast.FunctionDef) and n.name in funcs)]
@@ -361,6 +381,12 @@ def test_igual_ao_coletor_da_noite():
     kwh = [_reg("%02d:10" % h, 0.4 * (h - 5), campo="irradiation_ghi") for h in range(6, 18)] +           [_reg("17:30", 4.9, campo="irradiation_ghi"), _reg("18:00", 4.9, campo="irradiation_ghi")]
     for regs in (kwh, kwh[:5]):
         assert sc.irradiacao_fim_do_dia_kwh(regs, "irradiation_ghi") == c["irradiacao_fim_do_dia_kwh"](regs, "irradiation_ghi")
+    irr = [_reg("%02d:%02d" % (h, m), (640.0 if 6 <= h < 18 else -3.0), campo="irradiance_poa")
+           for h in range(24) for m in range(0, 60, 10)]
+    for regs in (irr, irr[:100], [r for r in irr if not r["data_hora"].endswith(" 11:00:00")],
+                 [r for r in irr if r["data_hora"][11:13] != "11"]):
+        assert sc.irradiacao_pela_irradiancia(regs, "irradiance_poa") == c["irradiacao_pela_irradiancia"](regs, "irradiance_poa")
+    assert sc.irradiacao_pela_irradiancia(irr, "irradiance_poa") is not None
     rel = [_reg("%02d:%02d" % (h, m), pot=(-3000.0 if 6 <= h < 18 else 5.0)) for h in range(24) for m in range(0, 60, 10)]
     for regs in (rel, rel[:100], [r for r in rel if not r["data_hora"].endswith(" 11:00:00")]):
         assert sc.energia_exportada_do_dia(regs) == c["energia_exportada_do_dia"](regs)

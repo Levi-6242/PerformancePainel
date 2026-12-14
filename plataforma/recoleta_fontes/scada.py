@@ -3,8 +3,10 @@
 
 Levi, 17/11/2026: "quero formas de coletar os dados novamente pelas nossas fontes de dados e gerar uma planilha para
 colar nos BDs"; "Sim, todas". Esta é a fonte das usinas que o coletor da noite busca no supervisório e grava no
-BD_Performance: GreenYellow (Castelo do Piauí, Demerval Lobão, Irecê 2, Cedro 1 e 2), Apolo (Gravatá II, Iramaia II, Rio
-do Peixe I e II), Marialva, PE II e PE III. Nada é gravado aqui: a resposta é o contrato do `comum.py`.
+BD_Performance: GreenYellow (Castelo do Piauí, Demerval Lobão, Irecê 2, Cedro 1 e 2, Macaíba 1), Apolo (Gravatá II,
+Iramaia II, Rio do Peixe I e II), Marialva, PE II, PE III e Ponto Belo (Axis). Nada é gravado aqui: a resposta é o
+contrato do `comum.py`. A Ponto Belo e a Macaíba 1 entraram no coletor em 08 e 09/12/2026 e só chegaram aqui em
+14/12/2026 (o teste que compara os dois ficou vermelho nesse meio tempo: a regra abaixo, "mudou lá, muda aqui").
 
 A REGRA é a do coletor que roda toda noite, PORTADA sem mudar: `coleta API PV/src/coletar_greenyellow.py` (13/10/2026,
 validado POR VALOR contra o que a equipe digitou; a Apolo, a Marialva e as PE ao centavo). O servidor não tem a pasta da
@@ -90,13 +92,28 @@ USINAS = {
              "inversores": {str(i): f"Inversor 1.{i}" for i in range(1, 26)}},
     "PEIII": {"scada": "pe_iii", "so_vazio_ou_maior": True,
               "inversores": {str(i): f"Inversor 1.{i}" for i in range(1, 11)}},
+    # Ponto Belo (Axis, 08/12/2026, Levi: "A COLETA DE PONTO BELO TRAVOU??" / "cadê os dados do SCADA grid"): nunca
+    # esteve na coleta (a Axis da SunOp está sem token desde julho) e a aba era digitada; parou em 29/11. O scadaGridco
+    # tem a `ponto_belo` com 10 inversores: equipamento N = Inversor 1.N, IGUAL AO CENTAVO ao digitado de 25 a 29/11
+    # (50 de 50). Aba digitada: só vazio ou maior, como a Marialva e as PE.
+    "Ponto Belo": {"scada": "ponto_belo", "so_vazio_ou_maior": True,
+                   "inversores": {str(i): f"Inversor 1.{i}" for i in range(1, 11)}},
+    # Macaíba 1 (09/12/2026, Levi: "Incluir Macaíba no script também! está no SCADA GRID"): ficava de fora por falta de
+    # um dia em comum para fechar o de-para (os 15 inversores geram quase igual). A equipe digitou de 09 a 30/11 e o
+    # `macaiba` do scadaGridco bate AO CENTAVO de 20 a 30/11 nos 15 (165 de 165; o 2º melhor candidato de cada um erra
+    # 50 kWh ou mais na soma): equipamento 1-8 = Inversor 1.1-1.8 e 9-15 = Inversor 2.1-2.7. Aba digitada: só vazio
+    # ou maior.
+    "Macaiba 1": {"scada": "macaiba", "so_vazio_ou_maior": True,
+                  "inversores": {**{str(i): f"Inversor 1.{i}" for i in range(1, 9)},
+                                 **{str(i): f"Inversor 2.{i - 8}" for i in range(9, 16)}}},
 }
 
 # Copiado de coletar_greenyellow.ETM e .MEDIDOR (25/11/2026, Levi: "só tá puxando ETM de Cedro 1 e 2. E as ETMs
 # das demais?"; "Criar a coluna GHI na PEII"; "nessas UFVs da Apolo conseguimos puxar multimedidor"). O porquê de
 # cada uma (conferida contra o digitado) está no coletor; não editar só aqui. A Cedro é o maior acumulado do dia; a
 # Irecê 2, o contador que não zera à meia-noite; a PE II, só GHI em kWh/m²; a Rio do Peixe, o relé 3 (potência
-# exportada integrada). Demerval (estação travada), Castelo (irradiância 0) e as outras não têm ETM aqui.
+# exportada integrada); a Ponto Belo e a Macaíba 1, a irradiância instantânea integrada (`irradiacao_pela_irradiancia`).
+# Demerval (estação travada), Castelo (irradiância 0) e as outras não têm ETM aqui.
 ETM = {
     "Cedro 1": {"scada": "cedro", "IPOA (kWh/m²)": ("estacao-poa", "irradiation_poa"),
                 "GHI (kWh/m²)": ("estacao-ghi", "irradiation_ghi")},
@@ -106,6 +123,17 @@ ETM = {
                 "IPOA (kWh/m²)": ("estacao", "irradiation_poa"), "GHI (kWh/m²)": ("estacao", "irradiation_ghi")},
     "PEII": {"scada": "pe_ii", "regra": "fim_do_dia_kwh", "so_vazio": True,
              "GHI (kWh/m²)": ("estacao-1", "irradiation_ghi")},
+    # Ponto Belo (08/12/2026): a `estacao-1` manda só a irradiância instantânea (W/m²), sem acumulado; o dia é ela
+    # integrada (`irradiacao_pela_irradiancia`). Conferida contra o digitado de 25 a 29/11: POA até 0,23% e GHI até
+    # 0,33%. Só onde está vazio, como a Irecê 2.
+    "Ponto Belo": {"scada": "ponto_belo", "regra": "irradiancia", "so_vazio": True,
+                   "IPOA (kWh/m²)": ("estacao-1", "irradiance_poa"), "GHI (kWh/m²)": ("estacao-1", "irradiance_ghi")},
+    # Macaíba 1 (09/12/2026): a estação "1" (sem registro em 10/11; manda pelo menos desde 20/11) é como a da Ponto Belo, só a
+    # irradiância instantânea. NÃO bate com o digitado (20-24/11 entre -3,7% e +4,7%; 25-30/11, com 2 casas, até 32%),
+    # mas acompanha a geração melhor que ele: kWh dos 15 inversores / POA fica em 2.935-3.145 nos dias normais de 20/11
+    # a 06/12 pela estação, e 2.828-3.690 pelo digitado (o digitado é de outra fonte). Só onde está vazio.
+    "Macaiba 1": {"scada": "macaiba", "regra": "irradiancia", "so_vazio": True,
+                  "IPOA (kWh/m²)": ("1", "irradiance_poa"), "GHI (kWh/m²)": ("1", "irradiance_ghi")},
 }
 MEDIDOR = {
     "Rio do Peixe I e II": {"scada": "rio_do_peixe_1_2", "equip": "3", "coluna": "Multimedidor"},
@@ -265,6 +293,40 @@ def irradiacao_fim_do_dia_kwh(registros, campo):
     return round(v, 3) if 0 < v <= TETO_KWH_M2 else None
 
 
+def irradiacao_pela_irradiancia(registros, campo):
+    """Registros de `/api/telemetria` de UMA estação que só manda a irradiância instantânea (W/m²) -> kWh/m² do dia, ou
+    None (Ponto Belo, 08/12/2026: `irradiance_poa`/`irradiance_ghi` minuto a minuto, sem acumulado).
+
+    A irradiância integrada no tempo (trapézio), cada leitura presa entre 0 e SOL_MAX_W_M2 (a noite vem negativa).
+    Fica None se o dia não está inteiro, pela mesma régua do relé: 1ª leitura boa depois das 05h, última antes das 19h,
+    ou buraco de mais de 15 min entre 05h e 19h (perderia o sol daquele trecho); e se o total é 0 ou passa do teto.
+    Conferida contra o digitado de 25 a 29/11/2026 (POA até 0,23%, GHI até 0,33%). Puro (tests/test_coletar_greenyellow)."""
+    pts = []
+    for x in registros or []:
+        if x.get("communication_fault") != COM_OK:
+            continue
+        v = _num((x.get("pontos") or {}).get(campo))
+        try:
+            t = dt.datetime.fromisoformat(str(x.get("data_hora") or "")[:19])
+        except ValueError:
+            continue
+        if v is not None:
+            pts.append((t, min(max(v, 0.0), SOL_MAX_W_M2)))
+    pts.sort()
+    if not pts or pts[0][0].hour >= HORA_MIN or pts[-1][0].hour < 19:
+        return None
+    total = 0.0
+    for (ta, a), (tb, b) in zip(pts, pts[1:]):
+        s = (tb - ta).total_seconds()
+        if s > BURACO_MAX_S and (HORA_MIN <= tb.hour < 19 or HORA_MIN <= ta.hour < 19):
+            return None
+        if 0 < s <= BURACO_MAX_S:
+            total += (a + b) / 2 * s / 3600
+    if total <= 0 or total > TETO_WH_M2:
+        return None
+    return round(total / 1000.0, 3)
+
+
 def energia_exportada_do_dia(registros, campo="active_power"):
     """Registros de `/api/telemetria` de UM relé num dia -> kWh exportados no dia, ou None (Rio do Peixe, relé 3).
 
@@ -374,8 +436,8 @@ def buscar(ctx, ids, dias, geracao, etm, chuva):
                           "NADA\"): o coletor da noite não baixa nem repete o que a equipe colou; ao colar, não cubra "
                           "valor maior já gravado" % aba)
         if etm and aba not in ETM:
-            avisos.append("%s: sem ETM por esta fonte (o coletor da noite lê só as estações da Cedro, da Irecê 2 "
-                          "e o GHI da PE II, as conferidas contra o BD)" % aba)
+            avisos.append("%s: sem ETM por esta fonte (o coletor da noite lê só as estações conferidas contra o BD: "
+                          "Cedro, Irecê 2, Ponto Belo, Macaíba 1 e o GHI da PE II)" % aba)
         if etm and ETM.get(aba, {}).get("so_vazio"):
             avisos.append("%s: no BD a ETM desta aba só entra onde está vazio (Levi, 25/11/2026): ao colar, "
                           "não cubra o que a equipe digitou" % aba)
@@ -464,8 +526,8 @@ def _planta_dia(tele, aba, cfg, iso, geracao, etm):
                           % (aba, iso, sum(len(c) for c in sem.values()), len(cfg["inversores"]), partes))
     if etm and aba in ETM:
         e = ETM[aba]
-        regua = {"contador": irradiacao_pelo_contador,
-                 "fim_do_dia_kwh": irradiacao_fim_do_dia_kwh}.get(e.get("regra"), irradiacao_do_dia)
+        regua = {"contador": irradiacao_pelo_contador, "fim_do_dia_kwh": irradiacao_fim_do_dia_kwh,
+                 "irradiancia": irradiacao_pela_irradiancia}.get(e.get("regra"), irradiacao_do_dia)
         for coluna, par in e.items():
             if coluna in ("scada", "regra", "so_vazio"):
                 continue

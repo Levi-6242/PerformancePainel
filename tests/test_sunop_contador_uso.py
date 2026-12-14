@@ -82,7 +82,9 @@ def test_a_rota_de_uso_soma_os_dois_processos(tmp_path, monkeypatch):
     dia = d["dias"]["2026-09-20"]
     assert dia["analog_values"] == 940 and dia["last_values"] == 120 and dia["metadata"] == 7
     assert dia["_total"] == 1067
-    assert d["cota_mes"] == 100000
+    # o plano da CONTA desde 01/11/2026: 100 mil por usina x 10 = 1 milhão por mês (ver SUNOP_COTA_MES). O teste ficou
+    # com os 100 mil de antes até 14/12/2026
+    assert d["cota_mes"] == 1000000 and d["teto_diario_para_caber"] == 33333
 
 
 def test_a_rota_existe_e_responde_sem_dado(monkeypatch, tmp_path):
