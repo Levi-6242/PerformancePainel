@@ -4282,6 +4282,9 @@ uma ocorrência, eu criei um OS de recomposição de string, de tracker parado, 
   47 das 775 paradas em aberto ganham OS. Brodowski sozinha leva 28. Sem comunicação: 461 trackers em 47 usinas, 73
   linhas, 353 seguem mudos (Castelo do Piauí 86 e Gravatá II 48 entraram com o 1º dia classificado delas). Era a
   medida antes de ligar a gravação.
+- **Medido depois de ligar** (c931766; a produção rodava o 44655e6, que o contém, desde 15:05; 1º pacote, 15:53): o
+  worker gravou às 15:58 os mesmos 109 vínculos do seco (origem "auto"; 88 OS, 86 paradas, 31 plantas). O livro foi de
+  56 para 165 vigentes, 0 desligados, nenhuma chave repetida.
 - **Prova:** `tests/test_sala_oc_semcom_desc_os_14_12.py` (no node e a ligação na tela), `tests/test_oc_os_de_tracker_14_12.py`
   (índice, pacote, automático, `desligados`) e `tests/test_falhas_trk_semcom.py` (`segue`).
 
