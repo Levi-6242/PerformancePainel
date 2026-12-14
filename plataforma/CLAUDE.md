@@ -3668,6 +3668,46 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
       inversor em que as duas DISCORDARAM fica fora até nova prova** (a Rodrigues 1 de 17/11, entrada 14); a prova de
       numeração de antes de uma discordância não vale mais. Desde 14/12/2026 a discordância também tira o `inversor`
       (bater com tudo ligado não prova qual inversor é: a Nova Londrina 2); só o `numeracao` não se perde.
+    - **A aba "COS × fonte" da visão geral (14/12/2026; `cosPainelHtml`, `cosPainelModelo`, `VG === "cos"`).** Levi, com
+      o inversor 4.2 da Guatambu 4 dando timeout na API PV: "Faz uma tela só para acompanhar o que tá batendo, o que não
+      tá batendo. E aí direcionar melhor [...] se for por aí, é tudo às escuras. Todo dia eu vou achar uns 10 que não
+      estão batendo, até ficar tudo certo". É a frota das usinas da API PV com logger numa tabela (por usina: não batem,
+      sem par, sem conferir, logger sem strings, batem, numeração provada, conferida em), com filtro digitável, as
+      situações em chips, a usina abrindo no detalhe por inversor e "Baixar a lista" (CSV com `;`). Serve para dizer à
+      Automação QUAL de-para do logger corrigir; não liga nada sozinha (ligar pela ordem ou pela pista segue proibido).
+      - **De onde vem.** Do que o servidor guarda (`/api/sala/cos/conferencia?painel=1` → `Conferencias.painel()`): o
+        estado de cada par (o de sempre) mais o **retrato** da última comparação, que a tela manda junto do conclusivo
+        (`vistoCos` → `visto` e `resumo` no POST; a regra da prova não mudou). Do par: o inversor do logger (`log`), as
+        strings que não batem (`dif`: string, A na fonte, A no logger), a **pista** (`cand`: o inversor do logger em que
+        as strings com e sem corrente são as mesmas, com uma parada igual nas duas; a régua do `numeracao`), a idade da
+        leitura da fonte e `falha_desde` (desde quando não bate; registro antigo herda o `falhou_em`). Da usina: quem
+        ficou sem par na fonte (`sem_par`) e os inversores do logger que sobram (`sobra`). A comparação inconclusiva (de
+        noite, leitura velha) guarda só o motivo (`inc`) e NÃO apaga a última que valeu (`ult`).
+      - **"Conferir a frota agora"** = `conferirPendentes(true)`: passa por TODAS as usinas da API PV com logger, uma por
+        vez, com a tabela guardada (`so_tabela=1`: nada ao vivo, nenhuma fonte paga). A varredura automática segue como
+        era (uma vez por carga, 9h às 16h, só quem tem inversor sem prova). Retrato só existe depois da primeira
+        varredura ou de alguém abrir a usina de dia: antes disso a coluna "Conferida em" diz "nunca".
+      - **Quando a comparação vira veredito guardado** (`cosSemVeredito`, `cosVelho`, `semRetrato`): só das 9h às 16h,
+        com a fonte lida há até 20 min e o logger em dia (nem `fresca: false` no logger, nem `velha` na lista do COS).
+        Fora disso sai sem veredito, com o motivo, e não grava prova nem discordância; vale igual para a varredura, o
+        botão da aba e a usina aberta (`enviaConfCos`). Casos de 14/12: às 15:32 quatro inversores da Guatambu 4 "não
+        bateram" por UMA string contra a fonte de uma hora antes; às 16:41 a API da Ronda COS parou de responder ao
+        Andamento, e mesmo de pé 10 dos 156 loggers estavam sem leitura nova (um há 90 min); às 17:32 a São Bento do
+        Una (PE, sol se pondo) "não bateu" em 9 de 10 inversores, com a fonte de 17 min antes a 1,0 a 1,4 A e o logger
+        a 0,0 a 0,1 A. ⚠ A curva no clique (`curvaCos`) ainda compara com a leitura que houver na hora: mudar isso
+        espera o Levi.
+      - **Com pouca corrente a régua não diz "bate"** (`confereCos`, `COS_VIVA_A` = 1 A): a string com corrente num dos
+        lados só entra na conta com 1 A ou mais em pelo menos um deles, concordando ou discordando (parada nas duas
+        segue valendo). Antes só a discordância fraca saía; às 17:22 de 14/12, com a Guatambu 4 a 0,6 A por string, os
+        oito inversores que tinham discordado com sol "bateram" em 4 a 14 strings, o que apagaria a discordância
+        guardada e devolveria a curva do inversor errado. Motivo novo: "pouca corrente para conferir".
+      - **A lista do logger que não veio não é "sem inversor com este nome"** (`curvaCos`): com o COS fora, o Nexus
+        responde 503 na `/cos/inversores` e a tela dizia "COS: o logger não tem um inversor com o nome deste" (o print
+        do inversor 4.2, com o INV02 existindo). Agora diz "COS: a lista de inversores do logger não respondeu agora".
+      - Prova: `tests/test_sala_conferencia_cos_painel_14_12.py` (o servidor, e no node o `confereCos`, o `vistoCos`, o
+        `cosPainelModelo` e o `curvaCos`). Ver com dado real sem subir: uma bancada local que serve a página do
+        worktree, repassa só GET à produção (a `/api/plant/<id>` só com `so_tabela=1`) e grava a conferência num arquivo
+        local, com o `sala_cos.py` do worktree.
     - Sem os dispositivos da API PV em memória (o servidor nunca leu a usina) ou sem nenhum inversor casado: 409, e fica o
       quadro cru, dizendo por quê. Usina de String Box sai "sem visão" (a combiner guardada é da API PV: não se mistura).
     - Nenhuma ida à API PV (paga) nem ao memo dela; o gestor (só leitura) alcança as duas rotas

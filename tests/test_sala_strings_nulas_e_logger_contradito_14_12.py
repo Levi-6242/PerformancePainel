@@ -172,7 +172,9 @@ def test_discordancia_fraca_nao_conta(tmp_path):
     # o amanhecer: uma leitura dá 0,08 A e a outra, minutos depois, 0,4 A. Não é string parada de um lado e viva do
     # outro; a string fica fora da comparação (nem bate nem desmente)
     iv = _iv([(2, 0.9, "ativa"), (3, 0.8, "ativa"), (4, 0.7, "ativa"), (6, 0.9, "ativa"), (7, 0.08, "sem_corrente"), (8, 0.3, "ativa")])
-    (a,) = _confere([{"iv": iv, "s": {"ss": [[2, 1.1], [3, 1.0], [4, 0.9], [6, 1.2], [7, 0.4], [8, 0.05]]}}], tmp_path)
+    # (a entrada 4 do logger a 1,0 A e não a 0,9: desde a tarde de 14/12 a string só entra com 1 A ou mais num dos lados,
+    # concordando ou não; ver test_com_pouca_luz_a_comparacao_nao_diz_que_bate)
+    (a,) = _confere([{"iv": iv, "s": {"ss": [[2, 1.1], [3, 1.0], [4, 1.0], [6, 1.2], [7, 0.4], [8, 0.05]]}}], tmp_path)
     assert a["ok"] is True and a["comp"] == 4 and not a.get("discorda")
 
 

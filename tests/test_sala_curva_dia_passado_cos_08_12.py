@@ -115,11 +115,15 @@ def test_so_vai_ao_servidor_o_que_ainda_nao_foi_provado():
 
 
 def test_a_varredura_passa_uma_vez_pelas_usinas_sem_prova():
-    v = _trecho("async function conferirPendentes() {", "\n}\n")
-    assert "if (VARREU || h < 9 || h >= 16 || !COS || COS.erro) return;" in v                       # uma vez por carga, de dia
+    # 14/12/2026: a mesma função faz a frota inteira A PEDIDO (`tudo`, o botão da aba "COS × fonte"); a de sempre não mudou
+    v = _trecho("async function conferirPendentes(tudo) {", "\n}\n")
+    assert "if (VARRE.indo || !COS || COS.erro) {" in v
+    assert "if (!tudo) { if (VARREU || h < 9 || h >= 16) return; VARREU = true; }" in v             # uma vez por carga, de dia
     assert 'pega("/api/sala/cos/conferencia?todas=1", 30000)' in v
-    assert "doCos.every(s => !s.ch || PROVADA.includes(est[s.ch]))) continue;" in v                  # a provada nunca mais
-    assert '"?tabela=1&so_tabela=1"' in v and "(pl.idade_s || 0) > 1200) continue;" in v              # só a tabela, nada ao vivo
+    assert "if (tudo) return true;" in v and "!doCos.every(s => !s.ch || PROVADA.includes(est[s.ch]))" in v   # a provada nunca mais
+    assert '"?tabela=1&so_tabela=1"' in v and "velha = (pl.idade_s || 0) > 1200" in v                # só a tabela, nada ao vivo
+    assert "const pares = velha || cosVelho(u) ? [] : paresConclusivos(u, dr, est)" in v             # a leitura velha (da fonte ou do logger) não prova nem desprova
+    assert "if (COS.velha) { if (!tudo) VARREU = false; VARRE.erro = cosVelho({}); return; }" in v    # o COS parado: nem começa
     assert "calcDvg(); cosAviso(); conferirPendentes();" in SALA
 
 

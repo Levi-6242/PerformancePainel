@@ -432,6 +432,14 @@
   .geral .sec{margin-top:16px}
   .geral .sec>.rol{max-height:46vh;overflow:auto}
   .geral .sec>.rol thead th{position:sticky;top:0;background:#111829;z-index:2}
+  /* a aba "COS × fonte": a tabela é a tela inteira, e a dos inversores (dentro da linha da usina) não tem cabeçalho grudado */
+  .geral .sec.cp>.rol{max-height:66vh}
+  .geral .sec.cp .cpt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.geral .sec.cp .cpt h2{margin:0;flex:1 1 320px}
+  .geral .sec.cp #cpvarre{color:var(--mudo);font-size:12px}
+  .geral .sec.cp .cpd>td{padding:2px 0 12px 22px;background:rgba(148,163,184,.04)}
+  .geral .sec.cp .cpd table{width:100%;min-width:0}.geral .sec.cp .cpd thead th{position:static;background:transparent;white-space:nowrap}
+  .geral .sec.cp .cpd table td:nth-child(-n+3),.geral .sec.cp .cpd table td:nth-child(5){white-space:nowrap}      /* o nome, o do logger e a situação numa linha só: quem quebra é a lista de strings */
+  .cp .cpdif{font-variant-numeric:tabular-nums;color:var(--mudo)}.cp tr.cl[aria-expanded="true"] td{background:rgba(148,163,184,.06)}
   .geral .painel .rol{max-height:36vh;overflow:auto}
 
   /* a aba Strings cabe na primeira tela: "há quanto tempo" e "por usina" lado a lado, a tabela só com as colunas da aba */
@@ -2126,19 +2134,28 @@ const chaveCos = (nome, nLog, kLog) => { const t = String(nome || ""); let m = /
 // mesmo em todo inversor da usina. E a discordância só vale com um lado parado e o outro com COS_VIVA_A ou mais: no
 // amanhecer, com as leituras a minutos uma da outra, quatro pares deram "não batem" e bateram 16 min depois (10 e 11/12,
 // 09:10 a 09:39). Menos que isso, a string fica fora da comparação.
+// E A CONCORDÂNCIA FRACA TAMBÉM NÃO PROVA (14/12/2026, 17:22, a primeira conferência da frota inteira pela aba "COS ×
+// fonte"). Com a Guatambu 4 a 0,6 A por string (fim de tarde nublado), os oito inversores que tinham discordado com sol
+// "bateram" em 4 a 14 strings: abaixo de COS_VIVA_A toda discordância é fraca e sai da conta, então só sobrava o que
+// concordava, e a régua só sabia dizer "bate". Isso apagaria a discordância guardada (a Nova Londrina 2, o de-para da
+// cabine 4 da Guatambu) e devolveria a curva do inversor errado. A string com corrente num dos lados só entra com
+// COS_VIVA_A ou mais em pelo menos um deles, concordando ou não; parada nas duas segue valendo. Com pouca luz a
+// comparação fica sem veredito ("pouca corrente para conferir"), e a última que valeu continua guardada.
 const COS_VIVA_A = 1;      // A: o piso da janela de sol do Tempo real (STRING_JANELA_MIN_A)
 function confereCos(p) {
   const ss = (p && p.s && p.s.ss) || []; if (!ss.length) return {ok: false, comp: 0, bate: 0, motivo: "o logger não trouxe as strings deste inversor"};
   const cos = {}; ss.forEach(z => { cos[String(z[0])] = z[1]; });
-  let comp = 0, bate = 0, ligM = 0, ligC = 0, zer = 0;      // zer: paradas NAS DUAS leituras (é o que prova a numeração)
+  let comp = 0, bate = 0, ligM = 0, ligC = 0, zer = 0, fraca = 0;      // zer: paradas NAS DUAS leituras (é o que prova a numeração); fraca: fora da conta por pouca corrente
+  const dif = [];                                           // as que não batem: [a string, A na fonte, A no logger] (a aba "COS × fonte")
   p.iv.s.forEach(s => { const n = String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""), st = s[2], a = typeof s[1] === "number" ? s[1] : null, tr = st === "trancada";
     if (!(n in cos) || cos[n] == null || !["ativa", "baixa_perf", "sem_corrente", "trancada"].includes(st) || (tr && a == null)) return;
     const m = tr ? a > 0.1 : st !== "sem_corrente", c = cos[n] > 0.1;
-    if (m !== c && Math.max(a == null ? (m ? COS_VIVA_A : 0) : a, cos[n]) < COS_VIVA_A) return;      // discordância fraca: fica fora
-    comp++; if (m === c) bate++; if (m) ligM++; if (c) ligC++; if (!m && !c && !tr) zer++; });
+    if ((m || c) && Math.max(a == null ? (m ? COS_VIVA_A : 0) : a, cos[n]) < COS_VIVA_A) { fraca++; return; }      // menos de COS_VIVA_A nos dois lados: não prova nem desprova
+    comp++; if (m === c) bate++; else dif.push([n, a, cos[n]]); if (m) ligM++; if (c) ligC++; if (!m && !c && !tr) zer++; });
+  if ((comp < 4 || !ligM || !ligC) && fraca > comp) return {ok: false, comp, bate, fraca, motivo: "pouca corrente para conferir (as strings estão abaixo de " + COS_VIVA_A + " A)"};
   if (comp < 4) return {ok: false, comp, bate, motivo: "poucas strings para comparar"};
   if (!ligM || !ligC) return {ok: false, comp, bate, motivo: "sem corrente numa das leituras (de noite não dá para conferir)"};
-  return {ok: bate === comp, discorda: bate !== comp, comp, bate, zer, viv: Math.min(ligM, ligC), motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
+  return {ok: bate === comp, discorda: bate !== comp, comp, bate, zer, dif, viv: Math.min(ligM, ligC), motivo: bate === comp ? "" : (comp - bate) + " de " + comp + " strings não batem"};
 }
 // A USINA DE UMA CABINE COM UM LOGGER SÓ (09/12/2026, a Guatambu 2 de 08/12 no print do Levi: "COS: o logger não tem um
 // inversor com o nome deste", e a curva das strings não veio de lugar nenhum, com a cota da API PV na reserva). Desde que a
@@ -2254,11 +2271,55 @@ function paresConclusivos(u, dr, est) {
   return pr.pares.map(p => { const v = confereCos(p); return {ch: chaveInv(p.iv.n), ok: !!v.ok, zer: v.zer || 0, comp: v.comp || 0, motivo: v.motivo || ""}; })
     .filter(x => x.ch && x.comp >= 4 && (x.ok ? !PROVADA.includes((est || {})[x.ch]) : /não batem/.test(x.motivo) && (est || {})[x.ch] !== "numeracao"));
 }
+// O LOGGER SEM LEITURA NOVA NÃO CONFERE NADA (14/12/2026, 16:41: a API da Ronda COS parou de responder ao Andamento; o
+// Nexus seguiu servindo a última lista de usinas, marcada `velha`, e, mesmo com o COS de pé, 10 dos 156 loggers estavam
+// sem leitura nova, um deles há 90 min). Comparar a fonte de agora com a corrente de uma hora atrás dá "não bate" na
+// string que parou ou voltou nesse meio tempo: é o mesmo engano da fonte velha (as quatro de uma string só da Guatambu 4
+// às 15:32). Devolve o motivo, ou "" com o logger em dia; `semRetrato` tira o veredito e a pista de quem foi comparado
+// assim (o servidor guarda como inconclusiva e mantém a última comparação que valeu).
+const cosVelho = u => { if (COS && COS.velha) return "o COS está sem leitura nova" + (COS.erro_da_ultima ? " (" + COS.erro_da_ultima + ")" : "");
+  const ms = cosDe(u).filter(m => m.fonte === "SCADA Grid" && m.fresca === false), min = Math.max(0, ...ms.map(m => m.minutos_atras || 0));
+  return ms.length ? "o logger do COS está sem leitura nova" + (min ? " (a última tem " + min + " min)" : "") : ""; };
+// QUANDO A COMPARAÇÃO PODE VIRAR VEREDITO GUARDADO (14/12/2026, as duas conferências da frota de fim de tarde, na
+// bancada). Às 17:32 a São Bento do Una (PE, sol se pondo) "não bateu" em 9 dos 10 inversores: a fonte, lida 17 min
+// antes, com 1,0 a 1,4 A por string, e o logger, de agora, com 0,0 a 0,1 A. Nada de de-para: é o sol caindo entre uma
+// leitura e a outra (o mesmo do amanhecer de 10 e 11/12). A varredura automática já era só das 9h às 16h por isso;
+// agora a regra é uma só para quem guarda (a varredura, o botão da aba e a usina aberta): fora das 9h às 16h, com a
+// fonte lida há mais de 20 min ou com o logger sem leitura nova, a comparação sai sem veredito, com o motivo.
+const HORA = () => new Date().getHours();
+const cosSemVeredito = (u, idadeS) => { const h = HORA();
+  return h < 9 || h >= 16 ? "fora das 9h às 16h: com o sol baixo a comparação não conclui"
+    : idadeS > 1200 ? "a fonte está sem leitura nova (a última tem " + Math.round(idadeS / 60) + " min)" : cosVelho(u); };
+const semRetrato = (v, motivo) => { v.visto.forEach(x => Object.assign(x, {ok: null, comp: 0, bate: 0, zer: 0, dif: [], cand: [], motivo}));
+  v.resumo.sem_par.forEach(x => { x.cand = []; }); return v; };
+// O RETRATO DE CADA COMPARAÇÃO, PARA A ABA "COS × FONTE" (Levi, 14/12/2026, com o inversor 4.2 da Guatambu 4 dando timeout na
+// API PV: "Faz uma tela só para acompanhar o que tá batendo, o que não tá batendo. E aí direcionar melhor [...] se for
+// por aí, é tudo às escuras. Todo dia eu vou achar uns 10 que não estão batendo, até ficar tudo certo"). O servidor só
+// guardava as datas da prova; não dava para saber com QUAL inversor do logger, QUAIS strings, nem quem ficou sem par.
+// Vai junto do conclusivo, sem mexer na prova: de cada par, o inversor do logger, as strings que não batem (`dif`) e a
+// PISTA do de-para (`cand`): o inversor do logger em que as strings com e sem corrente são as mesmas deste, com uma parada
+// igual nas duas leituras. É a mesma régua da prova da numeração (`ok` com `zer`), nada inventado, e é pista para quem
+// vai conferir: ligar por ela segue proibido (17/11). Da usina: quem ficou sem par, de cada lado. `idadeS` = a idade da
+// leitura da fonte (a do logger é de agora): a tela diz quando a comparação foi contra leitura velha.
+function vistoCos(u, dr, idadeS) {
+  const pr = paresCos(u, dr); if (!pr) return null;
+  const pares = pr.pares || [], comPar = new Set(pares.map(p => p.iv.n)), usados = new Set(pares.map(p => p.s.id));
+  const pista = (iv, fora) => pr.doCos.filter(s => s !== fora && (v => v.ok && v.zer > 0)(confereCos({iv, s}))).map(s => s.nome || s.id).slice(0, 6);
+  const visto = pares.map(p => { const v = confereCos(p);
+    return {ch: chaveInv(p.iv.n), n: p.iv.n, log: p.s.nome || p.s.id, ok: v.ok ? true : v.discorda ? false : null, comp: v.comp || 0, bate: v.bate || 0, zer: v.zer || 0,
+      motivo: v.motivo || "", dif: (v.dif || []).slice(0, 30), cand: v.discorda ? pista(p.iv, p.s) : [], idade_s: idadeS}; }).filter(x => x.ch);
+  const r = {visto, resumo: {usina: u.u, fonte: NOME[u.g] || "", idade_s: idadeS, inversores: pr.meus.length,
+    sem_par: pr.meus.filter(iv => !comPar.has(iv.n)).slice(0, 80).map(iv => ({n: iv.n, cand: pista(iv, null)})),
+    sobra: pr.doCos.filter(s => !usados.has(s.id)).slice(0, 80).map(s => s.nome || s.id)}};
+  const sv = cosSemVeredito(u, idadeS); return sv ? semRetrato(r, sv) : r;
+}
 function enviaConfCos(u, dr) {
   if (!dr || dr.cos || !dr.inv.length || Date.now() - (CONF_ENV[u.u] || 0) < 600000) return;
   CONF_ENV[u.u] = Date.now();
-  confGuardada(u).then(est => { const pares = paresConclusivos(u, dr, est); if (!pares.length) { delete CONF_ENV[u.u]; return; }
-    return grava("/api/sala/cos/conferencia", {plant_id: u.pid, pares}).then(() => { delete CONFG[u.u]; }); }).catch(() => { delete CONF_ENV[u.u]; });
+  confGuardada(u).then(est => { const idade = Math.max(0, Math.round((Date.now() - (dr.em || Date.now())) / 1000));
+    const pares = cosSemVeredito(u, idade) ? [] : paresConclusivos(u, dr, est), v = vistoCos(u, dr, idade);
+    if (!pares.length && !v) { delete CONF_ENV[u.u]; return; }
+    return grava("/api/sala/cos/conferencia", Object.assign({plant_id: u.pid, pares}, v || {})).then(() => { delete CONFG[u.u]; CONFP = null; }); }).catch(() => { delete CONF_ENV[u.u]; });
 }
 // A VARREDURA, UMA VEZ (Levi, 08/12/2026: "pq não completou essa comparação? travou em quê???" e "tem que ser só uma vez e
 // já era"). A conferência só acontecia na usina que alguém abria de dia: das 141 da API PV, 15 tinham prova. A Sala aberta
@@ -2266,22 +2327,40 @@ function enviaConfCos(u, dr) {
 // ainda têm inversor sem prova, uma por vez: a leitura é o detalhe que a tabela do servidor já montou (`so_tabela=1`, nada
 // ao vivo, nenhuma fonte paga) com até 20 min (a do logger é de agora), e a provada nunca mais é lida.
 let VARREU = false;
-async function conferirPendentes() {
-  const h = new Date().getHours(); if (VARREU || h < 9 || h >= 16 || !COS || COS.erro) return;
-  VARREU = true;
+// A FROTA INTEIRA, A PEDIDO (14/12/2026, a aba "COS × fonte"; `tudo`). A varredura de sempre segue como era: uma vez por
+// carga, de dia, só nas usinas com inversor sem prova (08/12: "tem que ser só uma vez e já era"). O botão "Conferir a
+// frota agora" passa por TODAS as usinas da API PV com logger, as provadas também, para o retrato de cada par ficar em
+// dia: é a pessoa que pede, não a tela de hora em hora. A leitura é a mesma (a tabela do servidor, `so_tabela=1`: nada ao
+// vivo, nenhuma fonte paga). A leitura da fonte com mais de 20 min não é comparada, como sempre: o retrato diz isso.
+const VARRE = {indo: false, feitas: 0, de: 0, erro: ""};
+const varreTxt = () => VARRE.indo ? (VARRE.de ? "Conferindo " + VARRE.feitas + " de " + VARRE.de + " usinas…" : "Lendo o logger do COS…") : VARRE.erro ? "Não conferi: " + VARRE.erro : VARRE.feitas ? "Conferidas " + VARRE.feitas + " usinas agora" : "";
+function pintaVarre() { const e = $("cpvarre"); if (e) e.textContent = varreTxt(); const b = document.querySelector("[data-cpvarrer]"); if (b) b.disabled = VARRE.indo; }
+async function conferirPendentes(tudo) {
+  const h = HORA();
+  if (VARRE.indo || !COS || COS.erro) { if (tudo && !VARRE.indo) { VARRE.erro = "sem o Monitoramento do COS agora"; pintaVarre(); } return; }
+  if (!tudo) { if (VARREU || h < 9 || h >= 16) return; VARREU = true; }
+  else if (h < 9 || h >= 16) { VARRE.erro = "só das 9h às 16h: com o sol baixo a comparação não conclui"; pintaVarre(); return; }
+  Object.assign(VARRE, {indo: true, feitas: 0, de: 0, erro: ""}); pintaVarre();
   try {
-    await lerCosInv(); if (!COSI || COSI.erro) { VARREU = false; return; }
+    if (COS.velha) { if (!tudo) VARREU = false; VARRE.erro = cosVelho({}); return; }      // o COS parado: nem pede a lista (o Andamento leva o tempo todo do pedido para dizer que não tem)
+    await lerCosInv(); if (!COSI || COSI.erro) { if (!tudo) VARREU = false; VARRE.erro = "a lista de inversores do logger do COS não respondeu" + (COSI && COSI.erro ? " (" + COSI.erro + ")" : ""); return; }
     const ja = (await pega("/api/sala/cos/conferencia?todas=1", 30000)).estados || {};
-    for (const u of todas().filter(x => COSU[x.g + "|" + x.u] && ehApiPv(SKEY[x.g], x.pid))) {
-      const est = ja[String(u.pid)] || {}, doCos = invsCos(u);
-      if (!doCos.length || doCos.every(s => !s.ch || PROVADA.includes(est[s.ch]))) continue;
-      let pl; try { pl = await pega("/api/plant/" + encodeURIComponent(u.pid) + "?tabela=1&so_tabela=1", 30000); } catch (e) { continue; }
-      if (!pl || !pl.da_tabela || (pl.idade_s || 0) > 1200) continue;
-      const pares = paresConclusivos(u, {inv: (pl.inversores || []).map(invDoDrill)}, est);
-      if (pares.length) { try { await grava("/api/sala/cos/conferencia", {plant_id: u.pid, pares}); delete CONFG[u.u]; } catch (e) { /* fica para a próxima carga */ } }
+    const lista = todas().filter(x => COSU[x.g + "|" + x.u] && ehApiPv(SKEY[x.g], x.pid)).filter(u => { if (tudo) return true;
+      const est = ja[String(u.pid)] || {}, doCos = invsCos(u); return doCos.length && !doCos.every(s => !s.ch || PROVADA.includes(est[s.ch])); });
+    VARRE.de = lista.length; pintaVarre();
+    for (const u of lista) {
+      const est = ja[String(u.pid)] || {};
+      let pl = null; try { pl = await pega("/api/plant/" + encodeURIComponent(u.pid) + "?tabela=1&so_tabela=1", 30000); } catch (e) { /* fica para a próxima */ }
+      if (pl && pl.da_tabela) {
+        const dr = {inv: (pl.inversores || []).map(invDoDrill)}, velha = (pl.idade_s || 0) > 1200;
+        const pares = velha || cosVelho(u) ? [] : paresConclusivos(u, dr, est), v = vistoCos(u, dr, pl.idade_s || 0);
+        if (pares.length || v) { try { await grava("/api/sala/cos/conferencia", Object.assign({plant_id: u.pid, pares}, v || {})); delete CONFG[u.u]; } catch (e) { /* fica para a próxima carga */ } }
+      }
+      VARRE.feitas++; pintaVarre();
       await new Promise(r => setTimeout(r, 300));
     }
-  } catch (e) { VARREU = false; }
+  } catch (e) { if (!tudo) VARREU = false; VARRE.erro = String(e && e.message || e); }
+  finally { VARRE.indo = false; CONFP = null; pintaVarre(); if (!SEL.u && VG === "cos") lerConfP(); }
 }
 // OS INVERSORES DO LOGGER SEM PAR NA FONTE FICAM NA TELA (Levi, 11/12/2026, com o print da Tupi Paulista: "A curva das
 // strings, se tem no COS, tem que aparecer aí na sala de controle"). O quadro do logger sumia quando a fonte respondia, e
@@ -2376,6 +2455,11 @@ async function curvaCos(u, dr, invNome, dia) {
     await lerCos(); if (!COS || COS.erro) return {porque: "COS: o Monitoramento do COS não respondeu" + (COS && COS.erro ? " (" + COS.erro + ")" : "")};
     if (!cosDe(u).some(m => m.fonte === "SCADA Grid")) return {porque: "COS: não há logger desta usina no Monitoramento do COS"};
     if (!COSI || COSI.erro) await lerCosInv();
+    // A LISTA DO LOGGER QUE NÃO VEIO NÃO É "SEM INVERSOR COM ESTE NOME" (14/12/2026, o print do Levi do inversor 4.2 da
+    // Guatambu 4: "COS: o logger não tem um inversor com o nome deste", e o INV02 do logger existe). Logo depois de um
+    // reinício o Nexus responde 503 na /cos/inversores ("o Andamento ainda não tem leitura deste cliente", visto às
+    // 16:52 desse dia): sem a lista não há par nenhum, e a tela culpava o nome. Agora diz o que faltou.
+    if (!COSI || COSI.erro) return {porque: "COS: a lista de inversores do logger não respondeu agora" + (COSI && COSI.erro ? " (" + COSI.erro + ")" : "")};
     const pr = paresCos(u, dr), p = pr && pr.pares && pr.pares.find(z => z.iv.n === invNome);
     if (!p || !p.s || !/^[\w-]+:\d+$/.test(p.s.id || "")) return {porque: "COS: o logger não tem um inversor com o nome deste"};
     // A PROVA É UMA VEZ SÓ (Levi, 08/12/2026: "tem que ser só uma vez e já era"): o inversor provado numa leitura vale
@@ -3352,10 +3436,94 @@ async function lerEtmGeral() {
 function abasVg(us, bx) {
   const nEtm = us.filter(u => u.ea).length, nBx = bx.filter(b => b.sem > 0).length, ab = (id, rot, n, t) => `<button class="aba ${VG === id ? "on" : ""}" data-vg="${id}"${t ? ` title="${t}"` : ""}>${rot}<em class="${n ? "s" : ""}">${nf(n)}</em></button>`;
   const nHoje = recModelo(feedTodas(D)).fica.filter(i => i.o.dia === HOJE).length;
-  return `<div class="abas vg">${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
+  return `<div class="abas vg">${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "cos" ? "on" : ""}" data-vg="cos" title="O logger do COS ao lado da fonte, inversor a inversor, neste recorte: o que bate, o que não bate e quem está sem par">COS × fonte${(n => n == null ? "" : `<em class="${n ? "s" : ""}">${nf(n)}</em>`)(CONFP && !CONFP.erro ? cosPainelModelo(cosPainelUsinas(), CONFP.usinas).tot.nao : null)}</button><button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
+}
+// A ABA "COS × FONTE" (Levi, 14/12/2026: "Faz uma tela só para acompanhar o que tá batendo, o que não tá batendo. E aí
+// direcionar melhor, sabe? Porque se for por aí, é tudo às escuras. Todo dia eu vou achar uns 10 que não estão batendo,
+// até ficar tudo certo"). O caso: o inversor 4.2 da Guatambu 4 com "Não consegui ler a curva: API PV: ReadTimeout"; a
+// curva só vai à API PV no inversor em que as strings do logger não batem com as da fonte, e isso só se descobria
+// abrindo usina por usina. A aba mostra a frota de uma vez, pelo que o servidor guarda (`?painel=1`): uma linha por usina
+// da API PV com logger, com quantos inversores NÃO BATEM (a numeração do logger não é a da fonte: é de-para com a
+// Automação), estão SEM PAR pelo nome, SEM CONFERIR, com o LOGGER SEM STRINGS (ele só lê a corrente total), BATEM (todas
+// com corrente nas duas: não prova a numeração) e têm a NUMERAÇÃO PROVADA (uma string parada igual nas duas). O clique
+// na usina abre os inversores: com qual do logger, quais strings (fonte × logger) e a pista do de-para (`vistoCos`).
+// Só o que não bate tem cor: é o que pede ação. O filtro é digitável. "Conferir a frota agora" refaz a comparação de
+// todas (`conferirPendentes(true)`); "Baixar a lista" leva o filtro para a Automação.
+let CONFP = null;
+const CP = {q: "", f: "", ab: new Set()};
+const CP_SIT = {nao: "não bate", spar: "sem par no logger", nunca: "sem conferir", sstr: "logger sem strings", inv_ok: "bate", num: "numeração provada"};
+function lerConfP() { if (lerConfP.p) return;
+  lerConfP.p = pega("/api/sala/cos/conferencia?painel=1", 30000).then(r => { CONFP = {usinas: r.usinas || []}; }, e => { CONFP = {usinas: [], erro: String(e && e.message || e)}; })
+    .then(() => { lerConfP.p = null; if (!SEL.u && VG === "cos") { if (digitando()) cosPainelPinta(); else desenhar(); } }); }
+function cosPainelModelo(us, guard) {
+  const por = {}; (guard || []).forEach(x => { por[String(x.plant_id)] = x; });
+  const ORD = ["nao", "spar", "nunca", "sstr", "inv_ok", "num"], tot = {usinas: us.length, inv: 0, nao: 0, num: 0, inv_ok: 0, spar: 0, sstr: 0, nunca: 0, vistas: 0};
+  const linhas = us.map(u => { const r = por[String(u.pid)] || {}, n = {nao: 0, num: 0, inv_ok: 0, spar: 0, sstr: 0, nunca: 0};
+    const invs = (r.pares || []).map(p => { const inc = p.inc || null;
+      const sit = p.estado === "contradita" ? "nao" : p.estado === "numeracao" ? "num" : p.estado === "inversor" ? "inv_ok" : inc && /não trouxe as strings/.test(inc.motivo || "") ? "sstr" : "nunca";
+      return {sit, ch: p.ch, n: p.n || "Inversor " + p.ch, log: p.log || "", cand: (p.ult && p.ult.cand) || [], desde: p.falha_desde || p.falhou_em || "", ok_em: p.ok_em || "", zer_em: p.zer_em || "", ult: p.ult || null, inc}; })
+      .concat((r.sem_par || []).map(x => ({sit: "spar", ch: "", n: x.n, log: "", cand: x.cand || [], desde: "", ok_em: "", zer_em: "", ult: null, inc: null})));
+    invs.forEach(i => { n[i.sit]++; tot[i.sit]++; }); tot.inv += invs.length; if (r.em) tot.vistas++;
+    invs.sort((a, b) => ORD.indexOf(a.sit) - ORD.indexOf(b.sit) || natural(a.n, b.n));
+    return {u, em: r.em || "", n, invs, sobra: r.sobra || []}; });
+  linhas.sort((a, b) => b.n.nao - a.n.nao || b.n.spar - a.n.spar || b.n.nunca - a.n.nunca || natural(a.u.u, b.u.u));
+  return {tot, linhas};
+}
+// as usinas da aba: as da API PV com logger no COS, no recorte da lateral; sem o COS agora, as que já têm conferência
+function cosPainelUsinas() { const base = usinas().filter(u => ehApiPv(SKEY[u.g], u.pid)), vistas = new Set(((CONFP && CONFP.usinas) || []).map(x => String(x.plant_id)));
+  return base.filter(u => (COS && !COS.erro && COSU[u.g + "|" + u.u]) || vistas.has(String(u.pid))); }
+const cpQuando = s => s ? dm(String(s).slice(0, 10)) + " " + String(s).slice(11, 16) : "";
+const cpA = v => v == null ? "—" : nf(v, 2) + " A";
+const cpFiltro = m => CP.f || (m.tot.nao ? "nao" : "todos");
+const cpCasa = (l, i) => { const qn = normN(CP.q); return !qn || normN(rotN(l.u.u, l.u.g) + " " + (i ? i.n + " " + i.log : l.invs.map(x => x.n + " " + x.log).join(" "))).includes(qn); };
+function cosPainelDetalhe(l) {
+  if (!l.invs.length) return `<div class="mais" style="margin:8px 0">Ainda sem conferência guardada desta usina: "Conferir a frota agora", de dia e com a fonte lendo.</div>`;
+  const dif = i => { const d = (i.ult && !i.ult.ok && i.ult.dif) || []; if (!d.length) return T;
+    return d.slice(0, 8).map(x => `<span title="String ${esc(x[0])}: ${cpA(x[1])} na fonte e ${cpA(x[2])} no logger">${esc(x[0])}: ${cpA(x[1])} × ${cpA(x[2])}</span>`).join(" · ") + (d.length > 8 ? ` · e mais ${d.length - 8}` : ""); };
+  const sit = i => i.sit === "nao" ? `<span class="tag s">não bate</span>${i.ult && !i.ult.ok ? ` <small style="color:var(--mudo)">${i.ult.comp - i.ult.bate} de ${i.ult.comp} strings</small>` : ""}`
+    : `<span class="tag ${i.sit === "num" ? "o" : "n"}">${CP_SIT[i.sit]}</span>`;
+  // a comparação contra leitura velha da fonte fica à vista (o mesmo limite de 15 min do "leitura das HH:MM, há N min")
+  const velha = u => u && u.idade_s > 900 ? ` <span style="color:var(--alerta)" title="A leitura da fonte tinha ${Math.round(u.idade_s / 60)} min quando foi comparada com a do logger, que é de agora">fonte lida ${Math.round(u.idade_s / 60)} min antes</span>` : "";
+  const quando = i => i.sit === "nao" ? "desde " + cpQuando(i.desde) + (i.ult && i.ult.em !== i.desde ? " · vista em " + cpQuando(i.ult.em) : "") + velha(i.ult)
+    : i.sit === "num" ? cpQuando(i.zer_em) : i.sit === "inv_ok" ? cpQuando(i.ok_em) + velha(i.ult) : i.sit === "spar" ? T : i.inc ? (i.sit === "nunca" && i.inc.motivo ? esc(i.inc.motivo) + " · " : "") + cpQuando(i.inc.em) : T;
+  return `<table><thead><tr><th style="text-align:left">Inversor</th><th style="text-align:left">No logger</th><th style="text-align:left">Situação</th><th style="text-align:left" title="A corrente de cada string que não bate: na fonte × no logger">Strings que não batem · fonte × logger</th><th style="text-align:left" title="O inversor do logger em que as strings com e sem corrente são as mesmas deste, com uma parada igual nas duas leituras. É pista para o de-para, não é a ligação">Mesma string parada em</th><th style="text-align:left">Quando</th></tr></thead><tbody>` +
+    l.invs.map(i => `<tr><td style="text-align:left"><b>${esc(i.n)}</b></td><td style="text-align:left">${i.log ? esc(i.log) : T}</td><td style="text-align:left">${sit(i)}</td><td style="text-align:left" class="cpdif">${dif(i)}</td><td style="text-align:left">${i.cand.length ? esc(i.cand.join(", ")) : T}</td><td style="text-align:left;color:var(--mudo)">${quando(i)}</td></tr>`).join("") +
+    `</tbody></table><div class="mais" style="margin:8px 0 0">${l.sobra.length ? `No logger, sem par na fonte: ${esc(l.sobra.join(", "))}. ` : ""}<button class="btnl" data-pu="${esc(l.u.u)}" data-pg="${l.u.g}" data-pa="str" style="margin-left:${l.sobra.length ? 8 : 0}px">Abrir a usina</button></div>`;
+}
+function cosPainelTabela() {
+  const m = cosPainelModelo(cosPainelUsinas(), CONFP.usinas), f = cpFiltro(m), ls = m.linhas.filter(l => (f === "todos" || l.n[f] > 0) && cpCasa(l));
+  if (!ls.length) return `<div class="mais" style="padding:14px 4px">${m.linhas.length ? "Nenhuma usina neste filtro." : "Nenhuma usina da API PV com logger no Monitoramento do COS neste recorte."}</div>`;
+  const num = (v, cor) => v ? (cor ? `<span class="tag ${cor}">${nf(v)}</span>` : nf(v)) : Z;
+  return `<table><thead><tr><th>Usina</th><th>Inversores</th><th title="As strings com e sem corrente não são as mesmas nas duas leituras: a numeração do logger não é a da fonte, ou o inversor é outro. A curva destes vai à fonte">Não batem</th><th title="Nenhum inversor do logger tem o nome deste">Sem par</th><th title="Ainda sem uma comparação que conclua (pouca string, de noite, a fonte sem leitura nova)">Sem conferir</th><th title="O logger só lê a corrente total deste inversor, não a de cada string">Logger sem strings</th><th title="Todas as strings com corrente nas duas leituras: não prova a numeração">Batem</th><th title="Uma string parada igual nas duas leituras: a numeração está provada">Numeração provada</th><th>Conferida em</th></tr></thead><tbody>` +
+    ls.map(l => { const k = l.u.g + "|" + l.u.u, ab = CP.ab.has(k);
+      return `<tr class="cl" data-cpu="${esc(k)}" aria-expanded="${ab}" title="${ab ? "Fechar" : "Abrir"} os inversores"><td><b>${esc(rotN(l.u.u, l.u.g))}</b></td><td>${l.invs.length ? nf(l.invs.length) : T}</td><td>${num(l.n.nao, "s")}</td><td>${num(l.n.spar)}</td><td>${num(l.n.nunca)}</td><td>${num(l.n.sstr)}</td><td>${num(l.n.inv_ok)}</td><td>${num(l.n.num)}</td><td>${l.em ? cpQuando(l.em) : '<span class="zero">nunca</span>'}</td></tr>` +
+        (ab ? `<tr class="cpd"><td colspan="9">${cosPainelDetalhe(l)}</td></tr>` : ""); }).join("") + `</tbody></table>`;
+}
+function cosPainelPinta() { const t = $("cptab"); if (t && CONFP) t.innerHTML = cosPainelTabela(); }
+function cosPainelHtml() {
+  if (!CONFP) { lerConfP(); return `<div class="sec cp"><div class="carrega">Lendo a conferência guardada…</div></div>`; }
+  const m = cosPainelModelo(cosPainelUsinas(), CONFP.usinas), t = m.tot, f = cpFiltro(m);
+  const chip = (id, rot, n) => `<button class="chip ${f === id ? "on" : ""}" data-cpf="${id}">${rot} <b>${nf(n)}</b></button>`;
+  return `<div class="sec cp"><div class="cpt"><h2>Logger do COS × fonte <small style="color:var(--mudo);font-weight:400;font-size:12.5px;margin-left:8px">${nf(t.inv)} inversores em ${plu(t.usinas, "usina", "usinas")} da API PV com logger${t.usinas - t.vistas ? " · " + plu(t.usinas - t.vistas, "usina ainda sem conferir", "usinas ainda sem conferir") : ""}</small></h2>
+      <span id="cpvarre">${esc(varreTxt())}</span><button class="btnl" data-cpvarrer="1" ${VARRE.indo ? "disabled" : ""} title="Compara de novo o logger do COS com a última leitura da fonte em todas as usinas da API PV com logger. Lê só a tabela do servidor: não gasta a cota da API PV">Conferir a frota agora</button><button class="btnl" data-cpcsv="1" title="Os inversores do filtro, com as strings que não batem, num arquivo para o Excel">Baixar a lista</button></div>
+    <div class="diasel"><input class="campo" data-cpq="1" placeholder="Usina ou inversor" value="${esc(CP.q)}" aria-label="Filtrar por usina ou inversor" style="width:200px;padding:4px 8px;background:var(--sup)">
+      ${chip("nao", "Não batem", t.nao)}${chip("spar", "Sem par", t.spar)}${chip("nunca", "Sem conferir", t.nunca)}${chip("sstr", "Logger sem strings", t.sstr)}${chip("inv_ok", "Batem", t.inv_ok)}${chip("num", "Numeração provada", t.num)}${chip("todos", "Todos", t.inv)}</div>
+    ${CONFP.erro ? `<div class="erro" style="margin:8px 0">Não consegui ler a conferência guardada: ${esc(CONFP.erro)}</div>` : ""}${!COS || COS.erro ? `<div class="aviso" style="margin:8px 0">Sem o Monitoramento do COS agora: a lista é a das usinas que já têm conferência guardada.</div>` : COS.velha ? `<div class="aviso" style="margin:8px 0">${esc(cosVelho({}).replace(/^o/, "O"))}: a lista é a da última conferência guardada, e nada é comparado até ele voltar.</div>` : ""}
+    <div class="rol" id="cptab">${cosPainelTabela()}</div></div>`;
+}
+function cosPainelCsv() {
+  if (!CONFP) return;
+  const m = cosPainelModelo(cosPainelUsinas(), CONFP.usinas), f = cpFiltro(m), c = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"', a = v => v == null ? "" : String(v).replace(".", ",");
+  const lin = [["Usina", "Inversor", "No logger", "Situação", "Strings que não batem (string: A na fonte x A no logger)", "Mesma string parada em", "Não bate desde", "Última comparação", "Idade da leitura da fonte (min)"]];
+  m.linhas.forEach(l => l.invs.filter(i => (f === "todos" || i.sit === f) && cpCasa(l, i)).forEach(i => lin.push([rotN(l.u.u, l.u.g), i.n, i.log, CP_SIT[i.sit],
+    ((i.ult && !i.ult.ok && i.ult.dif) || []).map(x => x[0] + ": " + a(x[1]) + " x " + a(x[2])).join(" | "), i.cand.join(", "), i.sit === "nao" ? cpQuando(i.desde) : "",
+    cpQuando((i.ult && i.ult.em) || (i.inc && i.inc.em) || ""), i.ult && i.ult.idade_s != null ? Math.round(i.ult.idade_s / 60) : ""])));
+  const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob(["\ufeff" + lin.map(r => r.map(c).join(";")).join("\r\n")], {type: "text/csv;charset=utf-8"}));
+  el.download = "logger-cos-x-fonte-" + HOJE + ".csv"; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 5000);
 }
 function visaoGeral(us, bx) {
   if (VG === "oc") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + `<div class="sec feed">${feedHtml()}</div>`; return; }
+  if (VG === "cos") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + cosPainelHtml(); return; }
   if (VG === "etm") lerEtmGeral();
   if (VG === "trk") { MODO.novo = MODO.fora = "t"; } else { MODO.novo = MODO.fora = "s"; }
   const ult = D.dias[D.dias.length - 1], ser = D.serie.filter(x => !SEL.g || x.g === SEL.g);
@@ -4065,6 +4233,10 @@ document.addEventListener("click", e => {
   if ((x = q("[data-recmais]"))) { FEED.recn = FEED.recn > 8 ? 8 : 9999; redesenhar(); return; }
   if ((x = q("[data-idf]"))) { IDF = IDF === x.dataset.idf ? null : x.dataset.idf; desenhar(); return; }
   if ((x = q("[data-pu]"))) { abrirUsina(x.dataset.pg, x.dataset.pu); ABA = x.dataset.pa || "str"; if (ABA === "trk") verT(SEL.u); if (x.dataset.pi) { INV = x.dataset.pi; verS(SEL.u, INV); } desenhar(); scrollTo(0, 0); return; }
+  if ((x = q("[data-cpvarrer]"))) { if (!COS || COS.erro) toast("Sem o Monitoramento do COS agora: não dá para conferir"); else conferirPendentes(true); return; }
+  if ((x = q("[data-cpcsv]"))) { cosPainelCsv(); return; }
+  if ((x = q("[data-cpf]"))) { CP.f = x.dataset.cpf; desenhar(); return; }
+  if ((x = q("tr[data-cpu]"))) { const k = x.dataset.cpu; if (CP.ab.has(k)) CP.ab.delete(k); else CP.ab.add(k); cosPainelPinta(); return; }
   if ((x = q("[data-bxt]"))) { BXM = x.dataset.bxt; desenhar(); return; }
   if ((x = q("[data-kpi]"))) { const k = x.dataset.kpi; if (SEL.u) { ABA = k; if (k === "trk") verT(SEL.u); desenhar(); const a = document.querySelector(".abas"); if (a) a.scrollIntoView({block: "start"}); }
     else { VG = k === "bx" ? "ger" : k; if (k === "bx") BXM = "sem"; desenhar(); } return; }
@@ -4128,6 +4300,7 @@ document.addEventListener("click", e => {
   document.querySelectorAll(".explica[open], .sino[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
 });
 $("q").addEventListener("input", () => { if (D) arvore(); });
+document.addEventListener("input", e => { const x = e.target; if (x && x.dataset && x.dataset.cpq) { CP.q = x.value; cosPainelPinta(); } });
 // a partida: o tempo real e as falhas do mês; relê a cada 5 min (com a aba à vista) sem perder a usina aberta
 const ARR_LIDO = {v: null};
 // A ABA "FALHAS DO MÊS" NÃO BAIXA O PACOTE DE NOVO (Levi, 18/11/2026: "eliminar a requisição duplicada quando a aba Falhas

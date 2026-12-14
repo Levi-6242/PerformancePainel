@@ -34259,7 +34259,10 @@ def _sala_cos_pid(body):
 def api_sala_cos_conferencia():
     """GET ?plant_id=: {chave: {ok_em, zer_em, falhou_em, motivo}} da usina. POST {"plant_id", "pares": [{ch, ok, zer,
     comp, motivo}]}: o que a tela concluiu ao comparar a leitura da API PV com a do logger (o `confereCos`); só o
-    conclusivo muda alguma coisa. O id vai no corpo: o portão do gestor libera POST de consulta pelo caminho exato."""
+    conclusivo muda alguma coisa. O id vai no corpo: o portão do gestor libera POST de consulta pelo caminho exato.
+    GET ?painel=1: a frota para a aba "COS × fonte" (Levi, 14/12/2026: "Faz uma tela só para acompanhar o que tá batendo,
+    o que não tá batendo"); o POST leva junto o retrato de cada par (`visto`) e o resumo da usina (`resumo`), que não
+    mudam a prova (`sala_cos.Conferencias.gravar`)."""
     try:
         if flask_request.method == "POST":
             body = flask_request.get_json(force=True, silent=True) or {}
@@ -34268,8 +34271,15 @@ def api_sala_cos_conferencia():
                 return jsonify({"ok": False, "motivo": "plant_id: o id da usina na API PV"}), 400
             if not isinstance(pares, list) or len(pares) > SALA_COS_MAX_INV:
                 return jsonify({"ok": False, "motivo": "pares: uma lista"}), 400
-            n = _SALA_COS_CONF.gravar(plant_id, pares, datetime.now().isoformat(timespec="seconds"))
+            visto, resumo = body.get("visto"), body.get("resumo")
+            if visto is not None and (not isinstance(visto, list) or len(visto) > SALA_COS_MAX_INV):
+                return jsonify({"ok": False, "motivo": "visto: uma lista"}), 400
+            if resumo is not None and not isinstance(resumo, dict):
+                return jsonify({"ok": False, "motivo": "resumo: um objeto"}), 400
+            n = _SALA_COS_CONF.gravar(plant_id, pares, datetime.now().isoformat(timespec="seconds"), visto=visto, resumo=resumo)
             return jsonify({"ok": True, "mudou": n})
+        if flask_request.args.get("painel") == "1":        # a frota, com o retrato de cada par: a aba "COS × fonte"
+            return jsonify({"ok": True, "usinas": _SALA_COS_CONF.painel()})
         if flask_request.args.get("todas") == "1":         # {plant_id: {chave: estado}}: a varredura pula o provado
             return jsonify({"ok": True, "estados": _SALA_COS_CONF.estados()})
         plant_id = _sala_cos_pid(flask_request.args)

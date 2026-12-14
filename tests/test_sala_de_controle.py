@@ -1359,7 +1359,9 @@ def test_a_usina_com_logger_no_cos_mostra_as_strings_sem_esperar_a_api_pv():
               "\nconst h = cosProv({u: 'Taguaí', g: 'g1', pid: 1}), fora = cosProv({u: 'Sem logger', g: 'g1', pid: 2}), outraApi = cosProv({u: 'Outra', g: 'g2', pid: 3});\n"
               "COSI = null; const lendo = cosProv({u: 'Taguaí', g: 'g1', pid: 1}); COSI = {erro: 'fora'}; const erro = cosProv({u: 'Taguaí', g: 'g1', pid: 1});\n"
               "console.log(JSON.stringify({h, fora, outraApi, lendo, erro, pedidos}));")
-    r = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    # pela entrada padrão, não pelo `-e`: o trecho da página passou de 32 mil caracteres com a aba "COS × fonte"
+    # (14/12/2026) e o Windows recusa linha de comando desse tamanho (WinError 206)
+    r = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
     h = o["h"]
@@ -1416,7 +1418,9 @@ GRAFC.add('Taguaí|tag1:2'); levaCurvasCos(U, __DR__);
 console.log(JSON.stringify({fechado, lendo, pedidosLendo, curva, aberto, graf: [...GRAF], grafc: [...GRAFC], vazia: cosCurvaDe({strings: [], pontos: []})}));
 """
     script = antes.replace("__COSI__", json.dumps(cosi)) + js + depois.replace("__RESPOSTA__", json.dumps(resposta)).replace("__DR__", json.dumps(dr))
-    r = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    # pela entrada padrão, não pelo `-e`: o trecho da página passou de 32 mil caracteres com a aba "COS × fonte"
+    # (14/12/2026) e o Windows recusa linha de comando desse tamanho (WinError 206)
+    r = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
     f = o["fechado"]

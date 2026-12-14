@@ -18,6 +18,8 @@ Como: a leitura de agora do logger (a `/cos/inversores` do Nexus, que a tela já
   numeração das strings só é PROVADA com string parada igual nas duas (`zer`); com todas ligadas, só o inversor está
   provado. O inversor em que as duas DISCORDARAM (strings com e sem corrente diferentes) fica fora até nova prova: é o caso
   da Rodrigues 1 de 17/11/2026 (Roger Lélis: a entrada 14 com 0 A e a curva dela com corrente).
+- o RETRATO de cada comparação, para a aba "COS × fonte" da Sala (14/12/2026): o inversor do logger, as strings que não
+  batem e a pista do de-para de cada par (`visto`), e quem ficou sem par na usina (`resumo`). Não mexe na prova.
 """
 import json
 import os
@@ -26,6 +28,9 @@ import threading
 
 RX_CHAVE = re.compile(r"(\d+)\s*\.\s*(\d+)\s*$")
 COMP_MIN = 4          # o mesmo piso do `confereCos` da tela: menos que isso não prova nem desprova nada
+DIF_MAX = 30          # strings que não batem guardadas por par (um inversor tem até 28 entradas)
+CAND_MAX = 6          # inversores do logger com a mesma string parada (a pista do de-para) guardados por par
+NOMES_MAX = 80        # inversores sem par guardados por usina, de cada lado
 
 
 def chave_inv(nome) -> str | None:
@@ -110,8 +115,39 @@ def registros(inversores: list, mapa: dict, conf_usina: dict, agora_txt: str) ->
     return recs, usados, fora
 
 
+def _texto(v, n=80) -> str:
+    return str(v).strip()[:n] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+
+
+def _inteiro(v) -> int:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def _nomes(lista, teto=NOMES_MAX) -> list:
+    return [t for t in (_texto(x) for x in (lista if isinstance(lista, list) else [])) if t][:teto]
+
+
+def _idade(v):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _retrato(p: dict, agora_iso: str) -> dict | None:
+    """A comparação CONCLUSIVA de um par como a tela a viu ({ok, comp, bate, zer, dif: [[a string, a corrente na fonte,
+    a do logger]], cand: [inversores do logger com a mesma string parada], idade_s: a idade da leitura da fonte}); a que
+    não concluiu (pouca string, de noite, o logger sem as strings) devolve None."""
+    comp = _inteiro(p.get("comp"))
+    if not isinstance(p.get("ok"), bool) or comp < COMP_MIN:
+        return None
+    dif = [[_texto(d[0], 12), _num(d[1]), _num(d[2])] for d in (p.get("dif") if isinstance(p.get("dif"), list) else [])
+           if isinstance(d, (list, tuple)) and len(d) == 3 and _texto(d[0], 12)]
+    return {"em": agora_iso, "ok": p["ok"], "comp": comp, "bate": _inteiro(p.get("bate")), "zer": _inteiro(p.get("zer")),
+            "dif": dif[:DIF_MAX], "cand": _nomes(p.get("cand"), CAND_MAX), "idade_s": _idade(p.get("idade_s"))}
+
+
 class Conferencias:
-    """{plant_id: {chave: {ok_em, zer_em, falhou_em, motivo}}} num JSON (o estado da Sala, fora do git)."""
+    """{plant_id: {chave: {ok_em, zer_em, falhou_em, falha_desde, motivo, n, log, ult, inc}}, "_usinas": {plant_id:
+    resumo}} num JSON (o estado da Sala, fora do git). `n`/`log` = o nome do inversor na fonte e no logger; `ult` = a
+    última comparação conclusiva (`_retrato`); `inc` = a que não concluiu depois dela, com o motivo."""
 
     def __init__(self, caminho, substituir):
         self.caminho, self._substituir, self._trava = caminho, substituir, threading.Lock()
@@ -129,9 +165,24 @@ class Conferencias:
 
     def estados(self) -> dict:
         """{plant_id: {chave: estado}} de todas as usinas (a varredura da Sala pula o que já está provado)."""
-        return {pid: {ch: estado(us, ch) for ch in (us or {})} for pid, us in self._tudo().items() if isinstance(us, dict)}
+        return {pid: {ch: estado(us, ch) for ch in (us or {})} for pid, us in self._tudo().items()
+                if isinstance(us, dict) and not pid.startswith("_")}
 
-    def gravar(self, pid, pares: list, agora_iso: str) -> int:
+    def painel(self) -> list:
+        """A frota para a aba "COS × fonte" (Levi, 14/12/2026: "Faz uma tela só para acompanhar o que tá batendo, o que
+        não tá batendo. E aí direcionar melhor [...] se for por aí, é tudo às escuras"): por usina, o resumo que a tela
+        mandou ({usina, fonte, em, idade_s, inversores, sem_par, sobra}) e cada par com o estado da prova e o retrato."""
+        d = self._tudo()
+        res = d.get("_usinas") if isinstance(d.get("_usinas"), dict) else {}
+        out = []
+        for pid in sorted({k for k, v in d.items() if isinstance(v, dict) and not k.startswith("_")} | set(res)):
+            us = d.get(pid) if isinstance(d.get(pid), dict) else {}
+            r = res.get(pid) if isinstance(res.get(pid), dict) else {}
+            out.append(dict(r, plant_id=pid,
+                            pares=[dict(e, ch=ch, estado=estado(us, ch)) for ch, e in us.items() if isinstance(e, dict)]))
+        return out
+
+    def gravar(self, pid, pares: list, agora_iso: str, visto: list | None = None, resumo: dict | None = None) -> int:
         """Guarda o que é CONCLUSIVO de cada par {ch, ok, zer, comp, motivo}: a prova (ok, e com `zer` a numeração) e a
         discordância (comp >= COMP_MIN e não ok). O resto (pouca string, de noite) não muda nada. Devolve quantos mudou.
 
@@ -144,8 +195,15 @@ class Conferencias:
         com corrente, e quaisquer dois inversores sãos passam nisso: o Inversor 2.6 estava "provado" desde 09/12 com o
         INV06 do logger, que é outro inversor (a string 18 parou no INV07, no mesmo minuto da API PV). Lidos nesse dia, 7
         dos 93 pares assim em 12 usinas discordavam. A discordância conclusiva passa a valer também neles; a comparação
-        conclusiva seguinte que bater desfaz, como sempre. A numeração ainda pode subir de "inversor" para "numeracao"."""
-        n = 0
+        conclusiva seguinte que bater desfaz, como sempre. A numeração ainda pode subir de "inversor" para "numeracao".
+
+        O RETRATO NÃO MEXE NA PROVA (14/12/2026, a aba "COS × fonte"). `visto` = TODOS os pares da usina como a tela os
+        viu ({ch, n, log, ok: True, False ou None = não concluiu, comp, bate, zer, motivo, dif, cand, idade_s}) e `resumo`
+        = {usina, fonte, idade_s, inversores, sem_par: [{n, cand}], sobra: [nomes do logger sem par]}. Só os `pares` (o
+        conclusivo que a tela filtrou, como sempre) mudam `ok_em`/`zer_em`/`falhou_em`; o retrato é o que a tela de
+        acompanhamento mostra: com qual inversor do logger, quais strings, e a pista do de-para. Caso: o inversor 4.2 da
+        Guatambu 4, 6 de 13 strings sem bater com o INV02 desde 11/12, e o servidor só sabia a data."""
+        n, det = 0, False
         with self._trava:
             d = self._tudo()
             us = d.setdefault(str(pid), {})
@@ -161,11 +219,38 @@ class Conferencias:
                         e["zer_em"] = agora_iso
                     n += 1
                 elif p.get("ok") is False and comp >= COMP_MIN and estado(us, ch) != "numeracao":
+                    # desde quando não bate (`falhou_em` é a ÚLTIMA vez): do registro antigo, vale a data que ele tem
+                    if estado(us, ch) != "contradita":
+                        e["falha_desde"] = agora_iso
+                    elif not e.get("falha_desde"):
+                        e["falha_desde"] = e.get("falhou_em") or agora_iso
                     e["falhou_em"], e["motivo"] = agora_iso, str(p.get("motivo") or "")[:160]
                     n += 1
                 if not e:
                     us.pop(ch, None)
-            if n:
+            for p in visto if isinstance(visto, list) else []:
+                ch = _texto(p.get("ch"), 20) if isinstance(p, dict) else ""
+                if not ch:
+                    continue
+                e = us.setdefault(ch, {})
+                e["n"], e["log"] = _texto(p.get("n")), _texto(p.get("log"))
+                ult = _retrato(p, agora_iso)
+                if ult:
+                    e["ult"] = ult
+                    e.pop("inc", None)
+                else:
+                    e["inc"] = {"em": agora_iso, "motivo": _texto(p.get("motivo"), 160)}
+                det = True
+            if isinstance(resumo, dict):
+                sp = resumo.get("sem_par") if isinstance(resumo.get("sem_par"), list) else []
+                d.setdefault("_usinas", {})[str(pid)] = {
+                    "em": agora_iso, "usina": _texto(resumo.get("usina")), "fonte": _texto(resumo.get("fonte")),
+                    "idade_s": _idade(resumo.get("idade_s")), "inversores": _inteiro(resumo.get("inversores")),
+                    "sem_par": [{"n": _texto(x.get("n")), "cand": _nomes(x.get("cand"), CAND_MAX)}
+                                for x in sp if isinstance(x, dict) and _texto(x.get("n"))][:NOMES_MAX],
+                    "sobra": _nomes(resumo.get("sobra"))}
+                det = True
+            if n or det:
                 os.makedirs(os.path.dirname(self.caminho) or ".", exist_ok=True)
                 tmp = self.caminho + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
