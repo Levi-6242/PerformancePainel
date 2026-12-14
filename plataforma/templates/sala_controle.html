@@ -1033,7 +1033,7 @@ function grafOcorr(u, o) {
 }
 // o nome do tracker como a fonte manda ("Tracker 5", "TRK69") ou com "Tracker" na frente quando é só o número
 const trkRot = id => /^(tracker|trk)/i.test(String(id)) ? String(id) : "Tracker " + id;
-const ocEquip = o => [o.invs.length ? (o.invs.length <= 2 ? o.invs.map(n => n.replace("Inversor ", "Inv. ") + " (st. " + o.ss.filter(e => e.inv === n).map(e => String(e.s).replace(/^\D+/, "")).join(", ") + ")").join(" · ") : o.invs.length + " inversores") : "", o.ts.length ? (o.ts.length <= 4 ? o.ts.map(e => trkRot(e.id)).join(", ") : o.ts.length + " trackers") : ""].filter(Boolean).join(" + ");
+const ocEquip = o => [o.invs.length ? (o.invs.length <= 2 ? o.invs.map(n => n.replace("Inversor ", "Inv. ") + " (st. " + o.ss.filter(e => e.inv === n).map(e => String(e.s).replace(/^\D+/, "")).join(", ") + ")").join(" · ") : o.invs.length + " inversores") : "", o.ts.length ? (tk => tk.length <= 4 ? tk.map(trkRot).join(", ") : tk.length + " trackers")([...new Set(o.ts.map(e => e.id))]) : ""].filter(Boolean).join(" + ");
 const ocOque = o => o.frota ? "Frota parada: " + nf(o.frota.n) + (o.frota.m ? " de " + nf(o.frota.m) : "") + " trackers no dia" + (o.frota.ab ? " · " + plu(o.frota.ab, "segue parado", "seguem parados") : "")
   : [o.ss.length ? plu(o.ss.length, "string sem corrente", "strings sem corrente") : "", o.ts.length ? plu(o.ts.length, "tracker parado", "trackers parados") : ""].filter(Boolean).join(" e ") + (o.ss.length && o.ts.length ? " (juntos)" : "");
 const FROTA_DICA = "Neste dia a régua deu metade ou mais dos trackers da usina como parados: é um evento da usina, e os trackers que pararam neste dia ficam numa linha só. Com a frota parada junta não há ângulo de referência.";
@@ -3610,7 +3610,7 @@ function sino() {
   const pl = (q, um, mais) => q + " " + (q > 1 ? mais : um);
   $("sinoL").innerHTML = `<h4>Pararam desde ${dm(D.novas.desde.slice(0, 10))} às ${esc(D.novas.desde.slice(11, 16))}</h4>` +
     l.slice(0, 15).map(({it, ss, ts}) => { const {u, o} = it, invs = [...new Set(ss.map(e => e.inv))].sort(natural), q = o.dia === HOJE ? "" : dm(o.dia) + " ";
-      const oq = [ss.length ? pl(ss.length, "string", "strings") + " em " + (invs.length === 1 ? invs[0].replace("Inversor ", "Inv. ") : invs.length + " inversores") : "", ts.length ? (ts.length <= 3 ? ts.map(e => trkRot(e.id)).join(", ") : ts.length + " trackers") : ""].filter(Boolean).join(" · ");
+      const oq = [ss.length ? pl(ss.length, "string", "strings") + " em " + (invs.length === 1 ? invs[0].replace("Inversor ", "Inv. ") : invs.length + " inversores") : "", ts.length ? (tk => tk.length <= 3 ? tk.map(trkRot).join(", ") : tk.length + " trackers")([...new Set(ts.map(e => e.id))]) : ""].filter(Boolean).join(" · ");
       return `<button class="nt" data-nu="${esc(u.u)}" data-ng="${u.g}" data-na="${ss.length ? "str" : "trk"}" data-nl="${esc(JSON.stringify({i: invs, t: ts.map(e => String(e.id))}))}"><b><span class="nth">${q}${o.comHora ? o.t.slice(11, 16) : ""}</span> ${esc(rotN(u.u, u.g))}</b><small>${esc(oq)}</small></button>`; }).join("") +
     (l.length > 15 ? `<div class="nt"><small>e mais ${l.length - 15} notificações</small></div>` : "") + '<button class="nt ntv" data-vgoc="1">Ver todas as ocorrências</button>';
 }

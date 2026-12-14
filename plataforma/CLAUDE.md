@@ -4085,10 +4085,17 @@ ou um pedaço de linha; 2.130 tinham a perda pelo fator fixo de 25%, sem ângulo
   frota parada no mês, a coluna Trackers diz "frota" ou "frota + N", e a OS do caso vale pelas linhas dela.
 - **O que NÃO muda:** a régua, a perda, o workbook, os cards, o sino e as Falhas do mês; `ocEquip`, `ocOque` e `ocPerda`
   passaram a servir também a aba Ocorrências da usina (as cópias locais saíram).
-- **Medido na bancada (pacote de 14/12 00:21, com a lista aproximada pela marca; a da régua só sai no 1º pacote depois
-  do deploy):** linhas 1.689 → 1.556, eventos de tracker 5.324 = 5.324 e de string 1.125 = 1.125, perda 556.500 =
-  556.500 kWh; 86 linhas de frota com 1.811 trackers em 23 usinas; 108.875 kWh marcados como estimados em 127 linhas;
-  equipamentos recorrentes 390 → 232 (trackers 348 → 182); a conta foi de 17 para 20 ms.
+- **O rótulo conta TRACKER, não parada:** no dia da frota o mesmo tracker para, volta e para de novo (Barretos em
+  13/12: 46 paradas de 39 trackers), e a linha dizia "46 trackers" ao lado de "39 de 63". `ocEquip` e o sino contam os
+  trackers distintos; as paradas e a perda seguem todas na linha.
+- **Planta que a Sala divide em duas usinas** (Barretos, 297415): a linha de cada usina traz os trackers dela, e os
+  números da frota ("39 de 63") são os da planta inteira, que é como a régua conta.
+- **Medido no ar (1º pacote da régua nova, 14/12 02:26, usinas da Sala; a tela de antes e a de depois sobre o mesmo
+  pacote):** `frota_parada` com 128 plantas-dia em 18 usinas, nenhuma fora da regra; linhas 1.690 → 1.559, eventos de
+  tracker 5.324 = 5.324 e de string 1.126 = 1.126, perda 568.016 = 568.016 kWh; 84 linhas de frota em 23 usinas (95.843
+  kWh); 109.156 kWh marcados como estimados em 127 linhas; na lista 876 → 859; equipamentos recorrentes 390 → 232
+  (trackers 348 → 182, strings 42 = 42); casos 47 = 47 (8 com a frota), com OS 4 → 6; ontem 145 → 126 linhas. Em
+  nenhuma planta-dia os trackers distintos da linha passam dos parados da régua.
 - **Prova:** `tests/test_sala_frota_parada_14_12.py` (no node e a ligação na tela) e `tests/test_falhas_job.py`
   (`test_o_pacote_diz_em_que_dia_a_frota_parou_junta`).
 

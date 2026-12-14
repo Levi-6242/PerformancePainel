@@ -63,6 +63,19 @@ def _node(js):
     return json.loads(p.stdout)
 
 
+def test_o_tracker_que_para_duas_vezes_no_dia_conta_uma_vez():
+    """Barretos, 13/12/2026 (1º pacote da régua nova, 14/12 02:26): 46 paradas de 39 trackers no dia da frota, e a linha
+    dizia "46 trackers" ao lado de "Frota parada: 39 de 63". O rótulo conta tracker, não parada; o sino também."""
+    r = _node("""const rows = []; for (let i = 1; i <= 6; i++) rows.push(trk('T' + i, 5, '06:20'));
+      rows.push(trk('T1', 5, '10:00'), trk('T2', 5, '15:00', {fim: null}));
+      const o = ocorrenciasDe(UA, pac(rows, {'1|2026-12-05': {n: 6, m: 8}}))[0];
+      process.stdout.write(JSON.stringify({equip: ocEquip(o), paradas: o.ts.length, frota: o.frota, kwh: o.kwh}));""")
+    assert r["paradas"] == 8 and r["kwh"] == 80                # as paradas e a perda seguem todas na linha
+    assert r["equip"] == "6 trackers" and r["frota"] == {"n": 6, "m": 8, "ab": 1}
+    i = TPL.index('$("sinoL").innerHTML = `<h4>Pararam desde')
+    assert "([...new Set(ts.map(e => e.id))])" in TPL[i:TPL.index("\n", TPL.index("const oq = ", i))]
+
+
 def test_o_dia_de_frota_parada_e_uma_linha_da_usina():
     # Sarandi, 08/12: 35 trackers às 06:20, 35 às 08:10 e 3 às 10:40 eram três linhas
     r = _node("""const dd = pac([trk('T1', 5, '06:20'), trk('T2', 5, '08:10'), trk('T3', 5, '10:40', {fim: null}),
