@@ -33515,6 +33515,16 @@ def _au_cliente(usina, mes):
     return (ig.get("cliente") or "").strip(), ig.get("usina") or usina
 
 
+def _au_th_registros(usina):
+    """Os dias do BD_Thopen da usina ({data, ger, ipoa, ...}, sem os que ainda não aconteceram), sem o corte da POA do
+    `_g_th_daily`; [] se a aba não abre."""
+    try:
+        import dashboard_thopen as _dth
+        return _dth._daily_records(usina) or []
+    except Exception:                                            # noqa: BLE001
+        return []
+
+
 def _au_diagnostico(usina, mes):
     agora = datetime.now()
     # o tempo de cada etapa vai no retorno (26/11/2026, Levi: "está demorando muito para calcular"): a 1ª abertura de
@@ -33547,7 +33557,14 @@ def _au_diagnostico(usina, mes):
     ddisp = next((v for u, v in ((disp or {}).get("diario") or {}).items() if _au_mesma(u, nome)), None)
     cobre = disp is not None and any(_au_mesma(x.get("usina"), nome) for x in disp.get("usinas") or [])
     dias = []
-    for p in sorted(diario.get("pontos") or [], key=lambda p: p.get("dia") or 0):
+    # o dia com geração e sem irradiação (15/12/2026, Levi: "Se está conseguindo calcular PR, disponibilidade, com certeza
+    # vai ter a geração"): o leitor do BD_Thopen (`_g_th_daily`) tira o dia sem POA, porque o PR do dia precisa dela, e a
+    # Aparecida 3 (POA negativa desde 17/11) e as Aparecida do Taboado (POA vazia desde 31/10) abriam sem dia a dia, sem
+    # as ocorrências no dia e sem a curva, com a geração de todos os dias no BD. O dia volta com a geração, sem POA e PR.
+    pontos = diario.get("pontos") or []
+    if cli in _g_th_carteiras():
+        pontos = _au.pontos_com_a_geracao(pontos, _au_th_registros(nbd), a, m)
+    for p in sorted(pontos, key=lambda p: p.get("dia") or 0):
         k = f"{mes}-{int(p['dia']):02d}"
         if k >= agora.strftime("%Y-%m-%d") and not p.get("geracao") and not p.get("poa"):
             continue                    # o BD_Performance traz o mês inteiro: o dia que ainda não fechou sai do gráfico
@@ -33594,7 +33611,9 @@ def _au_diagnostico(usina, mes):
         p, di = prinv.get(_au.nrm(n)) or {}, dinv.get(_au.nrm(n)) or {}
         cel = next((v for k, v in mat.items() if _au.nrm(k) == _au.nrm(n)), [])
         invs.append({"n": n, "pr": p.get("pr"), "alvo": p.get("alvo") if p.get("alvo") is not None else pinv.get("alvo"),
-                     "ger": p.get("ger_mwh"), "esp": p.get("esp_mwh"), "out": ant_pr.get(_au.nrm(n)),
+                     # sem o PR do BD (o mês sem POA), a geração do inversor no mês sai da matriz do dia a dia
+                     "ger": p.get("ger_mwh") if p.get("ger_mwh") is not None else _au.ger_inversor_mes(inv_dias, n),
+                     "esp": p.get("esp_mwh"), "out": ant_pr.get(_au.nrm(n)),
                      "cel": [[int(dd[-2:]), c] for dd, c in zip(dias_inv, cel)],
                      "disp": di.get("disp"), "dh": di.get("h_perdidas"),
                      "os": sorted({o["os"] for o in ocorr if _au.nrm(o["escopo"]) == _au.nrm(n)}),
@@ -33614,7 +33633,7 @@ def _au_diagnostico(usina, mes):
     obsv = _au.observacoes(mensal, a, m, None, veg, sem_expl, ocorr)
     ger_row = {"at": row.get("atingimento"), "pr": row.get("pr"), "meta": row.get("pr_meta"), "prod": row.get("prod"),
                "p50": row.get("p50"), "dias": row.get("dias_cob"), "motivo": row.get("pr_motivo") or row.get("anomalia_txt"),
-               "mwp": row.get("pot_mwp")}
+               "mwp": row.get("pot_mwp"), "ipoa": row.get("ipoa")}    # a POA do mês: o porquê do PR anômalo na tela
     # o PR expurgado (26/11/2026): a energia das quedas da rede (as ocorrências do COS que não são de inversor, a perda de
     # cada uma) devolvida à geração que casa com a POA do PR (`prod_pr`; sem ela, a do mês). Só a queda dos dias que o PR
     # conta, os com POA: a Colider 1 tinha POA em 4 dias e 9 OS de religamento abertas o mês todo, e a queda do mês inteiro
@@ -33631,6 +33650,7 @@ def _au_diagnostico(usina, mes):
             "mob": ig.get("mobilizacao"), "mes": mes, "corrente": corrente, "ger": ger_row,
             "p50_dia": diario.get("meta_ger"), "poa_meta": diario.get("meta_poa"), "meta_pr": meta_pr, "pot": pot,
             "dias": dias, "ocorr": [dict(o, d=int(o["dia"][-2:])) for o in ocorr],
+            "sem_poa": [d["d"] for d in dias if d.get("ger") and d.get("poa") is None],
             "disp": {"mes": round(dm, 2) if dm is not None else None, "h": round(hm, 3) if hm is not None else None,
                      "periodo": (disp or {}).get("periodo"), "cobre": cobre},
             "invs": invs, "alvo": pinv.get("alvo"), "mensal": mensal.get("pontos") or [],
@@ -33684,6 +33704,12 @@ def _au_cascata(cli, nome, a, m):
     keys = ("ok", "motivo", "p50", "possivel", "geracao", "perda_rede", "perda_equip", "perda_trk", "perda_ipoa",
             "nao_explicado", "poa", "poa_prev", "pr_real", "pr_meta", "dias", "trk", "tempos")
     out = {k: c.get(k) for k in keys if k in c}
+    # a cascata parte do que o sol permitia: sem a POA no BD_Thopen o leitor não tem série, e a tela dizia "sem série
+    # diária no período" com a geração do mês inteira no BD (15/12/2026, a Aparecida 3)
+    if not out.get("ok") and out.get("motivo") == "sem série diária no período" and cli in _g_th_carteiras() \
+            and any(r.get("ger") and getattr(r.get("data"), "year", None) == a and r["data"].month == m
+                    for r in _au_th_registros(nome)):
+        out["motivo"] = "o BD tem a geração do mês, mas não a irradiação (POA), e a cascata parte do que o sol permitia"
     if isinstance(out.get("trk"), dict):
         out["trk"] = {k: out["trk"].get(k) for k in ("trackers", "frota", "paradas", "horas_solares")}
     return out

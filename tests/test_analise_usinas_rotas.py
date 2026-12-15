@@ -256,3 +256,51 @@ def test_o_pr_expurgado_conta_so_a_queda_dos_dias_que_o_pr_conta(diag, monkeypat
     px = j["ger"]["pr_exp"]
     # o PR do Gerencial é 69,8% sobre 349,4 MWh; o dia 3 não tem POA e a queda dele (9 MWh) fica fora
     assert px["mwh"] == 2.0 and px["quedas"] == 1 and px["pr"] == round(69.8 * 351.4 / 349.4, 2)
+
+
+# ── o dia com geração e sem irradiação (15/12/2026, Levi: "Se está conseguindo calcular PR, disponibilidade, com certeza
+# vai ter a geração"): a Aparecida 3, com a POA negativa no BD_Thopen desde 17/11, abria sem dia a dia, sem as
+# ocorrências no dia, sem PR por inversor e com a cascata dizendo "sem série diária" ─────────────────────────────────────
+from datetime import date as _date
+
+_REGS = [{"data": _date(2026, 11, 1), "ger": 18000.0, "ipoa": 7.9}, {"data": _date(2026, 11, 2), "ger": 12000.0, "ipoa": 7.4},
+         {"data": _date(2026, 11, 3), "ger": 6306.0, "ipoa": -0.035}, {"data": _date(2026, 11, 4), "ger": 5100.0, "ipoa": None},
+         {"data": _date(2026, 11, 5), "ger": 0.0, "ipoa": None}, {"data": _date(2026, 10, 31), "ger": 9000.0, "ipoa": None}]
+
+
+def test_o_dia_da_thopen_sem_poa_volta_com_a_geracao_e_sem_pr(diag, monkeypatch):
+    monkeypatch.setattr(app, "_g_th_carteiras", lambda: ["Cliente X"])
+    monkeypatch.setattr(app, "_au_th_registros", lambda u: _REGS)
+    monkeypatch.setitem(VIEWS, "/api/g/inversores", {"alvo": None, "inversores": []})      # sem POA o BD não dá PR por inversor
+    j = diag.get("/api/analise/usina?usina=Usina A&mes=2026-11").get_json()
+    # o 1 e o 2 vêm do leitor de sempre; o 3 (POA negativa) e o 4 (POA vazia) voltam com a geração; o 5 sem geração e o
+    # 31/10 (outro mês) não entram
+    assert [(d["d"], d["ger"], d["poa"], d["pr"]) for d in j["dias"]] == [(1, 18.0, 7.9, 0.70), (2, 12.0, 7.4, 0.50),
+                                                                          (3, 6.31, None, None), (4, 5.1, None, None)]
+    assert j["sem_poa"] == [3, 4] and j["frescor"]["bd_ult"] == 4 and j["ger"]["ipoa"] == 153.7
+    # sem o PR do BD, a geração de cada inversor no mês sai da matriz do dia a dia (kWh → MWh)
+    assert {i["n"]: (i["pr"], i["ger"]) for i in j["invs"]} == {"Inversor 1.1": (None, 15.0), "Inversor 1.2": (None, 9.0),
+                                                                 "Inversor 1.3": (None, 15.2)}
+
+
+def test_fora_da_thopen_o_dia_a_dia_nao_le_o_bd_thopen(diag, monkeypatch):
+    monkeypatch.setattr(app, "_g_th_carteiras", lambda: ["Thopen"])
+    monkeypatch.setattr(app, "_au_th_registros", lambda u: pytest.fail("leu o BD_Thopen de usina de outro cliente"))
+    j = diag.get("/api/analise/usina?usina=Usina A&mes=2026-11").get_json()
+    assert [d["d"] for d in j["dias"]] == [1, 2] and j["sem_poa"] == []
+
+
+def test_a_cascata_sem_poa_diz_que_falta_a_irradiacao_e_nao_a_serie(monkeypatch):
+    monkeypatch.setattr(app, "_g_th_carteiras", lambda: ["Thopen"])
+    monkeypatch.setattr(app, "_au_th_registros", lambda u: _REGS)
+    monkeypatch.setattr(app, "_cascata_usina", lambda c, u, a, m, com_abertos=True: {"ok": False, "motivo": "sem série diária no período"})
+    assert "irradiação" in app._au_cascata("Thopen", "Aparecida 3", 2026, 11)["motivo"]
+    # o mês sem geração no BD (dezembro aqui) e a usina de outro cliente seguem com o motivo de sempre
+    assert app._au_cascata("Thopen", "Aparecida 3", 2026, 12)["motivo"] == "sem série diária no período"
+    assert app._au_cascata("Outro", "Usina A", 2026, 11)["motivo"] == "sem série diária no período"
+
+
+def test_o_dia_sem_poa_e_o_pr_anomalo_tem_o_recado_na_tela():
+    html = open(app.os.path.join(app._AQUI, "templates", "analise_usinas.html"), encoding="utf-8").read()
+    assert "function notaPoa()" in html and "function notaPrInv()" in html and "function prAnom(g)" in html
+    assert html.count("prAnom(g)") >= 4                    # a função, o parecer, o KPI e o PR do bloco dos inversores

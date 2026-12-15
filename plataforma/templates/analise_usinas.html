@@ -847,12 +847,20 @@ function topoUsina() {
     <div class="filtros">${menuSel("usina", "Usina", itensUsina(), [U.usina], {multi: false, larg: 330, largBt: 230, ph: "Digite a usina"})}${menuSel("mesu", "Mês", ITENS_MES, [U.mes], {multi: false, larg: 250, largBt: 200})}${botaoExportar()}</div></div>
     ${AVISO ? `<div class="toast">${AVISO}</div>` : ""}`;
 }
+// o PR que a régua do Gerencial marca anômalo (abaixo de 0 ou acima de 130%) é a irradiação do mês furada: o motivo vai
+// junto do número (15/12/2026, a Aparecida 3 com PR de −5.766,6% pela POA de −0,5 kWh/m²; Levi: "Não sei o porquê
+// desse número tão alto")
+function prAnom(g) {
+  if (!g || g.pr == null || !/anômalo/i.test(g.motivo || "")) return "";
+  return g.ipoa == null ? "PR anômalo: a irradiação (POA) do mês está abaixo do real (sensor)"
+    : `PR anômalo: a irradiação (POA) do mês soma ${n1(g.ipoa, 1)} kWh/m²${g.ipoa < 0 ? ", leitura negativa do sensor" : ", abaixo do real (sensor)"}`;
+}
 function parecer() {
   const g = U.ger, at = g.at != null ? g.at / 100 : null, rpr = g.pr != null && g.meta ? g.pr / g.meta : null;
   const cor = [at == null ? "neutro" : sem3(at), rpr == null ? "neutro" : sem3(rpr), semDisp(U.disp.mes)].filter(x => x !== "neutro").sort((a, b) => ORDEM_SEM[a] - ORDEM_SEM[b])[0] || "neutro";
   const of = U.ofensores[0], pm = perdaMes();
   const txt = at == null ? `Sem a geração do mês no Gerencial${g.motivo ? ` (${esc(g.motivo)})` : ""}.`
-    : `Gerou <strong>${n1(g.at, 0)}% do P50</strong> com PR de <strong>${n1(g.pr)}%</strong>${g.meta ? ` (meta ${n1(g.meta)}%)` : ""}.`
+    : `Gerou <strong>${n1(g.at, 0)}% do P50</strong> com PR de <strong>${n1(g.pr)}%</strong>${g.meta ? ` (meta ${n1(g.meta)}%)` : ""}${prAnom(g) ? ` <span style="color:var(--critico)">(${esc(prAnom(g))})</span>` : ""}.`
       + (pm > 0.05 ? ` As ocorrências do COS tiraram <strong>${n1(pm)} MWh</strong>.` : "")
       + (of ? ` Comece por <strong>${esc(of.t.toLowerCase())}</strong>: ${esc(of.s)}.` : " Nenhum ofensor no mês.");
   return `<section class="bloco parecer" style="border-left-color:${COR[cor]}"><span class="selo" style="color:${COR[cor]};border:1px solid ${COR[cor]}">${cor === "ok" ? "No esperado" : cor === "neutro" ? "Sem dado" : "Abaixo do esperado"}</span><p>${txt}</p></section>`;
@@ -862,7 +870,7 @@ function kpisUsina() {
   const ab = new Set(U.ocorr.filter(o => o.aberta).map(o => o.os)), qd = new Set(U.ocorr.filter(ehQueda).map(o => o.os));
   const k = [
     ["Geração × P50", at == null ? "—" : n1(g.at) + "%", at == null ? "neutro" : sem3(at), at == null ? esc(g.motivo || "sem dado") : `<b>${n1(g.prod)}</b> de ${n1(g.p50)} MWh · ${g.dias || "—"} dias`],
-    ["PR", g.pr == null ? "—" : n1(g.pr) + "%", g.pr != null && g.meta ? sem3(g.pr / g.meta) : "neutro", g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? " · " + pp(g.pr - g.meta) : ""}` : "sem meta"],
+    ["PR", g.pr == null ? "—" : n1(g.pr) + "%", g.pr != null && g.meta ? sem3(g.pr / g.meta) : "neutro", prAnom(g) ? `<span style="color:var(--critico)">${esc(prAnom(g))}</span>` : g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? " · " + pp(g.pr - g.meta) : ""}` : "sem meta"],
     // o PR expurgado (Levi, 26/11/2026: "e o PR com expurgos"): o PR com a energia das quedas da rede (COS) devolvida
     ["PR expurgado", px ? n1(px.pr) + "%" : "—", px && g.meta ? sem3(px.pr / g.meta) : "neutro", !px ? "sem o PR do mês" : px.mwh > 0 ? `<b>${pp(px.delta)}</b> das quedas da rede · ${n1(px.mwh, 1)} MWh em ${px.quedas} OS` : "sem queda da rede no mês: igual ao PR"],
     ["Disponibilidade", U.disp.mes == null ? "—" : n1(U.disp.mes) + "%", semDisp(U.disp.mes), U.disp.mes == null ? "a régua do COS não cobre a usina" : `${n1(U.disp.h, 1)} h perdidas · ocorrências do COS`],
@@ -1034,12 +1042,22 @@ function mesAMes() {
 
 /* ── dia a dia: um gráfico só (geração, PR e POA; a legenda liga e desliga), o que as ocorrências tiraram em cima da
    barra (amarelo = inversor parado, laranja = queda), os dias sem explicação marcados e o Comparar inversores ─────── */
+// o dia sem irradiação no BD (15/12/2026): a barra da geração aparece e o PR do dia não (`sem_poa` do servidor)
+function notaPoa() {
+  const n = (U.sem_poa || []).length;
+  if (!n) return "";
+  return `<div style="color:var(--mudo);font-size:13px;margin:0 0 8px">${n >= U.dias.length ? "O BD não tem a irradiação (POA) de nenhum dia deste mês" : `${n} ${n === 1 ? "dia" : "dias"} sem a irradiação (POA) no BD`}: a geração aparece, o PR do dia não.</div>`;
+}
+function notaPrInv() {
+  return (U.sem_poa || []).length && U.invs.every(v => v.pr == null)
+    ? `<div style="color:var(--mudo);font-size:13px;margin:0 0 8px">Sem a irradiação (POA) no BD neste mês, não há o PR de cada inversor; a geração e o dia a dia × os outros seguem.</div>` : "";
+}
 function diaADia() {
   const bt = MODO_DIA === "mes" ? `<button class="btn" data-modo="cmp">Comparar inversores</button>` : `<button class="btn" data-modo="mes">← Voltar ao mês</button>`;
   const gm = geradoMes(), pm = perdaMes(), pi = U.dias.reduce((a, d) => a + perdaTipo(d.d, "inv"), 0), pq = U.dias.reduce((a, d) => a + perdaTipo(d.d, "queda"), 0);
   const conta = MODO_DIA === "mes" ? `<span class="sub conta">gerado <b>${n1(gm)} MWh</b>${pm > 0 ? ` · sem as ocorrências do COS geraria <b>${n1(gm + pm)} MWh</b> <b style="color:var(--alerta)">(+${n1(pm)})</b>: inversor parado ${n1(pi)} · quedas <b style="color:var(--severo)">${n1(pq)}</b>` : ""}</span>` : "";
   if (!U.dias.length) return `<section class="bloco" id="dia"><div class="cab"><h2>Dia a dia</h2></div><div class="toast">Sem o dia a dia desta usina no BD neste mês.</div></section>`;
-  return `<section class="bloco" id="dia"><div class="cab"><div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline"><h2>${MODO_DIA === "mes" ? "Dia a dia" : "Comparar inversores"}</h2>${conta}</div>${bt}</div>${MODO_DIA === "cmp" ? compararInversores() : graficoDias() + faixaDia()}</section>`;
+  return `<section class="bloco" id="dia"><div class="cab"><div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline"><h2>${MODO_DIA === "mes" ? "Dia a dia" : "Comparar inversores"}</h2>${conta}</div>${bt}</div>${notaPoa()}${MODO_DIA === "cmp" ? compararInversores() : graficoDias() + faixaDia()}</section>`;
 }
 function graficoDias() {
   const mp = metaPr(), W = 1300, top = 30, hB = 210, n = U.dias.length, x0 = 44, xr = 92, cw = (W - x0 - xr) / Math.max(n, 1);
@@ -1271,10 +1289,10 @@ function tipComparar(e) {
 function prEInversores() {
   const g = U.ger, cor = COR[sem3(g.pr != null && g.meta ? g.pr / g.meta : null)];
   const lado = `<div class="pr-lado"><div class="grande"><div class="tit">PR de ${MESES[mesN()]}</div><div class="v num" style="color:${cor}">${g.pr == null ? "—" : n1(g.pr) + "%"}</div>
-      <div class="e">${g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? ` · <b style="color:${cor}">${pp(g.pr - g.meta)}</b>` : ""}` : "sem meta"}</div></div>
+      <div class="e">${g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? ` · <b style="color:${cor}">${pp(g.pr - g.meta)}</b>` : ""}` : "sem meta"}</div>${prAnom(g) ? `<div class="e" style="color:var(--critico)">${esc(prAnom(g))}</div>` : ""}</div>
       <button class="btn" data-prmm="1" aria-expanded="${PR_MM}">${PR_MM ? "Fechar o mês a mês" : "Ver o PR mês a mês"}</button></div>`;
   return `<section class="bloco" id="pr"><div class="cab"><h2>PR e inversores</h2><span class="sub">PR = gerado ÷ o que o sol medido permitia, em %</span></div>
-    ${PR_MM ? prMesAMes() : ""}<div class="pr-g">${lado}<div>${U.invs.length ? tabelaInversores() : `<div style="color:var(--mudo)">Sem o PR por inversor desta usina no BD neste mês.</div>`}</div></div></section>`;
+    ${PR_MM ? prMesAMes() : ""}<div class="pr-g">${lado}<div>${U.invs.length ? notaPrInv() + tabelaInversores() : `<div style="color:var(--mudo)">Sem o PR por inversor desta usina no BD neste mês.</div>`}</div></div></section>`;
 }
 function prMesAMes() {
   const Hs = (U.mensal || []).filter(h => h.ano === ano() && h.realizado != null);
@@ -1309,6 +1327,7 @@ function tabelaInversores() {
     const pr = v.pr, a = v.alvo ?? alvo, aberto = INV_ABERTO === v.n, d = pr != null && a ? (pr - a) * 100 : null, sg = sem3(pr != null && a ? pr / a : null);
     const ocs = U.ocorr.filter(o => nrm(o.escopo) === nrm(v.n)), pv = ocs.reduce((s2, o) => s2 + (o.perda || 0), 0) / 1000;
     const det = ocs.length ? `${ocs.length} dia${ocs.length > 1 ? "s" : ""} com ocorrência do COS (OS ${[...new Set(ocs.map(o => o.os))].join(", ")}): ${n1(pv, 1)} MWh pelos outros inversores.${v.esp != null ? ` O BD esperava ${n1(v.esp)} MWh dele; gerou ${n1(v.ger)}.` : ""}`
+      : pr == null && (U.sem_poa || []).length ? `Sem o PR deste mês: o BD não tem a irradiação (POA) dos dias.${v.ger != null ? ` Gerou ${n1(v.ger)} MWh.` : ""}`
       : `PR ${pc(pr)}${v.out != null ? `; em ${nomeAnt} foi ${pc(v.out)}` : ""}.${v.esp != null ? ` Gerou ${n1(v.ger)} de ${n1(v.esp)} MWh esperados pelo alvo.` : ""}`;
     const ob = v.obs && v.obs.txt;
     return `<tr class="l" data-inv="${esc(v.n)}"><td class="esq" style="font-weight:500">${esc(v.n)}</td>

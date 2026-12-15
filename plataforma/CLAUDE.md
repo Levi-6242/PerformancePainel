@@ -3140,6 +3140,21 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   'Piracicaba 1' e 'Marajoara 1'; por aquele nome o dia a dia, o PR por inversor e a cascata vinham vazios ("sem série
   diária no período"). A rota da energia pega o cliente e o nome da linha do Gerencial (`_au_cliente`), como o diagnóstico;
   antes ia pelo Info Geral, que não casa 'Piracicaba I'.
+- **O dia sem irradiação (POA) da Thopen** (15/12/2026, Levi: "Se está conseguindo calcular PR, disponibilidade, com
+  certeza vai ter a geração"): o leitor do BD_Thopen (`_g_th_daily`, base do `/api/g/diario`) tira o dia com POA ≤ 0,3,
+  porque o PR do dia precisa dela, e a Aparecida 3 (sensor congelado em leitura negativa desde 17/11) e as Aparecida do
+  Taboado (POA vazia desde 31/10) abriam sem dia a dia, sem as ocorrências no dia, sem a curva e sem a geração por inversor,
+  com a geração de todos os dias no BD. O diagnóstico completa os pontos com os dias do BD que geraram
+  (`_au_th_registros` = `_daily_records` sem o corte; `analise_usinas.pontos_com_a_geracao`): o dia volta com a geração,
+  sem POA e sem PR. Só a Thopen (o BD_Performance já traz o mês inteiro) e só no diagnóstico: o `/api/g/diario` ficou
+  como era, porque a cascata, o Painel NOC e o `gerencial_publicar` contam o PR dele. `sem_poa` = os dias assim (a tela
+  dá o recado no dia a dia e na tabela dos inversores); sem o PR do BD, `invs[].ger` sai da matriz do dia a dia
+  (`ger_inversor_mes`). A cascata sem POA diz "o BD tem a geração do mês, mas não a irradiação (POA)" no lugar de "sem
+  série diária no período" (`_au_cascata`). O PR que a régua do Gerencial marca anômalo (< 0 ou > 130%, `pr_motivo`)
+  segue com o número e ganha o motivo ao lado, com a POA do mês (`ger.ipoa`): a Aparecida 3 tinha −5.766,6% pela POA de
+  −0,5 kWh/m². Mostrar "—" no lugar ficou para o Levi decidir. Prova: `tests/test_analise_usinas_rotas.py`
+  (`-k "sem_poa or thopen or cascata_sem or pr_anomalo"`) e, em produção, `/api/analise/usina?usina=Aparecida 3&force=1`
+  com `dias` cheio e `sem_poa` igual aos dias.
 - `GET /api/analise/curvas?usina=&dia=`: só no clique (o Comparar inversores e o dia sem explicação): a potência de cada
   inversor e a POA, e as strings (banco da Thopen e scadaGridco). **Só fonte gratuita** (`_AU_FONTES_CURVA`: o banco e
   o scadaGridco). **A Athon que já está no SCADA da Grid** (CPP100, SMP100, TIM200, MAB200 e, desde 07/12/2026, JCD100, `_athon_sg_cfg`, fonte

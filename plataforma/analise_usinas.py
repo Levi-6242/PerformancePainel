@@ -329,6 +329,28 @@ def matriz_inversores(inv_dias: dict, kwp=None) -> dict:
     return out
 
 
+def ger_inversor_mes(inv_dias: dict, nome):
+    """A geração do inversor no mês (MWh) pela matriz do dia a dia ({dia: {inversor: kWh}}); None sem nenhum dia dele."""
+    v = [float(d[k]) for d in (inv_dias or {}).values() for k in (d or {}) if nrm(k) == nrm(nome) and d[k] is not None]
+    return round(sum(v) / 1000.0, 2) if v else None
+
+
+def pontos_com_a_geracao(pontos, registros, ano, mes) -> list:
+    """O dia a dia do mês com os dias que o leitor do BD_Thopen tirou por falta de POA (15/12/2026: a Aparecida 3 com a
+    POA negativa desde 17/11 e as Aparecida do Taboado com ela vazia desde 31/10 abriam a Análise sem nenhum dia, com a
+    geração de todos no BD): o dia que gerou volta com a geração (MWh) e sem POA e PR, que sem a POA não existem. O dia
+    que o leitor já trouxe fica como está; o que não gerou e o de outro mês não entram."""
+    out = list(pontos or ())
+    tem = {int(p["dia"]) for p in out if p.get("dia")}
+    for r in registros or ():
+        d, ger = r.get("data"), r.get("ger")
+        if d is None or d.year != ano or d.month != mes or d.day in tem or not ger or ger <= 0:
+            continue
+        out.append({"dia": d.day, "realizado": None, "geracao": round(float(ger) / 1000.0, 2), "poa": None})
+        tem.add(d.day)
+    return sorted(out, key=lambda p: int(p.get("dia") or 0))
+
+
 def parados_sem_ocorrencia(inv_dias: dict, ocorr, minimo_kwh=50.0) -> list:
     """[(dia, inversor)] em que o inversor gerou menos de 2% da mediana dos outros (com os outros gerando ao menos
     `minimo_kwh`) e o COS não tem ocorrência dele no dia: o inversor parado que ninguém registrou."""
