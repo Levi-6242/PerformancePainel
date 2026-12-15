@@ -123,8 +123,10 @@ def test_os_ofensores_trazem_o_que_os_cobre_e_vem_do_que_tira_mais_energia():
     trk = [{"tracker": "Tracker 51", "perda_kwh": 5000, "h_sol": 80, "fim": None}, {"tracker": "Tracker 7", "perda_kwh": 1000, "h_sol": 10, "fim": "x"}]
     ch = [{"tracker": "51", "desde": "20/04/2026"}]
     of = A.ofensores(_ocorr(), ep, sos, trk, ch, A.vegetacao(ZEL, 122))
-    assert [o["t"] for o in of] == ["Tracker parado", "Inversor parado", "String sem corrente", "Vegetação alta"]
-    trk_o, inv_o, str_o, veg_o = of
+    # a queda da usina é ofensor desde 15/12/2026 (tests/test_analise_ofensor_queda_cos_15_12.py): 830 kWh, o menor
+    assert [o["t"] for o in of] == ["Tracker parado", "Inversor parado", "String sem corrente", "Queda da usina ou da cabine",
+                                    "Vegetação alta"]
+    trk_o, inv_o, str_o, _queda, veg_o = of
     assert trk_o["cob"]["tom"] == "alerta" and "Tracker 7" in trk_o["cob"]["txt"] and trk_o["kwh"] == 6000
     # o inversor parado é coberto pela ocorrência do COS (a queda não entra aqui): 4.335 kWh, 2 dias
     assert inv_o["cob"] == {"tom": "ok", "txt": "Ocorrência do COS: OS 16958 aberta"} and inv_o["kwh"] == 4335
@@ -135,7 +137,7 @@ def test_os_ofensores_trazem_o_que_os_cobre_e_vem_do_que_tira_mais_energia():
 
 
 def test_o_inversor_zerado_sem_ocorrencia_descobre_o_ofensor():
-    of = A.ofensores(_ocorr(), [], [], [], [], None, [("2026-11-05", "Inversor 2.3")])
+    of = [o for o in A.ofensores(_ocorr(), [], [], [], [], None, [("2026-11-05", "Inversor 2.3")]) if o["t"] == "Inversor parado"]
     assert len(of) == 1 and of[0]["cob"]["tom"] == "critico" and "Inversor 2.3" in of[0]["cob"]["txt"]
     assert of[0]["p"] == "Abrir a ocorrência no COS para Inversor 2.3."
     assert A.ofensores([], [], [], [], [], None) == []

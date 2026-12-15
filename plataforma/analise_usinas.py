@@ -175,8 +175,88 @@ def ocorrencias_usina(disp, usina, hoje=None) -> list:
             out.append({"dia": dia, "os": f, "tipo": (o.get("tipos") or [""])[0], "origem": o.get("origem") or "",
                         "escopo": rot or "Usina inteira", "trechos": x.get("trechos") or "", "h": x.get("h"),
                         "prot": "; ".join(str(p) for p in o.get("protecoes") or []) or None, "aberta": aberta,
-                        "ini": ini, "fim": str(o.get("fim") or "")[:19] or None, "dias_aberta": dias_ab})
+                        "ini": ini, "fim": str(o.get("fim") or "")[:19] or None, "dias_aberta": dias_ab,
+                        "fonte": o.get("fonte") or "", "cos": _cos_da_os(o)})
     return out
+
+
+def _cos_da_os(o):
+    """A ocorrência da Ronda COS ligada à OS (o `cos` do índice da Disponibilidade, `_disp_ligar_cos`, 10/12/2026), só com
+    o que a tela usa: None = índice de antes do campo (nada se afirma), [] = a OS não tem ocorrência no COS."""
+    c = o.get("cos")
+    if c is None:
+        return None
+    return [{"tipo": x.get("tipo") or "", "aberta": bool(x.get("aberta")), "ini": str(x.get("ini") or "")[:19] or None,
+             "fim": str(x.get("fim") or "")[:19] or None} for x in c if isinstance(x, dict)]
+
+
+def sem_cos(o) -> bool:
+    """A OS do Fracttal SEM ocorrência ligada na Ronda COS. Só quando o índice diz que não há (`cos` = []): a ocorrência
+    que é do próprio COS (`fonte` "cos", a Thopen) e o índice de antes do campo (`cos` None) nunca são "sem COS"."""
+    return o.get("fonte") != "cos" and o.get("cos") == []
+
+
+def aberta_no_cos(o) -> bool:
+    """A parada ainda aberta SEGUNDO O COS: a ocorrência do COS (a Thopen) pelo `aberta` dela; a OS do Fracttal, pela
+    ocorrência ligada. A OS do Fracttal esquecida aberta com a ocorrência já normalizada não é parada em andamento
+    (Colider 1, 26/11/2026: 9 OS de religamento abertas o mês todo com a usina gerando o típico)."""
+    if o.get("fonte") == "cos" or o.get("cos") is None:
+        return bool(o.get("aberta"))
+    return any(c.get("aberta") for c in o.get("cos") or ())
+
+
+def tipo_no_cos(o) -> str:
+    """O tipo que o COS deu à parada: o da própria ocorrência (a Thopen) ou o da ocorrência ligada à OS do Fracttal (a
+    OS diz "Religamento Remoto"; o COS diz "desligamento de QGBT"). Sem ocorrência ligada, o tipo da OS."""
+    if o.get("fonte") != "cos":
+        t = next((c.get("tipo") for c in o.get("cos") or () if c.get("tipo")), "")
+        if t:
+            return t
+    return o.get("tipo") or ""
+
+
+def _min_no_dia(iso, dia, padrao):
+    """O minuto do dia `dia` em que cai o instante `iso`: 0 se foi antes do dia, 1440 se é depois; sem instante, `padrao`."""
+    s = str(iso or "")
+    if len(s) < 16:
+        return padrao
+    return 0 if s[:10] < dia else 1440 if s[:10] > dia else int(s[11:13]) * 60 + int(s[14:16])
+
+
+def janelas_no_cos(o):
+    """Os trechos do dia que o COS confirma. → (janelas, fora): `fora` = a régua conta o dia e o COS já tinha normalizado.
+    A ocorrência do próprio COS (a Thopen) e a OS sem ocorrência ligada ficam com os trechos da régua. A OS do Fracttal
+    com ocorrência ligada fica só com o pedaço dentro do intervalo da ocorrência (aberta = até o fim do dia).
+    Por quê (15/12/2026, o índice de dezembro): a OS de religamento esquecida aberta no Fracttal conta a usina parada
+    todo dia, das 06 às 18 h, muito depois de o COS normalizar. A OS 20683 da Marialva ficou aberta de 26/11 a 07/12 e a
+    ocorrência dela no COS foi de 26/11 20:00 a 27/11 07:28; a Colider 1 tinha 35 linhas assim. Fora da Thopen a régua
+    somava 803 h de queda no mês e o COS, 295 h."""
+    js = janelas(o.get("trechos"))
+    if o.get("fonte") == "cos" or not o.get("cos") or not js:
+        return js, False
+    dia, out = str(o.get("dia") or ""), []
+    for c in o["cos"]:
+        a0 = _min_no_dia(c.get("ini"), dia, 0)
+        b0 = 1440 if c.get("aberta") else _min_no_dia(c.get("fim"), dia, 1440)
+        out += [(max(a, a0), min(b, b0)) for a, b in js if min(b, b0) > max(a, a0)]
+    return out, not out
+
+
+def _minutos(jans) -> int:
+    """Os minutos cobertos pelas janelas, sem contar duas vezes o que se sobrepõe (duas ocorrências na mesma hora)."""
+    tot, fim = 0, -1
+    for a, b in sorted(jans):
+        if b > fim:
+            tot += b - max(a, fim)
+            fim = b
+    return tot
+
+
+def _os_txt(os_) -> str:
+    """O nº da OS para a tela. A ocorrência do COS sem OS traz um nº negativo (o `_folio_cos` da Disponibilidade, estável
+    pelo registro): sai "sem OS", nunca "OS -1092232413" (Inhapi, Cabine 2, 01/12/2026)."""
+    s = str(os_ if os_ is not None else "").strip()
+    return "sem OS" if not s or s.startswith("-") else "OS " + s
 
 
 def perda_inversor(inv_dia: dict, nome):
@@ -339,7 +419,7 @@ def _ofensor_inversor(ocorr, parados_sem_ocorr):
         if e_inversor(o.get("escopo")):
             g = grupos.setdefault((o["os"], o["escopo"]), {"os": o["os"], "eq": o["escopo"], "dias": 0, "perda": 0.0,
                                                             "aberta": o.get("aberta"), "ini": o.get("ini"),
-                                                            "dias_aberta": o.get("dias_aberta")})
+                                                            "dias_aberta": o.get("dias_aberta"), "sem_cos": sem_cos(o)})
             g["dias"] += 1
             g["perda"] += o.get("perda") or 0
     sem = {}
@@ -356,12 +436,126 @@ def _ofensor_inversor(ocorr, parados_sem_ocorr):
         cob = {"tom": "critico", "txt": "Zerou sem ocorrência do COS: " + ", ".join(sorted(sem))}
         passo = f"Abrir a ocorrência no COS para {', '.join(sorted(sem))}."
     else:
-        cob = {"tom": "ok", "txt": "Ocorrência do COS: " + ", ".join(f"OS {g['os']}" + (" aberta" if g["aberta"] else " fechada") for g in l)}
-        passo = f"Cobrar a OS {abertas[0]['os']} ({abertas[0]['eq']})." if abertas else "Conferir se voltou de vez."
+        # o rótulo diz de onde veio (15/12/2026): fora da Thopen a régua é a OS do Fracttal, e o cartão escrevia
+        # "Ocorrência do COS" para todas. Com a ocorrência ligada à OS no índice, só a que tem ocorrência leva o nome; a
+        # outra é dita "OS do Fracttal sem ocorrência no COS" (em dezembro: 4 de 12 na Athon, 3 de 5 na Renogrid)
+        est = lambda g: _os_txt(g["os"]) + (" aberta" if g["aberta"] else " fechada")     # noqa: E731
+        com, semc = [g for g in l if not g["sem_cos"]], [g for g in l if g["sem_cos"]]
+        cob = {"tom": "ok", "txt": "; ".join(x for x in (
+            "Ocorrência do COS: " + ", ".join(est(g) for g in com) if com else "",
+            "OS do Fracttal sem ocorrência no COS: " + ", ".join(est(g) for g in semc) if semc else "") if x)}
+        if not abertas:
+            passo = "Conferir se voltou de vez."
+        elif _os_txt(abertas[0]["os"]) == "sem OS":
+            passo = f"Cobrar a volta do {abertas[0]['eq']} (ocorrência do COS aberta, sem OS)."
+        else:
+            passo = f"Cobrar a OS {abertas[0]['os']} ({abertas[0]['eq']})."
     return {"sev": "critico", "t": "Inversor parado", "s": " · ".join(partes) + (f" · {_virg(kwh / 1000)} MWh no mês" if kwh else ""),
             "cob": cob, "p": passo, "kwh": kwh, "eq": [g["eq"] for g in l] + sorted(sem),
-            "c": [["Ocorrência do COS", f"OS {g['os']} · {g['eq']} desde {_br(g['ini'])} · {g['dias']} dias no mês · {_virg(g['perda'] / 1000)} MWh"] for g in l]
+            "c": [["OS do Fracttal" if g["sem_cos"] else "Ocorrência do COS",
+                   f"{_os_txt(g['os'])} · {g['eq']} desde {_br(g['ini'])} · {g['dias']} dias no mês · {_virg(g['perda'] / 1000)} MWh"] for g in l]
                  + [["Sem ocorrência", f"{n}: zerou em {', '.join(_br(d) for d in ds)} com os outros gerando"] for n, ds in sorted(sem.items())]}
+
+
+def _vezes(n) -> str:
+    return "1 vez" if n == 1 else f"{n} vezes"
+
+
+def _ofensor_queda(ocorr):
+    """A queda da usina, da cabine ou do QGBT, pelas ocorrências do COS (Levi, 15/12/2026: "Sim, baseado no COS"). Até
+    aqui só a ocorrência de INVERSOR virava ofensor: a Inhapi com 18 desligamentos de QGBT em 15 dias (15 na Cabine 2),
+    a Canarana 1 com 12 desligamentos de usina e a Marialva com 44 religamentos não tinham cartão nenhum; a queda só
+    aparecia na lista de ocorrências e no PR expurgado.
+    Um grupo por escopo (a usina inteira, cada cabine): quantas vezes caiu (uma por ocorrência, não por dia), em quantos
+    dias, as horas fora (os trechos do dia, que o índice já corta no período solar, sem contar duas vezes a mesma hora),
+    a perda (a da lista de ocorrências, com o teto das estimativas), o tipo que o COS deu e as proteções que atuaram.
+    Só conta o que o COS registrou (`janelas_no_cos`): o dia em que a OS do Fracttal segue aberta com a ocorrência já
+    normalizada fica fora (vezes, horas e perda), e a OS é dita em "Fora da conta".
+    O que cobre é a ocorrência do COS: a da própria Ronda COS (a Thopen) ou a ligada à OS do Fracttal (os outros
+    clientes; em dezembro, 201 de 205 quedas tinham). A OS sem ocorrência é dita; com o índice de antes do campo nada se
+    afirma sobre o COS. Aberta é a que o COS diz aberta (`aberta_no_cos`). Repetição é cair mais de uma vez no mesmo
+    escopo: não há régua de quantidade aqui."""
+    grupos, fora = {}, {}
+    for o in ocorr or ():
+        if e_inversor(o.get("escopo")):
+            continue
+        js, ja_normalizada = janelas_no_cos(o)
+        if ja_normalizada:
+            fora.setdefault(str(o.get("os")), o)
+            continue
+        eq = o.get("escopo") or "Usina inteira"
+        g = grupos.setdefault(eq, {"eq": eq, "os": {}, "jan": {}, "perda": 0.0})
+        g["os"].setdefault(str(o.get("os")), o)
+        g["jan"].setdefault(o.get("dia"), []).extend(js)
+        g["perda"] += o.get("perda") or 0
+    if not grupos:
+        return None
+    for g in grupos.values():
+        g["dias"], g["min"] = set(g["jan"]), sum(_minutos(j) for j in g["jan"].values())
+    fora = [o for f, o in fora.items() if not any(f in g["os"] for g in grupos.values())]
+    l = sorted(grupos.values(), key=lambda g: (-g["perda"], -len(g["os"]), g["eq"]))
+    todas = [o for g in l for o in g["os"].values()]
+    kwh = sum(g["perda"] for g in l)
+    inteira = lambda g: g["eq"].strip().lower() == "usina inteira"                             # noqa: E731
+    quem = lambda g: "A usina" if inteira(g) else g["eq"]                                      # noqa: E731
+    prots = lambda g: sorted({p.strip() for o in g["os"].values() for p in str(o.get("prot") or "").split(";") if p.strip()})  # noqa: E731
+
+    def desde(o):
+        """O início da parada aberta: o da ocorrência do COS (a ligada, na OS do Fracttal)."""
+        ab = next((c for c in o.get("cos") or () if c.get("aberta")), None) if o.get("fonte") != "cos" else None
+        return (ab or {}).get("ini") or o.get("ini")
+
+    semc = [o for o in todas if sem_cos(o)]
+    sem_saber = [o for o in todas if o.get("fonte") != "cos" and o.get("cos") is None]
+    abertas = [(g, o) for g in l for o in g["os"].values() if aberta_no_cos(o)]
+    rep = max((g for g in l if len(g["os"]) > 1), key=lambda g: len(g["os"]), default=None)
+    n = len(todas)
+    if semc:
+        cob = {"tom": "critico" if len(semc) == n else "alerta",
+               "txt": "Sem ocorrência no COS: " + ", ".join(_os_txt(o.get("os")) for o in semc[:4]) + (" e mais" if len(semc) > 4 else "")}
+    elif sem_saber:
+        cob = {"tom": "ok", "txt": f"{n} ocorrência{'s' if n > 1 else ''} na régua da Disponibilidade"}
+    else:
+        cob = {"tom": "ok", "txt": f"Ocorrência do COS: {n} no mês"
+               + (f", {len(abertas)} aberta{'s' if len(abertas) > 1 else ''}" if abertas else "")}
+    if abertas:
+        g, o = abertas[0]
+        passo = f"Cobrar o religamento: {g['eq']} fora desde {_br(desde(o))} ({_os_txt(o.get('os'))})."
+    elif rep:
+        passo = (f"Investigar a causa: {'a usina' if inteira(rep) else rep['eq']} caiu {_vezes(len(rep['os']))} no mês"
+                 + (f" (proteção {', '.join(prots(rep)[:4])})" if prots(rep) else "") + ".")
+    elif semc:
+        passo = f"Conferir no COS a ocorrência da {_os_txt(semc[0].get('os'))}."
+    else:
+        passo = "Conferir se a causa foi tratada."
+
+    def linha(g):
+        oss = list(g["os"].values())
+        conta = {}
+        for o in oss:
+            t = tipo_no_cos(o)
+            if t:
+                conta[t] = conta.get(t, 0) + 1
+        tipos = sorted(conta, key=lambda t: -conta[t])[:2]
+        ab = [o for o in oss if aberta_no_cos(o)]
+        return (" · ".join(x for x in (
+            g["eq"], " e ".join(tipos),
+            f"{_vezes(len(oss))} em {len(g['dias'])} dia{'s' if len(g['dias']) > 1 else ''}",
+            f"{_virg(g['min'] / 60)} h fora", f"{_virg(g['perda'] / 1000, 2)} MWh",
+            "proteção " + ", ".join(prots(g)[:4]) if prots(g) else "",
+            f"aberta desde {_br(desde(ab[0]))}" if ab else "") if x))
+
+    return {"sev": "critico" if abertas else ("severo" if rep else "alerta"), "t": "Queda da usina ou da cabine",
+            "s": " · ".join(f"{quem(g)} caiu {_vezes(len(g['os']))}" for g in l[:3]) + (" e mais" if len(l) > 3 else "")
+                 + (f" · {_virg(kwh / 1000)} MWh no mês" if kwh else ""),
+            "cob": cob, "p": passo, "kwh": kwh, "eq": [g["eq"] for g in l],
+            "c": [["OS do Fracttal" if all(sem_cos(o) for o in g["os"].values()) else
+                   ("Ocorrência" if any(o in sem_saber for o in g["os"].values()) else "Ocorrência do COS"), linha(g)] for g in l[:6]]
+                 + ([["E mais", f"{len(l) - 6} escopo{'s' if len(l) - 6 > 1 else ''} com queda no mês"]] if len(l) > 6 else [])
+                 + ([["Sem ocorrência no COS", ", ".join(_os_txt(o.get("os")) for o in semc[:8]) + (" e mais" if len(semc) > 8 else "")
+                      + ": OS do Fracttal sem ocorrência ligada"]] if semc else [])
+                 + ([["Fora da conta", ", ".join(_os_txt(o.get("os")) for o in fora[:8]) + (" e mais" if len(fora) > 8 else "")
+                      + ": aberta no Fracttal com a ocorrência já normalizada no COS"]] if fora else [])}
 
 
 def _ofensor_tracker(trk_rows, trk_chamados):
@@ -443,13 +637,15 @@ def ofensores(ocorr, strings_ep, strings_os, trk_rows, trk_chamados, veg, parado
     """Os ofensores da usina no mês, cada um com o que já o cobre (a regra do Levi, 25/11/2026) e o próximo passo:
     - inversor parado: as ocorrências do COS de inversor (a OS cobre); o inversor que zerou num dia sem ocorrência do
       COS também entra, descoberto;
+    - queda da usina ou da cabine (15/12/2026): as ocorrências do COS que não são de inversor, por escopo
+      (`_ofensor_queda`);
     - tracker parado: as paradas da Falhas do mês (a régua da plataforma) contra os chamados de tracker da usina;
     - string sem corrente: os episódios da Falhas do mês contra a OS de recomposição ou verificação de string do
       inversor (o índice que a varredura da Disponibilidade publica: a tela não chama o Fracttal);
     - vegetação acima de 3 na última ronda contra a situação da supressão.
     {sev, t, s, cob: {tom, txt}, p, c: [[rótulo, texto]], kwh, eq}; o que tira mais energia primeiro, a vegetação no fim."""
-    out = [x for x in (_ofensor_inversor(ocorr, parados_sem_ocorr), _ofensor_tracker(trk_rows, trk_chamados),
-                       _ofensor_string(strings_ep, strings_os)) if x]
+    out = [x for x in (_ofensor_inversor(ocorr, parados_sem_ocorr), _ofensor_queda(ocorr),
+                       _ofensor_tracker(trk_rows, trk_chamados), _ofensor_string(strings_ep, strings_os)) if x]
     out.sort(key=lambda o: -(o["kwh"] or 0))
     v = _ofensor_vegetacao(veg)
     return out + ([v] if v else [])

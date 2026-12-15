@@ -3015,11 +3015,43 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   **os dias sem explicação** (o PR do dia + as perdas das ocorrências ÷ POA × potência abaixo de 85% da meta, Levi
   25/11/2026: "85% tá ok"); os **inversores** (o PR do `/api/g/inversores` no mês e no anterior, o dia a dia contra a
   mediana dos outros, a disponibilidade do índice, as OS das ocorrências, a observação); os **ofensores** com o que os
-  cobre (inversor parado = a ocorrência do COS, e o inversor que zerou num dia SEM ocorrência entra descoberto; tracker
+  cobre (inversor parado = a ocorrência do COS, e o inversor que zerou num dia SEM ocorrência entra descoberto; a queda
+  da usina ou da cabine = a ocorrência do COS, ver "A queda nos Ofensores" abaixo; tracker
   parado = as paradas do pacote da Falhas do mês contra os chamados do `/api/g/tickets-trackers`; string sem corrente =
   os episódios da Falhas contra as `strings_os` do mês e do anterior; **vegetação** acima de 3 na última ronda contra a
   situação da supressão, Levi 26/11/2026: "incluir a vegetação também [...] a última ronda feita"); e as observações (a
   meta que mudou, a cascata que estourou, a última ronda, os dias sem explicação).
+- **A queda nos Ofensores, pelo COS (15/12/2026).** Levi: "Em análise de usinas, está puxando as ocorrências do COS? Na
+  parte de ofensores" → "Sim, baseado no COS". Até aqui só a ocorrência de INVERSOR virava ofensor: em dezembro a Inhapi
+  tinha 18 desligamentos de QGBT (15 na Cabine 2), a Canarana 1 12 desligamentos de usina e a Marialva dezenas de
+  religamentos, e nenhuma tinha cartão de queda (a queda só aparecia na lista de ocorrências e no PR expurgado).
+  - **O cartão "Queda da usina ou da cabine"** (`analise_usinas._ofensor_queda`): um grupo por escopo (a usina inteira,
+    cada cabine) com as vezes (uma por ocorrência, não por dia), os dias, as horas fora (os trechos do dia sem contar a
+    mesma hora duas vezes), a perda (a da lista de ocorrências, com o teto), o tipo que o COS deu e as proteções. Entra
+    na ordem dos outros, pela energia. Próximo passo: a ocorrência aberta no COS pede o religamento; o escopo que caiu
+    mais de uma vez pede a causa (repetição = mais de uma vez; não há régua de quantidade); a OS sem ocorrência pede a
+    conferência no COS.
+  - **De onde vem o COS em cada cliente.** Na Thopen a ocorrência da régua JÁ é a da Ronda COS (`fonte` "cos"). Nos
+    outros a régua é a OS do Fracttal, e o índice da Disponibilidade traz em cada OS a ocorrência do COS ligada (`cos`,
+    `_disp_ligar_cos`, 10/12/2026; em dezembro, 201 de 205 quedas tinham, uma para uma). `ocorrencias_usina` leva
+    `fonte` e `cos` (tipo, aberta, início e fim; o registro não vai para a página). `cos` None = índice de antes do
+    campo: o cartão diz "na régua da Disponibilidade" e nada afirma sobre o COS; `cos` [] = OS sem ocorrência, dita.
+  - **Só conta o que o COS registrou** (`janelas_no_cos`): da OS do Fracttal com ocorrência ligada vale o pedaço do dia
+    dentro do intervalo da ocorrência; o dia em que a OS segue aberta com a ocorrência já normalizada fica fora (vezes,
+    horas e perda) e a OS vai em "Fora da conta". Caso: a OS 20683 da Marialva, aberta no Fracttal de 26/11 a 07/12, com
+    a ocorrência do COS de 26/11 20:00 a 27/11 07:28; a Colider 1 tinha 35 linhas assim. Fora da Thopen a régua somava
+    803 h de queda em dezembro e o COS, 295 h. Com a regra, a Marialva foi de 131 h e 6,3 MWh para 23 h e 1,6 MWh.
+    Aberta é a que o COS diz aberta (`aberta_no_cos`), não a OS esquecida.
+    ⚠ **A Disponibilidade e o PR expurgado NÃO mudaram**: fora da Thopen seguem contando a janela da OS do Fracttal
+    (a Marialva com 37,5% e a Colider 1 com 52,7% em dezembro). O cartão e esses dois números podem discordar até o
+    Levi decidir levar o intervalo do COS para a régua.
+  - **O rótulo do cartão do inversor**: "Ocorrência do COS" só para a OS que tem ocorrência; a outra sai "OS do
+    Fracttal sem ocorrência no COS" (em dezembro, 5 usinas). A ocorrência do COS sem OS traz um nº negativo no índice
+    (`_folio_cos`) e sai "sem OS" nos dois cartões, nunca "OS -1092232413" (a lista de ocorrências da tela ainda mostra
+    o número cru).
+  - Prova: `tests/test_analise_ofensor_queda_cos_15_12.py`; com o dado real, o índice de dezembro lido de
+    `/api/gerencial/disponibilidade?mes=` passado por `ocorrencias_usina` e `ofensores` (15/12: 103 usinas com queda, 103
+    cartões, 4 com ocorrência aberta, 67 com repetição).
 - A **vegetação** sai do livro que o Nexus publica de hora em hora, `nexus_zeladoria · zeladoria_semana` (a semana mais
   recente da usina: nível de vegetação e sujidade da última ronda, a OS dela, a situação e o prazo da supressão, a última
   supressão e limpeza), lido em fundo (`_cob.Decisoes`, 10 min, cópia em `cache/analise_zeladoria.json`). O livro é por

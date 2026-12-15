@@ -50,7 +50,9 @@ menu passa a levar à Análise e as telas antigas viram redirecionamento.
    seletores de usina e mês (estilo Nexus); "Exportar relatório (PDF)". Sempre o mês atual; o mês a mês só no botão.
 2. **Parecer** numa linha e **5 números**: geração × P50, PR × meta, disponibilidade (ocorrências do COS), perda nas
    ocorrências (e quanto geraria sem elas), ocorrências do COS (nº, abertas, quedas).
-3. **Ofensores** (recolhível): inversor parado, tracker parado, string sem corrente e **vegetação alta**; cada um com
+3. **Ofensores** (recolhível): inversor parado, **queda da usina ou da cabine** (15/12/2026, pelas ocorrências do COS:
+   quantas vezes cada escopo caiu, as horas, a perda, o tipo e a proteção; regra em `plataforma/CLAUDE.md`, "A queda nos
+   Ofensores"), tracker parado, string sem corrente e **vegetação alta**; cada um com
    **o que já o cobre** e o próximo passo; e **Observações** à parte (a meta de PR que mudou, a conta dos expurgos que
    estourou, a última ronda, os dias sem explicação). Regra da cobertura (Levi, 25/11): **desligamento** (inversor,
    cabine, usina) = a ocorrência do COS; **string** = a OS de recomposição ou verificação de string do Fracttal naquele

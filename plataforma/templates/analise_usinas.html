@@ -879,7 +879,7 @@ function achados() {
   return `<section class="bloco" id="ach"><button class="cab cab-rec" data-achrec="1" aria-expanded="${!ACH_REC}"><h2><span class="seta">${ACH_REC ? "▸" : "▾"}</span> Ofensores</h2><span class="sub">${ACH_REC ? `${it.length} ofensores e ${ob.length} observações · clique para abrir` : "o que tira energia da usina e o que já cobre cada um · clique para recolher"}</span></button>
     ${ACH_REC ? "" : `${it.length ? `<ol class="ach">${it.map((c, i) => `<li><button class="lin" data-ach="${i}" aria-expanded="${ACH === i}"><span class="n" style="background:${COR[c.sev]}">${i + 1}</span>
       <span class="t">${esc(c.t)}<small>${esc(c.s)}</small></span><span class="cob cob-${c.cob.tom}">${esc(c.cob.txt)}</span><span class="p"><b>Próximo passo</b>${esc(c.p)}</span><span class="mais">${ACH === i ? "−" : "+"}</span></button>
-      ${ACH === i ? `<div class="corpo">${c.c.map(k => `<div><b>${esc(k[0])}</b>${esc(k[1])}</div>`).join("")}</div>` : ""}</li>`).join("")}</ol>` : `<div style="color:var(--mudo)">Nenhum ofensor no mês: sem ocorrência de inversor, tracker parado, string sem corrente nem vegetação alta.</div>`}
+      ${ACH === i ? `<div class="corpo">${c.c.map(k => `<div><b>${esc(k[0])}</b>${esc(k[1])}</div>`).join("")}</div>` : ""}</li>`).join("")}</ol>` : `<div style="color:var(--mudo)">Nenhum ofensor no mês: sem ocorrência de inversor, queda da usina ou da cabine, tracker parado, string sem corrente nem vegetação alta.</div>`}
     ${ob.length ? `<div class="obs-l"><div class="tit">Observações</div>${ob.map(o => `<div class="ob"><b>${esc(o.t)}</b> · ${esc(o.s)}. <span>${esc(o.p)}</span></div>`).join("")}</div>` : ""}`}</section>`;
 }
 
