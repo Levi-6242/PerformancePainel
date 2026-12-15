@@ -1674,7 +1674,7 @@ function montar(ent, fal, idr, vis, arr) {
   const SUBP = {};
   const umaU = (g, u, p) => { const comEtm = !p || String(p.plant_id) === String(u.plant_id), x = p || u, pid = p ? p.plant_id : u.plant_id, nome = p ? p.nome : u.usina;
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
-    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
+    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", fora: !!x.fora_da_fonte, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
@@ -1992,6 +1992,12 @@ function recontaStrings(nome, g, inv) {
   const conta = (inv || []).filter(naConta);
   if (!conta.length || conta.some(i => typeof i.esp !== "number" || typeof i.at !== "number" || typeof i.dif !== "number")) return;
   const n = conta.reduce((t, i) => t + Math.max(0, -i.dif), 0);
+  // A USINA QUE A FONTE DEIXOU DE LISTAR, LIDA PELO LOGGER DO COS, NÃO SOMA NA LISTA (15/12/2026). O logger lê menos
+  // entradas que a API PV em parte das usinas (a Alvares Machado: 17 das 20 de cada inversor; a Vertentes e a Nova
+  // Londrina 2, 4 a 5 a menos): na bancada ela subia ao topo da lista com 30 strings "fora" que não estão fora. Com a
+  // fonte só fora do ar por um tempo isso passa quando ela volta; aqui ficaria dias. O detalhe mostra o que o logger lê,
+  // com o aviso; a linha da lista segue como a de toda usina sem comunicação.
+  if (D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && x.fora)) && (D.drill[nome] || {}).cos) return;
   D.grupos.forEach(gr => gr.usinas.forEach(x => { if (gr.id === g && x.u === nome) { if (x.sf !== n) { x.sfResumo = x.sfResumo ?? x.sf; x.sf = n; x.sn = Math.max(0, n - x.sa); } x.rec = true; } }));
 }
 const AOVIVO = {};          // a usina da API PV que a pessoa pediu para ler AGORA na fonte (o botão "Ler agora")
@@ -2104,7 +2110,14 @@ function lerCosInv() { if (COSI && !COSI.erro && Date.now() - COSI_EM < 30000) r
 // O COS escreve diferente do tempo real (27/11/2026, a 2C): "Ipixuna 2C" é a Ipixuna do Pará e "União 1" (os 12 inversores)
 // é a União 1 e 2. Casa pelo código do cadastro que o COS manda; o resto segue pelo nome.
 const COS_APELIDO = {"2C-IPX100": "Ipixuna do Pará", "2C-UNI100": "União 1 e 2"};
-const nomesDoCos = x => { const b = normN(x.nome), cs = normN(x.nome + " " + (x.sub_usina || "")), m = b.match(/^(.*\D)\s*(\d+|i{1,3})\s+e\s+(\d+|i{1,3})$/); return [b, cs].concat(m ? [m[1].trim() + " " + m[2], m[1].trim() + " " + m[3]] : []).concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : []); };
+// O LOGGER DE VÁRIAS PLANTAS (15/12/2026). Levi, das 17 plantas que a API PV deixou de listar em 11/12: "essas usinas aí não
+// tem no monitoramento do COS, para a gente estar olhando pelo menos os inversores, as strings". A Segredo tem dois
+// loggers lá, "Segredo 1.1 e 1.2" e "Segredo 1.3, 1.4 e 1.5", e nenhum casava com as cinco plantas dela: a regra do
+// "X 1 e 2" só entendia número inteiro e dois nomes. A lista no fim do nome ("a e b", "a, b e c", com ou sem ponto)
+// vale para cada número dela.
+const nomesDoCos = x => { const b = normN(x.nome), cs = normN(x.nome + " " + (x.sub_usina || "")), m = b.match(/^(.*\D)\s*(\d+|i{1,3})\s+e\s+(\d+|i{1,3})$/),
+    l = /^(.*?\D)\s*(\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*\s+e\s+\d+(?:\.\d+)?)\s*$/.exec(String(x.nome || ""));
+  return [b, cs].concat(m ? [m[1].trim() + " " + m[2], m[1].trim() + " " + m[3]] : []).concat(l ? l[2].split(/\s*,\s*|\s+e\s+/).map(n => normN(l[1] + " " + n)) : []).concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : []); };
 // Uma usina do Tempo real pode ser VÁRIAS no COS, uma por logger (16/11/2026, a Guatambu da API PV: no Monitoramento são
 // a "Guatambú 1" a "Guatambú 4", e a Sala dizia "o COS também não tem esta usina"). Quando nenhuma usina do Tempo real
 // tem o nome inteiro do COS, vale o nome sem o número do fim. Com o nome inteiro presente (a "Ipixuna 1"), nunca.
@@ -2168,10 +2181,14 @@ function invsCos(u, nomes) {
   const logs = cosDe(u).filter(m => m.fonte === "SCADA Grid");
   const nm = nomes || ((D.drill[u.u] && D.drill[u.u].inv) || []).map(i => i.n), cabs = new Set(nm.map(n => (chaveInv(n) || "").split(".")[0]).filter(Boolean));
   const cab = logs.length === 1 && cabs.size === 1 ? [...cabs][0] : null;
-  return logs.flatMap((m, k) => { const kL = +((/(\d+)\s*$/.exec(String(m.nome || "")) || [])[1] || k + 1);
+  // O LOGGER DE VÁRIAS PLANTAS QUE NÃO DIZ A CABINE (15/12/2026): o "Segredo 1.1 e 1.2" chama os 16 inversores de INV01 a
+  // INV16 e serve duas plantas de 8. Não há como saber de qual planta é cada um, e pelo número o INV01 cairia no
+  // "Inversor 1.1" das DUAS. Ligação errada é pior que faltando: esses ficam sem chave (`cego`), e a usina mostra o quadro
+  // do logger, com os nomes dele. O que diz a cabine no nome (o "SKID 1 · INV01" da Tucano 1 e 2) segue ligando.
+  return logs.flatMap((m, k) => { const kL = +((/(\d+)\s*$/.exec(String(m.nome || "")) || [])[1] || k + 1), varias = m.nTr > 1;
     return ((COSI.cartoes || []).find(c => c.pid === m.id) || {inversores: []}).inversores.slice().sort((a, b) => (a.modbus_id ?? 1e9) - (b.modbus_id ?? 1e9) || natural(a.nome || a.id, b.nome || b.id))
-      .map(s => { const t = String(s.nome || s.id || ""), so = logs.length > 1 || /SKID/i.test(t) || /\d\s*\.\s*\d+\s*$/.test(t) ? null : /INV\D*?0*(\d+)\s*$/i.exec(t);
-        return Object.assign({logger: m.nome, ch: so && cab ? cab + "." + (+so[1]) : chaveCos(s.nome || s.id, logs.length, kL), numInv: so ? +so[1] : null}, s); }); });
+      .map(s => { const t = String(s.nome || s.id || ""), comCab = /SKID/i.test(t) || /\d\s*\.\s*\d+\s*$/.test(t), so = logs.length > 1 || comCab ? null : /INV\D*?0*(\d+)\s*$/i.exec(t), cego = varias && !comCab;
+        return Object.assign({logger: m.nome, ch: cego ? null : so && cab ? cab + "." + (+so[1]) : chaveCos(s.nome || s.id, logs.length, kL), numInv: so && !cego ? +so[1] : null}, s); }); });
 }
 function paresCos(u, dr) {
   if (!dr) return null;
@@ -2236,10 +2253,13 @@ function levaCurvasCos(u, dr) {
 const invDoDrill = i => ({n: i.nome, id: i.id, kw: i.active_power, eday: i.eday, desl: !!i.desligado, fc: !!i.falha_comunicacao, esp: i.str_esp, at: i.strings_ativas, dif: i.diferenca, fora: !!i.fora_da_conta, temp: i.temp,
   cos: i.cos || "", semCos: !!i.sem_cos, sv: !!i.sem_visao, s: (i.strings || []).map(s => [s.id, s.corrente, s.status || (s.trancada ? "trancada" : s.ativa === false ? "sem_corrente" : "ativa")])});
 const COSDR = {};           // a usina em que o formato de sempre pelo logger não deu, e por quê (fica o quadro cru)
+const COST = {};            // a usina em que ele já foi tentado (o desenho do erro da fonte não repete o pedido)
 async function cosParaDrill(u, dr) {
+  COST[u.u] = 1;
   const atual = D.drill[u.u];
   if (atual && !atual.cos) return;                              // a API PV já respondeu: vale ela
   const doCos = invsCos(u); if (!doCos.length) return;
+  if (!doCos.some(s => s.ch || s.numInv != null)) { COSDR[u.u] = "o logger serve mais de uma planta e não diz de qual é cada inversor"; if (SEL.u === u.u && ABA === "str" && !D.drill[u.u]) redesenhar(); return; }
   try {
     const r = await grava("/api/sala/cos/strings", {plant_id: u.pid, inversores: doCos.map(s => ({ch: s.ch, n: s.numInv, nome: s.nome || s.id, kw: s.kw, ss: s.ss || []}))});
     const ag = D.drill[u.u]; if (ag && !ag.cos) return;          // a API PV chegou no meio
@@ -2385,7 +2405,12 @@ function cosSobra(u, dr) {
 }
 function cosProv(u, sobra) {
   if (!sobra && (!COSU[u.g + "|" + u.u] || !ehApiPv(SKEY[u.g], u.pid))) return "";
-  if (!sobra && !COSI) { if (!lerCosInv.p) lerCosInv().then(() => { if (SEL.u === u.u && ABA === "str" && !D.drill[u.u]) redesenhar(); });
+  // O QUADRO NÃO FICA PRESO EM "LENDO" (15/12/2026). Só redesenhava quando o pedido da leitura era DELE: com ela já
+  // pedida por outro (a conferência da frota; a usina aberta pelo link do sino antes de a lista do COS chegar), ninguém
+  // redesenhava. Na usina normal a resposta da API PV (10 a 60 s) redesenha e escondia isso; na que a fonte deixou de
+  // listar a falha vem na hora, e a tela ficava em "Lendo…" (visto na bancada). Agora espera a leitura que estiver no
+  // ar, uma espera só, e redesenha a usina que estiver aberta.
+  if (!sobra && !COSI) { if (!cosProv.esp) cosProv.esp = lerCosInv().then(() => { cosProv.esp = null; if (SEL.u && ABA === "str" && !D.drill[SEL.u]) redesenhar(); });
     return '<div class="carrega" style="padding:14px 0 0">Lendo os inversores no logger do COS…</div>'; }
   const l = sobra || invsCos(u); if (!l.length) return "";
   const logs = {}; l.forEach(s => (logs[s.logger] = logs[s.logger] || []).push(s));
@@ -2514,11 +2539,13 @@ function calcDvg() {
   DVG = {}; DVGI = {}; COSU = {};
   if (!D || !COS || COS.erro || !COS.usinas) return;
   const por = {};
-  COS.usinas.forEach(x => { if (x.fonte !== "SCADA Grid") return; trDoCos(x).forEach(u => { const k = u.g + "|" + u.u; (por[k] = por[k] || {u, ms: []}).ms.push(x); }); });
+  // `nTr` = quantas usinas do tempo real este logger serve (o `invsCos` e a conta de inversores abaixo usam)
+  COS.usinas.forEach(x => { if (x.fonte !== "SCADA Grid") return; const tr = trDoCos(x); x.nTr = tr.length; tr.forEach(u => { const k = u.g + "|" + u.u; (por[k] = por[k] || {u, ms: []}).ms.push(x); }); });
   Object.entries(por).forEach(([k, {u, ms}]) => { if (doScadaGrid(u)) return;
     COSU[k] = ms.length;
     const tot = ms.reduce((a, m) => a + (m.inversores_total || 0), 0), d = [];
-    const exato = !u.fis || u.fis === u.u || ms.every(m => nomesDoCos(m).includes(normN(u.u)));      // o logger é DESTA planta
+    // o logger é DESTA planta, e só dela (15/12/2026: o "Segredo 1.1 e 1.2", de 16 inversores, serve duas plantas de 8)
+    const exato = (!u.fis || u.fis === u.u || ms.every(m => nomesDoCos(m).includes(normN(u.u)))) && ms.every(m => m.nTr === 1);
     if (exato && tot && u.inv && tot !== u.inv) d.push(`a fonte tem ${u.inv} inversores e o logger do COS, ${tot}`);
     const semC = ms.every(m => m.grupo === "sem_comunicacao"), euSem = u.st === "sem_comm";
     if (semC !== euSem && ms.every(m => m.minutos_atras != null && m.minutos_atras <= 15)) { if (euSem) DVGI[k] = "a fonte está sem comunicação e o logger do COS está lendo"; else d.push("a fonte está lendo e o logger do COS está sem comunicação"); }
@@ -3701,7 +3728,11 @@ function detalhe(u, bx) {
   let h = `<div class="abas">${aba("str", "Strings", u.sf)}${aba("trk", "Trackers", u.tp)}${aba("etm", "ETM", Math.max(dr && dr.etm ? dr.etm.flags.filter(f => f.tipo === "crit").length : 0, u.etmA.length))}${temOc ? aba("oc", "Ocorrências", ocs.filter(o => o.aberta).length) : ""}${aba("bx", "Abaixo dos demais", bx.filter(b => b.sem).length)}${aba("gp", "Geração e PR")}${aba("pot", "Potência")}${aba("dp", "De-para")}${aba("fal", "Falhas do mês")}${PODE ? botaoCriarOS() : ""}<a class="btnl" style="margin-left:${PODE ? "8px" : "auto"};align-self:center;text-decoration:none" target="_blank" rel="noopener" href="/t/comando/usinas/abrir?nome=${encodeURIComponent(fisU(u))}" title="Abre o prontuário desta usina no Nexus (Comando > Usinas), em outra aba">Prontuário da usina</a></div>`;
   // a usina ainda sendo lida não segura a Geração e o De-para, que não dependem dela (há fonte que leva meio minuto)
   if (!dr && ABA === "cf" && FALHOU[u.u]) { cp.innerHTML = h + `<div class="erro"><b>Não consegui ler esta usina na fonte dela.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` + cosConf(u, null); return; }
-  if (!dr && !["gp", "dp", "fal"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? `<div class="erro"><b>Não consegui ler esta usina.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` + (ABA === "trk" || ABA === "etm" ? scadaBloco(u, ABA) : `<div class="aviso">Se o SCADA da Grid tiver esta usina, os trackers e a estação dela aparecem nas abas Trackers e ETM mesmo com a fonte fora.</div>`) : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
+  // A FONTE FALHOU ANTES DE A LISTA DO COS CHEGAR (15/12/2026): o `lerUsina` só pede o formato de sempre pelo logger com
+  // o COS já lido. Na usina aberta pelo link do sino, ou na que a fonte deixou de listar (a falha vem na hora), ele nunca
+  // era tentado e ficava só o quadro do logger. Tenta aqui, uma vez (`COST`).
+  if (!dr && ABA === "str" && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {pid: u.pid, inv: [], trk: {fora: true, l: []}, etm: null, etmLendo: false});
+  if (!dr && !["gp", "dp", "fal"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? (u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${prov ? " Abaixo, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + "." : ""}</div>` : `<div class="erro"><b>Não consegui ler esta usina.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>`) + (ABA === "trk" || ABA === "etm" ? scadaBloco(u, ABA) : `<div class="aviso">Se o SCADA da Grid tiver esta usina, os trackers e a estação dela aparecem nas abas Trackers e ETM mesmo com a fonte fora.</div>`) : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
   if (ABA === "str") {
     // o que o Tempo real já guarda da usina: a quantidade em acompanhamento (digitada) e as OS de performance
     const ac = D.estado.acomp[u.u] || 0;
@@ -3737,13 +3768,13 @@ function detalhe(u, bx) {
     // a fonte que não manda leitura nova (23/11/2026, a Cipó-Guaçu: "não está aparecendo as strings", e a API PV calada
     // desde as 11:01): as strings abaixo são as da última leitura, sem contagem; a tela diz isso em vez de "Todas gerando"
     if (dr.cos) { const nNum = dr.inv.filter(i => i.cos === "numeracao").length, nCos = dr.inv.filter(i => !i.semCos).length;
-      h += `<div class="aviso" style="border-left:3px solid var(--info)"><b>Strings pelo logger do COS</b>${dr.cos.lido ? " · lido às " + esc(dr.cos.lido) : ""}: ${FALHOU[u.u] ? "a API PV não respondeu (" + esc(FALHOU[u.u]) + ")" : "a API PV ainda não respondeu (leva de 10 a 60 s) e entra no lugar quando chegar"}. Nomes, esperadas, trancadas e OS são os da API PV; a corrente de cada string é a do logger, na string de mesmo número (${nCos} de ${dr.inv.length} inversores${nNum ? `, ${nNum} com a numeração conferida` : ""}).${dr.cos.fora.length ? " Fora: " + esc(dr.cos.fora.map(f => f.nome + " (" + f.motivo + ")").join("; ")) + "." : ""}${FALHOU[u.u] ? ' <button class="btnl" data-cosapi="1" style="margin-left:6px">Ler a API PV de novo</button>' : ""}</div>`; }
+      h += `<div class="aviso" style="border-left:3px solid var(--info)"><b>Strings pelo logger do COS</b>${dr.cos.lido ? " · lido às " + esc(dr.cos.lido) : ""}: ${u.fora ? "a API PV deixou de listar esta usina, e a leitura de agora dela é a do logger" : FALHOU[u.u] ? "a API PV não respondeu (" + esc(FALHOU[u.u]) + ")" : "a API PV ainda não respondeu (leva de 10 a 60 s) e entra no lugar quando chegar"}. Nomes, esperadas, trancadas e OS são os da API PV; a corrente de cada string é a do logger, na string de mesmo número (${nCos} de ${dr.inv.length} inversores${nNum ? `, ${nNum} com a numeração conferida` : ""}).${dr.cos.fora.length ? " Fora: " + esc(dr.cos.fora.map(f => f.nome + " (" + f.motivo + ")").join("; ")) + "." : ""}${FALHOU[u.u] && !u.fora ? ' <button class="btnl" data-cosapi="1" style="margin-left:6px">Ler a API PV de novo</button>' : ""}</div>`; }
     // o inversor gerando sem nenhuma corrente por string na fonte (10/12/2026, a Segredo 1.2: as 8 combiners pararam de
     // mandar à API PV em 16/11 às 16:45 e a Sala dizia "Todas gerando" com "— / —"): as esperadas dele ficam fora da conta,
     // e a tela diz por quê em vez de dar a usina por boa
     { const sv = dr.inv.filter(i => i.sv && !i.s.length && !i.desl && !i.fc);
       if (sv.length) h += `<div class="aviso" style="border-left:3px solid var(--alerta)"><b>Sem corrente por string na fonte</b> em ${sv.length === dr.inv.length ? "todos os " + sv.length + " inversores" : sv.length + " de " + dr.inv.length + " inversores"}: ${esc(sv.slice(0, 6).map(i => i.n).join(", "))}${sv.length > 6 ? " e mais " + (sv.length - 6) : ""}. Eles geram, mas a fonte não manda a corrente de cada string (nesta usina ela vem das caixas de junção), então as esperadas deles ficam fora da conta de strings fora. Confira a comunicação das caixas de junção com a fonte.</div>`; }
-    if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}. As strings abaixo são as da última leitura que chegou e não entram na conta enquanto a fonte não voltar.</div>`;
+    if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${dr.cos ? (u.fora ? " O logger lê menos entradas que a API PV em parte das usinas: a diferença abaixo não soma na lista enquanto a fonte não voltar." : "") : " As strings abaixo são as da última leitura que chegou e não entram na conta enquanto a fonte não voltar."}</div>`;
     h += `<div class="diasel barrafix" style="gap:8px"><span>Dia</span><button class="btnl" data-navdia="sdia" data-passo="-1" title="Dia anterior" aria-label="Dia anterior">‹</button><input type="date" class="campo" style="background:var(--sup);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${hoje}" aria-label="Dia da curva das strings"><button class="btnl" data-navdia="sdia" data-passo="1" title="Próximo dia" aria-label="Próximo dia" ${dia >= hoje ? "disabled" : ""}>›</button><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
       <span style="color:var(--mudo);font-size:12.5px;margin-left:8px" title="Clique no inversor para abrir a curva dele embaixo da linha; dá para abrir vários">OS de performance <b style="color:var(--tinta)">${osAgrupadas(oss).length}</b> ${oss.length ? esc(osAgrupadas(oss).join(" · ")) : D.estado.osErro[u.u] ? "· não consegui ler agora" : !(u.u in D.estado.os) ? "· lendo…" : "· nenhuma em aberto"}</span>
       ${(() => { if (!COSU[u.g + "|" + u.u] || !ehApiPv(SKEY[u.g], u.pid) || dr.cos) return ""; const pr = paresCos(u, dr), l = pr && pr.pares ? pr.pares.map(p => ({n: p.iv.n, v: confereCos(p)})) : [], ok = l.filter(x => x.v.ok).length;

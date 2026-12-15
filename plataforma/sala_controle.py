@@ -641,9 +641,31 @@ def aviso_por_usina(chaves, oc, tipo, quando) -> list:
     return sorted(out, key=lambda x: (x["inicio"], _ordem_natural(x["usina"])))
 
 
+def fora_da_fonte_da_entrada(entrada) -> tuple:
+    """({chave: {"usina", "fonte"}} das plantas que a fonte deixou de listar, {chaves que a fonte lista agora}), pela
+    marca `fora_da_fonte` da Entrada do tempo real, planta por planta nas usinas agrupadas. Chave = "<fonte_id>|<plant_id>".
+    `fonte` = o rótulo da Sala ("Thopen · API PV"; o cliente com o nome da fonte não se repete: "SEMP")."""
+    fora, presentes = {}, set()
+    for g in (entrada or {}).get("grupos") or []:
+        cli, fon = str(g.get("cliente") or "").strip(), str(g.get("fonte") or "").strip()
+        rot = fon if not cli or cli.lower() == fon.lower() else f"{cli} · {fon}"
+        for u in g.get("usinas") or []:
+            for x in (u.get("partes") or [u]):
+                pid = x.get("plant_id")
+                if pid in (None, ""):
+                    continue
+                k = f"{g.get('fonte_id')}|{pid}"
+                if x.get("fora_da_fonte"):
+                    fora[k] = {"usina": str(x.get("nome") or x.get("usina") or u.get("usina") or pid), "fonte": rot}
+                else:
+                    presentes.add(k)
+    return fora, presentes
+
+
 class Avisos:
     """Os avisos do tempo real, num arquivo JSON da máquina (só o processo web escreve, com trava e troca atômica, como o
-    visto). {"seq", "dia", "marca", "oc": {chave: {"aberta", "avisada"}}, "avisos": [{"id", ...aviso_por_usina}]}.
+    visto). {"seq", "dia", "marca", "oc": {chave: {"aberta", "avisada"}}, "avisos": [{"id", ...aviso_por_usina}],
+    "fora": [chaves das usinas que a fonte deixou de listar, já avisadas (`da_fonte`)]}.
 
     `atualizar` compara a publicação nova do pacote com a anterior: chave nova (ou que fechou e reabriu) = "parou"; chave
     avisada e aberta que fechou = "voltou". A 1ª vez que roda (o arquivo não existe: o dia da subida) só SEMEIA, sem avisar
@@ -705,7 +727,39 @@ class Avisos:
                 a["id"] = seq
             corte = (agora.date() - timedelta(days=AVISOS_GUARDA_DIAS)).isoformat()
             avisos = [a for a in (d.get("avisos") or []) if str(a.get("em") or "")[:10] >= corte] + saem
-            self._gravar({"seq": seq, "dia": hoje, "marca": marca, "oc": estado, "avisos": avisos[-AVISOS_MAX:]})
+            self._gravar({"seq": seq, "dia": hoje, "marca": marca, "oc": estado, "avisos": avisos[-AVISOS_MAX:],
+                          **({"fora": d["fora"]} if d.get("fora") else {})})      # a memória do `da_fonte` segue
+            return len(saem)
+
+    def da_fonte(self, fora, presentes, agora: datetime) -> int:
+        """A usina que a FONTE deixou de listar (15/12/2026) → quantos avisos saíram: UM por fonte, com as usinas que
+        entraram em `fora` desde a última vez ({"tipo": "fonte", "usina" (a 1ª), "fonte", "usinas", "em", "inicio"}; os
+        campos de tracker e de string vão vazios, para quem lê o aviso pelo formato de sempre). `fora` e `presentes` vêm
+        do `fora_da_fonte_da_entrada`. Só a chave que a fonte voltou a listar (`presentes`) é esquecida: logo depois de um
+        reinício a Entrada vem sem a usina, e esquecê-la ali repetiria o aviso a cada subida. Caso: as 17 plantas que a
+        API PV deixou de listar em 11/12/2026 ficaram 4 dias fora da tela sem ninguém ser avisado. Não mexe na
+        comparação do pacote de falhas (`atualizar`), nem ela nesta memória."""
+        fora, presentes = fora or {}, set(presentes or ())
+        with self._trava:
+            d = self._ler()
+            ja = set(d.get("fora") or [])
+            novas = sorted(k for k in fora if k not in ja)
+            ficam = (ja - presentes) | set(novas)
+            if not novas and ficam == ja:
+                return 0
+            agora_txt = agora.strftime("%Y-%m-%d %H:%M")
+            por = {}
+            for k in novas:
+                x = fora[k] or {}
+                por.setdefault(str(x.get("fonte") or ""), set()).add(str(x.get("usina") or k))
+            seq, saem = int(d.get("seq") or 0), []
+            for fonte in sorted(por):
+                nomes = sorted(por[fonte], key=_ordem_natural)
+                seq += 1
+                saem.append({"id": seq, "tipo": "fonte", "usina": nomes[0], "fonte": fonte, "usinas": nomes,
+                             "em": agora_txt, "inicio": agora_txt, "trackers": [], "strings": [], "inv": [], "trk": []})
+            d.update(seq=seq, fora=sorted(ficam), avisos=((d.get("avisos") or []) + saem)[-AVISOS_MAX:])
+            self._gravar(d)
             return len(saem)
 
     def depois_de(self, apos, limite=AVISOS_POR_PEDIDO) -> dict:

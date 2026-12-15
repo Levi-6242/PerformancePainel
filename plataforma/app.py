@@ -1480,10 +1480,15 @@ def api_cob_fontes():
     fontes, novas_total = [], 0
     for fid, rotulo in _cob.FONTES.items():
         vistas = inv["fontes"].get(fid) or {}
+        saiu = (inv.get("saiu") or {}).get(fid) or {}
         chaves = set(vistas) | {c for (f, c) in vig if f == fid}
         usinas = []
         for c in chaves:
-            nome = (vistas.get(c) or {}).get("nome") or ""
+            # quem saiu da lista da fonte segue com nome (15/12/2026): o que o inventário guardou ao sair e, nas da API
+            # PV que saíram antes disso (as 17 de 11/12), o da última leitura guardada
+            nome = (vistas.get(c) or {}).get("nome") or (saiu.get(c) or {}).get("nome") or ""
+            if not nome and c.isdigit() and fid in ("pv", "semp", "alveslima", "2capi"):
+                nome = _pv_nome_guardado(int(c))
             if fid in gov:
                 dec = vig.get((fid, c))
                 sit = {"incluir": "incluida", "excluir": "excluida"}.get(dec, "nova")
@@ -4558,6 +4563,91 @@ def _cob_avisa_novas(fonte, novas):
     print(f"[cobertura] {len(evs)} usina(s) nova(s) em {fonte}: {', '.join(e['usina'] for e in evs)[:200]}")
 
 
+# ── A usina que a fonte DEIXOU DE LISTAR não some da tela (15/12/2026) ─────────────────────────────────────────────
+#   Ana Barros, 15/12/2026, na Sala de controle: "tem algumas usinas que não tem aparecido para mim [...] Segredo e
+#   Pharmas são casos". A conta principal da API PV deixou de devolver 17 plantas no /plants em 11/12 (última leitura
+#   17:20), todas "incluídas" nas Fontes do tempo real. A lista de coleta é a do /plants: quem sai dela não vira nem
+#   linha "sem dado" (isso é para a usina que a fonte lista e não responde), então as 17 saíram da tabela, da Entrada, da
+#   Sala, do Painel e da ronda sem aviso, por 4 dias. Levi: "Sim, pode fazer". A usina que a tela mandou incluir e a
+#   lista de agora não trouxe ganha uma linha na tabela (`fora_da_fonte`), que o laço de sempre troca pela última
+#   leitura guardada, como sem comunicação; a causa diz o motivo; e sai um aviso (`sala_controle.Avisos.da_fonte`).
+#   NENHUMA chamada a mais à API PV (ela é paga): a usina fora da lista não é coletada, nem no drill.
+_FORA_DA_FONTE_MOTIVO = "a API PV deixou de listar esta usina, e sem isso não há leitura nova dela"
+
+
+def _cob_sumidas(fonte, chaves_da_lista) -> list:
+    """As chaves que a tela mandou incluir e a lista de agora da fonte não trouxe. Fonte não governada, ou decisões
+    indisponíveis: nenhuma (nada se afirma)."""
+    est = _cob_estado()
+    if est is None or fonte not in est[1]:
+        return []
+    return _cob.sumidas(fonte, chaves_da_lista, est[0])
+
+
+def _pv_nome_guardado(pid, nome_api="") -> str:
+    """O nome de exibição de uma usina da API PV SEM rede, para a que não está na lista de agora: o da última leitura
+    guardada (`_last_known`, que vai para o disco); sem ela, o nome que a API escrevia (`nome_api`, do inventário das
+    Fontes do tempo real, ou a cópia em disco das Falhas), pela ponte do cadastro. "" = não se sabe."""
+    r = _last_known.get(pid)
+    if r and r.get("usina"):
+        return str(r["usina"])
+    api = str(nome_api or "").strip()
+    if not api:
+        try:
+            mt = os.path.getmtime(_FALHAS_PV_DEV)
+            if _PV_NOMES_FALHAS["mtime"] != mt:
+                _PV_NOMES_FALHAS.update(mtime=mt, dados=_falhas_ler(_FALHAS_PV_DEV) or {})
+            api = str((_PV_NOMES_FALHAS["dados"].get(str(pid)) or {}).get("nome_api") or "").strip()
+        except OSError:
+            api = ""
+    if not api:
+        return ""
+    return nome_usina(pid, str(_pv_nome_do_cadastro([{"id": pid, "nome": api}])[0]["nome"]))
+
+
+def _pv_fora_da_lista(fonte) -> list:
+    """[(plant_id, nome)] das usinas da API PV que a tela mandou incluir na `fonte` (None = a principal) e a lista de agora
+    não trouxe. Pela lista que a volta acabou de usar (`_plants_cache`), sem rede; sem ela, nenhuma. Nas contas OEM, só
+    quando a lista da conta veio de verdade (`oem_ok`): a que não veio já é coberta pela última lista boa."""
+    lst = _plants_cache.get("data")
+    ch = "pv" if fonte is None else fonte
+    if not lst or ch not in _cob.FONTES or (fonte is not None and _plants_cache.get("oem_ok") is False):
+        return []
+    daqui = {p.get("id") for p in lst if _pv_fonte_de(p.get("id")) == fonte}
+    sumidas = _cob_sumidas(ch, daqui)
+    if not sumidas:
+        return []
+    try:
+        saiu = _COB_INV.saiu(ch)
+    except Exception:                                           # noqa: BLE001 — sem o inventário, o nome vem de outro lugar
+        saiu = {}
+    out = []
+    for c in sumidas:
+        try:
+            pid = int(c)
+        except ValueError:
+            continue
+        if _pv_fonte_de(pid) != fonte:
+            continue
+        out.append((pid, _pv_nome_guardado(pid, (saiu.get(c) or {}).get("nome")) or f"Usina {pid}"))
+    return out
+
+
+def _pv_fora_da_fonte(plant_id) -> bool:
+    """A usina está na tabela como fora da lista da fonte? Pela marca da linha (a tabela é o que o worker montou e o
+    processo web lê): vale nos dois processos, sem depender da lista de usinas de cada um."""
+    for c in (_cache, _semp_cache, _alveslima_cache, _2capi_cache):
+        for r in (c.get("payload") or {}).get("rows") or []:
+            if r.get("plant_id") == plant_id:
+                return bool(r.get("fora_da_fonte"))
+    return False
+
+
+def _fora_da_fonte_causa(r) -> str:
+    ult = _macro_leitura_local(r.get("ultima_leitura"))
+    return "A API PV deixou de listar esta usina" + (f" · última leitura em {ult:%d/%m %H:%M}" if ult else "")
+
+
 def _pv_monitorada(p) -> bool:
     """A usina da API PV está no que a plataforma monitora? A principal (fonte `pv`), governada pela tela, obedece à
     decisão; antes disso, e nas usinas das outras contas, a regra de antes (Full O&M do cadastro; cadastro vazio = todas).
@@ -4658,6 +4748,7 @@ def get_plants(token: str, force=False) -> list:
                             extra = [p for p in _o if p.get("id") in PV_OEM_PLANTS and p.get("id") not in _ids]
                 except Exception as e:
                     print(f"[API PV/OEM] não consegui juntar as usinas da conta OEM: {e}")
+                _plants_cache["oem_ok"] = extra is not None    # só com a lista de verdade se diz que uma usina saiu dela
                 if extra is not None:
                     _plants_cache["oem"] = [dict(p) for p in extra]
                     if extra:
@@ -6315,6 +6406,10 @@ def api_plant_detail(plant_id):
         # `so_tabela=1` (a conferência da Sala com o logger do COS, 08/12/2026): sem o detalhe da tabela, nada ao vivo
         if flask_request.args.get("so_tabela") == "1":
             return jsonify({"plant_id": plant_id, "inversores": [], "da_tabela": False, "sem_tabela": True})
+    if _pv_fora_da_fonte(plant_id):
+        # (15/12/2026) a API PV não lista mais esta usina: pedir o dia dela à fonte paga só devolve erro. A Sala mostra o
+        # motivo e, havendo logger no COS, as strings por ele (`/api/sala/cos/strings`, que não vai à API PV).
+        return jsonify({"error": "fora_da_fonte", "motivo": _FORA_DA_FONTE_MOTIVO}), 409
     try:
         invs = _pv_plant_inversores(plant_id, force=flask_request.args.get("force") == "1")
     except Exception as e:
@@ -6594,7 +6689,7 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
         out.append({"plant_id": p.get("plant_id"), "nome": n["nome"], "status": p.get("status"), "causa": p.get("causa") or "",
                     "qtd_inversores": p.get("qtd_inversores"), "inv_off": p.get("inv_off"), "strings_faltando": falt,
                     "strings_acomp": ac, "strings_nao_rec": max(0, falt - ac), "ultima_leitura": p.get("ultima_leitura"),
-                    "trk_parados": 0, "trk_com_os": 0})
+                    "fora_da_fonte": bool(p.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0})
     return out
 
 
@@ -6647,7 +6742,7 @@ def _entrada_tempo_real_build() -> dict:
                              "strings_ativas": u.get("strings_ativas"), "qtd_inversores": u.get("qtd_inversores"),
                              "inv_off": u.get("inv_off"), "estado": u.get("estado"), "regiao": u.get("regiao"),
                              "ultima_leitura": u.get("ultima_leitura"), "etm": [], "etm_os": False,
-                             "trk_parados": 0, "trk_com_os": 0}
+                             "fora_da_fonte": bool(u.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0}
         _partes = _entrada_partes(u, x["fonte_id"], acomp_de, _todos_nomes - {nome})
         if _partes:
             x["usinas"][nome]["partes"] = _partes
@@ -7558,6 +7653,12 @@ def _build_data_payload(fonte: str = None):
         # e o laço abaixo as troca pela linha histórica (com o "sem comunicação"), em vez de a fonte sumir (26/11/2026)
         rows = [{"usina": _last_known[pid].get("usina"), "plant_id": pid, "sem_dados": True}
                 for pid in sorted(PV_FONTES[fonte]) if pid in _last_known]
+    # a usina que a tela mandou incluir e a lista de agora não trouxe (15/12/2026, ver `_pv_fora_da_lista`): entra como
+    # sem dado, com a marca, e o laço abaixo a troca pela última leitura guardada. Sem ela, fica a linha sem dado.
+    _ja = {r["plant_id"] for r in rows}
+    rows = rows + [{"usina": nome, "plant_id": pid, "qtd_inversores": None, "strings_ativas": None, "temp_media": None,
+                    "ultima_leitura": None, "sem_dados": True, "falha_comunicacao": True, "fora_da_fonte": True}
+                   for pid, nome in _pv_fora_da_lista(fonte) if pid not in _ja]
     # Salva último dado conhecido para cada usina com dados reais
     for r in rows:
         if not r.get("sem_dados"):
@@ -7583,6 +7684,8 @@ def _build_data_payload(fonte: str = None):
             # fresca desta rodada, então carrega o nome atual do catálogo.
             if r.get("usina"):
                 hist["usina"] = r["usina"]
+            if r.get("fora_da_fonte"):
+                hist["fora_da_fonte"] = True              # a marca é desta volta, não da leitura guardada
             rows_final.append(hist)
         else:
             rows_final.append(r)
@@ -19407,7 +19510,8 @@ def _macro_causa(r, status: str) -> str:
         d = r.get("desligada") or {}
         return "Usina desligada" + (f" · {d['texto']}" if d.get("texto") else "")
     if status == "sem_comm":
-        return "Sem comunicação"
+        # a fonte deixou de listar a usina (15/12/2026): não é o link da usina que caiu, e quem lê precisa saber
+        return _fora_da_fonte_causa(r) if r.get("fora_da_fonte") else "Sem comunicação"
     if _macro_sol_baixo(r):                            # sem sol só o D-1 do padrão fala; inversor parado é a noite
         return _inv_padrao_causa(r) if _inv_padrao_status_de(r) else \
             "Sem sol na usina (fora da janela solar) — nada a julgar ao vivo"
@@ -19463,6 +19567,7 @@ def _macro_item(fonte: str, r: dict) -> dict:
         "diferenca": dif, "strings_faltando": faltando,
         "inv_off": r.get("inv_off"), "qtd_inversores": r.get("qtd_inversores"),
         "ultima_leitura": r.get("ultima_leitura"),
+        "fora_da_fonte": bool(r.get("fora_da_fonte")),   # a fonte deixou de listar a usina (15/12/2026)
     }
 
 
@@ -19588,7 +19693,8 @@ def _somar_partes_da_usina(item, irmas):
     item["partes"] = [{"plant_id": x.get("plant_id"), "usina": x.get("usina_fonte") or x.get("usina"),
                        "status": x.get("status"), "qtd_inversores": x.get("qtd_inversores"),
                        "strings_faltando": x.get("strings_faltando"), "inv_off": x.get("inv_off"),
-                       "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura")} for x in irmas]
+                       "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
+                       "fora_da_fonte": bool(x.get("fora_da_fonte"))} for x in irmas]
     item["qtd_inversores"] = _soma("qtd_inversores")
     item["inv_off"] = _soma("inv_off")
     item["strings_ativas"] = _soma("strings_ativas")
@@ -34475,15 +34581,34 @@ def _sala_avisos_atualizar() -> None:
         _sala_avisos_trava.release()
 
 
+_sala_fonte_vista = {"ent": None}           # a montagem da Entrada já comparada (a mesma não compara de novo)
+
+
+def _sala_avisos_da_fonte() -> None:
+    """A usina que a fonte deixou de listar (15/12/2026) vira aviso: um por fonte, uma vez (`sala_controle.Avisos.
+    da_fonte`), pela marca `fora_da_fonte` da Entrada do tempo real. Roda aqui, no web, a cada montagem nova da Entrada;
+    sem a Entrada (logo depois de subir), espera."""
+    ent = _ENTRADA_TR_CACHE.get("data")
+    if ent is None or ent is _sala_fonte_vista["ent"]:
+        return
+    fora, presentes = _sala.fora_da_fonte_da_entrada(ent)
+    n = _SALA_AVISOS.da_fonte(fora, presentes, datetime.now())
+    _sala_fonte_vista["ent"] = ent
+    if n:
+        print(f"[sala] {n} aviso(s) de usina que a fonte deixou de listar: {', '.join(sorted(v['usina'] for v in fora.values()))[:300]}")
+
+
 @app.route("/api/sala/avisos")
 def api_sala_avisos():
-    """Os avisos do tempo real (string sem corrente e tracker parado que começaram hoje, um por usina a cada publicação)
-    para o sino e o pop-up do Nexus. ?desde=<id> = só os depois dele; sem ele, os últimos. Só lê."""
+    """Os avisos do tempo real (string sem corrente e tracker parado que começaram hoje, um por usina a cada publicação;
+    e, desde 15/12/2026, a usina que a fonte deixou de listar, tipo "fonte") para o sino e o pop-up do Nexus.
+    ?desde=<id> = só os depois dele; sem ele, os últimos. Só lê."""
     desde = (flask_request.args.get("desde") or "").strip()
     if desde and not desde.isdigit():
         return jsonify({"ok": False, "motivo": "desde: o número do último aviso"}), 400
     try:
         _sala_avisos_atualizar()
+        _sala_avisos_da_fonte()
         d = _SALA_AVISOS.depois_de(int(desde) if desde else None)
     except (OSError, ValueError) as e:
         return jsonify({"ok": False, "motivo": f"os avisos não abriram ({type(e).__name__})"}), 500

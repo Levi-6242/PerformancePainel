@@ -1001,6 +1001,62 @@ coletada** (os dias fora ficam sem dado).
   `whats_ronda.json` (tira da ronda sem tirar do tempo real, como a Salto Pirapora); o Full O&M como escopo de contrato
   (Gerencial, Disponibilidade, relatório semanal).
 - **O de-para diz quem está fora** (08/12/2026, Levi, na Sapopema do Nexus: "Nenhuma fonte de dados chega a esta usina [...] porquê está aparecendo só três opções de fonte?"). A Sapopema (API PV 18750016, "Sapopema (39)") estava EXCLUÍDA desde a foto da migração de 11/10 e o `/api/admin/de-para` só lista o tempo real: no Nexus ela não aparecia nem como fonte da usina nem no "Ligar uma fonte". Incluída pela tela às 12:21 de 08/12 (ela voltou ao O&M em 14/11). Agora o `/api/admin/de-para` leva `fora_do_tempo_real` (`_cob_fora_do_tempo_real`: o inventário das fontes governadas menos as incluídas, com a situação e a data da decisão), e o Nexus diz o porquê na usina. Fora pela mesma foto, sem decisão depois (08/12): Aparecida do Taboado (4), Colares, Macaíba 2.1/2.2, Monte Aprazível, Pacaembu 1.1/1.2, Rondonópolis, Sol Maior GD I-V, Umuarama; novas sem decisão: Tabuleiros 1-3. Teste: `tests/test_cobertura_tempo_real.py` (`test_o_de_para_diz_quem_esta_fora_do_tempo_real`).
+- **A usina que a fonte DEIXOU DE LISTAR não some mais (15/12/2026).** Caso: em 11/12, depois das 17:20, o `/plants` da
+  conta principal da API PV parou de devolver 17 plantas da Thopen que estavam incluídas (Segredo 1.1 a 1.5, Pharma 2, 3 e
+  4, Cipó-Guaçu 1 a 3, Sarandi 1 e 2, Santo Antônio da Platina 1 e 2, Alvares Machado e Santo Anastácio). O ciclo monta a
+  tabela a partir da lista, então elas saíram da Sala, da Entrada e da ronda em silêncio; a Ana Barros percebeu em 15/12
+  ("tem algumas usinas que não tem aparecido para mim na sala de controle [...] Segredo e Pharmas são casos"). As usinas
+  estavam gerando (o logger do COS lia): a causa é de fora (a conta na PV Operation), e o erro do código era calar. Levi,
+  à proposta de manter na tela com o motivo e avisar: "Sim, pode fazer". Agora:
+  - **Quem sumiu**: `cobertura.sumidas(fonte, chaves, estado)` = a incluída vigente que a lista de agora não trouxe. O
+    `Inventario.registrar` guarda quem saiu em `saiu` (nome, `visto_em`, `saiu_em`) e esquece quem voltou (antes a lista
+    nova apagava o nome). `_pv_fora_da_lista(fonte)` não vai à rede: usa a `_plants_cache` da volta; as contas OEM só
+    entram com `oem_ok` (a lista delas veio de verdade). **Sem lista (a API fora) ou sem decisão (fonte não governada)
+    nada se afirma.** Sem espera: a marca sai na 1ª volta sem a usina e some na 1ª volta com ela.
+  - **A linha fica**: o `_build_data_payload` acrescenta a de cada sumida: a última leitura guardada (`_last_known`) ou
+    só o nome (`_pv_nome_guardado`: a última leitura, depois o inventário e o `falhas_pv_dev.json`, depois o cadastro),
+    com `sem_dados`, `falha_comunicacao` e **`fora_da_fonte`**. A marca segue até a Entrada (`_macro_item`, as partes do
+    `_somar_partes_da_usina`, `_entrada_partes`) e a causa vira "A API PV deixou de listar esta usina · última leitura em
+    DD/MM HH:MM" (`_fora_da_fonte_causa`). Sem dado não se inventa: é sem comunicação, com a data do último dado.
+  - **O drill não gasta cota**: `/api/plant/<id>` da planta marcada responde 409 `fora_da_fonte` com o motivo, sem
+    chamar a fonte paga (fora da conta ela só devolveria erro).
+  - **O aviso cedo**: `sala_controle.fora_da_fonte_da_entrada` (a marca da Entrada, planta por planta) e
+    `Avisos.da_fonte` soltam UM aviso por fonte, tipo `fonte`, com as usinas que saíram desde o último (um por usina
+    seriam 17; Levi em 08/12: "Ficou muita notificação"), no mesmo `/api/sala/avisos` (`_sala_avisos_da_fonte`, uma vez
+    por Entrada montada). A memória (`fora` no `sala_avisos.json`) só esquece a usina que a fonte VOLTOU a listar: logo
+    depois de um reinício a Entrada vem sem ela, e esquecer ali repetiria o aviso a cada subida. Quem mostra é o sino do
+    Nexus (`performance/sala_avisos.py`), só no sino, não no pop-up. **O Nexus sobe antes**: o tipo que ele não conhece é
+    descartado e a cópia dele anda para frente sem o aviso. A tela Fontes do tempo real já tinha o chip "sumiu"; agora
+    com o nome da usina (`api_cob_fontes`).
+  - **Na Sala** (`sala_controle.html`): a usina segue na lista como sem comunicação, com a causa. Na aba Strings, com
+    logger no COS, entra a leitura do logger no formato de sempre (`cosParaDrill`) com "a API PV deixou de listar esta
+    usina, e a leitura de agora dela é a do logger"; sem logger (ou sem dar para ligar), o motivo e o quadro do logger,
+    sem "Não consegui ler" nem "Tentar de novo" (repetir só devolveria o mesmo).
+  - **O que a bancada mostrou, e o que mudou por isso.** (1) O quadro do logger ficava preso em "Lendo os inversores no
+    logger do COS…": o `cosProv` só redesenhava quando o pedido da leitura era DELE; com ela já pedida por outro (a
+    conferência da frota, ou a usina aberta pelo link do sino antes de a lista do COS chegar) ninguém redesenhava. Na
+    usina normal a resposta da API PV (10 a 60 s) redesenha e escondia isso; aqui a falha vem na hora. Agora ele espera a
+    leitura que estiver no ar (`cosProv.esp`, uma espera só) e redesenha a usina aberta. (2) A usina cuja fonte falhou
+    ANTES de a lista do COS chegar nunca tentava o formato de sempre pelo logger (o `lerUsina` só pede com o COS lido):
+    o `detalhe` tenta, uma vez (`COST`). (3) **Pelo logger, a usina fora da lista não soma strings fora na lista**
+    (`recontaStrings`): o logger lê menos entradas que a API PV em parte das usinas (a Alvares Machado, 17 das 20 de
+    cada inversor), e ela subia ao topo com 30 strings "fora" que não estão fora. O detalhe mostra o que o logger lê,
+    com o aviso "a diferença abaixo não soma na lista enquanto a fonte não voltar"; a linha da lista segue como a de
+    toda usina sem comunicação. Na fonte só fora do ar por um tempo a conta segue como era (decisão do Levi em aberto:
+    se ele quiser que conte, é tirar a guarda do `recontaStrings`).
+  - **O que o COS tinha das 17 em 15/12 (10:50)**: com inversores e strings, Alvares Machado, Cipó-Guaçu 1 a 3 e a
+    Santo Anastácio (só os inversores 1.6 a 1.10 casam: o logger chama os dela de INV06 a INV16); a Segredo 1.1 e 1.2 só
+    com a potência de cada inversor (o logger não traz strings) e sem dizer de qual planta é cada um; a Segredo 1.3 a
+    1.5 (SEG02) e as Pharmas 3 e 4 sem leitura no SCADA; Pharma 2, Sarandi 1 e 2 e Santo Antônio da Platina 1 e 2 sem
+    logger (pedir à Automação).
+  - **Só nas fontes da API PV** (pv, semp, alveslima, 2capi). SunOp, SolarEdge, banco e scadaGridco seguem como antes
+    (não foi pedido; o `cobertura.sumidas` serve a qualquer fonte quando for).
+  - Prova: `tests/test_fonte_deixou_de_listar_15_12.py` (4 puros + 7 do app: a tabela guarda a linha, o nome sem
+    leitura guardada, nada se afirma sem lista, a causa e a marca, a planta de usina agrupada, o drill sem chamada
+    paga, o aviso uma vez), `tests/test_sala_cos_logger_de_varias_plantas_15_12.py` (8, as funções reais da tela no
+    node) e a bancada sem janela (Edge headless, a tela real com a Entrada e o COS de produção de 15/12 mais as
+    sumidas): a Alvares Machado com os 10 inversores e as strings pelo logger, a Segredo 1.1 com o quadro dos 16 do
+    logger, a Pharma 3 só com o motivo.
 - **Armadilhas**: a frota Thopen vem pela `pv` E pela `pg` (o rollup junta pelo nome): para tirar uma usina da Thopen de
   todas as telas, tirar nas duas. Os cards da Entrada guardam o pacote até a próxima montagem (até 30 min). A SunOp retém o
   último payload bom quando nenhuma linha tem dado (`_sunop_guarda_vazio`, até 30 min e sem prazo na pausa de domingo/teto).
@@ -3293,6 +3349,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   pesado à mão; as leituras leves (`/api/usinas`, `/api/mqtt`, `/api/trackers/<id>`) respondem em 0,1 a 0,2 s.
 
 **O que estava pendente (16/11/2026, noite).**
+- **Aviso tipo `fonte` (15/12/2026)**: a usina que a fonte deixou de listar também sai no `/api/sala/avisos`, um por
+  fonte (`Avisos.da_fonte`). A regra e o caso estão em "Fontes do tempo real", no item "A usina que a fonte DEIXOU DE
+  LISTAR não some mais".
 - **O sino do TOPO do Nexus agora mostra os avisos do TEMPO REAL** (08/12/2026, Levi: "Ficou muita notificação [...] a
   minha ideia é mais ter ali o tempo real [...] conforme fosse vendo [...] só ia aparecendo as novas" e um pop-up no canto
   inferior direito, "tal tracker parou"; escolhas: só **tracker parou** e **string sem corrente**, a volta só no sino).
@@ -3594,6 +3653,19 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     não vem do SCADA da Grid (banco da Thopen, SolarEdge, Owen, SunOp com logger) tenta o logger primeiro, com a mesma
     prova; sem logger ou sem par, vale a fonte. A conferência guardada e a varredura seguem só na API PV (o servidor
     liga pelos dispositivos dela). Prova: `tests/test_sala_cos_cabine_unica_09_12.py` (o JS no node e o servidor).
+  - **O logger de VÁRIAS plantas (15/12/2026).** Levi, das 17 plantas que a API PV deixou de listar: "essas usinas aí
+    não tem no monitoramento do COS, para a gente estar olhando pelo menos os inversores, as strings". Três coisas.
+    (1) `nomesDoCos` entende a lista no fim do nome com ponto e com três nomes ("Segredo 1.1 e 1.2", "Segredo 1.3, 1.4 e
+    1.5" → cada planta); antes só "X 1 e 2" com número inteiro, e os dois loggers da Segredo não casavam com nenhuma das
+    cinco plantas. (2) O logger que serve mais de uma planta do tempo real não acusa a quantidade de inversores
+    (`calcDvg`: os 16 do logger contra os 8 da planta não são divergência; vale também para a Tucano 1 e 2). (3) Se o
+    nome do inversor no logger não diz a cabine (a Segredo: INV01 a INV16 para duas plantas), ele **não liga por nome**
+    (`invsCos`: `ch` e `numInv` nulos, e o `cosParaDrill` nem pergunta ao servidor; quantas plantas o logger serve é
+    o `nTr` que o `calcDvg` põe em cada usina do COS): pelo número o INV01 cairia no
+    "Inversor 1.1" das DUAS plantas, e ligação errada é pior que faltando. Fica o quadro do logger, com os nomes dele, em
+    cada planta. Quem diz a cabine (o "SKID 1 · INV01" da Tucano) segue ligando. Em 15/12 são três loggers assim: os
+    dois da Segredo e o Tucano 1 e 2. Para a Segredo ligar inversor a inversor falta o de-para de qual INV é de qual
+    planta (Automação). Prova: `tests/test_sala_cos_logger_de_varias_plantas_15_12.py` (as funções reais no node).
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
     "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **A PROVA É UMA VEZ SÓ (08/12/2026; Levi: "Precisa comparar de hora

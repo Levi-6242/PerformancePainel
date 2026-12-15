@@ -121,6 +121,16 @@ def filtrar(fonte: str, itens, chave_de, linhas):
     return entram, novos
 
 
+def sumidas(fonte: str, chaves_da_lista, estado) -> list:
+    """As chaves que a tela mandou INCLUIR e a lista de agora da fonte não trouxe (15/12/2026). `estado` = o `vigente`.
+    Caso: em 11/12/2026 a conta principal da API PV deixou de devolver 17 plantas incluídas (Segredo 1.1 a 1.5, Pharmas 2
+    a 4, Sarandi, Santo Antônio da Platina, Cipó-Guaçu, Alvares Machado, Santo Anastácio). Como a lista de coleta é a da
+    fonte, elas saíram da tabela, da Entrada, da Sala, do Painel e da ronda sem linha e sem aviso, até a Ana Barros
+    perguntar por elas quatro dias depois. A excluída que saiu da fonte não é sumiço; sem decisão, nada se afirma."""
+    vistas = {str(c).strip() for c in (chaves_da_lista or ())}
+    return sorted(c for (f, c), dec in (estado or {}).items() if f == fonte and dec == "incluir" and c not in vistas)
+
+
 def semente(fonte: str, inventario, visiveis, quando: str | None = None) -> list:
     """As linhas de migração de uma fonte: `incluir` para cada chave que aparecia no tempo real no dia da troca, `excluir`
     para o resto do que a fonte devolve. Assim a troca não muda nada na tela; dali em diante, quem manda é a tela."""
@@ -133,7 +143,10 @@ def semente(fonte: str, inventario, visiveis, quando: str | None = None) -> list
 # ── o inventário: o que cada fonte devolveu, para a tela listar e para o sino das usinas novas ───────────────────────
 class Inventario:
     """O que cada fonte devolveu da última vez ({fonte: {chave: {"nome", "visto_em"}}}), em disco (o worker coleta; a
-    tela, no processo web, lê) e as usinas novas já avisadas (para o sino avisar uma vez só)."""
+    tela, no processo web, lê) e as usinas novas já avisadas (para o sino avisar uma vez só). Desde 15/12/2026 guarda
+    também quem SAIU da lista (`saiu`: {fonte: {chave: {"nome", "visto_em", "saiu_em"}}}), até voltar: a lista da fonte é
+    trocada a cada leitura, e o nome das 17 plantas que a API PV deixou de listar em 11/12 já não estava em lugar
+    nenhum quando foi preciso dizer quais eram."""
 
     def __init__(self, caminho: str):
         self.caminho = caminho
@@ -147,6 +160,7 @@ class Inventario:
             d = {}
         d.setdefault("fontes", {})
         d.setdefault("avisadas", [])
+        d.setdefault("saiu", {})
         return d
 
     def _gravar(self, d: dict):
@@ -174,12 +188,21 @@ class Inventario:
                         return
                 except ValueError:
                     pass
+            saiu = dict(d["saiu"].get(fonte) or {})
+            for c, v in atual.items():
+                if c not in novo:
+                    saiu[c] = {"nome": v.get("nome") or "", "visto_em": v.get("visto_em") or "", "saiu_em": quando}
+            d["saiu"][fonte] = {c: v for c, v in saiu.items() if c not in novo}       # quem voltou sai daqui
             d["fontes"][fonte] = novo
             d.setdefault("lido_em", {})[fonte] = quando
             try:
                 self._gravar(d)
             except Exception as e:
                 print(f"[cobertura] inventário não gravado: {e}")
+
+    def saiu(self, fonte: str) -> dict:
+        """{chave: {"nome", "visto_em", "saiu_em"}} de quem estava na lista da fonte e deixou de vir (até voltar)."""
+        return dict(self.ler()["saiu"].get(fonte) or {})
 
     def a_avisar(self, fonte: str, novos_chaves) -> list:
         """Das usinas novas, as que ainda não foram avisadas (e marca como avisadas)."""
