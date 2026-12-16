@@ -238,6 +238,7 @@ GRAVACOES_GESTOR = GRAVACOES + (
     "/api/admin/tempo-real/decidir", "/api/admin/tempo-real/migrar", "/api/admin/de-para/decidir",
     "/api/tokens/",
     "/api/analise/ocultas", "/api/analise/observacao",        # Análise das usinas: ocultar para a equipe, a observação do inversor
+    "/api/analise/ofensor",                                   # e o ofensor que a equipe inclui no mês (16/12/2026)
 )
 
 # o lado API PV do Diagnóstico abre a usina na API PV na hora (_pv_plant_inversores, _pv_series_inversores): fora

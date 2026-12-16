@@ -866,3 +866,62 @@ def sensor_do_dia(g: dict) -> str:
     if s.get("sensor_baixo"):
         return "o sensor lê abaixo do sol que a usina recebeu (rendimento impossível)"
     return ""
+# ── Os ofensores que a equipe inclui (16/12/2026) ────────────────────────────────────────────────────────────────────
+# Levi, conversando com a Gabriela: "a pessoa pode ser capaz de incluir ofensores. Então ela vai dar um mais ali, vai
+# colocar o nome, acaba não entrando no cálculo, mas pelo menos fica no histórico de ofensores ali daquele mês [...] cada
+# coisa adicionada dentro daquele mês vai ficar naquele mês". O estado guarda `analise_ofensores` = {usina: {"AAAA-MM":
+# [item]}}; o item é {id, nome, comentario, quem, email, ts} (+ `editado` {quem, ts} depois de mexido). Quem mexe: como
+# os comentários das usinas (`comentarios.pode_apagar`): quem incluiu, pelo e-mail da sessão, ou o admin do Nexus; pela
+# senha compartilhada a plataforma não sabe quem é, e a equipe se confia.
+OF_NOME_MAX, OF_COM_MAX = 120, 600
+OF_ACOES = ("incluir", "editar", "apagar")
+
+
+def _limpo(s, n) -> str:
+    return " ".join(str(s or "").split())[:n]
+
+
+def pode_mexer(item: dict, ident) -> bool:
+    if not ident or ident.get("admin"):
+        return True
+    return bool(item.get("email")) and str(item["email"]).strip().lower() == str(ident.get("email") or "").lower()
+
+
+def ofensor_da_equipe(lista, acao, corpo, autor, ident, agora, novo_id):
+    """(a lista nova, o erro). `autor` = (nick, email) de `comentarios.autor`; `agora` = "AAAA-MM-DD HH:MM"; `novo_id` só
+    vale no incluir. A lista que entra não muda (a nova é cópia). Erro = texto para a tela; vazio = deu certo."""
+    lista = [dict(x) for x in (lista or []) if isinstance(x, dict)]
+    corpo = corpo or {}
+    nick, email = autor
+    if acao not in OF_ACOES:
+        return lista, "ação: incluir, editar ou apagar"
+    if acao == "incluir":
+        nome = _limpo(corpo.get("nome"), OF_NOME_MAX)
+        if not nome:
+            return lista, "o nome do ofensor é obrigatório"
+        if not nick:
+            return lista, "diga o seu nome"
+        item = {"id": novo_id, "nome": nome, "comentario": _limpo(corpo.get("comentario"), OF_COM_MAX), "quem": nick}
+        if email:
+            item["email"] = email
+        item["ts"] = agora
+        return lista + [item], ""
+    i = next((k for k, x in enumerate(lista) if x.get("id") == str(corpo.get("id") or "")), None)
+    if i is None:
+        return lista, "esse ofensor não está mais aqui"
+    if not pode_mexer(lista[i], ident):
+        return lista, "Só quem incluiu (ou um administrador do Nexus) mexe neste ofensor."
+    if acao == "apagar":
+        return lista[:i] + lista[i + 1:], ""
+    nome = _limpo(corpo.get("nome"), OF_NOME_MAX)
+    if not nome:
+        return lista, "o nome do ofensor é obrigatório"
+    lista[i] = {**lista[i], "nome": nome, "comentario": _limpo(corpo.get("comentario"), OF_COM_MAX),
+                "editado": {"quem": nick or lista[i].get("quem") or "", "ts": agora}}
+    return lista, ""
+
+
+def ofensores_para_tela(lista, ident) -> list:
+    """Sem o e-mail de ninguém, com `pode_mexer` (a tela só mostra o editar e o apagar a quem pode; o servidor confere)."""
+    return [{**{k: v for k, v in x.items() if k != "email"}, "pode_mexer": pode_mexer(x, ident)}
+            for x in (lista or []) if isinstance(x, dict)]

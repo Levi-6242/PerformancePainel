@@ -33264,6 +33264,193 @@ def painel_analise_das_usinas():
     return render_template("analise_usinas.html")
 
 
+# ── A Análise de inversores (16/12/2026) ──────────────────────────────────────────────────────────────────────────────
+# Levi: "a Gabriela fez essa visão aí, eu quero que você coloque [...] como análise de inversores logo abaixo de análise
+# das usinas, e aí eu vou olhar como está no Nexus". O painel de desvio de inversores dela (Performance), com os BDs do
+# banco no lugar dos .xlsx da pasta de backups: as contas em analise_inversores.py, as regras em
+# docs/analise-de-inversores.md. O livro lido fica em memória até a versão do banco mudar (~5 s para ler cada um); a outra
+# carteira parada 20 min sai da memória (~15 MB cada, e a memória do worker já parou a tabela da API PV uma vez).
+import analise_inversores as _ai
+_AI_LIVROS = {}                                                  # carteira → {"versao", "livro", "usado"}
+_AI_TRAVAS = {c: threading.Lock() for c in _ai.CARTEIRAS}
+_AI_OCIOSO_S = 20 * 60
+_AI_BASE = {"geral": "BD_Performance", "thopen": "BD_Thopen"}
+
+
+def _ai_livro(carteira):
+    chave, fallback = ("bd_performance", None) if carteira == "geral" else ("bd_thopen", _bd_thopen_path)
+    agora = time.time()
+    for c, e in list(_AI_LIVROS.items()):
+        if c != carteira and agora - e["usado"] > _AI_OCIOSO_S:
+            _AI_LIVROS.pop(c, None)
+    versao = _bd_api_versao(chave)
+    if versao is None:
+        try:
+            versao = "arquivo %s" % os.path.getmtime((fallback or _bd_readable_path)())
+        except Exception:                                        # noqa: BLE001 — sem versão: relê a cada pedido
+            versao = None
+    with _AI_TRAVAS[carteira]:
+        e = _AI_LIVROS.get(carteira)
+        if e and versao is not None and e["versao"] == versao:
+            e["usado"] = agora
+            return e["livro"]
+        import openpyxl
+        t0 = time.time()
+        wb = openpyxl.load_workbook(_bd_readable(chave, fallback), read_only=True, data_only=True)
+        try:
+            livro = _ai.ler_livro(wb, carteira)
+        finally:
+            wb.close()
+        livro.update(versao=str(versao or ""), lido_em=datetime.now().strftime("%d/%m %H:%M"),
+                     seg=round(time.time() - t0, 1))
+        print(f"[analise-inv] {carteira}: {len(livro['plantas'])} usinas em {livro['seg']} s (versão {versao})")
+        _AI_LIVROS[carteira] = {"versao": versao, "livro": livro, "usado": agora}
+        return livro
+
+
+def _ai_cad(livro, planta, carteira, completo=True):
+    """O cadastro da usina da aba (guia, 2.2): as strings e o kWp por inversor do Equipamentos com a estrutura do Nexus
+    (ESPERADO_INV_DISP e POWER_INV_DISP, os da Sala), o kWp da usina (Dados Gerais Usinas → Info Geral → a linha UFV do
+    Equipamentos → a soma dos inversores), a meta e o PR previsto do mês, e (completo) as falhas da aba Falhas do
+    BD_Performance e as observações dos inversores da Análise das usinas (o ✎, no lugar do Notion do painel dela)."""
+    nomes = [planta["aba"], planta.get("usina_col")]
+    if carteira == "thopen":
+        nomes.append(_ai.DEPARA_THOPEN.get(planta["aba"]))
+    nomes = [n for n in dict.fromkeys(nomes) if n]
+    ks = [_nrm(n) for n in nomes]
+    strings = next((ESPERADO_INV_DISP[k] for k in ks if ESPERADO_INV_DISP.get(k)), {})
+    kwpinv = next((POWER_INV_DISP[k] for k in ks if POWER_INV_DISP.get(k)), {})
+    kwp, fonte = None, ""
+    for n in nomes:
+        v = livro["kwp"].get(_ai.nrm(n))
+        if v:
+            kwp, fonte = float(v), "Dados Gerais Usinas" if carteira == "thopen" else "Info Geral"
+            break
+    if not kwp:
+        for n in nomes:
+            v = (INFO_GERAL.get(_nrm(n)) or {}).get("potencia_kwp")
+            if v:
+                kwp, fonte = float(v), "Info Geral"
+                break
+    if not kwp:
+        for n in nomes:
+            v = _pot_ufv(n)
+            if v:
+                kwp, fonte = float(v), "Equipamentos (linha UFV)"
+                break
+    if not kwp and kwpinv:
+        s = sum(x for x in kwpinv.values() if isinstance(x, (int, float)))
+        if s:
+            kwp, fonte = float(s), "soma do kWp dos inversores"
+    mensal = next((livro["mensal"][_ai.nrm(n)] for n in nomes if livro["mensal"].get(_ai.nrm(n))), {})
+    cad = {"strings": strings, "kwpInv": kwpinv, "kwp": kwp, "kwp_fonte": fonte, "mensal": mensal, "nomes": nomes}
+    if completo:
+        falhas = livro["falhas"] if carteira == "geral" else _ai_livro("geral")["falhas"]
+        cad["falhas"] = _ai.falhas_da_usina(falhas, nomes)
+        with _state_lock:
+            obs_all = dict(_load_state().get("analise_obs") or {})
+        ns = {_au.nrm(n) for n in nomes}
+        cad["obs"] = next((dict(v) for k, v in obs_all.items() if _au.nrm(k) in ns), {})
+    return cad
+
+
+def _ai_pedido():
+    """(carteira, de, ate) dos parâmetros, ou a resposta de erro."""
+    a = flask_request.args
+    carteira = (a.get("carteira") or "geral").strip().lower()
+    if carteira not in _ai.CARTEIRAS:
+        return None, (jsonify({"erro": "carteira: geral ou thopen"}), 400)
+    de, ate = (a.get("de") or "").strip(), (a.get("ate") or "").strip()
+    if not (de or ate):
+        return (carteira, None, None), None
+    try:
+        d0, d1 = datetime.strptime(de, "%Y-%m-%d").date(), datetime.strptime(ate, "%Y-%m-%d").date()
+    except ValueError:
+        return None, (jsonify({"erro": "de e ate: AAAA-MM-DD"}), 400)
+    if d1 < d0:
+        return None, (jsonify({"erro": "o fim do período vem antes do começo"}), 400)
+    if (d1 - d0).days >= _ai.MAX_DIAS:
+        return None, (jsonify({"erro": f"período de até {_ai.MAX_DIAS} dias"}), 400)
+    return (carteira, d0.isoformat(), d1.isoformat()), None
+
+
+def _ai_livro_ou_erro(carteira):
+    try:
+        return _ai_livro(carteira), None
+    except Exception as e:                                       # noqa: BLE001 — o BD fora não é "sem usinas"
+        print(f"[analise-inv] {carteira}: {type(e).__name__}: {e}")
+        return None, (jsonify({"erro": f"não deu para ler o {_AI_BASE[carteira]} ({type(e).__name__})"}), 503)
+
+
+@app.route("/painel/analise-de-inversores")
+def painel_analise_de_inversores():
+    return render_template("analise_inversores.html")
+
+
+@app.route("/api/analise/inversores/usinas")
+def api_analise_inversores_usinas():
+    """As usinas da carteira (as abas do BD), com até que dia cada uma tem dado. ?carteira=geral|thopen"""
+    p, erro = _ai_pedido()
+    if erro:
+        return erro
+    livro, erro = _ai_livro_ou_erro(p[0])
+    if erro:
+        return erro
+    return jsonify({"carteira": p[0], "base": _AI_BASE[p[0]], "usinas": _ai.resumo(livro), "lido_em": livro["lido_em"],
+                    "seg": livro["seg"]})
+
+
+@app.route("/api/analise/inversores/usina")
+def api_analise_inversores_usina():
+    """O desvio dos inversores de uma usina no período (guia, seções 5 e 6). ?carteira=&usina=<aba>&de=&ate=
+    &ref=mediana|max_usina|max_skid&norm=strings|kwp|bruta&limite=<%, padrão -5>"""
+    p, erro = _ai_pedido()
+    if erro:
+        return erro
+    carteira, de, ate = p
+    if not de:
+        return jsonify({"erro": "de e ate: AAAA-MM-DD"}), 400
+    livro, erro = _ai_livro_ou_erro(carteira)
+    if erro:
+        return erro
+    aba = (flask_request.args.get("usina") or "").strip()
+    planta = livro["plantas"].get(aba) or next((x for x in livro["plantas"].values() if _ai.nrm(x["aba"]) == _ai.nrm(aba)), None)
+    if not planta:
+        return jsonify({"erro": f"a usina {aba or '(vazia)'} não tem aba no {_AI_BASE[carteira]}"}), 404
+    try:
+        limite = float(str(flask_request.args.get("limite") or "-5").replace(",", "."))
+    except ValueError:
+        return jsonify({"erro": "limite: um número em %, como -5"}), 400
+    limite = min(-0.5, max(-50.0, limite)) / 100
+    try:
+        cad = _ai_cad(livro, planta, carteira)
+    except Exception as e:                                       # noqa: BLE001 — sem as falhas (o BD_Performance fora) segue
+        print(f"[analise-inv] cadastro de {aba}: {type(e).__name__}: {e}")
+        cad = dict(_ai_cad(livro, planta, carteira, completo=False), falhas=[], obs={})
+    r = _ai.analisar_usina(planta, cad, de, ate, flask_request.args.get("ref") or "mediana",
+                           flask_request.args.get("norm") or "strings", limite)
+    r.update(carteira=carteira, base=_AI_BASE[carteira], lido_em=livro["lido_em"])
+    return jsonify(r)
+
+
+@app.route("/api/analise/inversores/carteira")
+def api_analise_inversores_carteira():
+    """O PR diário de cada usina da carteira contra o previsto do mês e o dado da ETM (guia, seção 4). ?carteira=&de=&ate="""
+    p, erro = _ai_pedido()
+    if erro:
+        return erro
+    carteira, de, ate = p
+    if not de:
+        return jsonify({"erro": "de e ate: AAAA-MM-DD"}), 400
+    livro, erro = _ai_livro_ou_erro(carteira)
+    if erro:
+        return erro
+    pares = [(x, _ai_cad(livro, x, carteira, completo=False)) for x in livro["plantas"].values()]
+    r = _ai.visao_carteira(pares, de, ate)
+    r.update(carteira=carteira, base=_AI_BASE[carteira], lido_em=livro["lido_em"])
+    return jsonify(r)
+
+
 @app.route("/api/analise/usinas")
 def api_analise_usinas():
     """A visão inicial: uma linha por usina do Gerencial (geração × P50, PR e meta: a régua dos números do topo, decisão
@@ -33285,6 +33472,11 @@ def api_analise_usinas():
     mobil = {_au.nrm(v.get("usina")): v["mobilizacao"] for v in (INFO_GERAL or {}).values() if v.get("mobilizacao")}
     out = _au.visao(g, _falhas_disp_mes(mes), ocultas, mobil)
     out["mes_pedido"] = mes
+    # o usina_id do Nexus de cada usina (16/12/2026): a tela junta com o supervisor de campo e o gestor de contrato que o
+    # Nexus diz (/t/performance/analise-das-usinas/responsaveis; os nomes das pessoas só o Nexus decifra)
+    uids = _au_uids([u.get("u") for u in out.get("usinas") or []])
+    for u in out.get("usinas") or []:
+        u["uid"] = uids.get(u.get("u"))
     return jsonify(out)
 
 
@@ -33393,6 +33585,30 @@ def _au_uid(usina):
         if _dpf._nome_chave(d.get("chave_externa")) == k:
             ids.add(str(d.get("usina_id")).split(".")[0])
     return next(iter(ids)) if len(ids) == 1 else None
+
+
+def _au_uids(nomes) -> dict:
+    """{nome: usina_id do Nexus} de várias usinas de uma vez: a regra do `_au_uid` (o Registro mestre e o de-para de
+    qualquer sistema; casou com mais de uma, fica de fora), com os dois livros lidos uma vez só. Sem os livros, {}."""
+    try:
+        reg, _c1, _l1 = _dpf_livro("usinas").linhas()
+        dp, _c2, _l2 = _dpf_livro("de_para").linhas()
+    except Exception as e:                                   # noqa: BLE001 — sem o Registro, a tela fica sem os responsáveis
+        print(f"[analise] usina_id do Nexus: {type(e).__name__}: {e}")
+        return {}
+    por = {}
+    for x in reg or ():
+        d = _dpf._como_dict(x, _dpf.CAB_USINAS)
+        por.setdefault(_dpf._nome_chave(d.get("nome")), set()).add(str(d.get("usina_id") or "").split(".")[0])
+    for x in dp or ():
+        d = _dpf._como_dict(x, _dpf.CAB_DE_PARA)
+        por.setdefault(_dpf._nome_chave(d.get("chave_externa")), set()).add(str(d.get("usina_id") or "").split(".")[0])
+    out = {}
+    for n in nomes or ():
+        ids = (por.get(_dpf._nome_chave(n)) or set()) - {"", "None"}
+        if n and len(ids) == 1:
+            out[n] = next(iter(ids))
+    return out
 
 
 def _au_zeladoria():
@@ -33748,7 +33964,7 @@ def api_analise_usina():
     k = (_au.nrm(usina), mes)
     ent = _AU_DIAG.get(k)
     if ent and time.time() - ent[0] < _AU_DIAG_TTL and flask_request.args.get("force") != "1":
-        return jsonify(ent[1])
+        return jsonify(_au_com_equipe(ent[1], mes))
     t0 = time.time()
     try:
         d = _au_diagnostico(usina, mes)
@@ -33764,7 +33980,16 @@ def api_analise_usina():
         if len(_AU_DIAG) > 200:
             _AU_DIAG.clear()
         _AU_DIAG[k] = (time.time(), d)
-    return jsonify(d)
+    return jsonify(_au_com_equipe(d, mes))
+
+
+def _au_com_equipe(d, mes):
+    """O diagnóstico (da cópia de 10 min ou recém-montado) com os ofensores que a equipe incluiu no mês, lidos na hora: o
+    que alguém acabou de incluir aparece sem esperar a cópia vencer, e nada disso entra na conta (`ofensores`)."""
+    with _state_lock:
+        todas = _load_state().get("analise_ofensores") or {}
+    chave = next((k for k in todas if _au.nrm(k) == _au.nrm(d.get("usina"))), None)
+    return {**d, "ofensores_equipe": _au.ofensores_para_tela((todas.get(chave) or {}).get(mes) or [], _ident_da_sessao())}
 
 
 def _au_cascata(cli, nome, a, m):
@@ -33996,6 +34221,68 @@ def api_analise_observacao():
     except Exception as e:                                       # noqa: BLE001
         print(f"[analise] log da observação: {e}")
     return jsonify({"ok": True, "obs": res})
+
+
+@app.route("/api/analise/ofensor", methods=["POST"])
+def api_analise_ofensor():
+    """O ofensor que a equipe inclui na usina, no mês (Levi, 16/12/2026: "vai colocar o nome, acaba não entrando no
+    cálculo, mas pelo menos fica no histórico de ofensores ali daquele mês"). {usina, mes AAAA-MM, acao (incluir |
+    editar | apagar), id (editar e apagar), nome, comentario, nick (só pela senha)}. A regra em
+    analise_usinas.ofensor_da_equipe; vai para logs/analise_usinas.log. O gestor só lê: o portão recusa o POST."""
+    body = flask_request.get_json(force=True, silent=True) or {}
+    usina = " ".join(str(body.get("usina") or "").split())[:120]
+    mes = str(body.get("mes") or "").strip()
+    if not usina or not _au.mes_valido(mes):
+        return jsonify({"erro": "usina e mes (AAAA-MM) obrigatórios"}), 400
+    acao = str(body.get("acao") or "").strip()
+    ident = _ident_da_sessao()
+    autor = _cm.autor(ident, body.get("nick"))
+    agora = datetime.now().strftime("%Y-%m-%d %H:%M")
+    with _state_lock:
+        d = _load_state()
+        todas = d.setdefault("analise_ofensores", {})
+        chave = next((k for k in todas if _au.nrm(k) == _au.nrm(usina)), usina)
+        meses = todas.setdefault(chave, {})
+        antes = meses.get(mes) or []
+        nova, erro = _au.ofensor_da_equipe(antes, acao, body, autor, ident, agora, secrets.token_hex(5))
+        if not erro:
+            if nova:
+                meses[mes] = nova
+            else:
+                meses.pop(mes, None)
+            _save_state(d)
+    if erro:
+        return jsonify({"erro": erro, "ofensores_equipe": _au.ofensores_para_tela(antes, ident)}), \
+            (403 if erro.startswith("Só quem") else 400)
+    try:
+        os.makedirs(os.path.dirname(_AU_LOG), exist_ok=True)
+        with open(_AU_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {_quem_na_sessao()}  ofensor {acao}  {usina} · {mes}: "
+                    f"{' '.join(str(body.get('nome') or body.get('id') or '').split())[:120]}\n")
+    except Exception as e:                                       # noqa: BLE001
+        print(f"[analise] log do ofensor: {e}")
+    return jsonify({"ok": True, "ofensores_equipe": _au.ofensores_para_tela(nova, ident)})
+
+
+@app.route("/api/analise/comentarios")
+def api_analise_comentarios():
+    """Os comentários da usina dentro da Análise (Levi, 16/12/2026: "Os mesmos comentários que estão lá na sala de controle
+    também tem que aparecer na análise das usinas dentro da usina"): o mesmo `comments_thread` da Sala e da tela
+    Comentários, pelo nome da usina (`_au_mesma`), mais novos primeiro. `chave` = a conversa onde o comentário novo entra:
+    a da Sala (a fonte do tempo real; havendo mais de uma, a do comentário mais recente) ou, sem a usina no tempo real, a
+    da usina sem tela (`comentarios.chave_da_usina_sem_tela`), que a tela Comentários mostra pelo nome."""
+    usina = " ".join(str(flask_request.args.get("usina") or "").split())[:120]
+    if not usina:
+        return jsonify({"erro": "usina obrigatória"}), 400
+    ident = _ident_da_sessao()
+    with _state_lock:
+        threads = dict(_load_state().get("comments_thread") or {})
+    conhecidas = _comentarios_usinas_conhecidas()
+    itens = [x for x in _cm.listar(threads, conhecidas, ident) if _au_mesma(x["usina"], usina)]
+    chaves = sorted({k for k, v in conhecidas.items() if _au_mesma(v.get("usina"), usina)})
+    chave = next((x["chave"] for x in itens if x["chave"] in chaves), None) or (chaves[0] if chaves else
+                                                                               _cm.chave_da_usina_sem_tela(usina))
+    return jsonify({"usina": usina, "itens": itens[:400], "chave": chave, "chaves": chaves})
 
 
 # ── Sala de controle, entrega 3 (16/11/2026): o que a tela precisava e a plataforma ainda não dizia. A regra mora em

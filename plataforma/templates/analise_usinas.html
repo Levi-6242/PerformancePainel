@@ -220,6 +220,34 @@
   .obs{max-width:300px;white-space:normal!important;text-align:left!important;cursor:text;font-size:12.5px;color:var(--tinta)}
   .obs-add{color:var(--fraco)}
   tr.l:hover .obs-add{color:var(--info)}
+  .obs-st{display:block;margin-top:4px;font-size:11.5px;color:var(--fraco);white-space:normal;line-height:1.35}
+  .obs-st.erro,.of-pe .erro,.of-eq .erro{color:var(--critico)}
+  .of-eq{margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)}
+  .of-eq .tit{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:13px;font-weight:600}
+  .of-eq .tit span{color:var(--mudo);font-weight:400;font-size:12px}
+  .of-eq .tit .lnk{margin-left:auto}
+  .of-eq ul,.com-l{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .of-i{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:8px 10px;border:1px solid var(--linha);border-radius:10px}
+  .of-i > div{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .of-i b{font-weight:600}
+  .of-i span{color:var(--tinta);font-size:13px;white-space:pre-wrap}
+  .of-i small,.com-c small{color:var(--fraco);font-size:11.5px}
+  .of-acoes{display:inline-flex;gap:10px;align-items:center;flex:none;font-size:12px;color:var(--mudo)}
+  .of-form{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--linha2);border-radius:10px;background:var(--sup2)}
+  .of-form label{display:flex;flex-direction:column;gap:3px;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mudo);font-weight:500}
+  .of-form textarea.campo,.com-novo textarea.campo{height:auto;padding:8px 12px;resize:vertical;line-height:1.45}
+  .of-pe{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:flex-end;font-size:12px;color:var(--mudo)}
+  .of-pe > span:first-child{margin-right:auto}
+  .nada{color:var(--mudo);font-size:13px;margin-top:6px}
+  #com:has(.cab-rec[aria-expanded="true"]) .cab-rec{margin-bottom:12px}
+  .com-novo{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+  .com-novo .campo{width:100%}
+  .com-l li{padding:8px 10px;border:1px solid var(--linha);border-radius:10px}
+  .com-c{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .com-c b{font-weight:600}
+  .com-c > .lnk,.com-c > .of-acoes{margin-left:auto}
+  .com-l p{margin:4px 0 0;white-space:pre-wrap;font-size:13px}
+  .dd-off{height:36px;display:flex;align-items:center;padding:0 12px;border-radius:10px;border:1px dashed var(--linha2);color:var(--fraco);font-size:12px;max-width:290px;line-height:1.3}
   .obs-in{width:100%;min-width:220px;box-sizing:border-box;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--verde);background:var(--fundo);color:var(--tinta);font:inherit;font-size:12.5px;outline:none}
   .osd .met{color:var(--mudo);font-size:12px;cursor:help;text-decoration:underline dotted}
   .dd{position:relative;display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -384,6 +412,25 @@ const nrm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowe
 const sem3 = r => r == null ? "neutro" : r >= .95 ? "ok" : r >= .85 ? "alerta" : "critico";
 const semDisp = v => v == null ? "neutro" : v >= 98 ? "ok" : v >= 95 ? "alerta" : "critico";
 const EU = window.gcEu || {}, PODE = !!EU.grava;
+// Gravar (16/12/2026; Levi: "o pessoal digita, dá um Enter e não salva a observação dos inversores"): desde 25/11 a tela
+// chamava o EU.grava como função, e o gcEu.grava é só o sim/não de quem pode gravar; toda observação, e o Ocultar
+// usina, quebrava antes de sair do navegador, com o aviso lá no topo. É o POST da Sala de controle: o erro vira texto.
+async function grava(url, corpo) {
+  const r = await fetch(url, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", Accept: "application/json"}, body: JSON.stringify(corpo)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.erro || j.error || (r.status === 403 ? "o seu perfil é só de leitura" : "a rota respondeu " + r.status));
+  return j;
+}
+// o rascunho de cada campo em que a pessoa escreve (data-rasc): a tela se redesenha inteira quando a energia, o gêmeo
+// ou os comentários chegam, e o texto em edição sumia junto (16/12/2026)
+const RASC = {};
+function esquece(k) {
+  delete RASC[k];
+  if (typeof document !== "undefined") document.querySelectorAll("#pag [data-rasc]").forEach(f => { if (f.getAttribute("data-rasc") === k) f.value = ""; });
+}
+// pela senha compartilhada a plataforma não sabe quem é: o nome digitado fica no navegador, o mesmo da Sala de controle
+const nickGuardado = () => { try { return localStorage.getItem("gcAnalistaNick") || ""; } catch (e) { return ""; } };
+const guardaNick = n => { try { localStorage.setItem("gcAnalistaNick", n); } catch (e) { /* navegador sem armazenamento */ } };
 const hojeMes = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
 const nomeMes = m => { const [a, b] = String(m).split("-"); return `${MESES[+b]} de ${a}`; };
 // os 12 últimos meses, do atual para trás
@@ -421,9 +468,11 @@ function aoEscolher(id, v) {
   if (id === "cdia") { const d = +v; CMP_D = CMP_D.includes(d) ? CMP_D.filter(x => x !== d) : (CMP_D.length < 3 ? [...CMP_D, d] : CMP_D); tudo(); return; }
   if (id === "fmes") { ABERTO_DD = null; if (FLD) FLD.mes = v; }
   else if (id === "fcli") FLD.cli = FLD.cli.includes(v) ? FLD.cli.filter(x => x !== v) : [...FLD.cli, v];
+  else if (id === "fsup") FLD.sup = FLD.sup.includes(v) ? FLD.sup.filter(x => x !== v) : [...FLD.sup, v];
+  else if (id === "fges") FLD.ges = FLD.ges.includes(v) ? FLD.ges.filter(x => x !== v) : [...FLD.ges, v];
   tudo();
 }
-function limparDd(id) { if (id === "fcli") FLD.cli = []; if (id === "cinv") CMP = []; if (id === "cdia") CMP_D = []; tudo(); }
+function limparDd(id) { if (id === "fcli") FLD.cli = []; if (id === "fsup") FLD.sup = []; if (id === "fges") FLD.ges = []; if (id === "cinv") CMP = []; if (id === "cdia") CMP_D = []; tudo(); }
 
 /* ── a visão inicial ───────────────────────────────────────────────────────────────────────────────────────────────── */
 function agg(l) {
@@ -442,15 +491,44 @@ const semUsina = u => u.sinal || "neutro";                       // a cor vem pr
 const urg = (a, b) => ORDEM_SEM[semUsina(a)] - ORDEM_SEM[semUsina(b)] || (a.at ?? 999) - (b.at ?? 999);
 const semDado = u => u.at == null && u.pr == null;
 const numF = v => v === "" || v == null ? null : Number(String(v).replace(",", "."));
-const FL0 = () => ({cli: [], sit: [], prMin: "", prMax: "", dif: "", atMax: "", dispMax: "", sem: "todas"});
+const FL0 = () => ({cli: [], sup: [], ges: [], sit: [], prMin: "", prMax: "", dif: "", atMax: "", dispMax: "", sem: "todas"});
 let FL = FL0(), FLD = null, Q = "", AGR = "cliente", VER_OC = false;
 const oculta = u => !!u.oculta;
+// O supervisor de campo e o gestor de contrato de cada usina (16/12/2026; Levi: "inclui filtro de supervisor de campo
+// [...] precisa ter isso"): o cadastro do Nexus (a usina → a equipe → a região de campo → o Supervisor de Campo; o Gestor
+// de contrato na própria usina), pelo usina_id que a visão inicial manda (`uid`, o Registro mestre e o de-para). Os nomes
+// das pessoas só o Nexus decifra: a tela pede a ele pela mesma origem, como a Sala pede o COS. Aberta fora do Nexus (pela
+// senha), os dois filtros dizem isso em vez de uma lista vazia.
+let RESP = null;
+async function lerResponsaveis() {
+  try {
+    const r = await fetch("/t/performance/analise-das-usinas/responsaveis", {credentials: "same-origin", headers: {Accept: "application/json"}});
+    const j = /json/.test(r.headers.get("content-type") || "") ? await r.json() : null;
+    if (!j) throw new Error(r.status >= 500 ? "o Nexus respondeu " + r.status + ", pode estar reiniciando" : "abra pela Performance do Nexus para filtrar por supervisor e gestor");
+    if (!r.ok || j.erro) throw new Error(j.erro || "o Nexus respondeu " + r.status);
+    RESP = j;
+  } catch (e) { RESP = {erro: String(e && e.message || e), por_uid: {}}; }
+  tudo();
+}
+const SEM_NEXUS = "Sem ligação no cadastro do Nexus";
+const respDe = u => (RESP && RESP.por_uid && u && u.uid != null && RESP.por_uid[u.uid]) || null;
+const supDe = u => { const r = respDe(u); return r ? r.supervisor_campo || "Vaga" : SEM_NEXUS; };
+const gesDe = u => { const r = respDe(u); return r ? r.gestor || "Sem gestor" : SEM_NEXUS; };
+function opcoesResp(fn) {
+  const n = new Map();
+  (V ? V.usinas : []).filter(u => !oculta(u)).forEach(u => { const k = fn(u); n.set(k, (n.get(k) || 0) + 1); });
+  return [...n.entries()].sort((a, b) => (a[0] === SEM_NEXUS) - (b[0] === SEM_NEXUS) || a[0].localeCompare(b[0], "pt-BR"))
+    .map(([v, c]) => ({v, t: v, sub: c + (c === 1 ? " usina" : " usinas")}));
+}
+const respFora = rot => `<div class="dd"><span class="dd-r">${rot}</span><div class="dd-off">${RESP ? esc(RESP.erro) : "lendo o cadastro do Nexus…"}</div></div>`;
 const ocultas = () => (V ? V.usinas.filter(oculta) : []);
 
 function passa(u, f) {
   if (oculta(u)) return false;
   if (Q && !(nrm(u.u).includes(nrm(Q)) || nrm(u.c).includes(nrm(Q)))) return false;
   if (f.cli.length && !f.cli.includes(u.c)) return false;
+  if ((f.sup || []).length && !f.sup.includes(supDe(u))) return false;
+  if ((f.ges || []).length && !f.ges.includes(gesDe(u))) return false;
   if (f.sit.length && !f.sit.includes(semUsina(u))) return false;
   if (f.sem === "so" && !semDado(u)) return false;
   if (f.sem === "sem" && semDado(u)) return false;
@@ -473,6 +551,8 @@ function linhasGeral() {
 function pilulas(f) {
   const p = [];
   f.cli.forEach(c => p.push([`Cliente: ${c}`, "cli|" + c]));
+  (f.sup || []).forEach(c => p.push([`Supervisor de campo: ${c}`, "sup|" + c]));
+  (f.ges || []).forEach(c => p.push([`Gestor de contrato: ${c}`, "ges|" + c]));
   f.sit.forEach(s => p.push([NOME_SEM[s], "sit|" + s]));
   if (f.prMin !== "") p.push([`PR ≥ ${f.prMin}%`, "prMin"]);
   if (f.prMax !== "") p.push([`PR ≤ ${f.prMax}%`, "prMax"]);
@@ -498,6 +578,8 @@ function painelFiltros() {
     <div class="fl-grade">
       <div class="fl-c">${menuSel("fmes", "Mês", ITENS_MES, [f.mes || MES], {multi: false, larg: 250})}</div>
       <div class="fl-c">${menuSel("fcli", "Cliente", clientes.map(c => ({v: c, t: c, sub: V.usinas.filter(u => u.c === c).length + " usinas"})), f.cli, {larg: 290, vazio: "Todos", ph: "Digite o cliente"})}</div>
+      <div class="fl-c">${RESP && !RESP.erro ? menuSel("fsup", "Supervisor de campo", opcoesResp(supDe), f.sup, {larg: 300, vazio: "Todos", ph: "Digite o supervisor"}) : respFora("Supervisor de campo")}</div>
+      <div class="fl-c">${RESP && !RESP.erro ? menuSel("fges", "Gestor de contrato", opcoesResp(gesDe), f.ges, {larg: 300, vazio: "Todos", ph: "Digite o gestor"}) : respFora("Gestor de contrato")}</div>
       <div class="fl-c">Situação<div class="opcoes">${["critico", "alerta", "ok", "neutro"].map(s => `<button class="opc" data-flsit="${s}" aria-pressed="${f.sit.includes(s)}"><i class="ponto" style="background:${COR[s]}"></i>${NOME_SEM[s]}</button>`).join("")}</div></div>
       <div class="fl-c">PR (%)<div class="par">${nume("prMin", "de")}<span>a</span>${nume("prMax", "até")}</div></div>
       <div class="fl-c">PR abaixo da meta<div class="par">${nume("dif", "pelo menos")}<span>p.p.</span></div></div>
@@ -644,7 +726,7 @@ async function ler(mes = MES) {
 }
 async function gravaOculta(usina, oc) {
   try {
-    const r = await (EU.grava ? EU.grava("/api/analise/ocultas", {usina, oculta: oc}) : fetch("/api/analise/ocultas", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({usina, oculta: oc})}).then(x => x.json()));
+    const r = await grava("/api/analise/ocultas", EU.identificado ? {usina, oculta: oc} : {usina, oculta: oc, nick: nickGuardado()});
     const mapa = (r && r.ocultas) || {};
     V.usinas.forEach(u => { const k = Object.keys(mapa).find(x => nrm(x) === nrm(u.u)); u.oculta = k ? mapa[k] : null; });
     AVISO = "";
@@ -657,10 +739,17 @@ function voltarGeral() {
   if (!V) ler(); else tudo();
 }
 function tudo() {
-  const y = scrollY;
-  if (VIEW === "usina") { $("#pag").innerHTML = diagnostico(); scrollTo(0, y); return; }
-  $("#pag").innerHTML = !V ? (ERRO ? `<div class="toast" style="border-left-color:var(--critico)">${esc(ERRO)}. <button class="lnk" data-reler="1">Tentar de novo</button></div>` : `<div class="toast">Lendo as usinas…</div>`)
+  // antes de redesenhar, o que está escrito em cada campo (RASC) e onde está o cursor: o campo volta igual
+  const y = scrollY, f0 = document.activeElement, k0 = f0 && f0.getAttribute ? f0.getAttribute("data-rasc") : null;
+  const p0 = k0 ? [f0.selectionStart, f0.selectionEnd] : null;
+  document.querySelectorAll("#pag [data-rasc]").forEach(f => { RASC[f.getAttribute("data-rasc")] = f.value; });
+  if (VIEW === "usina") $("#pag").innerHTML = diagnostico();
+  else $("#pag").innerHTML = !V ? (ERRO ? `<div class="toast" style="border-left-color:var(--critico)">${esc(ERRO)}. <button class="lnk" data-reler="1">Tentar de novo</button></div>` : `<div class="toast">Lendo as usinas…</div>`)
     : geral();
+  if (k0) {
+    const f = [...document.querySelectorAll("#pag [data-rasc]")].find(x => x.getAttribute("data-rasc") === k0);
+    if (f) { f.focus(); try { if (p0[0] != null) f.setSelectionRange(p0[0], p0[1]); } catch (e) { /* campo sem cursor */ } }
+  }
   scrollTo(0, y);
 }
 
@@ -699,7 +788,7 @@ document.addEventListener("click", e => {
     else if (a === "limpar-ja") FL = FL0();
     tudo(); return; }
   if ((x = q("[data-flx]"))) { const [k, v] = x.getAttribute("data-flx").split("|");
-    if (k === "cli" || k === "sit") FL[k] = FL[k].filter(y => y !== v); else if (k === "sem") FL.sem = "todas"; else FL[k] = "";
+    if (k === "cli" || k === "sit" || k === "sup" || k === "ges") FL[k] = FL[k].filter(y => y !== v); else if (k === "sem") FL.sem = "todas"; else FL[k] = "";
     tudo(); return; }
   if ((x = q("[data-flsit]"))) { const s = x.getAttribute("data-flsit"); FLD.sit = FLD.sit.includes(s) ? FLD.sit.filter(y => y !== s) : [...FLD.sit, s]; tudo(); return; }
   if ((x = q("[data-flsem]"))) { FLD.sem = x.getAttribute("data-flsem"); tudo(); return; }
@@ -717,6 +806,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => {
   const t = e.target;
+  if (t.hasAttribute && t.hasAttribute("data-rasc")) RASC[t.getAttribute("data-rasc")] = t.value;
   if (t.hasAttribute && t.hasAttribute("data-ddq")) { const id = t.getAttribute("data-ddq"); DD_Q[id] = t.value; const p = t.selectionStart; tudo(); foca(`[data-ddq="${id}"]`, p); return; }
   if (t.id === "f-q") { Q = t.value; const p = t.selectionStart; tudo(); foca("#f-q", p); }
   if (t.hasAttribute && t.hasAttribute("data-fln") && FLD) FLD[t.getAttribute("data-fln")] = t.value.trim();
@@ -731,7 +821,8 @@ document.addEventListener("keydown", e => {
   if (!menu.hidden) { menu.hidden = true; return; }
   if (FLD) { FLD = null; tudo(); return; }
   if (VER_OC) { VER_OC = false; tudo(); return; }
-  if (VIEW === "usina" && !OBS_ED) voltarGeral();      // Esc no diagnóstico volta à visão inicial
+  if (VIEW === "usina" && OF_ED) { OF_ED = null; OF_EST = {}; tudo(); return; }
+  if (VIEW === "usina" && !OBS_ED && !(e.target.closest && e.target.closest("[data-rasc]"))) voltarGeral();      // Esc no diagnóstico volta à visão inicial
 });
 
 /* ════════════════════════════════ DIAGNÓSTICO DA USINA (entregas 2 e 3, 26/11/2026) ════════════════════════════════
@@ -752,6 +843,8 @@ const dd2 = d => String(d).padStart(2, "0");
 let VIEW = "geral", U = null, UERR = "", ULENDO = false, UE = null, UEERR = "", UM = null, UMLENDO = false;
 let UG = null;                 // o gêmeo no mês (/api/analise/usina/gemeo): {sem_gemeo} sem ele; null enquanto lê
 let DIA = null, MODO_DIA = "mes", PONTE = "mes", PR_MM = false, INV_ABERTO = null, ACH = null, ACH_REC = false, OBS_ED = null;
+const OBS_EST = {};            // {inversor: {st: "gravando" | "erro", msg}}: o andamento da gravação, ao lado do campo
+let OF_ED = null, OF_EST = {}, OF_APAGA = null;    // o ofensor da equipe em edição ("novo" ou o id), o andamento e o "apagar?"
 let CMP = [], CMP_D = [], CMP_G = "pot", CMP_GEO = null;
 const SER = {ger: true, pr: true, poa: true};
 const CURVAS = {}, GEMEO = {};            // {dia ISO: resposta} (ou {lendo: true}) das curvas e do gêmeo, lidos no clique
@@ -776,6 +869,8 @@ async function lerJson(url) {
 async function lerUsina(nome, mes, empurra = true) {
   VIEW = "usina"; U = null; UERR = ""; ULENDO = true; UE = null; UEERR = ""; UM = null; UG = null; DIA = null; MODO_DIA = "mes"; PONTE = "mes"; PR_MM = false;
   INV_ABERTO = null; ACH = null; OBS_ED = null; CMP = []; CMP_D = []; AVISO = "";
+  OF_ED = null; OF_EST = {}; OF_APAGA = null; COMS = null; COM_REC = true; COM_EST = {}; COM_APAGA = null;
+  for (const k of Object.keys(OBS_EST)) delete OBS_EST[k];
   for (const k of Object.keys(CURVAS)) delete CURVAS[k];
   for (const k of Object.keys(GEMEO)) delete GEMEO[k];
   if (empurra) history.pushState({usina: nome, mes}, "", `?usina=${encodeURIComponent(nome)}&mes=${encodeURIComponent(mes)}`);
@@ -789,7 +884,7 @@ async function lerUsina(nome, mes, empurra = true) {
     CMP_D = DIA ? [DIA] : [];
   } catch (e) { UERR = String(e && e.message || e); }
   ULENDO = false; tudo();
-  if (U) { lerEnergia(); lerGemeoMes(); }
+  if (U) { lerEnergia(); lerGemeoMes(); lerComentarios(); }
 }
 async function lerEnergia() {
   try { UE = await lerJson(`/api/analise/usina/energia?usina=${encodeURIComponent(U.usina)}&mes=${encodeURIComponent(U.mes)}`); }
@@ -826,14 +921,64 @@ async function lerGemeo(d) {
   catch (e) { GEMEO[k] = {erro: String(e && e.message || e)}; }
   tudo();
 }
+// a observação do inversor: enquanto grava, o campo fica aberto com o texto; se não gravar, o porquê aparece ao lado
+// dele e o texto continua lá (Enter tenta de novo)
 async function gravaObs(inv, texto) {
+  const u0 = U;
+  OBS_EST[inv] = {st: "gravando"}; tudo();
   try {
-    const corpo = {usina: U.usina, inversor: inv, texto};
-    const r = await (EU.grava ? EU.grava("/api/analise/observacao", corpo) : fetch("/api/analise/observacao", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)}).then(x => x.json()));
-    const o = (r && r.obs) || {};
-    U.invs.forEach(v => { v.obs = o[v.n] || null; });
-    AVISO = "";
-  } catch (e) { AVISO = "Não deu para gravar a observação: " + esc(String(e && e.message || e)); }
+    const r = await grava("/api/analise/observacao", {usina: u0.usina, inversor: inv, texto});
+    const o = r.obs || {};
+    u0.invs.forEach(v => { v.obs = o[v.n] || null; });
+    delete OBS_EST[inv]; esquece("obs:" + inv);
+    if (OBS_ED === inv) OBS_ED = null;
+  } catch (e) { OBS_EST[inv] = {st: "erro", msg: String(e && e.message || e)}; if (U === u0) OBS_ED = inv; }
+  tudo();
+}
+// o ofensor que a equipe inclui no mês (16/12/2026): incluir, editar e apagar, pela /api/analise/ofensor
+async function gravaOf(acao, k) {
+  const u0 = U, corpo = {usina: u0.usina, mes: u0.mes, acao};
+  if (acao !== "incluir") corpo.id = k;
+  if (acao !== "apagar") {
+    corpo.nome = String(RASC["of:nome:" + k] ?? "").trim(); corpo.comentario = String(RASC["of:com:" + k] ?? "").trim();
+    if (!corpo.nome) { OF_EST = {st: "erro", msg: "escreva o nome do ofensor"}; tudo(); return; }
+  }
+  if (!EU.identificado) { corpo.nick = String(RASC["of:nick"] ?? nickGuardado()).trim(); if (corpo.nick) guardaNick(corpo.nick); }
+  OF_EST = {st: "gravando"}; tudo();
+  try {
+    const r = await grava("/api/analise/ofensor", corpo);
+    if (U === u0) u0.ofensores_equipe = r.ofensores_equipe || [];
+    OF_EST = {}; OF_ED = null; OF_APAGA = null; esquece("of:nome:" + k); esquece("of:com:" + k);
+  } catch (e) { OF_EST = {st: "erro", msg: String(e && e.message || e)}; }
+  tudo();
+}
+// os comentários da usina (16/12/2026; Levi: "Os mesmos comentários que estão lá na sala de controle também tem que
+// aparecer na análise das usinas dentro da usina [...] depois dos gráficos de dia. E pode ser recolhível"): os da Sala e
+// da tela Comentários (/api/analise/comentarios), fechados até o clique; o novo entra na conversa da Sala
+let COMS = null, COM_REC = true, COM_EST = {}, COM_APAGA = null;
+async function lerComentarios() {
+  const u0 = U;
+  try { const j = await lerJson(`/api/analise/comentarios?usina=${encodeURIComponent(u0.usina)}`); if (U === u0) COMS = j; }
+  catch (e) { if (U === u0) COMS = {erro: String(e && e.message || e), itens: []}; }
+  tudo();
+}
+async function publicaComentario() {
+  const texto = String(RASC["com:novo"] ?? "").trim(), nick = EU.identificado ? EU.nome : String(RASC["com:nick"] ?? nickGuardado()).trim();
+  if (!texto) { COM_EST = {st: "erro", msg: "escreva o comentário"}; tudo(); return; }
+  if (!nick) { COM_EST = {st: "erro", msg: "diga o seu nome"}; tudo(); return; }
+  if (!EU.identificado) guardaNick(nick);
+  COM_EST = {st: "gravando"}; tudo();
+  try {
+    await grava("/api/state/comment/add", {key: COMS.chave, nick, texto, usina: U.usina});
+    COM_EST = {}; esquece("com:novo"); await lerComentarios(); return;
+  } catch (e) { COM_EST = {st: "erro", msg: String(e && e.message || e)}; }
+  tudo();
+}
+async function apagaComentario(v) {
+  const i = v.indexOf("|"), key = v.slice(0, i), ts = v.slice(i + 1);
+  COM_APAGA = null;
+  try { await grava("/api/state/comment/del", {key, ts}); COM_EST = {}; await lerComentarios(); return; }
+  catch (e) { COM_EST = {st: "erro", msg: String(e && e.message || e)}; }
   tudo();
 }
 
@@ -841,7 +986,8 @@ async function gravaObs(inv, texto) {
 function itensUsina() { return V ? V.usinas.map(u => ({v: u.u, t: u.u, sub: u.c})) : (U ? [{v: U.usina, t: U.usina, sub: U.cliente}] : []); }
 function topoUsina() {
   const fic = [esc(U.cliente), U.local ? esc(U.local) : "", U.kwp ? n1(U.kwp, 0) + " kWp" : "", U.invs.length ? U.invs.length + " inversores" : "",
-    U.n_trk_falhas ? (U.n_trk_falhas > 1 ? U.n_trk_falhas + " trackers pararam no mês" : "1 tracker parou no mês") : "", U.mob ? "mobilizada em " + brData(U.mob) : ""].filter(Boolean).join(" · ");
+    U.n_trk_falhas ? (U.n_trk_falhas > 1 ? U.n_trk_falhas + " trackers pararam no mês" : "1 tracker parou no mês") : "", U.mob ? "mobilizada em " + brData(U.mob) : "",
+    ...(r => r ? ["supervisor de campo: " + esc(r.supervisor_campo || "vaga"), "gestor de contrato: " + esc(r.gestor || "sem gestor")] : [])(respDe(V && V.usinas.find(x => x.u === U.usina)))].filter(Boolean).join(" · ");
   return `<div class="topo"><div><div class="olho"><button class="volta" data-view="geral">← Análise das usinas</button></div><h1>${esc(U.usina)}</h1>
       <div class="ficha">${fic}</div></div>
     <div class="filtros">${menuSel("usina", "Usina", itensUsina(), [U.usina], {multi: false, larg: 330, largBt: 230, ph: "Digite a usina"})}${menuSel("mesu", "Mês", ITENS_MES, [U.mes], {multi: false, larg: 250, largBt: 200})}${botaoExportar()}</div></div>
@@ -882,13 +1028,50 @@ function kpisUsina() {
 
 /* ── ofensores e observações (Levi, 25/11/2026; a vegetação em 26/11) ─────────────────────────────────────────────── */
 function achados() {
-  const it = U.ofensores, ob = U.observacoes;
-  if (!it.length && !ob.length) return "";
-  return `<section class="bloco" id="ach"><button class="cab cab-rec" data-achrec="1" aria-expanded="${!ACH_REC}"><h2><span class="seta">${ACH_REC ? "▸" : "▾"}</span> Ofensores</h2><span class="sub">${ACH_REC ? `${it.length} ofensores e ${ob.length} observações · clique para abrir` : "o que tira energia da usina e o que já cobre cada um · clique para recolher"}</span></button>
+  // sempre aparece (16/12/2026): é onde a equipe inclui o ofensor que a conta não pega
+  const it = U.ofensores, ob = U.observacoes, eq = U.ofensores_equipe || [];
+  return `<section class="bloco" id="ach"><button class="cab cab-rec" data-achrec="1" aria-expanded="${!ACH_REC}"><h2><span class="seta">${ACH_REC ? "▸" : "▾"}</span> Ofensores</h2><span class="sub">${ACH_REC ? `${it.length} ofensores${eq.length ? `, ${eq.length} incluído${eq.length > 1 ? "s" : ""} pela equipe` : ""} e ${ob.length} observações · clique para abrir` : "o que tira energia da usina e o que já cobre cada um · clique para recolher"}</span></button>
     ${ACH_REC ? "" : `${it.length ? `<ol class="ach">${it.map((c, i) => `<li><button class="lin" data-ach="${i}" aria-expanded="${ACH === i}"><span class="n" style="background:${COR[c.sev]}">${i + 1}</span>
       <span class="t">${esc(c.t)}<small>${esc(c.s)}</small></span><span class="cob cob-${c.cob.tom}">${esc(c.cob.txt)}</span><span class="p"><b>Próximo passo</b>${esc(c.p)}</span><span class="mais">${ACH === i ? "−" : "+"}</span></button>
       ${ACH === i ? `<div class="corpo">${c.c.map(k => `<div><b>${esc(k[0])}</b>${esc(k[1])}</div>`).join("")}</div>` : ""}</li>`).join("")}</ol>` : `<div style="color:var(--mudo)">Nenhum ofensor no mês: sem ocorrência de inversor, queda da usina ou da cabine, tracker parado, string sem corrente nem vegetação alta.</div>`}
+    ${ofEquipe(eq)}
     ${ob.length ? `<div class="obs-l"><div class="tit">Observações</div>${ob.map(o => `<div class="ob"><b>${esc(o.t)}</b> · ${esc(o.s)}. <span>${esc(o.p)}</span></div>`).join("")}</div>` : ""}`}</section>`;
+}
+
+// Os ofensores que a equipe inclui (16/12/2026; Levi: "vai colocar o nome, acaba não entrando no cálculo, mas pelo menos
+// fica no histórico de ofensores ali daquele mês [...] quando a pessoa voltar, ela vai poder ver o ofensor que ela botou,
+// o comentário no ofensor que ela colocou, até para acompanhamento retroativo"): ficam no mês em que entraram (U.mes)
+function ofEquipe(eq) {
+  const quando = ts => ts ? `${String(ts).slice(8, 10)}/${String(ts).slice(5, 7)} ${String(ts).slice(11, 16)}` : "";
+  const form = (k, o) => `<div class="of-form">
+      <label>Ofensor<input class="campo" data-rasc="of:nome:${esc(k)}" value="${esc(RASC["of:nome:" + k] ?? (o ? o.nome : ""))}" maxlength="120" placeholder="Ex.: sombra da torre no SKID 2" autocomplete="off"></label>
+      <label>Comentário<textarea class="campo" data-rasc="of:com:${esc(k)}" maxlength="600" rows="2" placeholder="O que foi visto, o que já foi feito, quem acompanha">${esc(RASC["of:com:" + k] ?? (o ? o.comentario : ""))}</textarea></label>
+      ${EU.identificado ? "" : `<label>Seu nome<input class="campo" data-rasc="of:nick" value="${esc(RASC["of:nick"] ?? nickGuardado())}" maxlength="60" autocomplete="off"></label>`}
+      <div class="of-pe">${OF_EST.st === "erro" ? `<span class="erro">Não gravou: ${esc(OF_EST.msg)}</span>` : OF_EST.st === "gravando" ? "<span>Gravando…</span>" : `<span>Fica em ${esc(nomeMes(U.mes))}; não entra na conta.</span>`}
+        <button class="lnk" data-ofcancela="1">Cancelar</button><button class="btn prim" data-ofgrava="${esc(k)}" ${OF_EST.st === "gravando" ? "disabled" : ""}>${o ? "Gravar" : "Incluir"}</button></div></div>`;
+  const item = o => `<li class="of-i"><div><b>${esc(o.nome)}</b>${o.comentario ? `<span>${esc(o.comentario)}</span>` : ""}<small>${esc(o.quem)} em ${quando(o.ts)}${o.editado ? ` · editado por ${esc(o.editado.quem)} em ${quando(o.editado.ts)}` : ""}</small></div>
+      ${PODE && o.pode_mexer ? (OF_APAGA === o.id ? `<span class="of-acoes">Apagar? <button class="lnk" data-ofapaga="${esc(o.id)}" data-sim="1">Sim</button><button class="lnk" data-ofapaga="">Não</button></span>`
+        : `<span class="of-acoes"><button class="lnk" data-ofed="${esc(o.id)}">Editar</button><button class="lnk" data-ofapaga="${esc(o.id)}">Apagar</button></span>`) : ""}</li>`;
+  const lista = eq.map(o => OF_ED === o.id ? `<li>${form(o.id, o)}</li>` : item(o)).join("") + (OF_ED === "novo" ? `<li>${form("novo", null)}</li>` : "");
+  return `<div class="of-eq"><div class="tit">Incluídos pela equipe<span>não entram na conta · ficam em ${esc(nomeMes(U.mes))}</span>${PODE && OF_ED !== "novo" ? `<button class="lnk" data-ofnovo="1">+ Incluir ofensor</button>` : ""}</div>
+    ${!OF_ED && OF_EST.st === "erro" ? `<div class="erro" style="font-size:12px;margin-top:6px">Não gravou: ${esc(OF_EST.msg)}</div>` : ""}
+    ${lista ? `<ul>${lista}</ul>` : `<div class="nada">Nenhum neste mês.</div>`}</div>`;
+}
+function comentarios() {
+  const it = (COMS && COMS.itens) || [], n = it.length;
+  const sub = !COMS ? "lendo…" : COMS.erro ? "não deu para ler: " + esc(COMS.erro)
+    : `${n ? n + (n === 1 ? " comentário" : " comentários") : "nenhum comentário"} · os mesmos da Sala de controle · clique para ${COM_REC ? "abrir" : "recolher"}`;
+  const cab = `<button class="cab cab-rec" data-comrec="1" aria-expanded="${!COM_REC}"><h2><span class="seta">${COM_REC ? "▸" : "▾"}</span> Comentários</h2><span class="sub">${sub}</span></button>`;
+  if (COM_REC || !COMS || COMS.erro) return `<section class="bloco" id="com">${cab}</section>`;
+  const est = COM_EST.st === "erro" ? `<span class="erro">Não publicou: ${esc(COM_EST.msg)}</span>` : COM_EST.st === "gravando" ? "<span>Publicando…</span>" : "";
+  const novo = PODE && COMS.chave ? `<div class="com-novo"><textarea class="campo" data-rasc="com:novo" rows="2" maxlength="1000" placeholder="Escreva um comentário sobre a usina (aparece também na Sala de controle)">${esc(RASC["com:novo"] ?? "")}</textarea>
+    <div class="of-pe">${EU.identificado ? `<span>como ${esc(EU.nome)}</span>` : `<input class="campo" data-rasc="com:nick" value="${esc(RASC["com:nick"] ?? nickGuardado())}" placeholder="Seu nome" maxlength="60" autocomplete="off">`}${est}
+      <button class="btn prim" data-comgrava="1" ${COM_EST.st === "gravando" ? "disabled" : ""}>Publicar</button></div></div>` : (est ? `<div class="of-pe">${est}</div>` : "");
+  const chave = c => c.chave + "|" + c.ts;
+  const lista = n ? `<ul class="com-l">${it.map(c => `<li><div class="com-c"><b>${esc(c.nick)}</b><small>${esc(c.quando)}${c.fonte ? " · " + esc(c.fonte) : ""}</small>${PODE && c.pode_apagar ? (COM_APAGA === chave(c)
+      ? `<span class="of-acoes">Apagar? <button class="lnk" data-comapaga="${esc(chave(c))}" data-sim="1">Sim</button><button class="lnk" data-comapaga="">Não</button></span>`
+      : `<button class="lnk" data-comapaga="${esc(chave(c))}">Apagar</button>`) : ""}</div><p>${esc(c.texto)}</p></li>`).join("")}</ul>` : `<div class="nada">Nenhum comentário desta usina ainda.</div>`;
+  return `<section class="bloco" id="com">${cab}${novo}${lista}</section>`;
 }
 
 /* ── para onde foi a energia: a cascata do mês (à parte) ou o mês a mês ───────────────────────────────────────────── */
@@ -1338,11 +1521,16 @@ function tabelaInversores() {
       <td class="num" style="${v.disp != null && v.disp < 98 ? "color:var(--critico)" : ""}">${v.disp == null ? "—" : n1(v.disp) + "%"}</td>
       <td class="num">${v.os.length ? v.os.join(", ") : "—"}</td>
       ${comG ? (gi => `<td class="num gem-inv" title="${gi ? `Pelo gêmeo no mês: parado ${n1(gi.v.par)} · strings ${n1(gi.v.str)} · trackers ${n1(gi.v.trk)} · sem causa ${n1(gi.v.res)} MWh` : "O gêmeo não tem este inversor"}">${gi && gi.tot >= .05 ? `<b style="color:var(--critico);font-weight:600">${n1(gi.tot)}</b><em>${gi.causa}</em>` : `<span style="color:var(--mudo)">—</span>`}</td>`)(gemInv(v.n)) : ""}
-      <td class="obs" data-obs="${esc(v.n)}" title="${PODE ? "Clique para escrever (vale para a equipe)" : ""}${ob ? ` · ${esc(v.obs.quem)} em ${esc(v.obs.ts)}` : ""}">${OBS_ED === v.n ? `<input class="obs-in" data-obsin="${esc(v.n)}" value="${esc(ob || "")}" placeholder="Escreva e dê Enter" autocomplete="off" maxlength="300">` : ob ? esc(ob) : PODE ? `<span class="obs-add">+ observação</span>` : "—"}</td></tr>
+      <td class="obs" data-obs="${esc(v.n)}" title="${PODE ? "Clique para escrever (vale para a equipe)" : ""}${ob ? ` · ${esc(v.obs.quem)} em ${esc(v.obs.ts)}` : ""}">${OBS_ED === v.n ? obsCampo(v, ob) : ob ? esc(ob) : PODE ? `<span class="obs-add">+ observação</span>` : "—"}</td></tr>
       ${aberto ? `<tr class="det"><td colspan="${comG ? 9 : 8}"><div>${det}</div></td></tr>` : ""}`;
   }).join("");
   return `<div class="rola"><table class="iv"><thead><tr><th class="esq">Inversor</th><th>PR${alvo ? ` · <span style="text-transform:none">traço = alvo ${pc(alvo)}</span>` : ""}</th><th>× alvo</th><th>${esc(nomeAnt[0].toUpperCase() + nomeAnt.slice(1))}</th><th>Dia a dia × os outros</th><th>Disp.</th><th>OS</th>${comG ? `<th title="O que o gêmeo separa deste inversor no mês: parado, strings e trackers, em MWh">Perda pelo gêmeo</th>` : ""}<th class="esq">Observação</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="legenda" style="margin-top:8px"><span>Dia a dia × os outros:</span><span><i style="background:color-mix(in srgb,var(--ok) 32%,transparent)"></i>junto dos outros</span><span><i style="background:color-mix(in srgb,var(--alerta) 70%,transparent)"></i>3 a 7% abaixo</span><span><i style="background:var(--severo)"></i>mais de 7% abaixo</span><span><i style="background:var(--critico)"></i>parado</span><span>clique na linha para o detalhe</span></div>`;
+}
+function obsCampo(v, ob) {
+  const st = OBS_EST[v.n] || {};
+  return `<input class="obs-in" data-obsin="${esc(v.n)}" data-rasc="obs:${esc(v.n)}" value="${esc(RASC["obs:" + v.n] ?? ob ?? "")}" placeholder="Escreva e dê Enter" autocomplete="off" maxlength="300">
+    <small class="obs-st${st.st === "erro" ? " erro" : ""}">${st.st === "gravando" ? "Gravando…" : st.st === "erro" ? `Não gravou: ${esc(st.msg)}. O texto continua aqui: Enter tenta de novo.` : "Enter grava · Esc cancela · vale para a equipe"}</small>`;
 }
 function fontes() {
   const f = U.frescor || {};
@@ -1359,7 +1547,7 @@ function fontes() {
 function diagnostico() {
   if (ULENDO || (!U && !UERR)) return `<div class="topo"><div><div class="olho"><button class="volta" data-view="geral">← Análise das usinas</button></div><h1>Lendo o diagnóstico…</h1><div class="ficha">o Gerencial, o BD, a régua do COS, a Falhas e a ronda</div></div></div>`;
   if (UERR) return `<div class="topo"><div><div class="olho"><button class="volta" data-view="geral">← Análise das usinas</button></div><h1>Diagnóstico</h1></div></div><div class="toast" style="border-left-color:var(--critico)">O diagnóstico não montou: ${esc(UERR)}.</div>`;
-  return topoUsina() + parecer() + kpisUsina() + achados() + ponte() + diaADia() + prEInversores() + fontes();
+  return topoUsina() + parecer() + kpisUsina() + achados() + ponte() + diaADia() + comentarios() + prEInversores() + fontes();
 }
 
 /* ── o PDF da usina, no molde do Criador de relatório: seções numeradas, capa com o selo, quadros, a leitura em texto,
@@ -1428,6 +1616,7 @@ function htmlPdfUsina() {
       ${U.disp.mes != null ? ` A disponibilidade, pelas ocorrências do COS, foi <b>${n1(U.disp.mes)}%</b>: ${n1(U.disp.h, 1)} horas equivalentes perdidas.` : ""}${pm > 0 ? ` Sem essas ocorrências, a usina teria gerado mais <b>${n1(pm, 1)} MWh</b>: o inversor parado tirou ${n1(pInv, 1)} MWh e as quedas, ${n1(pQ, 1)} MWh.` : ""}
       ${U.sem_expl.length ? ` <b>${U.sem_expl.length} dia${U.sem_expl.length > 1 ? "s" : ""} sem explicação</b> (${U.sem_expl.map(dd2).join(", ")}): o PR ficou abaixo de 85% da meta mesmo devolvendo as ocorrências.` : ""}</div>
     ${U.ofensores.length ? `<div class="kicker">Ofensores</div>${U.ofensores.map((a, i) => `<div class="pt"><b>${i + 1}.</b> <b class="t">${esc(a.t)}</b> (${esc(a.s)}). <i>${esc(a.cob.txt)}.</i> Próximo passo: ${esc(a.p)}</div>`).join("")}` : ""}
+    ${(U.ofensores_equipe || []).length ? `<div class="kicker">Ofensores incluídos pela equipe (fora da conta)</div>${U.ofensores_equipe.map(o => `<div class="pt" style="background:#f3f6fa;border-color:#d9e1ec"><b class="t">${esc(o.nome)}</b>${o.comentario ? ": " + esc(o.comentario) : ""} <i>(${esc(o.quem)}, ${esc(brData(o.ts))})</i></div>`).join("")}` : ""}
     ${U.observacoes.length ? `<div class="kicker">Observações</div>${U.observacoes.map(o => `<div class="pt" style="background:#f3f6fa;border-color:#d9e1ec"><b class="t">${esc(o.t)}</b> (${esc(o.s)}). ${esc(o.p)}</div>`).join("")}` : ""}
     <div class="foot"><span>Equipe de Performance · Grid Co.</span><span>Emitido em ${new Date().toLocaleDateString("pt-BR")}</span></div></div>`;
   let n = 2;
@@ -1506,6 +1695,14 @@ document.addEventListener("click", e => {
   let x;
   if ((x = q("[data-view]"))) { voltarGeral(); return; }
   if (!U) return;
+  if ((x = q("[data-comrec]"))) { COM_REC = !COM_REC; tudo(); return; }
+  if ((x = q("[data-comgrava]"))) { publicaComentario(); return; }
+  if ((x = q("[data-comapaga]"))) { const v = x.getAttribute("data-comapaga"); if (x.hasAttribute("data-sim")) apagaComentario(v); else { COM_APAGA = v || null; tudo(); } return; }
+  if ((x = q("[data-ofnovo]"))) { OF_ED = "novo"; OF_EST = {}; OF_APAGA = null; delete RASC["of:nome:novo"]; delete RASC["of:com:novo"]; tudo(); foca('[data-rasc="of:nome:novo"]'); return; }
+  if ((x = q("[data-ofed]"))) { const id = x.getAttribute("data-ofed"); OF_ED = id; OF_EST = {}; OF_APAGA = null; delete RASC["of:nome:" + id]; delete RASC["of:com:" + id]; tudo(); return; }
+  if ((x = q("[data-ofcancela]"))) { OF_ED = null; OF_EST = {}; tudo(); return; }
+  if ((x = q("[data-ofgrava]"))) { const k = x.getAttribute("data-ofgrava"); gravaOf(k === "novo" ? "incluir" : "editar", k); return; }
+  if ((x = q("[data-ofapaga]"))) { const id = x.getAttribute("data-ofapaga"); if (x.hasAttribute("data-sim")) gravaOf("apagar", id); else { OF_APAGA = id || null; OF_EST = {}; tudo(); } return; }
   if ((x = q("[data-modo]"))) { MODO_DIA = x.getAttribute("data-modo"); tudo(); return; }
   if ((x = q("[data-ser]"))) { const k = x.getAttribute("data-ser"); SER[k] = !SER[k]; tudo(); return; }
   if ((x = q("[data-cmpg]"))) { CMP_G = x.getAttribute("data-cmpg"); tudo(); return; }
@@ -1515,15 +1712,22 @@ document.addEventListener("click", e => {
   if ((x = q("[data-ach]"))) { const i = +x.getAttribute("data-ach"); ACH = ACH === i ? null : i; tudo(); return; }
   if ((x = q("#svg-dia [data-dia]"))) { DIA = +x.getAttribute("data-dia"); tudo(); return; }
   if ((x = q("[data-obsin]"))) return;
-  if ((x = q("td[data-obs]"))) { if (!PODE) return; OBS_ED = x.getAttribute("data-obs"); tudo(); foca(`[data-obsin="${OBS_ED}"]`); const f = $(`[data-obsin="${OBS_ED}"]`); if (f) f.select(); return; }
+  if ((x = q("td[data-obs]"))) { if (!PODE || OBS_ED === x.getAttribute("data-obs")) return; OBS_ED = x.getAttribute("data-obs"); delete OBS_EST[OBS_ED]; delete RASC["obs:" + OBS_ED]; tudo(); foca(`[data-obsin="${OBS_ED}"]`); const f = $(`[data-obsin="${OBS_ED}"]`); if (f) f.select(); return; }
   if ((x = q("tr.l[data-inv]"))) { const n = x.getAttribute("data-inv"); INV_ABERTO = INV_ABERTO === n ? null : n; tudo(); return; }
 });
 document.addEventListener("keydown", e => {
-  if (!(e.target.hasAttribute && e.target.hasAttribute("data-obsin")) || !(e.key === "Enter" || e.key === "Escape")) return;
-  const n = e.target.getAttribute("data-obsin"), v = e.target.value.trim();
-  OBS_ED = null;
-  if (e.key === "Enter") { const atual = ((U.invs.find(i => i.n === n) || {}).obs || {}).txt || ""; if (v !== atual) { gravaObs(n, v); return; } }
-  tudo();
+  const t = e.target, k = t.getAttribute ? t.getAttribute("data-rasc") || "" : "";
+  // Enter no nome do ofensor grava; Ctrl+Enter no comentário publica
+  if (e.key === "Enter" && k.startsWith("of:nome:")) { e.preventDefault(); const id = k.slice(8); gravaOf(id === "novo" ? "incluir" : "editar", id); return; }
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && k === "com:novo") { e.preventDefault(); publicaComentario(); return; }
+  if (!(t.hasAttribute && t.hasAttribute("data-obsin")) || !(e.key === "Enter" || e.key === "Escape")) return;
+  const n = t.getAttribute("data-obsin"), v = t.value.trim();
+  if (e.key === "Enter") {
+    if ((OBS_EST[n] || {}).st === "gravando") return;
+    const atual = ((U.invs.find(i => i.n === n) || {}).obs || {}).txt || "";
+    if (v !== atual) { gravaObs(n, v); return; }
+  }
+  OBS_ED = null; delete OBS_EST[n]; esquece("obs:" + n); tudo();
 });
 window.addEventListener("popstate", () => {
   const qs = new URLSearchParams(location.search);
@@ -1534,6 +1738,7 @@ window.addEventListener("popstate", () => {
   const qs = new URLSearchParams(location.search);
   if (qs.get("usina")) { if (qs.get("mes") && /^\d{4}-\d{2}$/.test(qs.get("mes"))) MES = qs.get("mes"); lerUsina(qs.get("usina"), MES, false); }
   ler();
+  lerResponsaveis();
 })();
 </script>
 </body>

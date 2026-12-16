@@ -26,6 +26,7 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "_gerencial_payload", lambda **k: pedidos.append(k) or GER)
     monkeypatch.setattr(app, "_falhas_disp_mes", lambda mes: DISP if mes == "2026-11" else None)
     monkeypatch.setattr(app, "INFO_GERAL", {"usina a": {"usina": "Usina A", "mobilizacao": "2025-10-20"}})
+    monkeypatch.setattr(app, "_au_uids", lambda nomes: {})          # o Registro mestre do Nexus fica fora do teste
     app.app.config["TESTING"] = True
     with app.app.test_client() as c:
         c.pedidos = pedidos

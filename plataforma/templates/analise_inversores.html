@@ -1,0 +1,556 @@
+<!doctype html>
+{% raw %}
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Análise de inversores</title>
+<script>
+// O tema do Nexus antes da 1ª pintura (o cookie nexus_tema ou o localStorage nexus.tema), como nas outras telas
+(function(){
+  var raiz = document.documentElement;
+  function aplica(t){ if(t === 'claro' || t === 'escuro') raiz.setAttribute('data-tema', t); }
+  try {
+    var c = document.cookie.match(/(?:^|;\s*)nexus_tema=(claro|escuro)(?:;|$)/);
+    aplica(c ? c[1] : localStorage.getItem('nexus.tema'));
+  } catch(e) {}
+  window.addEventListener('storage', function(ev){ if(ev.key === 'nexus.tema') aplica(ev.newValue); });
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Análise de inversores (16/12/2026): o painel de desvio de inversores da Gabriela (Performance), com os BDs do banco.
+     As regras em docs/analise-de-inversores.md; as contas em analise_inversores.py. O visual é o da Análise das usinas:
+     navy + verde Grid, um nível de superfície, a cor só no que pede ação; o tema claro do Nexus logo abaixo. */
+  :root{--fundo:#090d18;--sup:#161d30;--sup2:#1b2338;--linha:#232d45;--linha2:#2e3a57;--tinta:#eef2f8;--mudo:#a9b5c7;--fraco:#7d8aa0;
+        --verde:#a3d900;--ok:#4ade80;--alerta:#ffd83d;--severo:#ff8f3c;--critico:#ff5b6e;--info:#7cb7ff;--neutro:#8a96ab;
+        --c-ger:#5aa9f5;--c-poa:#f59a4a;--rolagem:#243154;--rolagem-hover:#34426b;
+        --h-ok:#222b42;--h-rosa:rgba(255,143,160,.30);--h-salmao:rgba(255,143,60,.55);--h-verm:rgba(255,91,110,.85);--h-vinho:#7a1430;--h-off:#000;
+        --h-amarelo:rgba(255,216,61,.45)}
+  *{box-sizing:border-box}
+  *{scrollbar-width:thin;scrollbar-color:var(--rolagem) transparent}
+  ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-button{display:none}
+  ::-webkit-scrollbar-thumb{background:var(--rolagem);border-radius:8px}::-webkit-scrollbar-thumb:hover{background:var(--rolagem-hover)}
+  html,body{margin:0;background:var(--fundo);color:var(--tinta);font:400 13.5px/1.5 Poppins,"Segoe UI",system-ui,sans-serif}
+  .pag{max-width:1360px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-left,0px)) 48px max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+  .num{font-variant-numeric:tabular-nums}
+  button{font:inherit}
+  a{color:var(--info);text-decoration:none}
+  .topo{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+  .olho{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--verde);font-weight:600}
+  h1{margin:2px 0 0;font-size:24px;font-weight:600;letter-spacing:-.01em}
+  .ficha{color:var(--mudo);font-size:12.5px}
+  .controles{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-end}
+  .ctl{display:flex;flex-direction:column;gap:5px;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mudo);font-weight:500}
+  .ctl .seg,.ctl .campo{text-transform:none;letter-spacing:0}
+  .campo{background:var(--sup);border:1px solid var(--linha2);color:var(--tinta);border-radius:10px;height:36px;padding:0 12px;font:inherit;font-size:13px;min-width:0}
+  .campo:focus{outline:none;border-color:var(--verde)}
+  input[type=date].campo{color-scheme:dark}
+  html[data-tema="claro"] input[type=date].campo{color-scheme:light}
+  .lim{width:78px;text-align:right}
+  .toast{background:var(--sup2);border:1px solid var(--linha2);border-left:3px solid var(--info);border-radius:10px;padding:9px 14px;font-size:13px}
+  .toast.erro{border-left-color:var(--critico)}
+  .toast.aviso{border-left-color:var(--alerta)}
+  .bloco{background:var(--sup);border:1px solid var(--linha);border-radius:12px;padding:16px 18px;min-width:0}
+  .cab{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .cab h2{margin:0;font-size:15px;font-weight:600}
+  .cab .sub{color:var(--mudo);font-size:12px}
+  .seg{display:inline-flex;background:var(--fundo);border:1px solid var(--linha2);border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap}
+  .seg button{border:0;background:none;color:var(--mudo);font-size:12.5px;font-weight:500;height:30px;padding:0 12px;border-radius:7px;cursor:pointer}
+  .seg button:hover{color:var(--tinta)}
+  .seg button[aria-pressed="true"]{background:var(--verde);color:#0b1020;font-weight:600}
+  .btn{border:1px solid var(--linha2);background:none;color:var(--tinta);height:36px;padding:0 16px;border-radius:10px;cursor:pointer;font-size:13px;font-weight:500}
+  .btn:hover{border-color:var(--verde)}
+  .btn.prim{background:var(--verde);border-color:var(--verde);color:#0b1020;font-weight:600}
+  .btn[disabled]{opacity:.5;cursor:wait}
+  .lnk{border:0;background:none;color:var(--info);cursor:pointer;font:inherit;font-size:12.5px;padding:0}
+  .lnk:hover{text-decoration:underline}
+  .abas{display:flex;gap:2px;border-bottom:1px solid var(--linha)}
+  .abas button{border:0;background:none;color:var(--mudo);font-size:13.5px;font-weight:500;padding:10px 16px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .abas button:hover{color:var(--tinta)}
+  .abas button[aria-selected="true"]{color:var(--tinta);border-bottom-color:var(--verde);font-weight:600}
+  .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:0}
+  .kpi{padding:14px 18px;border-left:1px solid var(--linha);min-width:0}
+  .kpi:first-child{border-left:0}
+  .kpi .r{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mudo);font-weight:500}
+  .kpi .v{font-size:22px;font-weight:600;margin:2px 0 4px;line-height:1.2}
+  .kpi .e{color:var(--mudo);font-size:12px}
+  .kpi .v.ruim{color:var(--critico)}
+  /* o seletor digitável do Nexus (o mesmo da Análise das usinas) */
+  .dd{position:relative;display:flex;flex-direction:column;gap:5px;min-width:0}
+  .dd-r{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mudo);font-weight:500}
+  .dd-bt{display:flex;align-items:center;gap:8px;height:36px;min-width:220px;padding:0 10px 0 12px;border-radius:10px;border:1px solid var(--linha2);background:var(--sup);color:var(--tinta);font-size:13px;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400}
+  .dd-bt:hover,.dd-bt[aria-expanded="true"]{border-color:var(--verde)}
+  .dd-v{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dd-v.vazio{color:var(--mudo)}
+  .dd-bt svg{width:16px;height:16px;fill:none;stroke:var(--mudo);stroke-width:2;flex:none}
+  .dd-p{position:absolute;top:calc(100% + 6px);left:0;z-index:40;max-width:calc(100vw - 32px);padding:8px;border-radius:12px;border:1px solid var(--linha2);background:var(--sup);box-shadow:0 14px 34px rgba(0,0,0,.5);text-transform:none;letter-spacing:0;font-weight:400}
+  .dd-busca{position:relative;display:block;margin-bottom:6px}
+  .dd-busca svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;fill:none;stroke:var(--mudo);stroke-width:2;stroke-linecap:round}
+  .dd-busca input{width:100%;height:34px;padding:0 10px 0 32px;border-radius:9px;border:1px solid var(--linha2);background:var(--fundo);color:var(--tinta);font:inherit;font-size:13px}
+  .dd-busca input:focus{outline:none;border-color:var(--verde)}
+  .dd-l{display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto}
+  .dd-i{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--mudo)}
+  .dd-i:hover{background:var(--linha);color:var(--tinta)}
+  .dd-i:focus-visible{outline:2px solid var(--verde)}
+  .dd-i.on{color:var(--tinta)}
+  .dd-i .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dd-i small{margin-left:auto;color:var(--fraco);font-size:11.5px;white-space:nowrap}
+  .rd{flex:none;width:15px;height:15px;border-radius:50%;border:1.5px solid var(--linha2);position:relative}
+  .dd-i.on .rd{border-color:var(--verde)}
+  .dd-i.on .rd::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--verde)}
+  .dd-vazio{color:var(--mudo);font-size:12.5px;padding:8px}
+  /* tabelas */
+  .rol{overflow:auto;max-width:100%}
+  table.t{border-collapse:collapse;width:100%;font-size:12.5px}
+  .t th{color:var(--mudo);font-weight:500;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;text-align:right;padding:6px 8px;border-bottom:1px solid var(--linha2);white-space:nowrap}
+  .t td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--linha);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .t th:first-child,.t td:first-child{text-align:left}
+  .t td.txt,.t th.txt{text-align:left;white-space:normal}
+  .t tr.clic{cursor:pointer}
+  .t tr.clic:hover td{background:var(--sup2)}
+  .ruim{color:var(--critico)}
+  .fraco{color:var(--fraco)}
+  /* o mapa inversor × dia e o PR diário da carteira */
+  table.m{border-collapse:separate;border-spacing:2px;font-size:10.5px;font-variant-numeric:tabular-nums}
+  .m th{font-weight:500;color:var(--mudo);padding:2px 0;text-align:center;min-width:26px}
+  .m th.nome,.m td.nome{position:sticky;left:0;z-index:2;background:var(--sup);text-align:left;padding:2px 10px 2px 0;white-space:nowrap;font-size:12px;color:var(--tinta);min-width:150px}
+  .m td.nome .n{color:var(--critico);font-weight:600;margin-left:6px;font-size:11px}
+  .m td.nome .ob{color:var(--info);margin-left:5px}
+  .m td.c{height:22px;min-width:26px;text-align:center;border-radius:4px;background:var(--h-ok);color:var(--tinta);cursor:pointer;padding:0 2px}
+  .m td.c:hover{outline:1px solid var(--tinta)}
+  .m td.c.rosa{background:var(--h-rosa)}
+  .m td.c.salmao{background:var(--h-salmao)}
+  .m td.c.verm{background:var(--h-verm);color:#fff}
+  .m td.c.vinho{background:var(--h-vinho);color:#fff}
+  .m td.c.off{background:var(--h-off);color:#cfd6e2;box-shadow:inset 0 0 0 1px var(--linha2)}
+  .m td.c.amarelo{background:var(--h-amarelo)}
+  .m td.c.sd{background:repeating-linear-gradient(45deg,transparent 0 3px,var(--linha2) 3px 4px)}
+  .m td.c.anom{background:repeating-linear-gradient(45deg,var(--h-ok) 0 4px,var(--h-verm) 4px 6px);color:#fff;font-weight:700}
+  .m td.c.vz{background:none;cursor:default}
+  .m td.c.foco{outline:2px solid var(--verde)}
+  .m th.foco{color:var(--verde)}
+  .m td.med{min-width:52px;text-align:right;padding:0 4px 0 8px;font-weight:600;background:none}
+  .m tr.sk td.nome{color:var(--mudo);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  .m tr.sk td.c{filter:saturate(.6)}
+  .m tr.lt td.c{background:none;color:var(--mudo);cursor:default}
+  .m tr.lt td.c.baixo{color:var(--critico);font-weight:600}
+  .m tr.us td.nome{font-weight:600}
+  .legenda{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:11.5px;color:var(--mudo);align-items:center}
+  .legenda i{display:inline-block;width:14px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px;background:var(--h-ok)}
+  .faixa{background:color-mix(in srgb,var(--alerta) 14%,transparent);border:1px solid color-mix(in srgb,var(--alerta) 45%,transparent);border-radius:10px;padding:9px 14px;font-size:12.5px}
+  .detalhe{margin-top:14px;padding-top:14px;border-top:1px solid var(--linha);display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
+  .detalhe h3{margin:0 0 6px;font-size:13.5px;font-weight:600}
+  .par{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12.5px}
+  .par span{color:var(--mudo)}
+  .par b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+  .grade-sk{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+  .card{border:1px solid var(--linha);border-radius:10px;padding:10px 12px;font-size:12.5px}
+  .card .t1{font-weight:600;margin-bottom:4px}
+  .card .l{display:flex;justify-content:space-between;color:var(--mudo)}
+  .card .l b{color:var(--tinta);font-weight:600;font-variant-numeric:tabular-nums}
+  .selo{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:500;margin:1px 3px 1px 0;white-space:nowrap}
+  .selo.critico{background:color-mix(in srgb,var(--critico) 22%,transparent);color:var(--critico)}
+  .selo.atencao{background:color-mix(in srgb,var(--alerta) 20%,transparent);color:var(--alerta)}
+  .regra{border:1px solid var(--linha);border-radius:10px;padding:10px 14px;margin-top:8px;font-size:12.5px}
+  .regra .t1{font-weight:600}
+  .regra .l{color:var(--mudo)}
+  .cont{display:flex;flex-wrap:wrap;gap:8px}
+  .cont button{border:1px solid var(--linha2);background:none;color:var(--tinta);border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer}
+  .cont button:hover{border-color:var(--verde)}
+  svg.graf{width:100%;height:auto;display:block}
+  svg.graf text{fill:var(--mudo);font-size:10px;font-family:inherit}
+  .vazio{color:var(--mudo);font-size:13px;padding:6px 0}
+  details.ajuda summary{cursor:pointer;color:var(--info);font-size:12.5px}
+  details.ajuda[open] summary{margin-bottom:8px}
+  @media (max-width:1000px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-left:0;border-top:1px solid var(--linha)}.detalhe{grid-template-columns:minmax(0,1fr)}}
+  html[data-tema="claro"]{--fundo:#ffffff;--sup:#eef1f5;--sup2:#e6eaf0;--linha:rgba(15,23,42,.10);--linha2:rgba(15,23,42,.18);--tinta:#0f172a;--mudo:#475569;--fraco:#64748b;
+    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-poa:#c8640f;--rolagem:#c3c9d3;--rolagem-hover:#a3abb8;
+    --h-ok:#dde3ec;--h-rosa:rgba(225,29,72,.18);--h-salmao:rgba(234,88,12,.40);--h-verm:#dc2645;--h-vinho:#7a1430;--h-off:#0f172a;--h-amarelo:rgba(202,138,4,.35)}
+  html[data-tema="claro"] .seg button[aria-pressed="true"],html[data-tema="claro"] .btn.prim{color:#fff}
+  html[data-tema="claro"] .dd-p{box-shadow:0 14px 34px rgba(15,23,42,.18)}
+</style>
+</head>
+<body>
+<div class="pag" id="pag"></div>
+<script>
+/* Análise de inversores (16/12/2026, docs/analise-de-inversores.md). Levi: "a Gabriela fez essa visão aí, eu quero que
+   você coloque [...] como análise de inversores logo abaixo de análise das usinas, e aí eu vou olhar como está no Nexus".
+   As três abas do painel dela: Visão da carteira, Desvio de inversores e POA · GHI · Geração. Lê
+   /api/analise/inversores/{usinas,usina,carteira}; as contas são do servidor (analise_inversores.py), a tela desenha. */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[c]));
+const nrm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const fmt = (v, c = 1) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("pt-BR", {minimumFractionDigits: c, maximumFractionDigits: c});
+const pct = (v, c = 1) => v == null ? "—" : fmt(v * 100, c) + "%";
+const dm = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "";
+const dma = iso => iso ? dm(iso) + "/" + iso.slice(0, 4) : "";
+const kwh = v => v == null ? "—" : Math.abs(v) >= 10000 ? fmt(v / 1000, 1) + " MWh" : fmt(v, 0) + " kWh";
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const isoDe = d => d.toISOString().slice(0, 10);
+const somaDias = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return isoDe(d); };
+
+/* ── estado ── */
+const LS = "gc.analiseInversores.v1";
+const OPC0 = {ref: "mediana", norm: "strings", limite: -5};
+let OPC = (() => { try { return Object.assign({}, OPC0, JSON.parse(localStorage.getItem(LS) || "{}").opc || {}); } catch (e) { return {...OPC0}; } })();
+const guardaOpc = () => { try { localStorage.setItem(LS, JSON.stringify({opc: OPC, cart: CART})); } catch (e) { /* sem armazenamento */ } };
+let CART = (() => { try { return JSON.parse(localStorage.getItem(LS) || "{}").cart || "geral"; } catch (e) { return "geral"; } })();
+let LISTA = null, LERRO = "", ABA = null, PER = "30", DE = "", ATE = "", TAB = "desvio", PEND = false;
+let R = null, RERRO = "", RLENDO = false, RC = null, RCERRO = "", RCLENDO = false, RC_CHAVE = "", VEZ = 0, VEZC = 0;
+let CEL = null, DIA_FOCO = null, OC_TODAS = false, ABERTO_DD = null;
+const DD_Q = {};
+
+function usinaSel() { return (LISTA && LISTA.usinas || []).find(u => u.aba === ABA) || null; }
+function periodo() {
+  // os atalhos contam a partir do último dia com dado da usina (guia, 3)
+  const u = usinaSel(), fim = (u && u.dados_ate) || isoDe(new Date());
+  if (PER === "7") return [somaDias(fim, -6), fim];
+  if (PER === "30") return [somaDias(fim, -29), fim];
+  if (PER === "mes") return [fim.slice(0, 8) + "01", fim];
+  if (PER === "mesant") { const ini = new Date(fim.slice(0, 8) + "01T12:00:00Z"); ini.setUTCMonth(ini.getUTCMonth() - 1);
+    const a = isoDe(ini); return [a, somaDias(fim.slice(0, 8) + "01", -1)]; }
+  return [DE || somaDias(fim, -29), ATE || fim];
+}
+
+/* ── ler ── */
+async function lerJson(url) {
+  const r = await fetch(url, {credentials: "same-origin", headers: {Accept: "application/json"}});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || ("a rota respondeu " + r.status));
+  return j;
+}
+async function lerLista(depois) {
+  LISTA = null; LERRO = ""; tudo();
+  try {
+    LISTA = await lerJson(`/api/analise/inversores/usinas?carteira=${CART}`);
+    if (!usinaSel()) ABA = (LISTA.usinas[0] || {}).aba || null;
+  } catch (e) { LERRO = String(e && e.message || e); }
+  tudo();
+  if (depois && ABA) depois();
+}
+function urlParams() {
+  const [de, ate] = periodo(), q = new URLSearchParams({carteira: CART, usina: ABA || "", de, ate, aba: TAB});
+  try { history.replaceState(null, "", location.pathname + "?" + q); } catch (e) { /* moldura */ }
+}
+async function rodar() {
+  if (!ABA) return;
+  PEND = false; CEL = null; OC_TODAS = false;
+  const [de, ate] = periodo(), vez = ++VEZ;
+  R = null; RERRO = ""; RLENDO = true; urlParams(); tudo();
+  const q = new URLSearchParams({carteira: CART, usina: ABA, de, ate, ref: OPC.ref, norm: OPC.norm, limite: OPC.limite});
+  try { const j = await lerJson(`/api/analise/inversores/usina?${q}`); if (vez === VEZ) R = j; }
+  catch (e) { if (vez === VEZ) RERRO = String(e && e.message || e); }
+  if (vez === VEZ) { RLENDO = false; tudo(); }
+  if (TAB === "carteira") lerCarteira();
+}
+async function lerCarteira() {
+  const [de, ate] = periodo(), chave = `${CART}|${de}|${ate}`;
+  if (PEND || (RC && RC_CHAVE === chave) || (RCLENDO && RC_CHAVE === chave)) return;
+  const vez = ++VEZC;
+  RC = null; RCERRO = ""; RCLENDO = true; RC_CHAVE = chave; tudo();
+  try { const j = await lerJson(`/api/analise/inversores/carteira?carteira=${CART}&de=${de}&ate=${ate}`); if (vez === VEZC) RC = j; }
+  catch (e) { if (vez === VEZC) RCERRO = String(e && e.message || e); }
+  if (vez === VEZC) { RCLENDO = false; tudo(); }
+}
+// mudou a usina, o período ou as opções: o resultado sai até rodar de novo (guia, 3)
+function pendente() { PEND = true; R = null; RERRO = ""; RC = null; RC_CHAVE = ""; CEL = null; DIA_FOCO = null; tudo(); }
+
+/* ── o seletor digitável ── */
+function menuSel(id, rotulo, itens, sel, o = {}) {
+  const aberto = ABERTO_DD === id, q = DD_Q[id] || "";
+  const vis = itens.filter(i => !q || nrm(i.t + " " + (i.sub || "")).includes(nrm(q)));
+  const atual = itens.find(i => String(i.v) === String(sel));
+  return `<div class="dd" data-dd="${id}">${rotulo ? `<span class="dd-r">${rotulo}</span>` : ""}
+    <button class="dd-bt" data-ddab="${id}" aria-expanded="${aberto}"><span class="dd-v ${atual ? "" : "vazio"}">${esc(atual ? atual.t : (o.vazio || "Escolher"))}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    ${aberto ? `<div class="dd-p" style="width:${o.larg || 320}px"><label class="dd-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input data-ddq="${id}" value="${esc(q)}" placeholder="${o.ph || "Digite para filtrar"}" autocomplete="off"></label>
+      <div class="dd-l">${vis.map(i => `<button class="dd-i ${String(i.v) === String(sel) ? "on" : ""}" data-ddi="${id}" data-v="${esc(i.v)}" role="menuitemradio" aria-checked="${String(i.v) === String(sel)}"><span class="rd" aria-hidden="true"></span><span class="t">${esc(i.t)}</span>${i.sub ? `<small>${esc(i.sub)}</small>` : ""}</button>`).join("") || `<div class="dd-vazio">Nada com “${esc(q)}”.</div>`}</div></div>` : ""}</div>`;
+}
+const seg = (k, itens, atual) => `<div class="seg" role="group">${itens.map(([v, t]) => `<button data-${k}="${v}" aria-pressed="${String(v) === String(atual)}">${t}</button>`).join("")}</div>`;
+
+/* ── o topo ── */
+function topo() {
+  const u = usinaSel(), [de, ate] = periodo();
+  const ficha = LISTA ? `${esc(LISTA.base)} lido em ${esc(LISTA.lido_em)} · ${LISTA.usinas.length} usinas${u ? ` · ${esc(u.aba)} com dado até ${dma(u.dados_ate)}` : ""}` : LERRO ? "" : "lendo a carteira…";
+  const itens = LISTA ? LISTA.usinas.map(x => ({v: x.aba, t: x.aba, sub: "dado até " + dm(x.dados_ate)})) : [];
+  return `<div class="topo"><div><div class="olho">Performance</div><h1>Análise de inversores</h1><div class="ficha">${ficha}</div></div></div>
+  <div class="controles">
+    <div class="ctl">Carteira${seg("cart", [["geral", "Geral"], ["thopen", "Thopen"]], CART)}</div>
+    ${menuSel("usina", "Usina", itens, ABA, {ph: "Digite a usina", vazio: LISTA ? "Escolher" : "lendo…"})}
+    <div class="ctl">Período${seg("per", [["7", "7 dias"], ["30", "30 dias"], ["mes", "Mês atual"], ["mesant", "Mês anterior"], ["pers", "Personalizado"]], PER)}</div>
+    ${PER === "pers" ? `<label class="ctl">De<input class="campo" type="date" data-de value="${de}"></label><label class="ctl">Até<input class="campo" type="date" data-ate value="${ate}"></label>` : ""}
+  </div>
+  <div class="controles">
+    <div class="ctl">Referência do dia${seg("ref", [["mediana", "Padrão do dia"], ["max_usina", "Melhor da usina"], ["max_skid", "Melhor do SKID"]], OPC.ref)}</div>
+    <div class="ctl">Normalização${seg("norm", [["strings", "Strings"], ["kwp", "kWp"], ["bruta", "Geração bruta"]], OPC.norm)}</div>
+    <label class="ctl">Limite de alerta (%)<input class="campo lim num" data-lim inputmode="decimal" value="${esc(String(OPC.limite).replace(".", ","))}"></label>
+    <button class="btn prim" data-rodar ${RLENDO || !ABA ? "disabled" : ""}>${RLENDO ? "Analisando…" : "Rodar análise"}</button>
+    <span class="ficha">${dma(de)} a ${dma(ate)}${PEND ? " · mudou: rode de novo" : ""}</span>
+  </div>
+  <div class="abas" role="tablist">${[["carteira", "Visão da carteira"], ["desvio", "Desvio de inversores"], ["etm", "POA · GHI · Geração"]].map(([v, t]) => `<button role="tab" data-tab="${v}" aria-selected="${TAB === v}">${t}</button>`).join("")}</div>`;
+}
+
+/* ── as cores (guia, 5.3 e 4.2) ── */
+function classeDesvio(d, L) {
+  if (d == null) return "sd";
+  if (d <= -0.995) return "off";
+  if (d >= L) return "";
+  const t1 = Math.min(L - 0.05, -0.10), t2 = Math.min(L - 0.15, -0.20), t3 = Math.min(L - 0.45, -0.50);
+  return d >= t1 ? "rosa" : d >= t2 ? "salmao" : d >= t3 ? "verm" : "vinho";
+}
+const textoDesvio = (d, L) => d == null ? "" : d <= -0.995 ? "off" : d >= L ? "" : Math.round(d * 100);
+
+/* ── aba Desvio de inversores ── */
+function abaDesvio() {
+  if (!R) return "";
+  const I = R.ind, L = R.limite, n = R.dias.length;
+  const kp = `<section class="bloco kpis">
+    <div class="kpi"><div class="r">PR do período</div><div class="v num">${pct(I.pr_periodo)}</div><div class="e">${I.dias_poa_valido} dias com POA válido${R.kwp ? ` · ${fmt(R.kwp, 0)} kWp` : " · sem kWp"}</div></div>
+    <div class="kpi"><div class="r">Desvio médio da usina</div><div class="v num">${pct(I.desvio_medio)}</div><div class="e">todos os inversores e dias, com OFF</div></div>
+    <div class="kpi"><div class="r">Pior inversor</div><div class="v num ${I.pior && I.pior.media < L ? "ruim" : ""}">${I.pior ? esc(I.pior.inv.replace(/^Inversor\s*/i, "")) : "—"}</div><div class="e">${I.pior ? pct(I.pior.media) + " em média, sem os dias OFF" : ""}</div></div>
+    <div class="kpi"><div class="r">Inversor-dias desligado</div><div class="v num ${I.inv_dias_off ? "ruim" : ""}">${I.inv_dias_off}</div><div class="e">dias com desvio ≤ −99,5%</div></div>
+    <div class="kpi"><div class="r">Energia abaixo da referência</div><div class="v num">${kwh(I.energia_abaixo)}</div><div class="e">${pct(I.pct_potencial)} do potencial · gerou ${kwh(I.geracao)}</div></div></section>`;
+  const faixa = R.bruta && R.norm !== "bruta" ? `<div class="faixa">Cadastro incompleto: ${R.sem_cadastro.length} inversor${R.sem_cadastro.length === 1 ? "" : "es"} sem ${R.norm === "kwp" ? "kWp" : "strings"} (${esc(R.sem_cadastro.slice(0, 8).join(", "))}${R.sem_cadastro.length > 8 ? "…" : ""}). Todos comparados pela geração bruta: um desvio fixo pode ser só diferença de ${R.norm === "kwp" ? "potência" : "strings"}. O cadastro é o de Base › Equipamentos no Nexus.</div>` : "";
+  return kp + faixa + mapa() + ocorrencias() + skids() + ranking() + ajuda();
+}
+function mapa() {
+  const L = R.limite, n = R.dias.length;
+  const cab = `<tr><th class="nome"></th>${R.dias.map((d, j) => `<th class="${DIA_FOCO === d ? "foco" : ""}" title="${dma(d)}">${d.slice(8, 10)}${d.slice(8, 10) === "01" || j === 0 ? `<br><span class="fraco">${MESES[+d.slice(5, 7) - 1].slice(0, 3)}</span>` : ""}</th>`).join("")}<th>Média</th></tr>`;
+  const poa = `<tr class="lt"><td class="nome fraco">POA (kWh/m²)</td>${R.dias.map((d, j) => { const p = R.poa[j], g = R.ghi[j], baixo = p != null && g != null && g > 0 && p < g;
+    return `<td class="c ${baixo ? "baixo" : ""}" title="${dma(d)} · POA ${fmt(p, 2)}${g != null ? " · GHI " + fmt(g, 2) : ""}${baixo ? " · POA menor que o GHI" : ""}">${p == null ? "" : fmt(p, 1)}</td>`; }).join("")}<td></td></tr>`;
+  const pr = `<tr class="lt"><td class="nome fraco">PR da usina</td>${R.dias.map((d, j) => `<td class="c" title="${dma(d)} · PR ${pct(R.pr[j])}">${R.pr[j] == null ? "" : Math.round(R.pr[j] * 100)}</td>`).join("")}<td class="med">${pct(R.ind.pr_periodo, 0)}</td></tr>`;
+  const linhaInv = k => { const v = R.por_inv[k];
+    return `<tr><td class="nome" title="${esc(v.inv)} · ${R.bruta ? "geração bruta" : (R.norm === "kwp" ? fmt(v.kwp, 1) + " kWp" : (v.strings || "?") + " strings")}${v.obs ? " · " + esc(v.obs.txt) : ""}">${esc(v.inv)}${v.dias_abaixo ? `<span class="n">${v.dias_abaixo}</span>` : ""}${v.obs ? `<span class="ob" title="${esc(v.obs.txt)} (${esc(v.obs.quem)})">✎</span>` : ""}</td>
+      ${R.dias.map((d, j) => { const x = R.desvio[k][j], foco = CEL && CEL.k === k && CEL.j === j;
+        return `<td class="c ${classeDesvio(x, L)} ${foco ? "foco" : ""}" data-cel="${k}|${j}" title="${esc(v.inv)} · ${dma(d)}: ${x == null ? "sem dado" : pct(x)}${R.gen[k][j] != null ? " · " + fmt(R.gen[k][j], 1) + " kWh" : ""}">${textoDesvio(x, L)}</td>`; }).join("")}
+      <td class="med ${v.media != null && v.media < L ? "ruim" : ""}">${pct(v.media)}</td></tr>`; };
+  const linhaMedia = (rot, xs, cls) => `<tr class="${cls}"><td class="nome">${rot}</td>${xs.map(x => `<td class="c ${classeDesvio(x, L)}" style="cursor:default">${textoDesvio(x, L)}</td>`).join("")}<td class="med">${pct(xs.filter(x => x != null).reduce((a, b, _, arr) => a + b / arr.length, 0) || null)}</td></tr>`;
+  const grupos = R.por_skid.length > 1 || (R.por_skid[0] && R.por_skid[0].skid);
+  let corpo = "";
+  R.por_skid.forEach(s => {
+    s.invs.forEach(nome => { corpo += linhaInv(R.invs.indexOf(nome)); });
+    if (grupos) corpo += linhaMedia(s.skid ? "Média do SKID " + esc(s.skid) : "Média sem SKID", s.dia, "sk");
+  });
+  corpo += linhaMedia("Média da usina", R.usina_dia, "sk us");
+  const leg = `<div class="legenda"><span><i></i>dentro do padrão (≥ ${fmt(L * 100, 1)}%)</span><span><i style="background:var(--h-rosa)"></i>até ${fmt(Math.min(L - 0.05, -0.10) * 100, 0)}%</span><span><i style="background:var(--h-salmao)"></i>até ${fmt(Math.min(L - 0.15, -0.20) * 100, 0)}%</span><span><i style="background:var(--h-verm)"></i>até ${fmt(Math.min(L - 0.45, -0.50) * 100, 0)}%</span><span><i style="background:var(--h-vinho)"></i>abaixo</span><span><i style="background:var(--h-off)"></i>OFF</span><span><i style="background:repeating-linear-gradient(45deg,transparent 0 3px,var(--linha2) 3px 4px)"></i>sem dado</span><span>o número vermelho ao lado do inversor: dias abaixo do limite · ✎ observação da equipe (Análise das usinas)</span></div>`;
+  const ref = {mediana: "a mediana dos inversores no dia", max_usina: "o melhor inversor da usina no dia", max_skid: "o melhor inversor do SKID no dia"}[R.ref_tipo];
+  return `<section class="bloco"><div class="cab"><h2>Mapa inversor × dia</h2><span class="sub">desvio de cada inversor contra ${ref}, ${R.bruta ? "pela geração bruta" : R.norm === "kwp" ? "por kWp" : "por string"} · clique numa célula para o histórico</span></div>
+    <div class="rol"><table class="m">${cab}${poa}${pr}${corpo}</table></div>${leg}${detalheCel()}</section>`;
+}
+function grafHistorico(k) {
+  const xs = R.desvio[k], n = xs.length, W = Math.max(520, n * 16), H = 170, pe = 22, topoY = 10;
+  const vals = xs.filter(x => x != null), mn = Math.min(-0.3, ...vals.map(x => Math.max(x, -1))), mx = Math.max(0.1, ...vals);
+  const y = v => topoY + (mx - v) / (mx - mn) * (H - pe - topoY), x = j => 30 + j * (W - 40) / Math.max(1, n - 1);
+  let pts = "", seg = [];
+  xs.forEach((v, j) => { if (v == null) { if (pts) seg.push(pts); pts = ""; } else pts += `${x(j).toFixed(1)},${y(Math.max(v, -1)).toFixed(1)} `; });
+  if (pts) seg.push(pts);
+  return `<svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Desvio do inversor por dia">
+    <line x1="30" x2="${W - 10}" y1="${y(0)}" y2="${y(0)}" stroke="var(--linha2)"/>
+    <line x1="30" x2="${W - 10}" y1="${y(R.limite)}" y2="${y(R.limite)}" stroke="var(--critico)" stroke-dasharray="4 4"/>
+    <text x="2" y="${y(0) + 3}">0%</text><text x="2" y="${y(R.limite) + 3}">${Math.round(R.limite * 100)}%</text>
+    ${seg.map(p => `<polyline points="${p}" fill="none" stroke="var(--c-ger)" stroke-width="2"/>`).join("")}
+    ${xs.map((v, j) => v == null ? "" : `<circle cx="${x(j)}" cy="${y(Math.max(v, -1))}" r="${CEL && CEL.j === j ? 4.5 : 2.5}" fill="${v <= -0.995 ? "var(--tinta)" : v < R.limite ? "var(--critico)" : "var(--c-ger)"}"><title>${dma(R.dias[j])}: ${pct(v)}</title></circle>`).join("")}
+    ${R.dias.map((d, j) => j % Math.ceil(n / 12) === 0 ? `<text x="${x(j)}" y="${H - 6}" text-anchor="middle">${dm(d)}</text>` : "").join("")}</svg>`;
+}
+function detalheCel() {
+  if (!CEL) return "";
+  const {k, j} = CEL, v = R.por_inv[k], d = R.dias[j];
+  const fs = (R.falhas || []).filter(f => f.i.slice(0, 10) <= d && (f.r || f.i).slice(0, 10) >= d);
+  const un = R.bruta ? "kWh" : R.norm === "kwp" ? "kWh/kWp" : "kWh/string";
+  return `<div class="detalhe"><div><h3>${esc(v.inv)}: o desvio dia a dia</h3>${grafHistorico(k)}</div>
+    <div><h3>${dma(d)}</h3><div class="par">
+      <span>Geração</span><b>${R.gen[k][j] == null ? "sem dado" : fmt(R.gen[k][j], 1) + " kWh"}</b>
+      <span>Divisor</span><b>${R.bruta ? "1 (bruta)" : R.norm === "kwp" ? fmt(v.div, 1) + " kWp" : fmt(v.div, 0) + " strings"}</b>
+      <span>Normalizado</span><b>${fmt(R.norm_v[k][j], 2)} ${un}</b>
+      <span>Referência</span><b>${fmt(R.ref[k][j], 2)} ${un}</b>
+      <span>Desvio</span><b class="${R.desvio[k][j] != null && R.desvio[k][j] < R.limite ? "ruim" : ""}">${pct(R.desvio[k][j])}</b>
+      <span>Energia abaixo</span><b>${kwh(R.perda[k][j])}</b>
+      <span>No período</span><b>${pct(v.media_sem_off)} sem OFF · ${v.dias_abaixo} dias abaixo</b></div>
+      ${v.obs ? `<p class="ficha">✎ ${esc(v.obs.txt)} (${esc(v.obs.quem)}, ${esc(v.obs.ts)})</p>` : ""}
+      <h3 style="margin-top:12px">Falhas do dia</h3>${fs.length ? fs.map(f => `<div class="ficha"><b>${esc(f.e)}</b> · ${esc(f.t)} · ${esc(f.i.slice(0, 16))}${f.r ? " a " + esc(f.r.slice(0, 16)) : ""}${f.o ? "<br>" + esc(f.o) : ""}</div>`).join("") : `<div class="vazio">Nenhuma na aba Falhas para a usina nesse dia.</div>`}
+      <p><button class="lnk" data-fechacel>Fechar</button></p></div></div>`;
+}
+function ocorrencias() {
+  const oc = R.ocorrencias || [], vis = OC_TODAS ? oc : oc.slice(0, 8);
+  const reg = o => o.falhas && o.falhas.length ? `<span class="selo atencao">${o.falhas.length} na aba Falhas</span>` : o.obs ? `<span class="selo atencao">✎ observação</span>` : `<span class="fraco">sem registro</span>`;
+  return `<section class="bloco"><div class="cab"><h2>Ocorrências</h2><span class="sub">dias seguidos de um inversor abaixo do limite (o dia sem dado não interrompe), pela energia perdida</span></div>
+    ${oc.length ? `<div class="rol"><table class="t"><tr><th>Inversor</th><th>De</th><th>Até</th><th>Dias</th><th>OFF</th><th>Pior desvio</th><th>Energia perdida</th><th class="txt">Registro</th></tr>
+      ${vis.map(o => `<tr class="clic" data-oc="${esc(o.inv)}|${o.de}"><td>${esc(o.inv)}</td><td>${dma(o.de)}</td><td>${dma(o.ate)}</td><td>${o.dias}</td><td>${o.off || ""}</td><td class="ruim">${pct(o.pior)}</td><td>${kwh(o.perda)}</td><td class="txt">${reg(o)}</td></tr>`).join("")}</table></div>
+      ${oc.length > 8 ? `<p><button class="lnk" data-octodas>${OC_TODAS ? "Mostrar só as 8 maiores" : `Mostrar todas (${oc.length})`}</button></p>` : ""}` : `<div class="vazio">Nenhum inversor ficou abaixo de ${fmt(R.limite * 100, 1)}% no período.</div>`}</section>`;
+}
+function skids() {
+  if (!(R.por_skid.length > 1)) return "";
+  return `<section class="bloco"><div class="cab"><h2>Por SKID</h2><span class="sub">desvio médio (com OFF), energia abaixo da referência e inversores em alerta (média sem OFF abaixo do limite)</span></div>
+    <div class="grade-sk">${R.por_skid.map(s => `<div class="card"><div class="t1">${s.skid ? "SKID " + esc(s.skid) : "Sem SKID"} <span class="fraco">· ${s.invs.length} inversores</span></div>
+      <div class="l">Desvio médio <b class="${s.media != null && s.media < R.limite ? "ruim" : ""}">${pct(s.media)}</b></div><div class="l">Energia abaixo <b>${kwh(s.perda)}</b></div>
+      <div class="l">Em alerta <b>${s.em_alerta.length ? esc(s.em_alerta.map(x => x.replace(/^Inversor\s*/i, "")).join(", ")) : "nenhum"}</b></div></div>`).join("")}</div></section>`;
+}
+function ranking() {
+  const l = [...R.por_inv].sort((a, b) => (a.media_sem_off ?? 9) - (b.media_sem_off ?? 9));
+  const col = R.norm === "kwp" ? "kWp" : "Strings";
+  return `<section class="bloco"><div class="cab"><h2>Ranking por inversor</h2><span class="sub">do pior para o melhor, pela média sem os dias OFF</span></div>
+    <div class="rol"><table class="t"><tr><th>Inversor</th><th>${col}</th><th>Desvio médio sem OFF</th><th>Com OFF</th><th>Dias abaixo</th><th>Dias OFF</th><th>Energia abaixo</th><th>Geração</th><th>Falhas</th><th class="txt">Observação</th></tr>
+    ${l.map(v => `<tr class="clic" data-inv="${esc(v.inv)}"><td>${esc(v.inv)}</td><td>${R.norm === "kwp" ? fmt(v.kwp, 1) : (v.strings ?? "—")}</td><td class="${v.media_sem_off != null && v.media_sem_off < R.limite ? "ruim" : ""}">${pct(v.media_sem_off)}</td><td>${pct(v.media)}</td><td>${v.dias_abaixo || ""}</td><td>${v.dias_off || ""}</td><td>${kwh(v.perda)}</td><td>${kwh(v.geracao)}</td><td>${v.falhas || ""}</td><td class="txt">${v.obs ? esc(v.obs.txt) : ""}</td></tr>`).join("")}</table></div></section>`;
+}
+function ajuda() {
+  return `<section class="bloco"><details class="ajuda"><summary>Como ler o mapa (os padrões e as hipóteses do guia)</summary>
+    <table class="t"><tr><th class="txt">Padrão no mapa</th><th class="txt">Hipótese</th></tr>
+    ${[["degrau constante perto de 1/N", "string aberta ou fusível, ou strings cadastradas erradas"], ["sempre acima dos demais", "cadastro com strings a menos"], ["SKID inteiro cai junto", "transformador, SKID, comunicação ou dado"], ["queda gradual", "sujidade ou sombreamento"], ["oscila de um dia para o outro", "tracker"], ["OFF em sequência", "trip ou falta de comunicação (falta de comunicação lançada como 0 no BD)"]].map(([a, b]) => `<tr><td class="txt">${a}</td><td class="txt">${b}</td></tr>`).join("")}</table>
+    <p class="ficha">Zero no BD é OFF: falta de comunicação lançada como 0 aparece como desligado; confirme no supervisório antes de abrir OS. O desvio entre inversores não depende do POA: um POA ruim invalida o PR, não a comparação. Para o método da planilha antiga, use "Melhor da usina".</p></details></section>`;
+}
+
+/* ── aba POA · GHI · Geração ── */
+function abaEtm() {
+  if (!R) return "";
+  const E = R.etm, RG = R.regras, n = R.dias.length;
+  const anom = R.dias.filter((d, j) => R.flags[j].some(c => ["poa_zero", "poa_faixa", "poa_congelado"].includes(c)));
+  const gp = (E.por_regra.ger_poa || []).length;
+  const kp = `<section class="bloco kpis">
+    <div class="kpi"><div class="r">Dias críticos</div><div class="v num ${E.criticos.length ? "ruim" : ""}">${E.criticos.length}</div><div class="e">de ${n} dias no período</div></div>
+    <div class="kpi"><div class="r">Dias de atenção</div><div class="v num">${E.atencao.length}</div><div class="e">sem crítico, com alguma regra de atenção</div></div>
+    <div class="kpi"><div class="r">Geração × POA incoerente</div><div class="v num ${gp ? "ruim" : ""}">${gp}</div><div class="e">PR do dia abaixo de 50% ou acima de 100%</div></div>
+    <div class="kpi"><div class="r">POA usado no PR</div><div class="v" style="font-size:14px">${esc(R.met.poaUsado || "nenhuma coluna IPOA")}</div><div class="e">${R.met.poaCols.length ? "outras: " + esc(R.met.poaCols.join(", ")) : "sem outra coluna de POA"}</div></div>
+    <div class="kpi"><div class="r">Medidor</div><div class="v" style="font-size:14px">${esc(R.met.medNome || "sem coluna de medidor")}</div><div class="e">GHI: ${esc(R.met.ghiCols.join(", ") || "sem coluna")}</div></div></section>`;
+  const aviso = anom.length ? `<div class="toast erro">POA anômalo (zerado, fora de 0,5 a 10 ou congelado) em ${anom.length} dia${anom.length === 1 ? "" : "s"}: ${anom.slice(0, 20).map(dm).join(", ")}${anom.length > 20 ? "…" : ""}. O PR desses dias não é confiável e fica fora do PR do período.</div>` : "";
+  const ORD = R.regras_ordem || Object.keys(RG), disparou = ORD.filter(c => (E.por_regra[c] || []).length);
+  const crit = `<section class="bloco"><div class="cab"><h2>Desvios por criticidade</h2><span class="sub">clique numa regra para descer até a explicação</span></div>
+    <div class="par" style="max-width:720px"><span>Dias com algum crítico</span><b style="text-align:left">${E.criticos.length ? E.criticos.map(dm).join(", ") : "nenhum"}</b>
+    <span>Dias só com atenção</span><b style="text-align:left">${E.atencao.length ? E.atencao.map(dm).join(", ") : "nenhum"}</b></div>
+    <div class="cont" style="margin-top:10px">${ORD.map(c => `<button data-regra="${c}" ${(E.por_regra[c] || []).length ? "" : "disabled style='opacity:.45'"}><span class="selo ${RG[c].nivel}">${RG[c].nivel === "critico" ? "crítico" : "atenção"}</span>${esc(RG[c].nome)}: ${(E.por_regra[c] || []).length}</button>`).join("")}</div></section>`;
+  const outras = R.met.poaCols;
+  const tab = `<section class="bloco"><div class="cab"><h2>Dia a dia</h2><span class="sub">o POA usado, os outros POA, o GHI, a geração, o medidor, a produtividade, o PR e o motivo</span></div>
+    <div class="rol"><table class="t"><tr><th>Data</th><th>POA usado</th>${outras.map(c => `<th title="${esc(c)}">${esc(c.replace(/^IPOA\s*\(kWh\/m²\)\s*/i, "") || c)}</th>`).join("")}<th>GHI</th><th>Geração</th><th>Medidor</th><th>Produtividade</th><th>PR</th><th class="txt">Motivo</th></tr>
+    ${R.dias.map((d, j) => { const prod = R.kwp && R.soma[j] != null ? R.soma[j] / R.kwp : null, f = R.flags[j];
+      return `<tr><td>${dma(d)}</td><td>${fmt(R.poa[j], 2)}</td>${outras.map((c, i) => `<td>${fmt((R.met.poaV[j] || [])[i], 2)}</td>`).join("")}<td>${fmt(R.ghi[j], 2)}</td><td>${kwh(R.soma[j])}</td><td>${R.med[j] == null ? "—" : kwh(R.med[j])}</td><td>${fmt(prod, 2)}</td><td class="${f.some(c => RG[c].nivel === "critico") ? "ruim" : ""}">${pct(R.pr[j])}</td><td class="txt">${f.map(c => `<span class="selo ${RG[c].nivel}">${esc(RG[c].nome)}</span>`).join("")}</td></tr>`; }).join("")}</table></div></section>`;
+  const achou = `<section class="bloco"><div class="cab"><h2>O que foi encontrado</h2><span class="sub">cada regra que disparou: o critério, a causa provável e o que verificar</span></div>
+    ${disparou.length ? disparou.map(c => `<div class="regra" id="regra-${c}"><div class="t1"><span class="selo ${RG[c].nivel}">${RG[c].nivel === "critico" ? "crítico" : "atenção"}</span>${esc(RG[c].nome)} · ${E.por_regra[c].length} dia${E.por_regra[c].length === 1 ? "" : "s"}</div>
+      <div class="l">Critério: ${esc(RG[c].criterio)}</div><div class="l">Causa provável: ${esc(RG[c].causa)}</div><div class="l">O que verificar: ${esc(RG[c].verificar)}</div><div class="l">Dias: ${E.por_regra[c].map(dm).join(", ")}</div></div>`).join("") : `<div class="vazio">Nenhuma regra disparou: o dado da ETM e do medidor está coerente no período.</div>`}</section>`;
+  return kp + aviso + grafEtm() + crit + tab + achou;
+}
+function grafEtm() {
+  const n = R.dias.length, W = Math.max(640, n * 22), H = 240, pe = 24, top = 14, esq = 34;
+  if (!R.kwp) return `<section class="bloco"><div class="cab"><h2>Geração × POA</h2></div><div class="vazio">Sem o kWp da usina no cadastro: sem produtividade para comparar com o POA.</div></section>`;
+  const prod = R.soma.map(s => s == null ? null : s / R.kwp);
+  const vals = [...prod, ...R.poa].filter(v => v != null && v > 0 && v <= 10);
+  const mx = Math.max(1, ...vals) * 1.12;
+  const y = v => top + (mx - Math.min(v, mx)) / mx * (H - pe - top), bw = (W - esq - 8) / n, x = j => esq + j * bw;
+  const banda = R.poa.map((p, j) => p != null && p > 0 && p <= 10 ? [j, p] : null).filter(Boolean);
+  const band = banda.length ? `<polygon points="${banda.map(([j, p]) => `${(x(j) + bw / 2).toFixed(1)},${y(p).toFixed(1)}`).join(" ")} ${[...banda].reverse().map(([j, p]) => `${(x(j) + bw / 2).toFixed(1)},${y(p * 0.5).toFixed(1)}`).join(" ")}" fill="color-mix(in srgb,var(--ok) 16%,transparent)" stroke="none"/>` : "";
+  const barras = prod.map((v, j) => { if (v == null) return ""; const f = R.flags[j], an = f.some(c => ["poa_zero", "poa_faixa", "poa_congelado"].includes(c));
+    const cor = an ? "var(--neutro)" : f.includes("ger_poa") ? "var(--critico)" : "var(--c-ger)";
+    return `<rect x="${(x(j) + bw * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${(H - pe - y(v)).toFixed(1)}" fill="${cor}" rx="2"><title>${dma(R.dias[j])}: ${fmt(v, 2)} kWh/kWp · POA ${fmt(R.poa[j], 2)} · PR ${pct(R.pr[j])}</title></rect>`; }).join("");
+  let linha = "", seg = [];
+  R.poa.forEach((p, j) => { if (p == null || p <= 0) { if (linha) seg.push(linha); linha = ""; } else linha += `${(x(j) + bw / 2).toFixed(1)},${y(p).toFixed(1)} `; });
+  if (linha) seg.push(linha);
+  const acima = R.poa.map((p, j) => p != null && p > mx ? `<text x="${x(j) + bw / 2}" y="${top - 3}" text-anchor="middle" style="fill:var(--critico)">↑${fmt(p, 1)}</text>` : "").join("");
+  const anomF = R.dias.map((d, j) => R.flags[j].some(c => ["poa_zero", "poa_faixa", "poa_congelado"].includes(c)) ? `<rect x="${x(j)}" y="${top}" width="${bw}" height="${H - pe - top}" fill="color-mix(in srgb,var(--critico) 14%,transparent)"/>` : "").join("");
+  const ticks = [0, mx / 4, mx / 2, mx * 3 / 4].map(v => `<line x1="${esq}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linha)"/><text x="2" y="${y(v) + 3}">${fmt(v, 1)}</text>`).join("");
+  return `<section class="bloco"><div class="cab"><h2>Geração × POA</h2><span class="sub">barras: produtividade (kWh/kWp; vermelha se Geração × POA incoerente, cinza se o POA do dia é anômalo) · linha: POA na mesma escala · faixa verde: de 0,5 a 1,0 × POA</span></div>
+    <div class="rol"><svg class="graf" viewBox="0 0 ${W} ${H}" style="min-width:${Math.min(W, 1300)}px" role="img" aria-label="Produtividade e POA por dia">${ticks}${anomF}${band}${barras}
+    ${seg.map(p => `<polyline points="${p}" fill="none" stroke="var(--c-poa)" stroke-width="2"/>`).join("")}${acima}
+    ${R.dias.map((d, j) => j % Math.ceil(n / 15) === 0 ? `<text x="${x(j) + bw / 2}" y="${H - 7}" text-anchor="middle">${dm(d)}</text>` : "").join("")}</svg></div></section>`;
+}
+
+/* ── aba Visão da carteira ── */
+function abaCarteira() {
+  if (PEND) return "";
+  if (RCLENDO || (!RC && !RCERRO)) return `<div class="toast">Calculando a carteira ${CART === "geral" ? "Geral" : "Thopen"} no período…</div>`;
+  if (RCERRO) return `<div class="toast erro">${esc(RCERRO)}. <button class="lnk" data-recarteira>Tentar de novo</button></div>`;
+  const C = RC, n = C.usinas.length, abaixo = C.usinas.filter(u => u.delta_medio != null && u.delta_medio < -3).length;
+  const kp = `<section class="bloco kpis">
+    <div class="kpi"><div class="r">Usinas com ETM suspeito</div><div class="v num ${C.n_etm_suspeito ? "ruim" : ""}">${C.n_etm_suspeito}</div><div class="e">com pelo menos um dia crítico, de ${n} usinas</div></div>
+    <div class="kpi"><div class="r">Abaixo do PR previsto</div><div class="v num">${abaixo}</div><div class="e">média do período mais de 3 p.p. abaixo</div></div>
+    <div class="kpi"><div class="r">Período</div><div class="v" style="font-size:16px">${dma(C.de)} a ${dma(C.ate)}</div><div class="e">${C.dias.length} dias</div></div>
+    <div class="kpi"><div class="r">Carteira</div><div class="v" style="font-size:16px">${esc(C.base)}</div><div class="e">lido em ${esc(C.lido_em)}</div></div>
+    <div class="kpi"><div class="r">Sem PR previsto</div><div class="v num">${C.usinas.filter(u => u.delta_medio == null).length}</div><div class="e">ficam no fim da lista</div></div></section>`;
+  const cab = `<tr><th class="nome">Usina</th><th>PR</th><th>Δ médio</th>${C.dias.map(d => `<th title="${dma(d)}">${d.slice(8, 10)}</th>`).join("")}</tr>`;
+  const linhas = C.usinas.map(u => `<tr><td class="nome" title="${esc(u.usina)}">${esc(u.aba)}${u.sem_kwp ? ` <span class="fraco">sem kWp</span>` : ""}</td><td class="med" style="font-weight:500">${pct(u.pr, 1)}</td><td class="med ${u.delta_medio != null && u.delta_medio < -3 ? "ruim" : ""}">${u.delta_medio == null ? "—" : fmt(u.delta_medio, 1)}</td>
+    ${u.dias.map((c, j) => !c ? `<td class="c vz"></td>` : `<td class="c ${c.anom ? "anom" : ({ok: "", amarelo: "amarelo", salmao: "salmao", vermelho: "verm"}[c.cor] ?? "")}" data-pc="${esc(u.aba)}|${C.dias[j]}" title="${esc(u.aba)} · ${dma(C.dias[j])}: PR ${pct(c.pr)}${c.delta != null ? ` · Δ ${fmt(c.delta, 1)} p.p.` : " · sem previsto"}${c.anom ? " · POA anômalo: PR não confiável" : ""}">${c.anom ? "!" : c.delta != null && c.delta < -3 ? Math.round(c.delta) : ""}</td>`).join("")}</tr>`).join("");
+  const leg = `<div class="legenda"><span><i></i>Δ ≥ −3 p.p.</span><span><i style="background:var(--h-amarelo)"></i>−8 a −3</span><span><i style="background:var(--h-salmao)"></i>−15 a −8</span><span><i style="background:var(--h-verm)"></i>abaixo de −15</span><span><i style="background:repeating-linear-gradient(45deg,var(--h-ok) 0 4px,var(--h-verm) 4px 6px)"></i>POA anômalo (zerado, fora de 0,5 a 10 ou congelado): PR não confiável</span><span>vazio: sem dado · o número é o Δ em p.p.</span></div>`;
+  const grade = `<section class="bloco"><div class="cab"><h2>PR diário · usina × dia</h2><span class="sub">PR do dia contra o PR previsto do mês, da maior queda média para a menor · clique num quadrado para abrir a usina naquele dia</span></div>
+    ${n ? `<div class="rol" style="max-height:720px"><table class="m">${cab}${linhas}</table></div>${leg}` : `<div class="vazio">Nenhuma usina com dado no período.</div>`}</section>`;
+  const RG = C.regras, rg = C.regras_ordem || Object.keys(RG);
+  const etm = `<section class="bloco"><div class="cab"><h2>Qualidade do dado (ETM)</h2><span class="sub">as usinas com algum dia suspeito, pelos dias críticos · clique para abrir o POA · GHI · Geração da usina</span></div>
+    ${C.etm.length ? `<div class="rol"><table class="t"><tr><th>Usina</th><th>Dias críticos</th><th>Dias de atenção</th>${rg.map(c => `<th title="${esc(RG[c].nome)}">${esc(RG[c].nome)}</th>`).join("")}</tr>
+      ${C.etm.map(u => `<tr class="clic" data-etm="${esc(u.aba)}"><td>${esc(u.aba)}</td><td class="${u.criticos ? "ruim" : ""}">${u.criticos || ""}</td><td>${u.atencao || ""}</td>${rg.map(c => `<td>${u.por_regra[c] || ""}</td>`).join("")}</tr>`).join("")}</table></div>` : `<div class="vazio">Nenhuma usina com dia suspeito no período.</div>`}</section>`;
+  return kp + grade + etm;
+}
+
+/* ── desenhar ── */
+function tudo() {
+  const y = scrollY;
+  let corpo = "";
+  if (LERRO) corpo = `<div class="toast erro">${esc(LERRO)}. <button class="lnk" data-relista>Tentar de novo</button></div>`;
+  else if (PEND) corpo = `<div class="toast aviso">A usina, o período ou as opções mudaram: clique em Rodar análise.</div>`;
+  else if (TAB === "carteira") corpo = abaCarteira();
+  else if (RLENDO) corpo = `<div class="toast">Lendo ${esc(ABA || "")}… a primeira leitura do BD leva alguns segundos.</div>`;
+  else if (RERRO) corpo = `<div class="toast erro">${esc(RERRO)}. <button class="lnk" data-rodar>Tentar de novo</button></div>`;
+  else if (R && !R.dias.length) corpo = `<div class="toast aviso">${esc(R.aba)} não tem dado no período (o último dia com dado é ${dma(R.dados_ate)}).</div>`;
+  else corpo = TAB === "etm" ? abaEtm() : abaDesvio();
+  $("#pag").innerHTML = topo() + corpo;
+  scrollTo(0, y);
+}
+const foca = (sel, p) => { const f = $(sel); if (!f) return; f.focus(); if (p != null) f.setSelectionRange(p, p); };
+
+document.addEventListener("click", e => {
+  const t = e.target, q = s => t.closest(s);
+  let x, fechou = false;
+  if (ABERTO_DD && !q(`.dd[data-dd="${ABERTO_DD}"]`)) { ABERTO_DD = null; fechou = true; }
+  if ((x = q("[data-ddab]"))) { const id = x.getAttribute("data-ddab"); ABERTO_DD = ABERTO_DD === id ? null : id; tudo(); foca(`[data-ddq="${id}"]`); return; }
+  if ((x = q("[data-ddi]"))) { ABERTO_DD = null; const v = x.getAttribute("data-v"); if (v !== ABA) { ABA = v; pendente(); } else tudo(); return; }
+  if ((x = q("[data-cart]"))) { const v = x.getAttribute("data-cart"); if (v !== CART) { CART = v; guardaOpc(); ABA = null; R = null; RC = null; RC_CHAVE = ""; PEND = false; lerLista(rodar); } return; }
+  if ((x = q("[data-per]"))) { const v = x.getAttribute("data-per"); if (v !== PER) { if (v === "pers") [DE, ATE] = periodo(); PER = v; pendente(); } return; }
+  if ((x = q("[data-ref]"))) { OPC.ref = x.getAttribute("data-ref"); guardaOpc(); pendente(); return; }
+  if ((x = q("[data-norm]"))) { OPC.norm = x.getAttribute("data-norm"); guardaOpc(); pendente(); return; }
+  if ((x = q("[data-rodar]"))) { rodar(); return; }
+  if ((x = q("[data-relista]"))) { lerLista(rodar); return; }
+  if ((x = q("[data-recarteira]"))) { RC_CHAVE = ""; lerCarteira(); return; }
+  if ((x = q("[data-tab]"))) { TAB = x.getAttribute("data-tab"); urlParams(); tudo(); if (TAB === "carteira") lerCarteira(); return; }
+  if ((x = q("[data-cel]"))) { const [k, j] = x.getAttribute("data-cel").split("|").map(Number); CEL = CEL && CEL.k === k && CEL.j === j ? null : {k, j}; tudo(); return; }
+  if ((x = q("[data-fechacel]"))) { CEL = null; tudo(); return; }
+  if ((x = q("[data-octodas]"))) { OC_TODAS = !OC_TODAS; tudo(); return; }
+  if ((x = q("[data-oc]"))) { const [inv, de] = x.getAttribute("data-oc").split("|"); const k = R.invs.indexOf(inv), j = R.dias.indexOf(de); if (k >= 0 && j >= 0) { CEL = {k, j}; tudo(); const c = $(`[data-cel="${k}|${j}"]`); if (c) c.scrollIntoView({block: "center", inline: "center"}); } return; }
+  if ((x = q("[data-inv]"))) { const k = R.invs.indexOf(x.getAttribute("data-inv")); if (k >= 0) { CEL = {k, j: Math.max(0, R.dias.length - 1)}; tudo(); const c = $(`[data-cel="${CEL.k}|${CEL.j}"]`); if (c) c.scrollIntoView({block: "center"}); } return; }
+  if ((x = q("[data-regra]"))) { const r = $("#regra-" + x.getAttribute("data-regra")); if (r) r.scrollIntoView({block: "start"}); return; }
+  // da carteira para a usina: o mesmo período, a usina naquele dia (guia, 4.2) ou o POA dela (4.3)
+  if ((x = q("[data-pc]")) || (x = q("[data-etm]"))) {
+    const pc = x.hasAttribute("data-pc"), [aba, dia] = (x.getAttribute("data-pc") || x.getAttribute("data-etm") + "|").split("|");
+    [DE, ATE] = periodo(); PER = "pers"; ABA = aba; DIA_FOCO = dia || null; TAB = pc ? "desvio" : "etm";
+    rodar().then(() => { if (DIA_FOCO) { const th = $("th.foco"); if (th) th.scrollIntoView({block: "nearest", inline: "center"}); } });
+    scrollTo(0, 0); return;
+  }
+  if (fechou) tudo();
+});
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.hasAttribute("data-ddq")) { const id = t.getAttribute("data-ddq"); DD_Q[id] = t.value; const p = t.selectionStart; tudo(); foca(`[data-ddq="${id}"]`, p); }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.hasAttribute("data-de")) { DE = t.value; pendente(); }
+  else if (t.hasAttribute("data-ate")) { ATE = t.value; pendente(); }
+  else if (t.hasAttribute("data-lim")) {
+    const v = Number(String(t.value).replace(",", "."));
+    OPC.limite = isFinite(v) ? Math.min(-0.5, Math.max(-50, v > 0 ? -v : v)) : OPC0.limite; guardaOpc(); pendente();
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.hasAttribute && e.target.hasAttribute("data-ddq")) { const b = document.querySelector(`.dd[data-dd="${e.target.getAttribute("data-ddq")}"] .dd-i`); if (b) b.click(); return; }
+  if (e.key === "Enter" && e.target.hasAttribute && e.target.hasAttribute("data-lim")) { e.target.blur(); return; }
+  if (e.key === "Escape" && ABERTO_DD) { ABERTO_DD = null; tudo(); }
+});
+
+(function () {
+  const qs = new URLSearchParams(location.search);
+  if (["geral", "thopen"].includes(qs.get("carteira"))) CART = qs.get("carteira");
+  if (qs.get("usina")) ABA = qs.get("usina");
+  if (["carteira", "desvio", "etm"].includes(qs.get("aba"))) TAB = qs.get("aba");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(qs.get("de") || "") && /^\d{4}-\d{2}-\d{2}$/.test(qs.get("ate") || "")) { PER = "pers"; DE = qs.get("de"); ATE = qs.get("ate"); }
+  lerLista(rodar);
+})();
+</script>
+</body>
+</html>
+{% endraw %}

@@ -49,6 +49,9 @@ MAPA = (
     # A Análise das usinas (25/11/2026, docs/analise-das-usinas.md): substituiu o Painel NOC, o Diagnóstico, o Histórico
     # de PR e a Disponibilidade, que saíram do mapa em 02/12/2026 e redirecionam para cá.
     Tela("performance", "analise-das-usinas", "Análise das usinas", "/painel/analise-das-usinas", (), False),
+    # A Análise de inversores (16/12/2026, docs/analise-de-inversores.md): o painel de desvio de inversores da Gabriela
+    # (Performance), logo abaixo da Análise das usinas; o Levi olha no Nexus antes de levar partes para a Análise
+    Tela("performance", "analise-de-inversores", "Análise de inversores", "/painel/analise-de-inversores", (), False),
     Tela("performance", "gerencial", "Visão gerencial", "/gerencial", (), False),
     # Os relatórios moram na torre Relatórios do Nexus desde 13/10/2026 (Levi: "Criador de relatório e relatório semanal
     # vai para a central de emissão no Nexus > Relatórios [...] Sai da parte de Performance!"), com a Potência Ativa dos

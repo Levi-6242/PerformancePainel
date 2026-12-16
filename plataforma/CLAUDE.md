@@ -410,8 +410,8 @@ de cada usina, trocado a cada leitura, não acumula. Teste: `tests/test_api_pv_c
 
 Decisão do Levi (02-03/12/2026): o Tempo real (a Entrada e o Monitoramento, com as abas Strings e Trackers), o Painel
 NOC, o Diagnóstico de usina, a Disponibilidade e o Gêmeo digital saíram; a **Sala de controle** (`/painel/sala-de-controle`)
-e a **Análise das usinas** (`/painel/analise-das-usinas`) ficaram no lugar, com as MESMAS APIs. No mapa da porta são 12
-telas (assinatura `a367b456b4b85a40`).
+e a **Análise das usinas** (`/painel/analise-das-usinas`) ficaram no lugar, com as MESMAS APIs. No mapa da porta são 13
+telas desde 16/12/2026, com a Análise de inversores (assinatura `47413fefea0b3c63`).
 - **O endereço antigo redireciona (302, não 404)**, para os favoritos e os links das telas que ficaram:
   `/`, `/tempo-real`, `/tempo-real/<fonte>`, `/monitor`, `/monitoramento`, `/v2` e `/teste` levam à Sala; `/painel`,
   `/painel/usina/<id>` e `/gerencial/disponibilidade` levam à Análise. A lista mora em `porta_nexus.ENDERECOS_ANTIGOS`
@@ -594,8 +594,8 @@ unidade: kWh/m² virava KWH/M² e MWh virava MWH. No `gerencial.html`, a unidade
 transform:none}`): o título do recurso solar e as colunas Gerada e Meta P50 da tabela de usinas. Unidade nova num título
 em caixa-alta entra do mesmo jeito.
 
-**O mapa** (`porta_nexus.MAPA`, spec 5.6) é a CÓPIA do mapa do Nexus (o dono): 12 telas, ids do Nexus (Performance
-`sala-de-controle`, `analise-das-usinas`, `gerencial`, `monitor-ronda` = "Rondas de Trackers", `comentarios`
+**O mapa** (`porta_nexus.MAPA`, spec 5.6) é a CÓPIA do mapa do Nexus (o dono): 13 telas, ids do Nexus (Performance
+`sala-de-controle`, `analise-das-usinas`, `analise-de-inversores` (16/12/2026), `gerencial`, `monitor-ronda` = "Rondas de Trackers", `comentarios`
 (03/11/2026, `/painel/comentarios`); Relatórios `relatorio`, `relatorio-semanal` e `potencia-ativa`; COS
 `acompanhamento`; Base `chaves-fontes`, `fontes-tempo-real` e `de-para-equipamentos`, só admin). Em 02/12/2026 saíram
 `tempo-real`, `noc`, `diagnostico`, `strings-trackers`, `disponibilidade` e `gemeo` (decisão do Levi: a Sala de controle
@@ -604,7 +604,7 @@ e a Análise das usinas os substituíram, com as mesmas APIs); os endereços ant
 13/10/2026 (Levi: "vai para a central de emissão no Nexus > Relatórios [...] Sai da parte de Performance!"): no Nexus
 eles abrem pela Central de emissão, filtrados pelo setor; aqui só muda a torre (o `/t/<torre>/<tela>` do "Entrar pelo
 Nexus"). Os dois lados conferem o mesmo texto canônico (`texto_canonico_do_mapa`, uma linha `torre|tela|caminho|tambem|admin`
-por tela) pela assinatura `a367b456b4b85a40` (desde 02/12/2026, sem as telas substituídas) (`test_o_mapa_e_a_copia_do_nexus`): mudou lá, muda aqui. Em 11/10/2026 o Histórico da plataforma
+por tela) pela assinatura `47413fefea0b3c63` (desde 16/12/2026, com a Análise de inversores; `a367b456b4b85a40` de 02/12, sem as telas substituídas) (`test_o_mapa_e_a_copia_do_nexus`): mudou lá, muda aqui. Em 11/10/2026 o Histórico da plataforma
 (`/historico-plataforma`, `historico_pv.html`) foi APAGADO, rota e template (Levi: "Pode matar a seção histórico da
 plataforma!"); as APIs que ele lia (`/api/pv/trackers` e o gráfico por tracker) ficam, servem a outras telas. Rota de página nova entra no `MAPA` ou no
 `FORA_DO_MAPA` com o porquê (`test_toda_rota_de_pagina_tem_lugar_no_mapa`).
@@ -3206,10 +3206,25 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
     temperatura e o `node --check` dos scripts dela).
 - `POST /api/analise/observacao {usina, inversor, texto}`: a observação do inversor, para a equipe (`analise_obs` no
   estado; texto vazio apaga; log em `logs/analise_usinas.log`); o gestor só lê.
+- **16/12/2026 (Levi com a Gabriela, detalhe em `docs/analise-das-usinas.md`, "O que a Performance pediu")**: a observação
+  voltou a gravar (a tela chamava o `gcEu.grava`, que é sim/não, como função; e o redesenho apagava o texto: agora todo
+  campo tem `data-rasc`); ofensores incluídos pela equipe (`POST /api/analise/ofensor`, estado `analise_ofensores`, fora
+  da conta, no mês em que entraram); os comentários da Sala dentro da usina (`GET /api/analise/comentarios`); os filtros
+  Supervisor de campo e Gestor de contrato (o `uid` na visão inicial e os nomes pela rota do Nexus
+  `/t/performance/analise-das-usinas/responsaveis`). Prova: `tests/test_analise_equipe_16_12.py`.
 - O PDF da usina é o molde do Criador de relatório (capa com o selo, ofensores, recurso solar, inversores em barras na
   horizontal, contabilidade de energia, ocorrências e o que tiraram, o dia a dia, o mês a mês se aberto, metodologia).
 - **Como provar sem o servidor:** a bancada do scratchpad (`bancada_analise.py`) sobe ESTE código com as fontes que só o
   servidor tem lidas da produção (só leitura) e a trava das fontes pagas do conftest.
+
+## Análise de inversores (`/painel/analise-de-inversores`, `analise_inversores.py`, 16/12/2026)
+
+O painel de desvio de inversores da Gabriela (Performance), logo abaixo da Análise das usinas no Nexus; o Levi olha antes de
+levar partes para a Análise. **Regras, fontes e o que mudou do painel dela: `docs/analise-de-inversores.md`.** O livro de
+cada carteira (`_ai_livro`) fica em memória por versão do `bd_api` (~5 s para ler; ~15 MB cada; a outra carteira parada
+20 min sai). Strings e kWp por inversor = `ESPERADO_INV_DISP`/`POWER_INV_DISP` (Equipamentos + estrutura do Nexus); o ✎
+é a observação do inversor da Análise. Rotas só leitura em `/api/analise/inversores/*` (o gestor lê). Prova:
+`tests/test_analise_inversores_16_12.py` (o exemplo do guia, TIM100 2.8 em 02/11/2026: −6,8%).
 
 ## Início do Nexus para a Performance (`/api/inicio/performance`, `inicio_performance.py`, 12/12/2026)
 

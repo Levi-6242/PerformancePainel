@@ -167,6 +167,34 @@ aprovado sobre a Santarém 2 (`docs/mockups/analise-da-usina/analise-das-usinas-
 - **O aviso**: estação sem temperatura do módulo nem do ar (a Irecê 2) faz o gêmeo usar 25 °C, e o que o sol pedia sai
   alto ao meio-dia. A "Pelo gêmeo digital" diz isso numa linha apagada (`sem_temperatura`, do catálogo do gêmeo).
 
+## O que a Performance pediu (16/12/2026)
+
+Levi, conversando com a Gabriela (Performance). Prova: `tests/test_analise_equipe_16_12.py`.
+
+- **A observação do inversor não gravava** ("o pessoal digita, dá um Enter e não salva"). Causa: desde 25/11 (Ocultar) e
+  26/11 (observação) a tela chamava `EU.grava(...)` como função, mas o `gcEu.grava` é só o sim/não de quem pode gravar
+  (desde 03/11): quebrava antes de sair do navegador, e o aviso ia lá para o topo. Segunda causa: a tela se redesenha
+  quando a energia, o gêmeo ou os comentários chegam, e o texto em edição sumia. Agora: o POST é o da Sala (`grava`, o erro
+  vira texto); todo campo em que se escreve tem `data-rasc` (o rascunho sobrevive ao redesenho, com o cursor); o andamento
+  ("Gravando…", "Não gravou: … O texto continua aqui: Enter tenta de novo.") fica ao lado do campo. O Ocultar usina
+  passou pelo mesmo conserto.
+- **Ofensores incluídos pela equipe**: no bloco Ofensores da usina, "+ Incluir ofensor" (nome e comentário). **Não entram
+  na conta**; ficam no **mês em que entraram** (o mês aberto na tela) para o acompanhamento retroativo. Editar e apagar só
+  quem incluiu (ou admin do Nexus). `POST /api/analise/ofensor {usina, mes, acao: incluir|editar|apagar, id, nome,
+  comentario, nick}`, no estado `analise_ofensores` (`{usina: {mes: [itens]}}`), log em `logs/analise_usinas.log`; o
+  diagnóstico os traz em `ofensores_equipe` (lidos na hora, fora da cópia de 10 min). O PDF da usina leva uma seção "fora
+  da conta". O gestor só lê (`GRAVACOES_GESTOR`).
+- **Comentários dentro da usina** ("os mesmos comentários que estão lá na sala de controle [...] depois dos gráficos de
+  dia [...] recolhível"): o bloco Comentários depois do dia a dia, fechado até o clique. `GET /api/analise/comentarios
+  ?usina=` (os da Sala e da tela Comentários, os mais novos primeiro); o novo comentário entra na conversa da Sala daquela
+  usina (`/api/state/comment/add`), e o nome digitado é o mesmo da Sala (`gcAnalistaNick`).
+- **Filtros Supervisor de campo e Gestor de contrato** ("inclui filtro de supervisor de campo [...] precisa ter isso"; li
+  como os dois responsáveis da usina no cadastro do Nexus): a visão inicial manda o `uid` (o usina_id do Nexus, pelo
+  Registro mestre e o de-para, `_au_uids`) e a tela pede ao Nexus, pela mesma origem,
+  `/t/performance/analise-das-usinas/responsaveis` (os nomes só o Nexus decifra). A ficha da usina mostra os dois. Aberta
+  fora do Nexus (pela senha), os filtros dizem "abra pela Performance do Nexus".
+- A **Análise de inversores** (o painel da Gabriela) entrou como tela própria, logo abaixo desta: `docs/analise-de-inversores.md`.
+
 ## Velocidade (26/11/2026)
 
 Medido no servidor: o diagnóstico refeito leva de 1,5 a 7 s; a 1ª abertura com as cópias frias chegou a 46,6 s (Santarém
