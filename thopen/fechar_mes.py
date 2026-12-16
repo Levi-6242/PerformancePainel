@@ -38,7 +38,7 @@ def main():
     d._wb()
     if a.conferir:
         import datetime as dt
-        linhas = disp_fechamento.linhas_do_mes(ano, mes, d._usinas_do_5080(), d._disp_dias,
+        linhas = disp_fechamento.linhas_do_mes(ano, mes, d._usinas_do_5080(ano, mes), d._disp_dias,
                                                dt.datetime.now().astimezone(), a.origem)
     else:
         n, linhas = d.fechar_mes(ano, mes, a.origem)

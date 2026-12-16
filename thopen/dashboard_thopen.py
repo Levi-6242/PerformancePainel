@@ -1307,6 +1307,20 @@ EXCLUIR_GERAL = {"Piancó 1"}
 # Araci: vem no Budget da Polaris, mas o cliente confirmou que não é dele (31/07/2026).
 FORA_DO_RELATORIO = {"Araci 1"}
 
+# Usinas que SAÍRAM da operação do cliente: somem do mês da saída (ano, mês) em diante, no seletor, na Visão Geral, nos
+# Registros, na Zeladoria, na conferência da PV Operation e no fechamento, e seguem no histórico até o mês anterior. As
+# da SPE 39 saíram em 12/2026 (a Thopen avisou em 15/12/2026; Levi: "só mantém o histórico"). Nada se apaga do
+# BD_Thopen: os dias 01 a 10/12 delas seguem lá, e a regra é só da tela. Nome canônico (o de `_NOME_CANON`).
+SAIU_DA_OPERACAO = {u: (2026, 12) for u in (
+    "Alvares Machado", "Cipó Guaçu", "Pharma II", "Pharma III", "Pharma IV", "Santo Anastacio",
+    "Santo Antonio da Platina", "Sarandi", "Segredo")}
+
+
+def _na_operacao(usina, ano, mes):
+    """A usina ainda era do cliente no mês? A que saiu (`SAIU_DA_OPERACAO`) conta até o mês anterior ao da saída."""
+    saida = SAIU_DA_OPERACAO.get(_NOME_CANON.get(usina, usina))
+    return saida is None or (int(ano), int(mes)) < saida
+
 
 def _usinas_disponiveis():
     """As usinas que o painel mostra (o seletor). A contestação só aceita uma delas: o 5080 é público."""
@@ -1323,9 +1337,11 @@ def usinas():
     carteira_de = {u: _CARTEIRA_DE.get(u) for u in us}  # carteira de cada usina disponível
     today = dt.date.today()
     mes_max = today.month if today.year == ANO else 12  # p/ o filtro de mês GLOBAL do frontend
+    # o mês da saída de cada usina que saiu (a tela tira do seletor do mês em diante; o histórico fica)
+    saida = {u: list(SAIU_DA_OPERACAO[_NOME_CANON.get(u, u)]) for u in us if _NOME_CANON.get(u, u) in SAIU_DA_OPERACAO}
     return jsonify({"usinas": us, "default": default,
                     "carteiras": _carteiras_vistas(), "carteira_de": carteira_de,
-                    "ano": ANO, "mes_max": mes_max})
+                    "ano": ANO, "mes_max": mes_max, "saida": saida})
 
 
 @app.route("/api/t/overview")
@@ -1888,8 +1904,9 @@ def _com_bd_mes(usina, ano, mes):
     return out
 
 
-def _usinas_do_5080():
-    return sorted({u for us in CARTEIRAS.values() for u in us})
+def _usinas_do_5080(ano=None, mes=None):
+    """As usinas das carteiras; com o mês, só as que estavam na operação nele (o fechamento: a que saiu não fecha)."""
+    return sorted({u for us in CARTEIRAS.values() for u in us if ano is None or _na_operacao(u, ano, mes)})
 
 
 def fechar_mes(ano, mes, origem, agora=None):
@@ -1901,7 +1918,7 @@ def fechar_mes(ano, mes, origem, agora=None):
     disp_fechamento.invalidar()
     if disp_fechamento.chave(ano, mes) in disp_fechamento.fechados():
         raise livro_banco.GravacaoErro("%s já está fechado" % disp_fechamento.chave(ano, mes))
-    linhas = disp_fechamento.linhas_do_mes(ano, mes, _usinas_do_5080(), _disp_dias,
+    linhas = disp_fechamento.linhas_do_mes(ano, mes, _usinas_do_5080(ano, mes), _disp_dias,
                                            agora or dt.datetime.now().astimezone(), origem)
     return disp_fechamento.fechar(ano, mes, linhas, fonte_api._token()), linhas
 
@@ -2054,13 +2071,15 @@ def geral():
     linhas, fora = [], []
     # o Portfólio (11/11/2026) junta as carteiras na ordem delas; cada linha diz a sua carteira (a tela agrupa)
     for cart in _carteiras_do_pedido(carteira):
-        nomes = sorted({u for u in CARTEIRAS.get(cart, []) if u in disponiveis and u not in EXCLUIR_GERAL})
+        nomes = sorted({u for u in CARTEIRAS.get(cart, []) if u in disponiveis and u not in EXCLUIR_GERAL
+                        and _na_operacao(u, ano, mes)})
         # o último dia coletado da carteira: até ele, o dia sem dado de uma usina é furo (a coleta parada aparece)
         ate = _ultimo_coletado(nomes, ano, mes) if _so_os_fracttal(ano, mes) else None
         linhas += [dict(r, carteira=cart) for r in (_resumo_usina(u, ano, mes, ate) for u in nomes)
                    if r["produzida"] is not None]
         # Usinas da carteira que aparecem ABAIXO do Total (não entram no cálculo). Ex.: Piancó.
-        fora_nomes = sorted({u for u in CARTEIRAS.get(cart, []) if u in disponiveis and u in EXCLUIR_GERAL})
+        fora_nomes = sorted({u for u in CARTEIRAS.get(cart, []) if u in disponiveis and u in EXCLUIR_GERAL
+                             and _na_operacao(u, ano, mes)})
         fora += [dict(r, carteira=cart) for r in (_resumo_usina(u, ano, mes, ate) for u in fora_nomes)
                  if r["produzida"] is not None]
     today = dt.date.today()
@@ -2097,7 +2116,8 @@ def _registros(carteira, ano, mes):
                     | set(_sheet_records().keys()))} - FORA_DO_RELATORIO
     so_os, hoje = _so_os_fracttal(ano, mes), dt.date.today()
     usinas = []
-    for u in [x for c in _carteiras_do_pedido(carteira) for x in sorted(set(CARTEIRAS.get(c, []))) if x in disponiveis]:
+    for u in [x for c in _carteiras_do_pedido(carteira) for x in sorted(set(CARTEIRAS.get(c, [])))
+              if x in disponiveis and _na_operacao(x, ano, mes)]:
         recs = {r["data"]: r for r in _daily_records(u) if (r["data"].year, r["data"].month) == (ano, mes)}
         dsp = (_disp_dias(u, ano, mes) or {}) if so_os else {}
         # o BD nasce com o mês pré-criado: o dia ainda não coletado vem com geração 0 e nada mais (em 23/10/2026 a
@@ -2252,6 +2272,15 @@ def registros_xlsx():
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+def _segunda_da_semana(semana):
+    """A segunda-feira da semana ISO "2026-W43"; None sem ela ou com texto que não é semana."""
+    try:
+        a, w = str(semana or "").upper().split("-W")
+        return dt.date.fromisocalendar(int(a), int(w), 1)
+    except ValueError:
+        return None
+
+
 @app.route("/api/t/zeladoria")
 def api_zeladoria():
     """A aba Zeladoria (Levi, 26/10/2026: "agora faz a mesma tela no dashboard do cliente"): a visão que o Nexus publica
@@ -2267,10 +2296,13 @@ def api_zeladoria():
     if d is None or op is None:
         return jsonify(dict(vazio, motivo="carregando"))
     carts = set(_carteiras_do_pedido(carteira))
-    usinas = [u for u in _usinas_disponiveis() if _CARTEIRA_DE.get(u) in carts and _pode(u)]
+    semana = (request.args.get("semana") or "").strip() or None
+    ref = _segunda_da_semana(semana) or dt.date.today()      # a usina que saiu some da semana do mês da saída em diante
+    usinas = [u for u in _usinas_disponiveis() if _CARTEIRA_DE.get(u) in carts and _pode(u)
+              and _na_operacao(u, ref.year, ref.month)]
     atu = zeladoria_cliente.ultima_atualizacao(d) or {}
     r = zeladoria_cliente.montar(d.get("linhas"), zeladoria_cliente.nomes_por_id(op.get("de_para")), usinas,
-                                 semana=(request.args.get("semana") or "").strip() or None,
+                                 semana=semana,
                                  semana_corrente=str(atu.get("semana_corrente") or "").strip() or None)
     r.update(disponivel=True, motivo=None, carteira=carteira,
              atualizado_em=str(atu.get("atualizado_em") or "")[:16] or None)
@@ -2749,7 +2781,8 @@ def conferencia_pvop(ano, mes):
     partes), o da Grid (`_disp_grid`: as ocorrências do COS de 07h30 a 17h30, ou o BD), a diferença, a situação, o que cada
     lado registrou e a justificativa."""
     disp, per, jus = _pvop_livros()
-    pu = pvop_relatorio.por_usina(disp, ano, mes)
+    # a usina que saiu da operação sai da conferência do mês da saída em diante (a PV Operation ainda a mandou até 10/12)
+    pu = {u: v for u, v in pvop_relatorio.por_usina(disp, ano, mes).items() if _na_operacao(u, ano, mes)}
     pers = {}
     for p in per or ():
         pers.setdefault((str(p.get("usina") or ""), str(p.get("dia") or "")[:10]), []).append(p)
@@ -2785,7 +2818,8 @@ def conferencia_pvop(ano, mes):
     sem_depara = sorted({str(l.get("nome") or "").strip() for l in disp or ()
                          if str(l.get("dia") or "")[:7] == "%04d-%02d" % (ano, mes) and not str(l.get("usina") or "")})
     return {"ok": True, "ano": ano, "mes": mes, "linhas": linhas, "contagem": cont, "dias_recebidos": recebidos,
-            "sem_depara": sem_depara, "fora_da_pvop": sorted(set(CARTEIRAS["Thopen"]) - set(pu)) if recebidos else [],
+            "sem_depara": sem_depara, "fora_da_pvop": sorted({u for u in CARTEIRAS["Thopen"] if _na_operacao(u, ano, mes)} - set(pu))
+            if recebidos else [],
             "tolerancia": pvop_relatorio.TOLERANCIA, "situacoes": PVOP_SITUACAO,
             "carregado": dados is not None}
 

@@ -1037,7 +1037,7 @@ function mix(c1,c2,t){
 }
 
 let OV=null;   // overview corrente
-let USINAS=[], CARTDE={}, CART=null, PAGE='mensal', CARTS=[];
+let USINAS=[], CARTDE={}, CART=null, PAGE='mensal', CARTS=[], SAIDA={};
 const PORT='Portfólio';   // usinas, usina->carteira, carteira ativa, página
 const MESNOME=['','Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MESCURTO=['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -1073,45 +1073,73 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
 
 async function init(){
   const u=await get(RAIZ+'/api/t/usinas');
-  USINAS=u.usinas||[]; CARTDE=u.carteira_de||{};
-  // botões de carteira — desabilita os que ainda não têm usina coletada
+  USINAS=u.usinas||[]; CARTDE=u.carteira_de||{}; SAIDA=u.saida||{};
+  // filtro de MÊS GLOBAL (populado 1x): Jan → mês corrente do ano vigente. NÃO reseta ao trocar de
+  // usina — vale igual p/ todas as abas e p/ o relatório da carteira (some o bug de mês 6 vs 7 no PDF).
+  // Vem antes dos botões: a usina que saiu da operação (SAIDA) some do mês da saída em diante (16/12/2026)
+  const anoRef=u.ano||new Date().getFullYear(), mesMax=u.mes_max||12;
+  let mopts=''; for(let mm=mesMax; mm>=1; mm--) mopts+=`<option value="${anoRef}-${mm}">${MESCURTO[mm]}/${anoRef}</option>`;
+  $('selMes').innerHTML=mopts; $('selMes').value=`${anoRef}-${mesMax}`;
   CARTS=u.carteiras||[];
-  $('carteiraBtns').innerHTML=CARTS.map(c=>{
-    const n=USINAS.filter(x=>CARTDE[x]===c).length;
-    return `<button class="cbtn" data-cart="${c}" ${n?'':'disabled'} title="${n} usina(s) com dados">${c}</button>`;
-  }).join('')
+  $('carteiraBtns').innerHTML=CARTS.map(c=>`<button class="cbtn" data-cart="${c}">${c}</button>`).join('')
     // o Portfólio (Levi, 11/11/2026): todas as usinas de todas as carteiras, na ordem das carteiras
     +(CARTS.length>1?`<button class="cbtn" data-cart="${PORT}" title="Todas as usinas de todas as carteiras">${PORT}</button>`:'');
+  marcaCarteiras();
   document.querySelectorAll('.cbtn').forEach(b=>b.onclick=()=>setCarteira(b.dataset.cart));
   $('selUsina').onchange=loadUsina;
   $('btnComExtra').onclick=salvarComExtra;
   $('cxLista').addEventListener('click',_cxClique);
-  $('selMes').onchange=()=>{const[a,m]=$('selMes').value.split('-');
-    renderMensal(+m); renderAnual(+m); renderDiario(+a,+m);   // usina (OV já em memória, barato)
+  $('selMes').onchange=async()=>{const[a,m]=$('selMes').value.split('-');
+    const antes=$('selUsina').value;
+    _ajustaAoMes();                                            // a usina que saiu: o seletor e a carteira do mês
+    if($('selUsina').value!==antes) await loadUsina();
+    else { renderMensal(+m); renderAnual(+m); renderDiario(+a,+m); }   // usina (OV já em memória, barato)
     if(PAGE==='geral') renderGeral(); else if(PAGE==='capa') renderCapa(); else if(PAGE==='registros') renderRegistros();
     else if(PAGE==='conferencia') renderConferencia();
   };
-  // filtro de MÊS GLOBAL (populado 1x): Jan → mês corrente do ano vigente. NÃO reseta ao trocar de
-  // usina — vale igual p/ todas as abas e p/ o relatório da carteira (some o bug de mês 6 vs 7 no PDF)
-  const anoRef=u.ano||new Date().getFullYear(), mesMax=u.mes_max||12;
-  let mopts=''; for(let mm=mesMax; mm>=1; mm--) mopts+=`<option value="${anoRef}-${mm}">${MESCURTO[mm]}/${anoRef}</option>`;
-  $('selMes').innerHTML=mopts; $('selMes').value=`${anoRef}-${mesMax}`;
-  // carteira inicial = a da usina default (Altair → Thopen); fallback p/ 1ª carteira com dados
-  CART = CARTDE[u.default] || (u.carteiras||[]).find(c=>USINAS.some(x=>CARTDE[x]===c)) || null;
+  // carteira inicial = a da usina default (Altair → Thopen); fallback p/ 1ª carteira com dados no mês
+  const doMes=usinasDoMes();
+  CART = (doMes.includes(u.default) && CARTDE[u.default]) || CARTS.find(c=>doMes.some(x=>CARTDE[x]===c)) || null;
   document.querySelectorAll('.cbtn').forEach(b=>b.classList.toggle('active', b.dataset.cart===CART));
   preencheSelUsina(u.default);
   await loadUsina();
   if(PAGE==='registros') renderRegistros();    // a aba aberta antes de a lista de usinas chegar (1ª carga do servidor)
 }
 
+// As usinas do mês escolhido: a que saiu da operação do cliente (SAIDA: [ano, mês] da saída; as da SPE 39 em 12/2026,
+// Levi em 16/12/2026: "só mantém o histórico") aparece até o mês anterior e some do mês da saída em diante
+function usinasDoMes(){
+  const [a,m]=($('selMes').value||'').split('-');
+  if(!a) return USINAS;
+  return USINAS.filter(x=>{ const s=SAIDA[x]; return !s || (+a)*100+(+m) < s[0]*100+s[1]; });
+}
+// os botões de carteira: desabilita o que não tem usina no mês (a Copel inteira saiu em 12/2026)
+function marcaCarteiras(){
+  const US=usinasDoMes();
+  document.querySelectorAll('.cbtn').forEach(b=>{
+    if(b.dataset.cart===PORT) return;
+    const n=US.filter(x=>CARTDE[x]===b.dataset.cart).length;
+    b.disabled=!n; b.title=n?`${n} usina(s) com dados`:'Sem usina neste mês';
+  });
+}
+// troca de mês: a carteira sem usina no mês dá lugar à primeira que tem; o seletor fica só com as usinas do mês
+function _ajustaAoMes(sel){
+  marcaCarteiras();
+  const US=usinasDoMes();
+  if(CART && CART!==PORT && !US.some(x=>CARTDE[x]===CART)) CART=CARTS.find(c=>US.some(x=>CARTDE[x]===c)) || null;
+  document.querySelectorAll('.cbtn').forEach(b=>b.classList.toggle('active', b.dataset.cart===CART));
+  preencheSelUsina(sel===undefined ? $('selUsina').value : sel);
+}
+
 // preenche o seletor com as usinas da carteira ativa (ou todas se CART=null); mantém `sel` se der
 function preencheSelUsina(sel){
   const op=x=>`<option ${x===sel?'selected':''}>${x}</option>`;
   // o Portfólio: as usinas de cada carteira num grupo do seletor, na ordem das carteiras
-  const lista = CART===PORT ? CARTS.flatMap(c=>USINAS.filter(x=>CARTDE[x]===c))
-    : (CART ? USINAS.filter(x=>CARTDE[x]===CART) : USINAS);
+  const US=usinasDoMes();     // a usina que saiu da operação não entra do mês da saída em diante
+  const lista = CART===PORT ? CARTS.flatMap(c=>US.filter(x=>CARTDE[x]===c))
+    : (CART ? US.filter(x=>CARTDE[x]===CART) : US);
   $('selUsina').innerHTML = CART===PORT
-    ? CARTS.map(c=>{ const us=USINAS.filter(x=>CARTDE[x]===c); return us.length?`<optgroup label="${c}">${us.map(op).join('')}</optgroup>`:''; }).join('')
+    ? CARTS.map(c=>{ const us=US.filter(x=>CARTDE[x]===c); return us.length?`<optgroup label="${c}">${us.map(op).join('')}</optgroup>`:''; }).join('')
     : lista.map(op).join('');
   if(!lista.includes(sel) && lista.length) $('selUsina').value=lista[0];
 }
@@ -2279,8 +2307,8 @@ async function refreshBD(){
     const [ra,rm]=$('selMes').value.split('-');
     await get(`${RAIZ}/api/t/reload?usina=${encodeURIComponent(usinaAtual)}&ano=${ra}&mes=${rm}`);
     const u=await get(RAIZ+'/api/t/usinas');          // lista de usinas (caso tenha entrado nova)
-    USINAS=u.usinas||[]; CARTDE=u.carteira_de||{};
-    preencheSelUsina(usinaAtual);                // respeita a carteira ativa
+    USINAS=u.usinas||[]; CARTDE=u.carteira_de||{}; SAIDA=u.saida||{};
+    _ajustaAoMes(usinaAtual);                    // respeita a carteira ativa e o mês
     await loadUsina();                           // re-renderiza no MÊS global atual (preservado)
     if(PAGE==='registros') renderRegistros();
     if(PAGE==='zeladoria') renderZeladoria();

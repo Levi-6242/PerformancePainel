@@ -504,6 +504,15 @@ e os livros gravados com o nome velho (o mês fechado, a exceção, a PV Operati
 (`coleta API PV/src/mapeamento.py`, `PARES_DE_ABA`) escreve na aba que o arquivo tiver. Prova:
 `tests/test_thopen_nome_novo.py`.
 
+**Usina que sai da operação do cliente** (16/12/2026: as 9 da SPE 39 saíram da Thopen em 12/2026, a Copel inteira mais
+Alvares Machado, Cipó Guaçu e Santo Anastácio; Levi: "só mantém o histórico"): entra em `SAIU_DA_OPERACAO` com o
+(ano, mês) da saída, pelo nome canônico. Do mês da saída em diante ela some do seletor (a tela lê o `saida` de
+`/api/t/usinas` e filtra pelo mês escolhido; a carteira sem usina no mês fica desligada), da Visão Geral, dos Registros,
+da Zeladoria (pela semana escolhida), da conferência PV Operation e do fechamento do mês (`_usinas_do_5080(ano, mês)`);
+até o mês anterior, tudo como antes. Nada se apaga do BD_Thopen (os dias 01 a 10/12 delas seguem lá e também vão para a
+base do cliente novo); a contestação e os comentários do histórico seguem aceitos. Prova:
+`tests/test_thopen_saiu_da_operacao.py`.
+
 Nenhuma carteira depende de Excel: Copel, Matrix, Caroá e Piancó moram na aba **Histórico Carteira** do BD_Thopen (a
 coluna `Fonte` separa) e a Polaris tem aba diária por usina + a aba **Histórico Polaris**, que é a camada de CORREÇÃO
 MANUAL — o que estiver escrito lá sobrescreve o automático campo a campo, e célula vazia não apaga nada. Sem a aba, a
