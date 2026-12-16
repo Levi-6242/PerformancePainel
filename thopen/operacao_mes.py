@@ -656,6 +656,13 @@ UG_DESDE = (2026, 11)
 # cabines ou mais no BD_Thopen (as colunas "Inversor N.M"), pelo de-para da PV Operation que confere (`pvop_relatorio.
 # partes_por_ug`). A Segredo segue com o dela (UGS), desde novembro
 UG_TODAS_DESDE = (2026, 12)
+# A usina cujas cabines o BD_Thopen numera diferente do Registro mestre do Nexus: do mês dado em diante, as cabines
+# são as do Nexus e as colunas do BD vão para a cabine certa (`dashboard_thopen._bd_para_ug`). 16/12/2026, a
+# Fernandópolis (Levi: "A cabine 1 vai do inversor 1.1 ao 1.8. Cabine 2 vai do inversor 2.1 ao 2.4. E cabine 3 vai do
+# inversor 3.1 ao 3.8 (...) a gente aplica a partir de dezembro mesmo, mas só para considerar a cabine certa"): o BD tinha
+# 2.1 a 2.8 e 3.1 a 3.4, a 2 e a 3 trocadas (a parte "Fernandópolis 2" da PV Operation, 730,8 kWp, bate kWh a kWh com
+# o SKID 3 do BD em dezembro). Com o BD corrigido, a conta é a mesma.
+CABINES_DO_NEXUS = {"Fernandópolis": (2026, 12)}
 
 
 def ug_do_escopo(escopo, n, por_ug=None):

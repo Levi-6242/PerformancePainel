@@ -1739,6 +1739,12 @@ def _ug_cfg(usina, ano, mes):
         return dict(fixa, inv=None) if (ano, mes) >= operacao_mes.UG_DESDE else None
     if (ano, mes) < operacao_mes.UG_TODAS_DESDE:
         return None
+    desde = operacao_mes.CABINES_DO_NEXUS.get(usina)
+    if desde and (ano, mes) >= desde:
+        # as cabines do Nexus (o BD numera de outro jeito, a Fernandópolis); sem o de-para confirmado, sem UG: nunca a
+        # cabine errada na tela
+        nx = _inv_por_cabine_nexus(usina) if _bd_para_ug(usina) else {}
+        return {"n": len(nx), "inv": nx, "pvop": None} if list(nx) == list(range(1, len(nx) + 1)) and nx else None
     inv = _inv_por_cabine(usina)
     if len(inv) < 2:
         # o BD_Thopen com 1 cabine e o cadastro do Nexus com 2 ou mais, com os MESMOS inversores: valem as do Nexus (14/12/2026,
@@ -1751,6 +1757,27 @@ def _ug_cfg(usina, ano, mes):
     if len(inv) < 2 or list(inv) != list(range(1, len(inv) + 1)):
         return None
     return {"n": len(inv), "inv": inv, "pvop": None}
+
+
+def _bd_para_ug(usina):
+    """{cabine do BD: UG do Nexus} da usina de `operacao_mes.CABINES_DO_NEXUS`, ou None (fora dela, ou o BD e o Nexus
+    sem as mesmas contagens de inversores: não se chuta). A cabine com os mesmos inversores fica com o mesmo número; as
+    que sobram casam pela quantidade de inversores, que tem de ser única. A Fernandópolis com o BD trocado (8, 8 e 4)
+    e o Nexus (8, 4 e 8): {1: 1, 2: 3, 3: 2}; com o BD corrigido, {1: 1, 2: 2, 3: 3}."""
+    if usina not in operacao_mes.CABINES_DO_NEXUS:
+        return None
+    bd, nx = _inv_por_cabine(usina), _inv_por_cabine_nexus(usina)
+    if len(nx) < 2 or len(bd) != len(nx) or sorted(bd.values()) != sorted(nx.values()):
+        return None
+    par = {c: c for c in bd if nx.get(c) == bd[c]}
+    livres = [k for k in nx if k not in par.values()]
+    for c in [c for c in bd if c not in par]:
+        cands = [k for k in livres if nx[k] == bd[c]]
+        if len(cands) != 1:
+            return None
+        par[c] = cands[0]
+        livres.remove(cands[0])
+    return dict(sorted(par.items()))
 
 
 def _inv_por_cabine_nexus(usina):
@@ -2151,7 +2178,20 @@ def _registros(carteira, ano, mes):
 
 def _ger_por_ug(usina):
     """{data: {ug: kWh}} das colunas "SKID N (kWh)" da aba da usina no BD_Thopen (a Segredo tem SKID 1 a 5, as UGs da
-    PV Operation "Segredo 1.1" a "1.5"), ou {} sem elas."""
+    PV Operation "Segredo 1.1" a "1.5"), ou {} sem elas. A usina de `operacao_mes.CABINES_DO_NEXUS`, do mês dela em
+    diante: o SKID N do BD vai para a UG certa (`_bd_para_ug`; sem o de-para confirmado, o dia fica sem geração por UG).
+    A troca é feita a cada leitura, fora do cache: o cadastro do Nexus pode chegar depois do BD."""
+    bruto = _ger_por_ug_bd(usina)
+    desde = operacao_mes.CABINES_DO_NEXUS.get(usina)
+    if not desde:
+        return bruto
+    par, ini = _bd_para_ug(usina), dt.date(desde[0], desde[1], 1)
+    return {d: (v if d < ini else dict(sorted((par[k], x) for k, x in v.items() if k in par)) if par else {})
+            for d, v in bruto.items()}
+
+
+def _ger_por_ug_bd(usina):
+    """{data: {cabine do BD: kWh}}, como as colunas "SKID N (kWh)" estão na aba."""
     key = ("ger_ug", usina)
     if key in _state["df"]:
         return _state["df"][key]
@@ -2722,8 +2762,8 @@ def _ugs_conta(usina, ano, mes, cfg, dados, linhas):
     dias = sorted(set().union(*grid.values(), *thopen.values()))
     # "thopen_lidas": quantas linhas da PV Operation a conta tinha (0 = ainda não leu ou não leu; "thopen_erro" diz o
     # tipo do erro), para ver no ar por que a Thopen vem vazia sem abrir o servidor (09/12/2026)
-    # "thopen_por_ug": False quando a PV Operation não separa a usina como as cabines da Grid (a Fernandópolis, a
-    # Ceilândia 1 e 2, a Parelhas): a Thopen de cada UG fica "—" e a tela diz por quê
+    # "thopen_por_ug": False quando a PV Operation não separa a usina como as cabines da Grid (a Ceilândia 1 e 2, a
+    # Parelhas): a Thopen de cada UG fica "—" e a tela diz por quê
     return {"thopen_lidas": len(linhas or []), "thopen_erro": _pvop.get("erro"), "thopen_por_ug": bool(partes),
             "ugs": [{"ug": k, "grid": med(grid[k]), "thopen": med(thopen[k]), "dias_thopen": len(thopen[k])}
                     for k in range(1, n + 1)],

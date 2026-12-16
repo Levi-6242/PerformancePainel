@@ -735,7 +735,14 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   pelas colunas "Inversor N.M"; 29 usinas da Thopen em 14/12). **O BD com 1 cabine e o cadastro do Nexus com 2 ou
   mais, com os mesmos inversores** (a Pacaembu, 14/12: 1.1 a 1.6 no BD; UG 01 com 2 e UG 02 com 4 no Nexus, Levi: "mudei
   para 2 cabines"): valem as do Nexus (`_inv_por_cabine_nexus`, as tabelas `dim_cabine` e `dim_inversor` lidas pelo
-  `fonte_operacao`). O total igual separa a usina inteira da usina que o BD divide em abas de uma cabine (Aparecida do
+  `fonte_operacao`). **O BD que numera as cabines de outro jeito** (a Fernandópolis, 16/12/2026, Levi: "Cabine 1 vai do
+  inversor 1.1 ao 1.8. Cabine 2 vai do inversor 2.1 ao 2.4. E cabine 3 vai do inversor 3.1 ao 3.8 (...) a partir de
+  dezembro mesmo, mas só para considerar a cabine certa"; o BD tinha 2.1 a 2.8 e 3.1 a 3.4, e a parte "Fernandópolis 2"
+  da PV Operation, de 730,8 kWp, bate kWh a kWh com o SKID 3 do BD): do mês de `operacao_mes.CABINES_DO_NEXUS` em
+  diante, as cabines são as do Nexus e o SKID N do BD vai para a UG certa (`_bd_para_ug`: o mesmo número quando a
+  contagem é a mesma, as outras pela contagem única). A troca é feita na leitura, não no cache, e o BD corrigido dá a
+  mesma conta. Sem o de-para confirmado (cadastro ainda não lido, contagens diferentes), a usina fica sem UG: nunca
+  com a cabine errada. O total igual separa a usina inteira da usina que o BD divide em abas de uma cabine (Aparecida do
   Taboado 1 e 2, Boa Esperança do Sul 1 e 2, Ipixuna 1 e 2); o Nexus não manda em tudo porque Lyon, Mandaguaçu, Nova
   Iguaçu, Tanabi e outras não têm cabines lá. A PV Operation chama a Pacaembu de "Areia Branca" (o nome do Gerencial):
   sem o nome do dashboard nas linhas, a usina é achada pelo `usina_id` do de-para. **Cabines diferentes** (a Guatambu, 3, 5, 5 e 13
@@ -748,7 +755,7 @@ de cliente): da OS saem só o nº (desde 15/10/2026), o tipo, o que parou e o tr
   usina em cada dia (a Rodrigues 2, 1,2 p.p.: o kWp das cabines não segue os inversores). **A Thopen de cada UG** pelo
   de-para das partes da PV Operation que confere (`pvop_relatorio.partes_por_ug`: a ordem do número do nome, "Junco 1,
   2.1, 2.2, 2.3", "Céu Azul I a III", conferida pelo kWp de cada parte contra os inversores de cada cabine); sem ele
-  (a Fernandópolis, com a numeração trocada; a Ceilândia 1, 3 partes e 5 cabines; a Ceilândia 2, partes pelo nome; a
+  (a Ceilândia 1, 3 partes e 5 cabines; a Ceilândia 2, partes pelo nome; a
   Parelhas, 1 parte), a Thopen de cada UG fica "—" e a janela diz por quê (`thopen_por_ug`). A parte com geração e
   comunicação a 0% é a PV Operation sem dado, não a cabine parada (a regra da usina, `pvop_relatorio.por_usina`): a
   Segredo 1.3 a 1.5 vieram assim de 02 a 10/12/2026, com a Grid a 100%, e a cabine saía com a Thopen a 0,00. **O número

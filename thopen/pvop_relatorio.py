@@ -71,7 +71,8 @@ def partes_por_ug(linhas, inv, tol=0.05):
     cabines da Grid (o BD_Thopen). A parte i, na ordem do número do nome, é a cabine i quando: o número de partes é o
     de cabines, toda parte tem número e o kWp de cada parte é, na mesma ordem, a parte dos inversores da cabine (com
     `tol` de folga). Medido em 14/12/2026 com as partes de novembro: 28 usinas conferem; não conferem a Fernandópolis
-    (a parte 2 da PV Operation é a menor e a cabine 3 do BD é a menor: a numeração é outra), a Ceilândia 1 (3 partes, 5
+    pelo BD (a parte 2 da PV Operation é a menor e a cabine 3 do BD é a menor: o BD tinha a 2 e a 3 trocadas; desde
+    12/2026 as cabines dela são as do Nexus, que conferem: `operacao_mes.CABINES_DO_NEXUS`), a Ceilândia 1 (3 partes, 5
     cabines), a Ceilândia 2 (partes pelo nome), a Parelhas (1 parte, 2 cabines) e a Pacaembu (2 partes, 1 cabine). Sem
     kWp em nenhuma parte, fica só a ordem."""
     kwp = {}
