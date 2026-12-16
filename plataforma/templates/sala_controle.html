@@ -2124,9 +2124,13 @@ const COS_APELIDO = {"2C-IPX100": "Ipixuna do Pará", "2C-UNI100": "União 1 e 2
 // loggers lá, "Segredo 1.1 e 1.2" e "Segredo 1.3, 1.4 e 1.5", e nenhum casava com as cinco plantas dela: a regra do
 // "X 1 e 2" só entendia número inteiro e dois nomes. A lista no fim do nome ("a e b", "a, b e c", com ou sem ponto)
 // vale para cada número dela.
+// O OUTRO NOME ENTRE PARÊNTESES (16/12/2026). Levi, com o cartão "Topázio (Matão 2)" do Monitoramento do COS (10/10
+// inversores, SCADA Grid, ao vivo): "é esse daí que você busca". O nome virava só "topazio matao 2" e a Matão 2 da API PV
+// ficava sem logger: a curva de 14/12 do Herbert ia à API PV e parava nos 90 s, sem selo COS nem strings pelo logger. O
+// nome de dentro e o de fora dos parênteses valem cada um, a regra do cadastro do Nexus (`casamento.variantes`).
 const nomesDoCos = x => { const b = normN(x.nome), cs = normN(x.nome + " " + (x.sub_usina || "")), m = b.match(/^(.*\D)\s*(\d+|i{1,3})\s+e\s+(\d+|i{1,3})$/),
-    l = /^(.*?\D)\s*(\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*\s+e\s+\d+(?:\.\d+)?)\s*$/.exec(String(x.nome || ""));
-  return [b, cs].concat(m ? [m[1].trim() + " " + m[2], m[1].trim() + " " + m[3]] : []).concat(l ? l[2].split(/\s*,\s*|\s+e\s+/).map(n => normN(l[1] + " " + n)) : []).concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : []); };
+    l = /^(.*?\D)\s*(\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*\s+e\s+\d+(?:\.\d+)?)\s*$/.exec(String(x.nome || "")), pa = /\(([^)]*)\)/.exec(String(x.nome || ""));
+  return [b, cs].concat(m ? [m[1].trim() + " " + m[2], m[1].trim() + " " + m[3]] : []).concat(l ? l[2].split(/\s*,\s*|\s+e\s+/).map(n => normN(l[1] + " " + n)) : []).concat(pa ? [normN(pa[1]), normN(String(x.nome).replace(/\([^)]*\)/g, " "))] : []).concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : []); };
 // Uma usina do Tempo real pode ser VÁRIAS no COS, uma por logger (16/11/2026, a Guatambu da API PV: no Monitoramento são
 // a "Guatambú 1" a "Guatambú 4", e a Sala dizia "o COS também não tem esta usina"). Quando nenhuma usina do Tempo real
 // tem o nome inteiro do COS, vale o nome sem o número do fim. Com o nome inteiro presente (a "Ipixuna 1"), nunca.

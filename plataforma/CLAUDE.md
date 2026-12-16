@@ -3723,6 +3723,14 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     cada planta. Quem diz a cabine (o "SKID 1 · INV01" da Tucano) segue ligando. Em 15/12 são três loggers assim: os
     dois da Segredo e o Tucano 1 e 2. Para a Segredo ligar inversor a inversor falta o de-para de qual INV é de qual
     planta (Automação). Prova: `tests/test_sala_cos_logger_de_varias_plantas_15_12.py` (as funções reais no node).
+  - **O outro nome ENTRE PARÊNTESES (16/12/2026).** Levi, com o cartão "Topázio (Matão 2)" do Monitoramento do COS (10/10
+    inversores, SCADA Grid, ao vivo): "é esse daí que você busca". O `nomesDoCos` fazia dele só "topazio matao 2" (e
+    "topazio matao"), e a Matão 2 da API PV (plant 18746667) ficava sem logger na Sala: a curva do dia passado ia à API PV
+    (a de 14/12 do Herbert parou nos 90 s com "COS: não há logger desta usina"), sem o selo COS e sem as strings pelo
+    logger. Agora o nome de dentro e o de fora dos parênteses valem cada um (a regra do cadastro do Nexus,
+    `casamento.variantes`). **Antes de dizer que a usina não tem logger, procurar no Monitoramento do COS pelos dois
+    nomes**: a lista do scadaGridco (`/api/usinas`, 27 usinas) NÃO é a do Monitoramento do COS (a Ronda COS, que a Sala lê
+    pelo Nexus). Prova: `tests/test_sala_cos_nome_entre_parenteses_16_12.py` (as funções reais no node).
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
     "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **A PROVA É UMA VEZ SÓ (08/12/2026; Levi: "Precisa comparar de hora
