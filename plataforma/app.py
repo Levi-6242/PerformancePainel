@@ -33289,6 +33289,15 @@ def _ai_versao(carteira):
     """(chave do bd_api, o arquivo de reserva, a versão do BD): a do banco; sem ela, a data do arquivo; sem as duas, None
     (relê a cada pedido)."""
     chave, fallback = ("bd_performance", None) if carteira == "geral" else ("bd_thopen", _bd_thopen_path)
+    # A versão só existe depois que o BD está em memória: sem carregar antes, o processo novo (o worker, o web logo depois
+    # de subir) ficava com a data do arquivo e o outro com a do banco, e o livro em disco de um nunca servia ao outro.
+    # Dentro do prazo do bd_api o carregar não pergunta nada à API; é a mesma carga que a leitura usa logo depois.
+    if _BD_MEM:
+        try:
+            import bd_api
+            bd_api.carregar(chave)
+        except Exception:                                        # noqa: BLE001 — sem a API, vale o arquivo
+            pass
     versao = _bd_api_versao(chave)
     if versao is None:
         try:
@@ -33360,18 +33369,26 @@ def _ai_livro(carteira):
         return livro
 
 
+_AI_PREPARADA = {}                                               # carteira → a última versão que o worker leu
+
+
 def _ai_prepara_passada(hora):
     """Uma volta do laço do worker: fora das 06–18 h, lê a carteira cujo BD mudou e grava em disco (não guarda em memória:
-    no worker ninguém pede a tela). No período solar não lê nada: a leitura disputaria o processador com as coletas."""
+    no worker ninguém pede a tela). No período solar não lê nada: a leitura disputaria o processador com as coletas. Cada
+    versão o worker lê UMA vez, mesmo que o arquivo em disco diga outra coisa (senão, uma diferença de versão entre ele e o
+    web o faria reler os dois BDs a cada 15 min a noite toda)."""
     if 6 <= hora < 18:
         return []
     feitas = []
     for c in _ai.CARTEIRAS:
         chave, fallback, versao = _ai_versao(c)
-        if versao is not None and _ai_disco_versao(c) != versao:
+        if versao is None or _AI_PREPARADA.get(c) == versao:
+            continue
+        if _ai_disco_versao(c) != versao:
             with _AI_TRAVAS[c]:
                 _ai_ler(c, chave, fallback, versao)
             feitas.append(c)
+        _AI_PREPARADA[c] = versao
     return feitas
 
 

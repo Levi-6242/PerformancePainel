@@ -244,6 +244,8 @@ def test_o_livro_fica_em_disco_por_versao_e_o_worker_le_de_noite(tmp_path, monke
     import app
     monkeypatch.setattr(app, "_AI_DISCO", str(tmp_path / "ai_{}.pkl"))
     monkeypatch.setattr(app, "_AI_LIVROS", {})
+    monkeypatch.setattr(app, "_AI_PREPARADA", {})
+    monkeypatch.setattr(app, "_BD_MEM", False)
     versao = {"v": "v1"}
     monkeypatch.setattr(app, "_bd_api_versao", lambda chave: versao["v"])
     monkeypatch.setattr(app, "_bd_readable", lambda chave, fb=None: None)
@@ -264,5 +266,21 @@ def test_o_livro_fica_em_disco_por_versao_e_o_worker_le_de_noite(tmp_path, monke
     assert app._ai_prepara_passada(10) == [] and app._ai_prepara_passada(17) == []
     assert app._ai_prepara_passada(23) == ["geral"] and app._ai_disco_versao("geral") == "v2"
     assert app._ai_prepara_passada(5) == [] and lidas == ["thopen", "thopen", "geral"]
-    assert app._ai_prepara_loop in app._iniciar_loops_de_fundo.__code__.co_names or \
+    # o web regravou o arquivo com outro nome de versão: o worker não relê a mesma versão a cada volta
+    with open(app._AI_DISCO.format("geral"), "wb") as fh:
+        app._pickle.dump("outra", fh)
+    assert app._ai_prepara_passada(2) == [] and lidas == ["thopen", "thopen", "geral"]
+    assert "_ai_prepara_loop" in app._iniciar_loops_de_fundo.__code__.co_names or \
         "_ai_prepara_loop" in app._iniciar_loops_de_fundo.__code__.co_names                     # está no worker
+
+
+def test_a_versao_e_a_do_banco_carregado_antes(monkeypatch):
+    """O web e o worker têm de dar o MESMO nome à versão do BD, senão o livro em disco de um nunca serve ao outro: a versão
+    do bd_api só existe depois de carregar, e o processo novo caía na data do arquivo."""
+    import bd_api
+    import app
+    carregado = {}
+    monkeypatch.setattr(app, "_BD_MEM", True)
+    monkeypatch.setattr(bd_api, "carregar", lambda chave, **k: carregado.setdefault(chave, b"xlsx"))
+    monkeypatch.setattr(bd_api, "versao_em_memoria", lambda chave: "2026-12-16T21:00|g3" if chave in carregado else None)
+    assert app._ai_versao("thopen")[2] == "2026-12-16T21:00|g3" and app._ai_versao("geral")[2] == "2026-12-16T21:00|g3"
