@@ -25,7 +25,7 @@ seção por seção; mudou só de onde o dado vem.
 
 | No painel dela | Aqui |
 |---|---|
-| `BD_Performance.xlsx` e `BD_Thopen.xlsx` da pasta de backups | os mesmos BDs **do banco** (`bd_api`, a versão que a plataforma inteira lê). Lidos uma vez por versão (~5 s cada); a outra carteira parada 20 min sai da memória |
+| `BD_Performance.xlsx` e `BD_Thopen.xlsx` da pasta de backups | os mesmos BDs **do banco** (`bd_api`, a versão que a plataforma inteira lê). Lidos uma vez por versão e guardados em disco (`cache_analise_inversores_<carteira>.pkl`, ~6 MB, relido em 0,1 s); o worker lê de noite quando o BD muda (ver "Velocidade") |
 | `Cadastro_Strings_Claude.xlsx` (strings com prioridade) | **Base › Equipamentos do Nexus** (a estrutura publicada) sobre a aba Equipamentos: `ESPERADO_INV_DISP` e `POWER_INV_DISP`, os mesmos da Sala. Inversor sem strings se acerta lá |
 | Alteração local de strings no navegador | não existe: o cadastro é um só |
 | ✎ do Notion (📓 Diário) | a **observação do inversor da Análise das usinas** (`analise_obs` no estado), que a equipe já escreve |
@@ -61,6 +61,15 @@ Falhas do BD_Performance (vale para as duas carteiras). De-para das abas do BD_T
 - `GET /api/analise/inversores/usina?carteira=&usina=<aba>&de=&ate=&ref=&norm=&limite=<%>` — o mapa, os indicadores, as
   ocorrências, os SKIDs, o ranking e o dado da ETM do período (até 400 dias).
 - `GET /api/analise/inversores/carteira?carteira=&de=&ate=` — o PR diário de todas as usinas e a qualidade da ETM.
+
+## Velocidade (16/12/2026)
+
+Medido no servidor logo depois da subida (17:43): a 1ª leitura do BD_Thopen levou **133 s** no web, em pleno período
+solar (12 s nesta máquina; o BD_Performance, 7 s), disputando o processador com as outras telas; e a carteira que saía da
+memória pagava tudo de novo. Desde então: quem lê grava o livro em disco por versão do BD (a versão vem primeiro no
+arquivo, para conferir sem carregar o resto), e reiniciar ou tirar da memória relê do disco em 0,1 s; o worker
+(`_ai_prepara_loop`, de 15 em 15 min, **só fora das 06–18 h**) lê a carteira cujo BD mudou, então o fechamento das 23:30
+já está lido de manhã. Um BD trocado no meio do dia ainda custa a 1ª leitura a quem abrir primeiro.
 
 ## Como provar
 

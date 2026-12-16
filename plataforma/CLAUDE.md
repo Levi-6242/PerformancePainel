@@ -3221,8 +3221,9 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
 
 O painel de desvio de inversores da Gabriela (Performance), logo abaixo da Análise das usinas no Nexus; o Levi olha antes de
 levar partes para a Análise. **Regras, fontes e o que mudou do painel dela: `docs/analise-de-inversores.md`.** O livro de
-cada carteira (`_ai_livro`) fica em memória por versão do `bd_api` (~5 s para ler; ~15 MB cada; a outra carteira parada
-20 min sai). Strings e kWp por inversor = `ESPERADO_INV_DISP`/`POWER_INV_DISP` (Equipamentos + estrutura do Nexus); o ✎
+cada carteira (`_ai_livro`) fica em memória por versão do `bd_api` (~15 MB cada; a outra carteira parada 20 min sai) e
+em disco (`cache_analise_inversores_<carteira>.pkl`, relido em 0,1 s): a 1ª leitura do BD_Thopen levou 133 s no web em
+pleno período solar (16/12/2026); o worker (`_ai_prepara_loop`) lê de noite, fora das 06–18 h, quando o BD muda. Strings e kWp por inversor = `ESPERADO_INV_DISP`/`POWER_INV_DISP` (Equipamentos + estrutura do Nexus); o ✎
 é a observação do inversor da Análise. Rotas só leitura em `/api/analise/inversores/*` (o gestor lê). Prova:
 `tests/test_analise_inversores_16_12.py` (o exemplo do guia, TIM100 2.8 em 02/11/2026: −6,8%).
 

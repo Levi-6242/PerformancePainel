@@ -234,3 +234,35 @@ def test_a_tela_esta_no_mapa_logo_abaixo_da_analise_e_o_gestor_le():
         assert ln.permitido_gestor("GET", rota), rota
     tpl = open(os.path.join(RAIZ, "plataforma", "templates", "analise_inversores.html"), encoding="utf-8").read()
     assert "{% raw %}" in tpl and "<select" not in tpl and "datalist" not in tpl     # filtro digitável, sem lista nativa
+
+
+def test_o_livro_fica_em_disco_por_versao_e_o_worker_le_de_noite(tmp_path, monkeypatch):
+    """16/12/2026, medido no servidor depois da subida das 17:43: a 1ª leitura do BD_Thopen levou 133 s no web, em pleno
+    período solar, e a carteira que saía da memória pagava tudo de novo. O livro lido vai para o disco por versão do BD;
+    reiniciar ou tirar da memória relê do disco, sem o Excel. O worker lê de noite só a carteira cujo BD mudou."""
+    import openpyxl
+    import app
+    monkeypatch.setattr(app, "_AI_DISCO", str(tmp_path / "ai_{}.pkl"))
+    monkeypatch.setattr(app, "_AI_LIVROS", {})
+    versao = {"v": "v1"}
+    monkeypatch.setattr(app, "_bd_api_versao", lambda chave: versao["v"])
+    monkeypatch.setattr(app, "_bd_readable", lambda chave, fb=None: None)
+
+    class _Wb:
+        def close(self):
+            pass
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: _Wb())
+    lidas = []
+    monkeypatch.setattr(app._ai, "ler_livro", lambda wb, c: (lidas.append(c), {"plantas": {"X": [1.0, 2.0]}})[1])
+
+    assert app._ai_livro("thopen")["versao"] == "v1" and lidas == ["thopen"]
+    app._AI_LIVROS.clear()                                       # reiniciou, ou a carteira saiu da memória
+    assert app._ai_livro("thopen")["plantas"] == {"X": [1.0, 2.0]} and lidas == ["thopen"]   # do disco, sem o Excel
+    versao["v"] = "v2"
+    assert app._ai_livro("thopen")["versao"] == "v2" and lidas == ["thopen", "thopen"]       # BD novo: relê
+    # o worker: no período solar não lê nada; de noite, só a carteira cujo BD mudou (a Thopen já está na v2)
+    assert app._ai_prepara_passada(10) == [] and app._ai_prepara_passada(17) == []
+    assert app._ai_prepara_passada(23) == ["geral"] and app._ai_disco_versao("geral") == "v2"
+    assert app._ai_prepara_passada(5) == [] and lidas == ["thopen", "thopen", "geral"]
+    assert app._ai_prepara_loop in app._iniciar_loops_de_fundo.__code__.co_names or \
+        "_ai_prepara_loop" in app._iniciar_loops_de_fundo.__code__.co_names                     # está no worker

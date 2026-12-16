@@ -28865,6 +28865,7 @@ def _iniciar_loops_de_fundo():
                  _falhas_backfill_sunop_loop,   # curva de strings da SunOp dos dias passados → registro da aba
                  _falhas_backfill_pv_loop,      # idem da API PV, pela corrente (só no servidor: a cota é da conta)
                  _tranc_watch_loop,         # strings trancadas: o web grava, o worker tem de reler
+                 _ai_prepara_loop,          # a Análise de inversores: o livro dos BDs lido de noite, em disco (16/12/2026)
                  _janitor_loop):            # impede o processo de dias inchar sem teto
         # o túnel só funciona no PC Windows (cloudflared): no servidor era uma thread à toa (02/11/2026, auditoria do
         # worker, achado 16). Saíram do worker em 02/12/2026 (Levi: "o WhatsApp morreu"; as telas foram para a Sala de
@@ -33268,44 +33269,122 @@ def painel_analise_das_usinas():
 # Levi: "a Gabriela fez essa visão aí, eu quero que você coloque [...] como análise de inversores logo abaixo de análise
 # das usinas, e aí eu vou olhar como está no Nexus". O painel de desvio de inversores dela (Performance), com os BDs do
 # banco no lugar dos .xlsx da pasta de backups: as contas em analise_inversores.py, as regras em
-# docs/analise-de-inversores.md. O livro lido fica em memória até a versão do banco mudar (~5 s para ler cada um); a outra
-# carteira parada 20 min sai da memória (~15 MB cada, e a memória do worker já parou a tabela da API PV uma vez).
+# docs/analise-de-inversores.md. O livro lido fica em memória até a versão do banco mudar; a outra carteira parada 20 min
+# sai da memória (~15 MB cada, e a memória do worker já parou a tabela da API PV uma vez).
+# O LIVRO EM DISCO, POR VERSÃO (16/12/2026, medido no servidor logo depois da subida das 17:43): a 1ª leitura do
+# BD_Thopen levou 133 s no web, em pleno período solar (12 s nesta máquina), disputando o processador com as telas; e a
+# carteira tirada da memória pagava tudo de novo. Agora quem lê grava o livro em `cache_analise_inversores_<carteira>.pkl`
+# (6 MB; a versão vem primeiro, para conferir sem carregar o resto) e quem precisa relê do disco em 0,1 s, mesmo depois de
+# reiniciar. E o worker lê de noite (`_ai_prepara_loop`, fora das 06–18 h) quando o BD muda: de manhã a tela abre na hora.
 import analise_inversores as _ai
+import pickle as _pickle
 _AI_LIVROS = {}                                                  # carteira → {"versao", "livro", "usado"}
 _AI_TRAVAS = {c: threading.Lock() for c in _ai.CARTEIRAS}
 _AI_OCIOSO_S = 20 * 60
 _AI_BASE = {"geral": "BD_Performance", "thopen": "BD_Thopen"}
+_AI_DISCO = os.path.join(_AQUI, "cache_analise_inversores_{}.pkl")
 
 
-def _ai_livro(carteira):
+def _ai_versao(carteira):
+    """(chave do bd_api, o arquivo de reserva, a versão do BD): a do banco; sem ela, a data do arquivo; sem as duas, None
+    (relê a cada pedido)."""
     chave, fallback = ("bd_performance", None) if carteira == "geral" else ("bd_thopen", _bd_thopen_path)
-    agora = time.time()
-    for c, e in list(_AI_LIVROS.items()):
-        if c != carteira and agora - e["usado"] > _AI_OCIOSO_S:
-            _AI_LIVROS.pop(c, None)
     versao = _bd_api_versao(chave)
     if versao is None:
         try:
             versao = "arquivo %s" % os.path.getmtime((fallback or _bd_readable_path)())
-        except Exception:                                        # noqa: BLE001 — sem versão: relê a cada pedido
+        except Exception:                                        # noqa: BLE001
             versao = None
+    return chave, fallback, versao
+
+
+def _ai_disco_versao(carteira):
+    """A versão do livro guardado em disco, sem carregar o livro (ela é o 1º objeto do arquivo)."""
+    try:
+        with open(_AI_DISCO.format(carteira), "rb") as fh:
+            return _pickle.load(fh)
+    except Exception:                                            # noqa: BLE001 — sem arquivo ou arquivo velho
+        return None
+
+
+def _ai_do_disco(carteira, versao):
+    if versao is None:
+        return None
+    try:
+        with open(_AI_DISCO.format(carteira), "rb") as fh:
+            if _pickle.load(fh) != versao:
+                return None
+            return _pickle.load(fh)
+    except Exception:                                            # noqa: BLE001
+        return None
+
+
+def _ai_ler(carteira, chave, fallback, versao):
+    """Lê o livro do Excel do banco e grava em disco (arquivo temporário + troca: quem lê nunca pega pela metade)."""
+    import openpyxl
+    t0 = time.time()
+    wb = openpyxl.load_workbook(_bd_readable(chave, fallback), read_only=True, data_only=True)
+    try:
+        livro = _ai.ler_livro(wb, carteira)
+    finally:
+        wb.close()
+    livro.update(versao=str(versao or ""), lido_em=datetime.now().strftime("%d/%m %H:%M"),
+                 seg=round(time.time() - t0, 1))
+    print(f"[analise-inv] {carteira}: {len(livro['plantas'])} usinas em {livro['seg']} s (versão {versao})")
+    if versao is not None:
+        destino = _AI_DISCO.format(carteira)
+        try:
+            tmp = f"{destino}.{os.getpid()}.tmp"
+            with open(tmp, "wb") as fh:
+                _pickle.dump(versao, fh, protocol=_pickle.HIGHEST_PROTOCOL)
+                _pickle.dump(livro, fh, protocol=_pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, destino)
+        except Exception as e:                                   # noqa: BLE001 — sem disco, segue da memória
+            print(f"[analise-inv] {carteira}: não gravou em disco: {e}")
+    return livro
+
+
+def _ai_livro(carteira):
+    agora = time.time()
+    for c, e in list(_AI_LIVROS.items()):
+        if c != carteira and agora - e["usado"] > _AI_OCIOSO_S:
+            _AI_LIVROS.pop(c, None)
+    chave, fallback, versao = _ai_versao(carteira)
     with _AI_TRAVAS[carteira]:
         e = _AI_LIVROS.get(carteira)
         if e and versao is not None and e["versao"] == versao:
             e["usado"] = agora
             return e["livro"]
-        import openpyxl
-        t0 = time.time()
-        wb = openpyxl.load_workbook(_bd_readable(chave, fallback), read_only=True, data_only=True)
-        try:
-            livro = _ai.ler_livro(wb, carteira)
-        finally:
-            wb.close()
-        livro.update(versao=str(versao or ""), lido_em=datetime.now().strftime("%d/%m %H:%M"),
-                     seg=round(time.time() - t0, 1))
-        print(f"[analise-inv] {carteira}: {len(livro['plantas'])} usinas em {livro['seg']} s (versão {versao})")
+        livro = _ai_do_disco(carteira, versao) or _ai_ler(carteira, chave, fallback, versao)
         _AI_LIVROS[carteira] = {"versao": versao, "livro": livro, "usado": agora}
         return livro
+
+
+def _ai_prepara_passada(hora):
+    """Uma volta do laço do worker: fora das 06–18 h, lê a carteira cujo BD mudou e grava em disco (não guarda em memória:
+    no worker ninguém pede a tela). No período solar não lê nada: a leitura disputaria o processador com as coletas."""
+    if 6 <= hora < 18:
+        return []
+    feitas = []
+    for c in _ai.CARTEIRAS:
+        chave, fallback, versao = _ai_versao(c)
+        if versao is not None and _ai_disco_versao(c) != versao:
+            with _AI_TRAVAS[c]:
+                _ai_ler(c, chave, fallback, versao)
+            feitas.append(c)
+    return feitas
+
+
+def _ai_prepara_loop(intervalo=900):
+    """Roda no WORKER, de 15 em 15 min (o BD do fechamento das 23:30 fica pronto de noite)."""
+    from zoneinfo import ZoneInfo
+    time.sleep(180)
+    while True:
+        try:
+            _ai_prepara_passada(datetime.now(ZoneInfo("America/Sao_Paulo")).hour)
+        except Exception as e:                                   # noqa: BLE001
+            print(f"[analise-inv] preparar falhou: {e}")
+        time.sleep(intervalo)
 
 
 def _ai_cad(livro, planta, carteira, completo=True):
