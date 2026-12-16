@@ -3150,11 +3150,23 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   como era, porque a cascata, o Painel NOC e o `gerencial_publicar` contam o PR dele. `sem_poa` = os dias assim (a tela
   dá o recado no dia a dia e na tabela dos inversores); sem o PR do BD, `invs[].ger` sai da matriz do dia a dia
   (`ger_inversor_mes`). A cascata sem POA diz "o BD tem a geração do mês, mas não a irradiação (POA)" no lugar de "sem
-  série diária no período" (`_au_cascata`). O PR que a régua do Gerencial marca anômalo (< 0 ou > 130%, `pr_motivo`)
-  segue com o número e ganha o motivo ao lado, com a POA do mês (`ger.ipoa`): a Aparecida 3 tinha −5.766,6% pela POA de
-  −0,5 kWh/m². Mostrar "—" no lugar ficou para o Levi decidir. Prova: `tests/test_analise_usinas_rotas.py`
+  série diária no período" (`_au_cascata`). Prova: `tests/test_analise_usinas_rotas.py`
   (`-k "sem_poa or thopen or cascata_sem or pr_anomalo"`) e, em produção, `/api/analise/usina?usina=Aparecida 3&force=1`
   com `dias` cheio e `sem_poa` igual aos dias.
+- **O PR que não vale: o traço, o número e a causa** (15/12/2026, Levi: "Pode marcar esse traço e avisar por que o PR
+  está anômalo [...] Se é por causa da potência [...] ou se é o valor do IPOA, que está muito baixo ou muito alto [...]
+  E isso tem que conversar com a parte inicial também. Mas não é aceitável não aparecer geração, esconder valores").
+  `analise_usinas.pr_anomalia` com as réguas que ele escolheu sobre o Gerencial de nov e dez (`PR_ANOM`, `POA_BAIXA`,
+  `POA_ALTA` no topo): o PR abaixo de 0 ou acima de 130% não vale, e a causa é a POA negativa, a POA baixa (abaixo de 50%
+  da prevista dos mesmos dias: as de nov e dez ficaram entre 0,3 e 14%) ou, com a POA acima disso, a potência do cadastro
+  (os kWh por kWp por dia vão no texto); a POA acima de 1,5× a prevista (Caxambu 2,5× em dez, PR falso de 18,5%; a normal
+  mais alta foi Tanabi, 1,34× em nov) também tira o PR. A visão (`visao`) e o diagnóstico trocam `pr` por None e levam
+  `pr_calc` (o número) e `pr_anom` {causa, rotulo, curto, txt}: a tela mostra o traço com o rótulo e o texto inteiro no
+  título, no parecer e no bloco do PR; a geração, a POA e o resto ficam. A cor do card não sai do PR que não vale, o PR
+  expurgado fica sem, e o PR do cliente (`agrega` e o `agg` da tela) não conta a usina, com "N fora (PR anômalo)" no
+  cabeçalho. O Início da Performance põe a usina nos dados suspeitos com "PR anômalo: <causa>" (régua `anom`, 4ª barra)
+  e fora do PR com expurgos do cliente. Prova: `tests/test_analise_pr_anomalo_15_12.py` (os casos reais) e, em produção,
+  `/api/analise/usinas` com a Aparecida 3, as Aparecida do Taboado e a Caxambu de `pr` None e `pr_anom` preenchido.
 - `GET /api/analise/curvas?usina=&dia=`: só no clique (o Comparar inversores e o dia sem explicação): a potência de cada
   inversor e a POA, e as strings (banco da Thopen e scadaGridco). **Só fonte gratuita** (`_AU_FONTES_CURVA`: o banco e
   o scadaGridco). **A Athon que já está no SCADA da Grid** (CPP100, SMP100, TIM200, MAB200 e, desde 07/12/2026, JCD100, `_athon_sg_cfg`, fonte
@@ -3248,7 +3260,9 @@ diagnóstico falhou segue `pend` e não é tentada de novo a cada leitura, só q
 - **Dado suspeito: "meta acima de 110% / abaixo de 65%" é o PR sobre a META DE PR** (`LIM_REL_ALTO`, `LIM_REL_BAIXO`
   no topo do `inicio_performance.py`), com o PR medido, sem expurgo. No esboço tinha saído como a geração sobre o P50; o
   Levi corrigiu em 12/12/2026: "Esse PR é calculado com geração e IPOA real. Se tiver alguma divergência pode ser falha
-  nos dados". A usina sem PR ou sem meta de PR não é julgada por esta régua (a geração sobre o P50 não entra).
+  nos dados". A usina sem PR ou sem meta de PR não é julgada por esta régua (a geração sobre o P50 não entra). A de PR
+  anômalo (15/12/2026, `analise_usinas.pr_anomalia`) entra pela régua `anom`, com a causa no motivo ("PR anômalo: POA
+  baixa (12% da prevista)"), `pr` vazio e `pr_calc` com o número, e fica fora do PR com expurgos do cliente.
 
 **Quem alcança.** A chave de leitura do Nexus, pela rota exata em `leitura_nexus._GET_EXATO` (só GET, sem subcaminho e
 sem parâmetro); a sessão da plataforma também.

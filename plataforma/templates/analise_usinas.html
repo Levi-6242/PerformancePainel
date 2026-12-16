@@ -428,12 +428,12 @@ function limparDd(id) { if (id === "fcli") FLD.cli = []; if (id === "cinv") CMP 
 /* ── a visão inicial ───────────────────────────────────────────────────────────────────────────────────────────────── */
 function agg(l) {
   const cg = l.filter(u => u.prod != null && u.p50), sp = cg.reduce((a, u) => a + u.prod, 0), s50 = cg.reduce((a, u) => a + u.p50, 0);
-  const cp = l.filter(u => u.ipoa && u.mwp && u.prod_pr != null), sip = cp.reduce((a, u) => a + u.ipoa * u.mwp, 0);
+  const cp = l.filter(u => u.ipoa && u.mwp && u.prod_pr != null && !u.pr_anom), sip = cp.reduce((a, u) => a + u.ipoa * u.mwp, 0);
   const cm = cp.filter(u => u.meta), sim = cm.reduce((a, u) => a + u.ipoa * u.mwp, 0);
   const cd = l.filter(u => u.disp != null && u.mwp), sd = cd.reduce((a, u) => a + u.mwp, 0);
   return {at: s50 ? sp / s50 : null, pr: sip ? cp.reduce((a, u) => a + u.prod_pr, 0) / sip * 100 : null,
           meta: sim ? cm.reduce((a, u) => a + u.meta * u.ipoa * u.mwp, 0) / sim : null,
-          disp: sd ? cd.reduce((a, u) => a + u.disp * u.mwp, 0) / sd : null};
+          disp: sd ? cd.reduce((a, u) => a + u.disp * u.mwp, 0) / sd : null, anom: l.filter(u => u.pr_anom).length};
 }
 const ORDEM_SEM = {critico: 0, alerta: 1, ok: 2, neutro: 3};
 const NOME_SEM = {critico: "Vermelhas", alerta: "Amarelas", ok: "Verdes", neutro: "Sem dado"};
@@ -525,7 +525,7 @@ function geral() {
     <tbody>${l.map(u => { const at = u.at != null ? u.at / 100 : null, rpr = u.pr != null && u.meta ? u.pr / u.meta : null;
       return `<tr data-usina="${esc(u.u)}"><td class="esq"><b style="font-weight:500">${esc(u.u)}</b></td><td class="esq cli">${esc(u.c)}</td>
         <td class="num">${at == null ? `<span class="sem">sem dado</span>` : `<span style="color:${COR[sem3(at)]}">${n1(u.at)}%</span>`}</td>
-        <td class="num">${u.pr == null ? "—" : `<span style="color:${COR[sem3(rpr)]}">${n1(u.pr)}%</span>`}</td><td class="num">${u.meta ? n1(u.meta) + "%" : "—"}</td>
+        <td class="num">${u.pr_anom ? `<span title="${esc(prAnom(u))}">— <span style="color:var(--alerta)">${esc(u.pr_anom.rotulo)}</span></span>` : u.pr == null ? "—" : `<span style="color:${COR[sem3(rpr)]}">${n1(u.pr)}%</span>`}</td><td class="num">${u.meta ? n1(u.meta) + "%" : "—"}</td>
         <td class="num">${rpr == null ? "—" : `<span style="color:${COR[sem3(rpr)]}">${pp(u.pr - u.meta)}</span>`}</td>
         <td class="num">${u.disp == null ? "—" : `<span style="color:${COR[semDisp(u.disp)]}">${n1(u.disp)}%</span>`}</td><td class="num">${u.nos ?? "—"}</td></tr>`; }).join("")
       || `<tr><td colspan="8" class="esq sem">Nenhuma usina com esses filtros.</td></tr>`}</tbody></table></div>`;
@@ -564,7 +564,7 @@ function cardsPorCliente(l) {
       <span class="nome">${esc(g.c)}<small>${g.us.length} ${g.us.length === 1 ? "usina" : "usinas"}</small></span>
       <span class="sinais">${["critico", "alerta", "ok", "neutro"].filter(k => cnt[k]).map(k => `<span title="${NOME_SEM[k]}"><i class="ponto" style="background:${COR[k]}"></i>${cnt[k]}</span>`).join("")}</span></span>
       <span class="l2">${met("Geração × P50", a.at == null ? "—" : pc(a.at), a.at == null ? "neutro" : sem3(a.at))}
-      ${met("PR", a.pr == null ? "—" : n1(a.pr) + "%", a.pr != null && a.meta ? sem3(a.pr / a.meta) : "neutro", a.meta ? "meta " + n1(a.meta) + "%" : "")}
+      ${met("PR", a.pr == null ? "—" : n1(a.pr) + "%", a.pr != null && a.meta ? sem3(a.pr / a.meta) : "neutro", [a.meta ? "meta " + n1(a.meta) + "%" : "", a.anom ? `${a.anom} fora (PR anômalo)` : ""].filter(Boolean).join(" · "))}
       ${met("Disp.", a.disp == null ? "—" : n1(a.disp) + "%", a.disp == null ? "neutro" : semDisp(a.disp), a.disp == null ? "(sem a régua do COS)" : "")}</span></button>`;
     // todo cliente vai até a borda direita, mesmo com poucos cards (Levi, 25/11/2026: "só para seguir um padrão de tamanho")
     return `<div class="grupo">${cab}${aberto ? `<div class="tiles">${g.us.map(u => tile(u, false)).join("")}</div>` : ""}</div>`;
@@ -572,12 +572,12 @@ function cardsPorCliente(l) {
 }
 function tile(u, comCliente) {
   const at = u.at != null ? u.at / 100 : null, rpr = u.pr != null && u.meta ? u.pr / u.meta : null, st = semUsina(u);
-  return `<div class="tile" role="button" tabindex="0" data-usina="${esc(u.u)}" style="border-top-color:${COR[st]}" title="${esc(u.u)}${u.motivo ? " · " + esc(u.motivo) : ""}">
+  return `<div class="tile" role="button" tabindex="0" data-usina="${esc(u.u)}" style="border-top-color:${COR[st]}" title="${esc(u.u)}${u.pr_anom ? " · " + esc(prAnom(u)) : u.motivo ? " · " + esc(u.motivo) : ""}">
     ${PODE ? `<button class="oc" data-ocultar="${esc(u.u)}" title="Ocultar usina (para a equipe)" aria-label="Ocultar ${esc(u.u)}"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4.5 10 7a12.6 12.6 0 0 1-3.1 4.2M6.1 6.1C3.9 7.5 2.5 9.6 2 12c1 2.5 5 7 10 7a9.6 9.6 0 0 0 4.2-1"/></svg></button>` : ""}
     <span class="tn">${esc(u.u)}</span>${comCliente ? `<span class="tc">${esc(u.c)}</span>` : ""}
     <span class="tv num" style="color:${at == null ? "var(--fraco)" : COR[sem3(at)]}">${at == null ? "sem dado" : n1(u.at) + "% <span>do P50</span>"}</span>
     <span class="tb">${at == null ? "" : `<i style="width:${Math.min(100, u.at / 1.2)}%;background:${COR[sem3(at)]}"></i><u style="left:${100 / 1.2}%"></u>`}</span>
-    <span class="tl"><span>PR</span><b class="num" style="color:${rpr == null ? "var(--fraco)" : COR[sem3(rpr)]}">${u.pr == null ? "—" : n1(u.pr) + "%"}</b><span class="m">${u.meta ? "meta " + n1(u.meta) + "%" : ""}</span></span>
+    <span class="tl"><span>PR</span><b class="num" style="color:${rpr == null ? "var(--fraco)" : COR[sem3(rpr)]}">${u.pr == null ? "—" : n1(u.pr) + "%"}</b><span class="m">${u.pr_anom ? `<span style="color:var(--alerta)">${esc(u.pr_anom.rotulo)}</span>` : u.meta ? "meta " + n1(u.meta) + "%" : ""}</span></span>
     <span class="tl"><span>Disp.</span><b class="num" style="color:${u.disp == null ? "var(--fraco)" : COR[semDisp(u.disp)]}">${u.disp == null ? "—" : n1(u.disp) + "%"}</b><span class="m">${u.nos ? u.nos + (u.nos > 1 ? " ocorrências" : " ocorrência") : ""}</span></span></div>`;
 }
 
@@ -596,7 +596,7 @@ function htmlPdfGeral() {
   [...por.entries()].forEach(([c, us], i) => { const g = agg(us);
     h += secPdf(String(i + 2).padStart(2, "0"), esc(c), `${us.length} usinas · geração × P50 ${g.at == null ? "—" : pc(g.at)} · PR ${g.pr == null ? "—" : n1(g.pr) + "%"}${g.meta ? " (meta " + n1(g.meta) + "%)" : ""} · disponibilidade ${g.disp == null ? "—" : n1(g.disp) + "%"}`)
       + `<table><thead><tr><th>Usina</th><th>Geração × P50</th><th>PR</th><th>Meta</th><th>PR × meta</th><th>Disp.</th><th>Ocorrências</th><th>Sinal</th></tr></thead><tbody>
-        ${us.map(u => `<tr><td>${esc(u.u)}</td><td>${u.at == null ? "sem dado" : n1(u.at) + "%"}</td><td>${u.pr == null ? "—" : n1(u.pr) + "%"}</td><td>${u.meta ? n1(u.meta) + "%" : "—"}</td><td>${u.pr != null && u.meta ? pp(u.pr - u.meta) : "—"}</td><td>${u.disp == null ? "—" : n1(u.disp) + "%"}</td><td>${u.nos ?? "—"}</td><td><span class="dot" style="background:${{critico: "#d64550", alerta: "#e0a800", ok: "#4f9a0a", neutro: "#aab2bf"}[semUsina(u)]}"></span></td></tr>`).join("")}</tbody></table></div>`; });
+        ${us.map(u => `<tr><td>${esc(u.u)}</td><td>${u.at == null ? "sem dado" : n1(u.at) + "%"}</td><td>${u.pr_anom ? `— (${esc(u.pr_anom.rotulo)})` : u.pr == null ? "—" : n1(u.pr) + "%"}</td><td>${u.meta ? n1(u.meta) + "%" : "—"}</td><td>${u.pr != null && u.meta ? pp(u.pr - u.meta) : "—"}</td><td>${u.disp == null ? "—" : n1(u.disp) + "%"}</td><td>${u.nos ?? "—"}</td><td><span class="dot" style="background:${{critico: "#d64550", alerta: "#e0a800", ok: "#4f9a0a", neutro: "#aab2bf"}[semUsina(u)]}"></span></td></tr>`).join("")}</tbody></table></div>`; });
   return h;
 }
 function htmlPdf() {
@@ -847,20 +847,20 @@ function topoUsina() {
     <div class="filtros">${menuSel("usina", "Usina", itensUsina(), [U.usina], {multi: false, larg: 330, largBt: 230, ph: "Digite a usina"})}${menuSel("mesu", "Mês", ITENS_MES, [U.mes], {multi: false, larg: 250, largBt: 200})}${botaoExportar()}</div></div>
     ${AVISO ? `<div class="toast">${AVISO}</div>` : ""}`;
 }
-// o PR que a régua do Gerencial marca anômalo (abaixo de 0 ou acima de 130%) é a irradiação do mês furada: o motivo vai
-// junto do número (15/12/2026, a Aparecida 3 com PR de −5.766,6% pela POA de −0,5 kWh/m²; Levi: "Não sei o porquê
-// desse número tão alto")
+// o PR que não vale (15/12/2026; Levi: "Pode marcar esse traço e avisar por que o PR está anômalo [...] Mas não é
+// aceitável não aparecer geração, esconder valores"): o traço no lugar do PR, e aqui o número calculado e a causa
+// (`pr_anom`, de analise_usinas.pr_anomalia: POA negativa, baixa ou alta, ou a potência do cadastro). Vale para a
+// usina (U.ger) e para a linha da visão inicial.
 function prAnom(g) {
-  if (!g || g.pr == null || !/anômalo/i.test(g.motivo || "")) return "";
-  return g.ipoa == null ? "PR anômalo: a irradiação (POA) do mês está abaixo do real (sensor)"
-    : `PR anômalo: a irradiação (POA) do mês soma ${n1(g.ipoa, 1)} kWh/m²${g.ipoa < 0 ? ", leitura negativa do sensor" : ", abaixo do real (sensor)"}`;
+  const a = g && g.pr_anom;
+  return a ? `PR calculado de ${n1(g.pr_calc)}% não vale: ${a.txt}` : "";
 }
 function parecer() {
   const g = U.ger, at = g.at != null ? g.at / 100 : null, rpr = g.pr != null && g.meta ? g.pr / g.meta : null;
   const cor = [at == null ? "neutro" : sem3(at), rpr == null ? "neutro" : sem3(rpr), semDisp(U.disp.mes)].filter(x => x !== "neutro").sort((a, b) => ORDEM_SEM[a] - ORDEM_SEM[b])[0] || "neutro";
   const of = U.ofensores[0], pm = perdaMes();
   const txt = at == null ? `Sem a geração do mês no Gerencial${g.motivo ? ` (${esc(g.motivo)})` : ""}.`
-    : `Gerou <strong>${n1(g.at, 0)}% do P50</strong> com PR de <strong>${n1(g.pr)}%</strong>${g.meta ? ` (meta ${n1(g.meta)}%)` : ""}${prAnom(g) ? ` <span style="color:var(--critico)">(${esc(prAnom(g))})</span>` : ""}.`
+    : `Gerou <strong>${n1(g.at, 0)}% do P50</strong>${g.pr != null ? ` com PR de <strong>${n1(g.pr)}%</strong>${g.meta ? ` (meta ${n1(g.meta)}%)` : ""}` : prAnom(g) ? `; <span style="color:var(--alerta)">${esc(prAnom(g))}</span>` : `; sem o PR do mês${g.motivo ? ` (${esc(g.motivo)})` : ""}`}.`
       + (pm > 0.05 ? ` As ocorrências do COS tiraram <strong>${n1(pm)} MWh</strong>.` : "")
       + (of ? ` Comece por <strong>${esc(of.t.toLowerCase())}</strong>: ${esc(of.s)}.` : " Nenhum ofensor no mês.");
   return `<section class="bloco parecer" style="border-left-color:${COR[cor]}"><span class="selo" style="color:${COR[cor]};border:1px solid ${COR[cor]}">${cor === "ok" ? "No esperado" : cor === "neutro" ? "Sem dado" : "Abaixo do esperado"}</span><p>${txt}</p></section>`;
@@ -870,7 +870,7 @@ function kpisUsina() {
   const ab = new Set(U.ocorr.filter(o => o.aberta).map(o => o.os)), qd = new Set(U.ocorr.filter(ehQueda).map(o => o.os));
   const k = [
     ["Geração × P50", at == null ? "—" : n1(g.at) + "%", at == null ? "neutro" : sem3(at), at == null ? esc(g.motivo || "sem dado") : `<b>${n1(g.prod)}</b> de ${n1(g.p50)} MWh · ${g.dias || "—"} dias`],
-    ["PR", g.pr == null ? "—" : n1(g.pr) + "%", g.pr != null && g.meta ? sem3(g.pr / g.meta) : "neutro", prAnom(g) ? `<span style="color:var(--critico)">${esc(prAnom(g))}</span>` : g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? " · " + pp(g.pr - g.meta) : ""}` : "sem meta"],
+    ["PR", g.pr == null ? "—" : n1(g.pr) + "%", g.pr != null && g.meta ? sem3(g.pr / g.meta) : "neutro", g.pr_anom ? `<span style="color:var(--alerta)" title="${esc(prAnom(g))}">PR anômalo: ${esc(g.pr_anom.curto)} · calculado ${n1(g.pr_calc)}%</span>` : g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? " · " + pp(g.pr - g.meta) : ""}` : "sem meta"],
     // o PR expurgado (Levi, 26/11/2026: "e o PR com expurgos"): o PR com a energia das quedas da rede (COS) devolvida
     ["PR expurgado", px ? n1(px.pr) + "%" : "—", px && g.meta ? sem3(px.pr / g.meta) : "neutro", !px ? "sem o PR do mês" : px.mwh > 0 ? `<b>${pp(px.delta)}</b> das quedas da rede · ${n1(px.mwh, 1)} MWh em ${px.quedas} OS` : "sem queda da rede no mês: igual ao PR"],
     ["Disponibilidade", U.disp.mes == null ? "—" : n1(U.disp.mes) + "%", semDisp(U.disp.mes), U.disp.mes == null ? "a régua do COS não cobre a usina" : `${n1(U.disp.h, 1)} h perdidas · ocorrências do COS`],
@@ -1289,7 +1289,7 @@ function tipComparar(e) {
 function prEInversores() {
   const g = U.ger, cor = COR[sem3(g.pr != null && g.meta ? g.pr / g.meta : null)];
   const lado = `<div class="pr-lado"><div class="grande"><div class="tit">PR de ${MESES[mesN()]}</div><div class="v num" style="color:${cor}">${g.pr == null ? "—" : n1(g.pr) + "%"}</div>
-      <div class="e">${g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? ` · <b style="color:${cor}">${pp(g.pr - g.meta)}</b>` : ""}` : "sem meta"}</div>${prAnom(g) ? `<div class="e" style="color:var(--critico)">${esc(prAnom(g))}</div>` : ""}</div>
+      <div class="e">${g.meta ? `meta <b>${n1(g.meta)}%</b>${g.pr != null ? ` · <b style="color:${cor}">${pp(g.pr - g.meta)}</b>` : ""}` : "sem meta"}</div>${prAnom(g) ? `<div class="e" style="color:var(--alerta)">${esc(prAnom(g))}</div>` : ""}</div>
       <button class="btn" data-prmm="1" aria-expanded="${PR_MM}">${PR_MM ? "Fechar o mês a mês" : "Ver o PR mês a mês"}</button></div>`;
   return `<section class="bloco" id="pr"><div class="cab"><h2>PR e inversores</h2><span class="sub">PR = gerado ÷ o que o sol medido permitia, em %</span></div>
     ${PR_MM ? prMesAMes() : ""}<div class="pr-g">${lado}<div>${U.invs.length ? notaPrInv() + tabelaInversores() : `<div style="color:var(--mudo)">Sem o PR por inversor desta usina no BD neste mês.</div>`}</div></div></section>`;

@@ -300,6 +300,19 @@ def test_a_cascata_sem_poa_diz_que_falta_a_irradiacao_e_nao_a_serie(monkeypatch)
     assert app._au_cascata("Outro", "Usina A", 2026, 11)["motivo"] == "sem série diária no período"
 
 
+def test_o_pr_que_nao_vale_sai_com_o_traco_o_numero_e_a_causa_e_sem_o_pr_expurgado(diag, monkeypatch):
+    # Levi, 15/12/2026: "Pode marcar esse traço e avisar por que o PR está anômalo [...] Mas não é aceitável não aparecer
+    # geração, esconder valores". A Usina A com a POA da Aparecida 3 de dezembro
+    ruim = dict(GER, usinas=[dict(GER["usinas"][0], pr=-5677.2, ipoa=-0.5, ipoa_prev=107.8, pr_motivo="PR anômalo (POA subestimada)")])
+    monkeypatch.setattr(app, "_gerencial_payload", lambda **k: ruim)
+    j = diag.get("/api/analise/usina?usina=Usina A&mes=2026-11").get_json()
+    g = j["ger"]
+    assert g["pr"] is None and g["pr_calc"] == -5677.2 and g["pr_anom"]["causa"] == "poa_negativa" and g["pr_exp"] is None
+    assert g["prod"] == 349.4 and g["at"] == 96.6 and g["ipoa_prev"] == 107.8        # a geração e o resto ficam
+    v = {u["u"]: u for u in diag.get("/api/analise/usinas?mes=2026-11").get_json()["usinas"]}
+    assert v["Usina A"]["pr"] is None and v["Usina A"]["pr_anom"]["rotulo"] == "POA negativa"   # a visão inicial igual
+
+
 def test_o_dia_sem_poa_e_o_pr_anomalo_tem_o_recado_na_tela():
     html = open(app.os.path.join(app._AQUI, "templates", "analise_usinas.html"), encoding="utf-8").read()
     assert "function notaPoa()" in html and "function notaPrInv()" in html and "function prAnom(g)" in html

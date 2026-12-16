@@ -54,13 +54,74 @@ def sinal_usina(u) -> str:
     return min(s, key=ORDEM.get) if s else "neutro"
 
 
+# O PR que não vale e a causa dele (15/12/2026). Levi, com a Aparecida 3 a −5.766,6%: "Pode marcar esse traço e avisar
+# por que o PR está anômalo [...] Se é por causa da potência, que é muito baixa, a usina está gerando muito mais que a
+# potência, ou se é o valor do IPOA, que está muito baixo ou muito alto [...] E isso tem que conversar com a parte
+# inicial também. Mas não é aceitável não aparecer geração, esconder valores". As réguas, escolhidas por ele no mesmo dia
+# sobre o Gerencial de novembro e dezembro:
+PR_ANOM = (0.0, 130.0)  # o PR fora disto não vale (a régua que o `_motivo` do Gerencial já usava para "PR anômalo")
+POA_BAIXA = 0.5         # dentro do PR anômalo, a POA abaixo de 50% da prevista é a culpa da POA (as de nov e dez: 0,3 a
+                        # 14%); acima disso, a culpa é da potência do cadastro (ou da geração somada em dobro)
+POA_ALTA = 1.5          # a POA acima de 1,5× a prevista lê alto e o PR sai baixo demais: Caxambu 2,5× (dez) e 2,9× (nov),
+                        # PR de 18,5%; a usina normal mais alta foi Tanabi, 1,34× em nov
+_ROTULO_ANOM = {"poa_negativa": "POA negativa", "geracao_negativa": "geração negativa", "poa_baixa": "POA baixa",
+                "poa_alta": "POA alta", "potencia": "potência baixa", "sem_prevista": "POA ou potência"}
+
+
+def _num(v, c=1) -> str:
+    """O número em pt-BR: milhar com ponto, decimal com vírgula e o sinal de menos."""
+    t = f"{abs(v):,.{c}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("−" if v < 0 and round(abs(v), c) else "") + t
+
+
+def pr_anomalia(pr, ipoa, ipoa_prev, pot_mwp, prod_mwh, dias):
+    """Por que o PR do mês não vale → {causa, rotulo, curto, txt} ou None (PR normal ou sem PR). `ipoa` e `ipoa_prev` =
+    a POA do mês medida e a prevista para os mesmos dias (kWh/m², as do Gerencial); a geração por kWp por dia é a do mês
+    ÷ os dias com geração. A tela põe o traço no lugar do PR e mostra o número calculado e a causa: nada se esconde."""
+    if pr is None:
+        return None
+    rel = (ipoa / ipoa_prev) if (ipoa is not None and ipoa_prev) else None
+    k = (prod_mwh / pot_mwp / dias) if (prod_mwh is not None and pot_mwp and dias) else None
+
+    def r(causa, curto, txt):
+        return {"causa": causa, "rotulo": _ROTULO_ANOM[causa], "curto": curto, "txt": txt}
+    lo, hi = PR_ANOM
+    if lo <= pr <= hi:
+        if rel is not None and rel > POA_ALTA:
+            x = _num(rel)
+            return r("poa_alta", f"POA alta ({x}× a prevista)",
+                     f"a POA do mês soma {_num(ipoa)} kWh/m², {x}× a prevista ({_num(ipoa_prev)}) para os mesmos dias: o "
+                     f"sensor lê alto e o PR sai baixo demais")
+        return None
+    if ipoa is not None and ipoa < 0:
+        prev = f" (prevista {_num(ipoa_prev)})" if ipoa_prev else ""
+        return r("poa_negativa", "POA negativa", f"a POA do mês soma {_num(ipoa)} kWh/m²{prev}: o sensor de irradiação lê "
+                                                 f"negativo")
+    if pr < lo:
+        return r("geracao_negativa", "geração negativa", f"a geração do mês está negativa ({_num(prod_mwh or 0)} MWh)")
+    ger = f" e a usina gerou {_num(k)} kWh por kWp por dia" if k is not None else ""
+    if rel is None:
+        return r("sem_prevista", "POA ou potência", f"o PR passa de {hi:.0f}% e falta a POA prevista para comparar: a POA "
+                                                    f"do mês soma {_num(ipoa or 0)} kWh/m²{ger}")
+    if rel < POA_BAIXA:
+        pc = _num(rel * 100, 0 if rel >= 0.01 else 1)          # a Ipixuna de nov: 0,3%, não "0%"
+        return r("poa_baixa", f"POA baixa ({pc}% da prevista)",
+                 f"a POA do mês soma {_num(ipoa)} kWh/m², {pc}% da prevista ({_num(ipoa_prev)}) para os mesmos dias: o "
+                 f"sensor lê baixo ou faltou a POA de dias que geraram")
+    kwp = f" ({_num(pot_mwp * 1000, 0)} kWp)" if pot_mwp else ""
+    return r("potencia", f"potência baixa ({_num(k)} kWh/kWp/dia)" if k is not None else "potência baixa",
+             f"com a POA em {_num(rel * 100, 0)}% da prevista{ger}: a potência do cadastro{kwp} parece baixa para o que "
+             f"ela gera, ou a geração está somada em dobro")
+
+
 def agrega(us) -> dict:
     """Geração × P50, PR, meta e disponibilidade de um grupo (o cliente, o filtro) pela conta do Gerencial: o PR é Σ a
     geração dos dias com POA ÷ Σ (POA × potência), não a média das usinas (as de sensor ruim, PR de 300 a 900%, puxavam
     a média simples para 83% em 24/11, contra os 74,1% do Gerencial); a meta pelo mesmo peso; a disponibilidade pela
     potência."""
     cg = [u for u in us if u.get("prod") is not None and u.get("p50")]
-    cp = [u for u in us if u.get("ipoa") and u.get("mwp") and u.get("prod_pr") is not None]
+    # a usina de PR anômalo fica fora do PR do grupo (Levi, 15/12/2026): a soma não conta o PR que a linha diz que não vale
+    cp = [u for u in us if u.get("ipoa") and u.get("mwp") and u.get("prod_pr") is not None and not u.get("pr_anom")]
     cm = [u for u in cp if u.get("meta")]
     cd = [u for u in us if u.get("disp") is not None and u.get("mwp")]
     s50, sip, sim, sd = (sum(u["p50"] for u in cg), sum(u["ipoa"] * u["mwp"] for u in cp),
@@ -113,6 +174,9 @@ def visao(ger: dict, disp, ocultas: dict, mobil: dict) -> dict:
              "disp": round(d, 1) if d is not None else None, "h_perdidas": round(h, 3) if h is not None else None,
              "nos": ocorrencias((disp or {}).get("oss"), g.get("usina")) if k in cobre else None,
              "mob": (mobil or {}).get(k), "oculta": oc.get(k)}
+        an = pr_anomalia(g.get("pr"), g.get("ipoa"), g.get("ipoa_prev"), g.get("pot_mwp"), g.get("prod"), g.get("dias_cob"))
+        if an:          # o traço no lugar do PR, o número calculado e a causa juntos; a cor não sai do PR que não vale
+            u.update(pr=None, pr_calc=g.get("pr"), pr_anom=an)
         u["sinal"] = sinal_usina(u)
         out.append(u)
     return {"mes": ger.get("mes"), "lido": ger.get("cache_ts"), "periodo_disp": periodo, "usinas": out}

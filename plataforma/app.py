@@ -33633,14 +33633,20 @@ def _au_diagnostico(usina, mes):
     obsv = _au.observacoes(mensal, a, m, None, veg, sem_expl, ocorr)
     ger_row = {"at": row.get("atingimento"), "pr": row.get("pr"), "meta": row.get("pr_meta"), "prod": row.get("prod"),
                "p50": row.get("p50"), "dias": row.get("dias_cob"), "motivo": row.get("pr_motivo") or row.get("anomalia_txt"),
-               "mwp": row.get("pot_mwp"), "ipoa": row.get("ipoa")}    # a POA do mês: o porquê do PR anômalo na tela
+               "mwp": row.get("pot_mwp"), "ipoa": row.get("ipoa"), "ipoa_prev": row.get("ipoa_prev")}
+    # o PR que não vale (15/12/2026, as réguas do Levi em `analise_usinas.pr_anomalia`): o traço no lugar do PR, com o
+    # número calculado e a causa; o PR expurgado sai dele, então também fica sem
+    an = _au.pr_anomalia(row.get("pr"), row.get("ipoa"), row.get("ipoa_prev"), row.get("pot_mwp"), row.get("prod"),
+                         row.get("dias_cob"))
+    if an:
+        ger_row.update(pr=None, pr_calc=row.get("pr"), pr_anom=an)
     # o PR expurgado (26/11/2026): a energia das quedas da rede (as ocorrências do COS que não são de inversor, a perda de
     # cada uma) devolvida à geração que casa com a POA do PR (`prod_pr`; sem ela, a do mês). Só a queda dos dias que o PR
     # conta, os com POA: a Colider 1 tinha POA em 4 dias e 9 OS de religamento abertas o mês todo, e a queda do mês inteiro
     # sobre a geração de 4 dias dava 105%
     dias_poa = {d["d"] for d in dias if d.get("poa") is not None}
     quedas = [o for o in ocorr if not _au.e_inversor(o["escopo"]) and int(o["dia"][-2:]) in dias_poa]
-    ger_row["pr_exp"] = _au.pr_expurgado(row.get("pr"), _ger_prod_pr(row),
+    ger_row["pr_exp"] = _au.pr_expurgado(ger_row["pr"], _ger_prod_pr(row),
                                          sum((o.get("perda") or 0) for o in quedas) / 1000.0)
     if ger_row["pr_exp"]:
         ger_row["pr_exp"]["quedas"] = len({o["os"] for o in quedas})

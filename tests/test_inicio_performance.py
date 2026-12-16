@@ -80,7 +80,8 @@ def test_a_regua_do_dado_suspeito_e_a_ordem():
     assert [x["u"] for x in s["linhas"]] == ["Usina C", "Usina E"]        # primeiro a que o COS não explica
     assert s["linhas"][0]["motivos"] == ["PR acima de 90%", "PR acima de 110% da meta"] and s["linhas"][0]["rel"] == 119
     assert s["linhas"][1]["motivos"] == ["PR abaixo de 65% da meta"] and s["linhas"][1]["rel"] == 62
-    assert s["barras"] == [["PR acima de 90%", 1], ["PR acima de 110% da meta", 1], ["PR abaixo de 65% da meta", 1]]
+    assert s["barras"] == [["PR acima de 90%", 1], ["PR acima de 110% da meta", 1], ["PR abaixo de 65% da meta", 1],
+                           ["PR anômalo (POA ou potência)", 0]]          # o PR que não vale, desde 15/12/2026
     assert s["regua"] == {"pr": 90.0, "rel_alto": 110.0, "rel_baixo": 65.0} and "meta de PR" in s["regua_txt"]
     # na régua exata não é suspeito; sem PR ou sem meta de PR a usina não é julgada (a geração sobre o P50 não conta)
     assert ip.motivos({"pr": 88.0, "meta": 80.0}) == [] and ip.motivos({"pr": 52.0, "meta": 80.0}) == []

@@ -73,7 +73,9 @@ def usinas_do_mes(linhas, expurgos, prod_pr=None) -> list[dict]:
         out.append({"u": u.get("u"), "c": u.get("c") or "Sem cliente", "pr": u.get("pr"), "meta": u.get("meta"), "rel": rel,
                     "at": u.get("at"), "prod": u.get("prod"), "p50": u.get("p50"), "peso": gp,
                     "prx": prx, "exp": (pe or {}).get("mwh") or 0.0, "quedas": int(ex.get("quedas") or 0),
-                    "of": ex.get("of"), "pend": pend, "rx": rx, "sx": _au.sinal(rx), "falta": falta})
+                    "of": ex.get("of"), "pend": pend, "rx": rx, "sx": _au.sinal(rx), "falta": falta,
+                    # o PR que não vale (15/12/2026): fora do PR do cliente, e nos suspeitos com a causa
+                    "anom": u.get("pr_anom"), "pr_calc": u.get("pr_calc")})
     return out
 
 
@@ -99,6 +101,7 @@ def _r(v, c=1):
 
 def _quadrado(u) -> dict:
     return {"u": u["u"], "sx": u["sx"], "prx": _r(u["prx"]), "meta": _r(u["meta"]), "pr": _r(u["pr"]),
+            "anom": (u.get("anom") or {}).get("curto"),
             "razao": _r(u["rx"] * 100, 0) if u["rx"] is not None else None, "exp": _r(u["exp"]), "quedas": u["quedas"],
             "pend": u["pend"]}
 
@@ -137,7 +140,7 @@ def resultado(us) -> dict:
 # ── dado suspeito ────────────────────────────────────────────────────────────────────────────
 def _rotulos() -> dict:
     return {"pr": f"PR acima de {LIM_PR:.0f}%", "alto": f"PR acima de {LIM_REL_ALTO:.0f}% da meta",
-            "baixo": f"PR abaixo de {LIM_REL_BAIXO:.0f}% da meta"}
+            "baixo": f"PR abaixo de {LIM_REL_BAIXO:.0f}% da meta", "anom": "PR anômalo (POA ou potência)"}
 
 
 def _pr_na_meta(pr, meta):
@@ -153,6 +156,8 @@ def _rel(u):
 def reguas(u) -> list[str]:
     """As réguas que a usina passou: "pr" (PR acima de 90%), "alto" e "baixo" (o PR sobre a meta de PR)."""
     r, rel = [], _rel(u)
+    if u.get("anom"):           # o PR que não vale (15/12/2026): é dado suspeito pela causa, não pelas réguas do PR
+        return ["anom"]
     if u.get("pr") is not None and u["pr"] > LIM_PR:
         r.append("pr")
     if rel is not None and rel > LIM_REL_ALTO:
@@ -164,12 +169,14 @@ def reguas(u) -> list[str]:
 
 def motivos(u) -> list[str]:
     rot = _rotulos()
-    return [rot[k] for k in reguas(u)]
+    return [f"PR anômalo: {u['anom']['curto']}" if k == "anom" else rot[k] for k in reguas(u)]
 
 
 def _distancia(u) -> float:
     """Quanto o número passou da régua (em dezenas de pontos): quem está mais longe do possível vem primeiro."""
     g, rel = 0.0, _rel(u)
+    if u.get("anom"):
+        return 99.0
     if u.get("pr") is not None and u["pr"] > LIM_PR:
         g = max(g, (u["pr"] - LIM_PR) / 10)
     if rel is not None and rel > LIM_REL_ALTO:
@@ -193,12 +200,15 @@ def suspeitos(us) -> dict:
     tem = lambda k: sum(1 for _, r in sus if k in r)   # noqa: E731
     sem_cos = sum(1 for u, _ in sus if not u["quedas"] and not u["pend"])
     return {"ok": True, "n": len(sus), "pr_alto": tem("pr"), "rel_alto": tem("alto"), "rel_baixo": tem("baixo"),
-            "sem_cos": sem_cos,
+            "anom": tem("anom"), "sem_cos": sem_cos,
             "regua": {"pr": LIM_PR, "rel_alto": LIM_REL_ALTO, "rel_baixo": LIM_REL_BAIXO},
-            "barras": [[rot[k], tem(k)] for k in ("pr", "alto", "baixo")],
-            "regua_txt": f"PR acima de {LIM_PR:.0f}%, PR acima de {LIM_REL_ALTO:.0f}% da meta de PR ou PR abaixo de "
-                         f"{LIM_REL_BAIXO:.0f}% da meta de PR",
-            "linhas": [{"u": u["u"], "c": u["c"], "motivos": [rot[k] for k in r], "pr": _r(u["pr"]), "meta": _r(u["meta"]),
+            "barras": [[rot[k], tem(k)] for k in ("pr", "alto", "baixo", "anom")],
+            "regua_txt": f"PR acima de {LIM_PR:.0f}%, PR acima de {LIM_REL_ALTO:.0f}% da meta de PR, PR abaixo de "
+                         f"{LIM_REL_BAIXO:.0f}% da meta de PR ou PR anômalo (a POA negativa, baixa ou alta, ou a "
+                         f"potência do cadastro)",
+            "linhas": [{"u": u["u"], "c": u["c"], "motivos": motivos(u), "pr": _r(u["pr"]), "meta": _r(u["meta"]),
+                        "pr_calc": _r(u.get("pr_calc")), "causa": (u.get("anom") or {}).get("causa"),
+                        "causa_txt": (u.get("anom") or {}).get("txt"),
                         "rel": _r(_rel(u), 0), "at": _r(u["at"], 0), "quedas": u["quedas"], "exp": _r(u["exp"]),
                         "pend": u["pend"]} for u, r in sus[:max(LINHAS_SUSPEITOS, sem_cos)]]}
 
