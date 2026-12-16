@@ -65,11 +65,16 @@ def test_curva_do_banco_desiste_na_segunda_e_diz_por_que():
 
 
 def test_fonte_paga_nao_ganha_o_segundo_pedido():
-    """A API PV (e as outras fora da fila) seguem com um pedido só: o 2º seria mais uma chamada à fonte."""
+    """As fontes fora da fila seguem com um pedido só (a SolarEdge): o 2º seria mais uma chamada à fonte. A API PV ganhou
+    o 2º em 16/12/2026 (a Matão 2 de 14/12): o servidor monta a curva UMA vez por chave (`api_spv_usina`), e o 2º pedido
+    espera essa montagem sem nova busca paga (`tests/test_sala_curva_e_cor_16_12.py`)."""
+    out = _node(_FETCH + "fetchFalso(9); pega0 = pega; pega = (u, ms) => pega0(u, 30);"
+                "pedirCurva('solaredge', '/api/solaredge/curva/1?inv=1').then(() => console.log('ok'), e => console.log(pedidos + '|' + e.message));")
+    assert out == "1|a fonte não respondeu em 1 s"
     out = _node(_FETCH + "fetchFalso(9); pega0 = pega; pega = (u, ms) => pega0(u, 30);"
                 "pedirCurva('pv', '/api/spv/usina/1').then(() => console.log('ok'), e => console.log(pedidos + '|' + e.message));")
-    assert out == "1|a fonte não respondeu em 1 s"
+    assert out == "2|a fonte não respondeu em 1 s"
 
 
 def test_lercurva_usa_o_pedido_unico():
-    assert "const pedir = () => pedirCurva(sk, url);" in _SALA
+    assert "pedir = () => pedirCurva(sk, url, () => { ESPERA_CURVA[ek] = 1;" in _SALA

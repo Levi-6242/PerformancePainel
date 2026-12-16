@@ -72,6 +72,8 @@
   .u .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pt{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--ok)}
   .pt.critico{background:var(--critico)}.pt.atencao{background:var(--severo)}.pt.sem_comm{background:var(--violeta)}.pt.desligada{background:var(--fraco)}
+  /* a usina parada de dia (16/12/2026): não tinha cor e caía no verde do .pt (Ibaté 2 com 12 de 12 inversores parados) */
+  .pt.sem_producao{background:var(--critico)}
   .par{text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
   .par i{font-style:normal;color:var(--fraco)}.par em{font-style:normal;font-weight:600}
   .par em.z{color:var(--fraco);font-weight:400}.par em.s{color:var(--severo)}
@@ -726,10 +728,17 @@ async function pega(url, ms) {
 // normal é 3 a 5 s; daqui de fora a consulta leva 1,3 s) e às 16:47 passou dos 90 s; o servidor termina a leitura e
 // guarda a cópia, e a tela guardava o erro para sempre. O 2º pedido pega a cópia ou espera a leitura que está no ar. Só
 // no banco: é fonte nossa, sem custo; a API PV segue com um pedido só.
-function pedirCurva(sk, url) {
-  if (EM_FILA.includes(sk)) return pega(url, 90000).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => pega(url, 90000)));
-  if (sk === "pg") return pega(url, 90000).catch(e => e && e.demorou ? pega(url, 120000) : Promise.reject(e));
-  return pega(url, 90000);
+// A API PV, desde 16/12/2026, também vai de novo UMA vez quando passa dos 90 s: a Matão 2 em 14/12 (print do Herbert,
+// "a fonte não respondeu em 90 s", e o portal da PV Operation com a curva do dia). O dia passado sai do histórico dela,
+// que leva até 120 s por consulta; o servidor segue montando e guarda o dia, e o 2º pedido espera essa montagem (uma
+// por chave no `api_spv_usina`), sem abrir outra busca paga. `aoDemorar` avisa a tela de que ela continua esperando, e
+// o erro final leva quanto tempo se esperou (`segundos`), para o recado dizer.
+function pedirCurva(sk, url, aoDemorar) {
+  const t0 = Date.now(), tempo = e => { if (e && e.demorou) e.segundos = Math.round((Date.now() - t0) / 1000); throw e; };
+  if (EM_FILA.includes(sk)) return pega(url, 90000).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => pega(url, 90000))).catch(tempo);
+  if (sk === "pg") return pega(url, 90000).catch(e => e && e.demorou ? pega(url, 120000) : Promise.reject(e)).catch(tempo);
+  if (/^\/api\/spv\/usina\//.test(url)) return pega(url, 90000).catch(e => { if (!e || !e.demorou) throw e; if (aoDemorar) aoDemorar(); return pega(url, 90000); }).catch(tempo);
+  return pega(url, 90000).catch(tempo);
 }
 const CLI = {"2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia": "salenergia", "Axis": "axis", "Athon": "athon", "Renogrid": "renogrid", "RenoGrid": "renogrid", "Apolo": "apolo", "Greenyellow": "greenyellow", "GreenYellow": "greenyellow"};
 // o pacote de falhas do mês (Strings e trackers) vira o que a visão geral precisa: por dia, a idade de cada parada, a perda
@@ -767,7 +776,7 @@ function correnteStrings(u, dr) {
   const dia = POT.fim, opt = SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}, nS = n => String(n).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
   const um = i => { const b = D.curvas[u.u + "|" + i.n + "|" + dia]; if (b === undefined) lerCurva(u, i.n, dia);
     const cv = b && Object.keys(b.s).length ? b : null, tit = `<div class="lt" style="margin:14px 0 2px">${esc(i.n)}</div>`;
-    if (!cv) return tit + `<div class="mais">${!b ? "Lendo a curva…" : b.erro ? "Não consegui ler: " + esc(b.erro) : "Sem curva por string deste inversor neste dia" + (b.porque ? ": " + esc(b.porque) + "." : ".")}</div>`;
+    if (!cv) return tit + `<div class="mais">${!b ? esc(lendoCurva(u, dia)) : b.erro ? esc(b.erro) : "Sem curva por string deste inversor neste dia" + (b.porque ? ": " + esc(b.porque) + "." : ".")}</div>`;
     const deCos = cv.cos ? `<div class="mais" style="margin:0 0 2px">Pelo logger do COS${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, de ${cv.cos.passo} em ${cv.cos.passo} min, com a numeração das entradas dele${cv.cos.semConf ? " (não conferida agora com a fonte: " + esc(cv.cos.semConf) + ")" : ""}</div>` : "";
     // A cor (Levi, 17/11/2026: "quando a string está nula ou com baixa performance não está destacando as cores"): o
     // estado da leitura de agora (com a tranca feita na tela), quando o dia é hoje; e, onde ela não diz, o que a própria
@@ -1108,7 +1117,7 @@ function grafOcorr(u, o) {
     if (!i) { g += `<div class="gi"><p>${esc(n)}: este inversor não está na leitura de agora da usina.</p></div>`; return; }
     if (bruta === undefined) lerCurva(u, n, o.dia);
     const cv = bruta && Object.keys(bruta.s).length ? bruta : null, marc = new Set(o.ss.filter(e => e.inv === n).map(e => ocN(e.s)));
-    if (!cv) { g += `<div class="gi"><p>${esc(n)}: ${!bruta ? "lendo a curva…" : bruta.erro ? "não consegui ler a curva: " + esc(bruta.erro) : "a fonte não trouxe curva por string neste dia" + (bruta.porque ? " (" + esc(bruta.porque) + ")" : "") + "."}</p></div>`; return; }
+    if (!cv) { g += `<div class="gi"><p>${esc(n)}: ${!bruta ? "lendo a curva…" : bruta.erro ? esc(bruta.erro) : "a fonte não trouxe curva por string neste dia" + (bruta.porque ? " (" + esc(bruta.porque) + ")" : "") + "."}</p></div>`; return; }
     const ser = Object.keys(cv.s).map(nm => { const sn = ocN(nm), r = marc.has(sn); return {nome: nm, sn, x: cv.s[nm][0].map(mm), y: cv.s[nm][1], cor: r ? "var(--critico)" : "var(--neutro)", forte: r, larg: r ? 2.2 : 1.1, op: r ? 1 : .55}; });
     g += `<div class="gi"><div class="mais" style="margin:0 0 4px"><b style="color:var(--tinta)">${esc(n)}</b> · curva das strings em ${dm(o.dia)} · em vermelho, as desta ocorrência</div>${linhas(ser, "Curva por string · " + n, cv.un || "A", Object.assign({alto: 200}, opt))}</div>`; });
   if (o.invs.length > 3) g += `<div class="mais">Mais ${o.invs.length - 3} inversor${o.invs.length - 3 > 1 ? "es" : ""} nesta ocorrência: abra pela aba Strings.</div>`;
@@ -1674,7 +1683,7 @@ function montar(ent, fal, idr, vis, arr) {
   const SUBP = {};
   const umaU = (g, u, p) => { const comEtm = !p || String(p.plant_id) === String(u.plant_id), x = p || u, pid = p ? p.plant_id : u.plant_id, nome = p ? p.nome : u.usina;
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
-    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", fora: !!x.fora_da_fonte, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
+    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
@@ -2646,6 +2655,26 @@ function semCurvaPorque(d, invNome, porqueCos) {
   if (porqueCos) p.push(porqueCos);
   return p.join("; ");
 }
+// O RECADO DA CURVA QUE NÃO VEIO, para quem não é da Performance (Levi, 16/12/2026, com o print da Matão 2 que o Herbert
+// abriu em 14/12: "tem que ter a mensagem correta, até para as pessoas que não são da performance, que não sabem muito o
+// que está acontecendo, terem a informação clara do que aconteceu"). Era "Não consegui ler a curva: a fonte não
+// respondeu em 90 s; COS: não há logger desta usina no Monitoramento do COS", e o portal da PV Operation mostrava a
+// curva: o dado existia, a leitura é que não terminou a tempo. Agora diz o dia, a fonte, quanto se esperou, que não é
+// falta de dado, o que o servidor faz (a API PV e o banco guardam o dia) e o que fazer; o COS vira uma frase.
+const ESPERA_CURVA = {};       // "usina|dia" da curva que passou dos 90 s e está no 2º pedido
+const lendoCurva = (u, dia) => ESPERA_CURVA[u.u + "|" + dia] ? `A ${(NOME[u.g] || "").split(" · ").pop() || "fonte"} está demorando para mandar o dia ${dm(dia)}; continuo esperando (o dia passado vem do histórico dela, que é lento)…` : "Lendo a curva…";
+const tempoTxt = s => s >= 120 ? Math.round(s / 60) + " min" : Math.max(1, s || 0) + " s";
+function cosFrase(porqueCos) {
+  const m = String(porqueCos || "").replace(/^COS: /, "");
+  if (!m) return "";
+  if (/não há logger desta usina/.test(m)) return " Esta usina não tem logger no Monitoramento do COS, então não há outra fonte para a curva.";
+  return " O Monitoramento do COS, a outra fonte da curva, também não serviu: " + m.replace(/\.$/, "") + ".";
+}
+function curvaErro(e, u, dia, porqueCos) {
+  const fonte = (NOME[u.g] || "").split(" · ").pop() || "fonte", sk = SKEY[u.g], guarda = ehApiPv(sk, u.pid) || sk === "pg";
+  if (e && e.demorou) return `A curva de ${dm(dia)} não chegou a tempo: a leitura do dia na fonte desta usina (${fonte}) passou de ${tempoTxt(e.segundos || 90)}, e a tela parou de esperar. Isso não quer dizer que a usina ficou sem dado${guarda ? ": o servidor segue buscando e guarda o dia quando ele chegar. Tente de novo em alguns minutos." : ". Tente de novo em alguns minutos."}` + cosFrase(porqueCos);
+  return `Não consegui ler a curva de ${dm(dia)} na fonte desta usina (${fonte}): ${String(e && e.message || e).replace(/\.$/, "")}.` + cosFrase(porqueCos);
+}
 // a curva por string do dia: o banco manda a usina inteira; as outras fontes, um inversor por vez
 const CURVAP = {}, EM_FILA = ["greenyellow", "salenergia", "apolo", "axis", "sunop"];
 let FILA_CURVA = Promise.resolve();
@@ -2663,13 +2692,14 @@ async function lerCurva(u, invNome, dia) {
   try {
     if (!url) throw new Error("esta fonte não tem curva por string");
     // Um pedido por vez nas fontes do SCADA da Grid (a API da Automação atende um por vez) e na SunOp (ver `pedirCurva`).
-    const pedir = () => pedirCurva(sk, url);
+    const ek = u.u + "|" + dia, pedir = () => pedirCurva(sk, url, () => { ESPERA_CURVA[ek] = 1; if (!digitando()) { if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta(); } });
     const d = await (CURVAP[url] || (CURVAP[url] = (EM_FILA.includes(sk) ? (FILA_CURVA = FILA_CURVA.then(pedir, pedir)) : pedir()).finally(() => { delete CURVAP[url]; }))), lista = d.inversores || [];
     const guarda = (x, nome) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = [(c.x || []).slice(), (c.y || []).map(v => v == null ? null : +v)]; });
       D.curvas[u.u + "|" + nome + "|" + dia] = {s, e: Object.fromEntries((x.strings || []).map(z => [z.nome, [z.energia, z.pct, z.ativa, !!z.sub]])), un: x.unidade || d.unidade || "A"}; };
     lista.forEach(x => { const nome = (dr.inv.find(i => String(i.id) === String(x.id) || i.n === x.nome) || {}).n; if (nome) guarda(x, nome); });
     if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (lista.length === 1 ? lista[0] : null); if (x) guarda(x, invNome); else D.curvas[k] = {s: {}, e: {}, vazia: true, porque: semCurvaPorque(d, invNome, porqueCos)}; }
-  } catch (e) { D.curvas[k] = {s: {}, e: {}, erro: String(e && e.message || e) + (porqueCos ? "; " + porqueCos : "")}; }
+  } catch (e) { D.curvas[k] = {s: {}, e: {}, erro: curvaErro(e, u, dia, porqueCos), demorou: !!(e && e.demorou)}; }
+  delete ESPERA_CURVA[u.u + "|" + dia];
   if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta();
 }
 // a curva dos trackers de um dia (a mesma rota do gráfico do Monitoramento)
@@ -2695,10 +2725,14 @@ const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dad
 // seguem como estão, e a volta é tirar a fonte desta lista.
 const FORA_DA_SALA = new Set(["salenergia"]);
 const naSala = id => !!NOME[id] && !FORA_DA_SALA.has(id);
-const CRIT = {sem_comm: 0, critico: 1, atencao: 2, desligada: 3, ok: 4};
+const CRIT = {sem_comm: 0, critico: 1, sem_producao: 1, atencao: 2, desligada: 3, ok: 4};
 let BXM = "top", IDF = null, VG = "str";      // a aba da visão geral: Strings, Trackers, ETM ou Geração
 const CLICADAS = new Set();   // o que já foi clicado nesta sessão: só a aba ETM ("e|usina": para de pulsar no clique). As marcas "g|" e "u|" eram do pulso da lateral e saíram com ele em 10/12/2026      // a lista do abaixo: os 10 piores, todos os sem explicação (por usina) ou os explicados
-const SIT = {ok:"Normal",atencao:"Atenção",critico:"Crítico",sem_comm:"Sem comunicação",desligada:"Desligada"};
+const SIT = {ok:"Normal",atencao:"Atenção",critico:"Crítico",sem_producao:"Sem produção",sem_comm:"Sem comunicação",desligada:"Desligada"};
+// POR QUE A USINA ESTÁ NESTA COR (Levi, 16/12/2026: "eu gostaria que ao passar o mouse em cima da usina ou em cima daquela
+// bolinha, explicasse exatamente por que está naquela cor"): a frase vem pronta da Entrada (`cor_porque`, a régua do
+// macro com os números da linha, `sala_controle.cor_porque`); sem ela (servidor de antes), a situação e a causa.
+const corDica = u => u.porque || ((SIT[u.st] || "") + (u.causa ? " · " + u.causa : ""));
 const CORES = ["#7cb7ff","#a3d900","#ff8f3c","#b497ff","#4ade80","#ffd83d","#ff5b6e","#38d6c4","#f472b6","#94a3b8","#c084fc","#fbbf24","#60a5fa","#34d399","#fb7185","#e879f9","#a5b4fc","#fdba74","#86efac","#67e8f9"];
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -3089,7 +3123,9 @@ function arvore() {
       // tem menos; depois as que batem; por fim as sem string fora (aí vale a gravidade e os trackers, como antes).
       us.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
         (us.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
-        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""} · ${esc(SIT[u.st] || "")}${u.causa ? " · " + esc(u.causa) : ""} · ${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${acEd(u) ? "ed" : ""}" data-ac="1" title="${acTit(u)}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
+        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""}
+${esc(corDica(u))}
+${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${acEd(u) ? "ed" : ""}" data-ac="1" title="${acTit(u)}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
   });
   $("arvore").innerHTML = h;
 }
@@ -3428,7 +3464,7 @@ const FAIXAS = [["a", "Há 1 ou 2 dias"], ["b", "De 3 a 7 dias"], ["c", "Há 8 d
 const haDias = x => x.antes ? "desde antes de " + dm(D.idadeAte || D.mesIni) + " (" + x.dias + " dias ou mais)" : "há " + x.dias + " dia" + (x.dias > 1 ? "s" : "") + " (desde " + dm(x.d0) + ")";
 function prioridades(us) {
   const dentro = x => !SEL.g || x.g === SEL.g, id = D.idade.filter(dentro);
-  const ns = novasS().filter(dentro), nt = novasT().filter(dentro), crit = us.filter(u => u.st === "sem_comm" || u.st === "critico").sort((a, b) => (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.sn + b.tp - b.to) - (a.sn + a.tp - a.to));
+  const ns = novasS().filter(dentro), nt = novasT().filter(dentro), crit = us.filter(u => u.st === "sem_comm" || u.st === "critico" || u.st === "sem_producao").sort((a, b) => (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.sn + b.tp - b.to) - (a.sn + a.tp - a.to));
   const velhas = id.filter(x => !x.os && x.dias >= 8), comOs = id.filter(x => x.os).sort((a, b) => b.os.dias - a.os.dias);
   const it = (g, u, i, tit, sub, aba) => `<button class="pi" data-pu="${esc(u)}" data-pg="${g}" data-pi="${esc(i || "")}" data-pa="${aba || "str"}"><b>${esc(tit)}</b><span>${sub}</span></button>`;
   const nsG = Object.values(ns.reduce((a, x) => { const o = a[x.u + "|" + x.i] = a[x.u + "|" + x.i] || {g: x.g, u: x.u, i: x.i, n: 0, d: x.d}; o.n++; if (x.d < o.d) o.d = x.d; return a; }, {})).sort((a, b) => b.n - a.n);
@@ -3567,7 +3603,7 @@ function visaoGeral(us, bx) {
     <div class="sec"><h2>Por usina</h2><p>Clique na usina para abrir os inversores, as strings, os trackers e a estação dela.</p>
       <div class="rol"><table><thead><tr><th>Usina</th><th>Situação</th><th>Strings fora</th><th>Sem acompanhamento</th><th>Trackers parados</th><th>Sem OS</th><th>ETM</th><th>Inversores abaixo</th><th>Perda no mês</th></tr></thead><tbody>` +
       lu.map(u => { const nb = D.baixos.filter(b => b.u === u.u && b.sem > 0).length;
-        return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}"></span><b>${esc(u.rot)}</b></td><td>${esc(SIT[u.st] || "—")}</td><td>${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td>${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td>${u.tp || Z}</td><td>${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td>${nb || Z}</td><td>${perda[u.u] ? nf(perda[u.u] / 1000, 1) + " MWh" : T}</td></tr>`; }).join("") +
+        return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><b>${esc(u.rot)}</b></td><td>${esc(SIT[u.st] || "—")}</td><td>${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td>${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td>${u.tp || Z}</td><td>${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td>${nb || Z}</td><td>${perda[u.u] ? nf(perda[u.u] / 1000, 1) + " MWh" : T}</td></tr>`; }).join("") +
       `</tbody></table></div><div class="mais">${lu.length} de ${us.length} usinas têm ${VG === "trk" ? "tracker parado" : "string fora"}; as com mais ${VG === "trk" ? "trackers sem OS" : "strings sem acompanhamento"} primeiro.</div></div>
     ${furtoSec()}
     ${(() => { const es = us.filter(u => D.etmG[u.g + "|" + u.u]).map(u => ({u, e: D.etmG[u.g + "|" + u.u]})); if (!es.length) return "";
@@ -3752,7 +3788,7 @@ function detalhe(u, bx) {
     const graf = i => { const bruta = D.curvas[u.u + "|" + i.n + "|" + dia];
       if (bruta === undefined) lerCurva(u, i.n, dia);
       const cv = bruta && Object.keys(bruta.s).length ? bruta : null;
-      if (!cv) return `<div class="gi"><p>${!bruta ? "Lendo a curva…" : bruta.erro ? "Não consegui ler a curva: " + esc(bruta.erro) : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")}</p></div>`;
+      if (!cv) return `<div class="gi"><p>${!bruta ? esc(lendoCurva(u, dia)) : bruta.erro ? esc(bruta.erro) + ` <button class="btnl" data-curvanovo="${esc(u.u + "|" + i.n + "|" + dia)}">Tentar de novo</button>` : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")}</p></div>`;
       const stDe = {}; i.s.forEach(s => { stDe[numS(s[0])] = est(i, s); });
       // a trancada sai do gráfico na hora em que é trancada (Levi, 23/11/2026: "assim que eu tranco já é para sumir do gráfico")
       const ser = Object.keys(cv.s).filter(n => stDe[numS(n)] !== "trancada").map(n => { const e = stDe[numS(n)] || (cv.e[n] && cv.e[n][2] === false ? "sem_corrente" : ""), ruim = e === "sem_corrente" || e === "baixa_perf";
@@ -4250,6 +4286,7 @@ document.addEventListener("click", e => {
   if ((x = q("[data-ir]"))) { ABA = "str"; INV = x.dataset.ir; GRAF.add(SEL.u + "|" + INV); DIA = null; desenhar(); scrollTo(0, 0); return; }
   if ((x = q("[data-exp]"))) { exportar(x.dataset.exp); return; }
   if ((x = q("[data-solar]"))) { SOLAR = !SOLAR; desenhar(); return; }
+  if ((x = q("[data-curvanovo]"))) { delete D.curvas[x.dataset.curvanovo]; desenhar(); return; }   // a curva que não veio, de novo
   if ((x = q("[data-curvafonte]"))) { const k = SEL.u + "|" + x.dataset.curvafonte + "|" + (DIA || HOJE); SEM_COS[k] = 1; delete D.curvas[k]; desenhar(); return; }
   if ((x = q("[data-grafx]"))) { GRAF.clear(); desenhar(); return; }
   if ((x = q("[data-aovivo]"))) { const u = usinas()[0]; if (u) { AOVIVO[u.u] = 1; x.disabled = true; x.textContent = "Lendo na API PV…"; lerUsina(u, true).then(() => { if (SEL.u === u.u) desenhar(); }); } return; }

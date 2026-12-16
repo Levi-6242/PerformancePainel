@@ -51,7 +51,7 @@ def _arvore(busca="", abertos=("athon",), sel=None, pode=True):
         "const VISTO = new Set(), COSU = {}, SKEY = {}, DVG = {}, PODE = %s;" % ("true" if pode else "false"),
         _linha("const natural = "), _linha("const esc = "), _linha("const nf = "), _linha("const soma = "), _linha("const todas = "),
         _linha("const novasS = "), _linha("const novasT = "), _linha("const nNovas = "), _linha("const pill = "),
-        _ate("const NOME = {", "};"), _linha("const CRIT = "), _linha("const SIT = "), _linha("const ehApiPv = "), _linha("const divergeCos = "),
+        _ate("const NOME = {", "};"), _linha("const CRIT = "), _linha("const SIT = "), _linha("const corDica = "), _linha("const ehApiPv = "), _linha("const divergeCos = "),
         _ate("function arvore() {", "\n}"),
         "arvore(); console.log(JSON.stringify({h: DOM.arvore.innerHTML}));"])
     p = subprocess.run([node, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=60)

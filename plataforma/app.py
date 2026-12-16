@@ -7300,7 +7300,8 @@ def api_entrada_tempo_real():
     """Serve o cache na hora e reconstroi em fundo quando venceu: as rotas de trackers parados custam de 5 a 25 s
     frias e a entrada nao pode esperar por fonte nenhuma. Na 1a chamada de um processo responde `aquecendo`."""
     _entrada_tr_disparar()
-    return jsonify(_entrada_tr_payload())
+    # a frase da cor de cada usina e planta (16/12/2026): o passar o mouse na bolinha da Sala diz o que decidiu a cor
+    return jsonify(_sala.com_cor_porque(_entrada_tr_payload(), MACRO_STR_CRITICO))
 
 
 @app.route("/api/entrada/tempo-real/atualizar", methods=["POST"])
@@ -19470,6 +19471,10 @@ def _macro_dif(r):
     return None
 
 
+MACRO_STR_CRITICO = 5      # strings abaixo do esperado a partir das quais a usina fica crítica (de 1 a 4: atenção);
+                           # a frase da cor na Sala (`sala_controle.cor_porque`, 16/12/2026) diz o mesmo número
+
+
 def _macro_status(r) -> str:
     """ok / atencao / critico / sem_producao / sem_comm — dos sinais por usina que já calculamos.
 
@@ -19501,7 +19506,7 @@ def _macro_status(r) -> str:
         return "critico"                               # usina PRODUZINDO com inversor(es) parado(s) = crítico
     dif = _macro_dif(r)
     if isinstance(dif, (int, float)) and dif < 0:
-        return "critico" if dif <= -5 else "atencao"   # ≥5 strings abaixo (de inversor OPERANTE) = crítico
+        return "critico" if dif <= -MACRO_STR_CRITICO else "atencao"   # ≥5 strings abaixo (de inversor OPERANTE) = crítico
     return "ok"
 
 
@@ -26849,76 +26854,138 @@ def _spv_usina_historico(idusina, token, data: str, full: bool) -> dict:
             "cache_ts": datetime.now().strftime("%H:%M:%S")}
 
 
+_spv_em_voo: dict = {}          # (idusina, data, full) -> Lock: uma montagem da curva por chave de cada vez
+_spv_feito: dict = {}           # (idusina, data, full) -> (ts, payload, código) da última montagem que terminou
+_spv_em_voo_lock = threading.Lock()
+
+
+def _spv_cache_vale(ent, data, hoje, agora) -> bool:
+    # Dia passado já carregado é IMUTÁVEL → serve do cache p/ sempre (a API PV usa custom_query p/ histórico, lento
+    # ~120s; hoje continua com TTL p/ acompanhar ao vivo).
+    return bool(ent) and ((data != hoje and ent["payload"].get("inversores")) or (agora - ent["ts"]) < CACHE_TTL)
+
+
+def _spv_tempos(tempos, t0, idusina, data) -> dict:
+    """Onde foi o tempo da montagem (16/12/2026): a tela não diz se a demora é da API PV ou do servidor, e o caso da Matão
+    2 (14/12, "a fonte não respondeu em 90 s") não tinha como ser medido depois. Passou de 60 s, vai para o log."""
+    t = dict(tempos, total_s=round(time.time() - t0, 1))
+    if t["total_s"] > 60:
+        print(f"[spv] curva {idusina} {data}: {t['total_s']:.0f} s (API PV {t.get('api_pv_s', 0):.0f} s, "
+              f"potência {t.get('potencia_s', 0):.0f} s)")
+    return t
+
+
 @app.route("/api/spv/usina/<int:idusina>")
 def api_spv_usina(idusina):
     """Inversores da usina + análise de strings. HOJE: corrente (day_inverter, Ipv). DIAS ANTERIORES: corrente pela
     API PV (custom_query v2) quando ela tem o histórico, e potência por string (PV Plataforma · trygenerate) no inversor
     ou na usina que não tiver. unidade='corrente' | 'potencia' | 'misto' (e `unidade` em cada inversor);
-    `historico`='api_pv' quando a corrente veio da API PV; `motivo_api` diz por que ela não veio."""
+    `historico`='api_pv' quando a corrente veio da API PV; `motivo_api` diz por que ela não veio; `tempos` diz onde foi
+    o tempo da montagem.
+
+    UMA MONTAGEM POR CHAVE (16/12/2026, a Matão 2 em 14/12 no print do Herbert: "a fonte não respondeu em 90 s"). O dia
+    passado sai do histórico da API PV (até 120 s por consulta, e uma por inversor na usina grande demais) e a tela
+    desiste aos 90 s; o servidor segue montando e guarda o dia. A tela agora pede de novo UMA vez, e esse 2º pedido
+    espera a montagem que está no ar em vez de abrir outra busca paga por cima dela (o mesmo cuidado do
+    `_pv_plant_inversores`, 30/09/2026). Se a montagem terminou sem guardar (falha), quem esperava leva a MESMA resposta;
+    quem chega depois dela tenta de novo."""
     data = (flask_request.args.get("data") or datetime.now().strftime("%d/%m/%Y")).strip()
     force = flask_request.args.get("force", "0") == "1"
     full = flask_request.args.get("full", "0") == "1"   # inclui strings inativas na curva
     key = (idusina, data, full)
-    agora = time.time()
     hoje = datetime.now().strftime("%d/%m/%Y")
-    if not force:
+    if not force and _spv_cache_vale(_spv_cache.get(key), data, hoje, time.time()):
+        return jsonify(_spv_cache[key]["payload"])
+    chegou = time.time()
+    with _spv_em_voo_lock:
+        trava = _spv_em_voo.setdefault(key, threading.Lock())
+    with trava:
         ent = _spv_cache.get(key)
-        # Dia passado já carregado é IMUTÁVEL → serve do cache p/ sempre (a API PV usa
-        # custom_query p/ histórico, lento ~120s; hoje continua com TTL p/ acompanhar ao vivo).
-        if ent and ((data != hoje and ent["payload"].get("inversores")) or (agora - ent["ts"]) < CACHE_TTL):
-            return jsonify(ent["payload"])
+        if not force and _spv_cache_vale(ent, data, hoje, time.time()):
+            return jsonify(ent["payload"])                  # quem esperou leva a cópia que a montagem no ar deixou
+        feito = _spv_feito.get(key)
+        if feito and feito[0] >= chegou:
+            return jsonify(feito[1]), feito[2]              # a montagem no ar terminou sem cópia: a mesma resposta
+        payload, cod = _spv_usina_monta(idusina, data, full, key, hoje)
+        _spv_feito[key] = (time.time(), payload, cod)
+    with _spv_em_voo_lock:                                   # as travas e respostas velhas saem (nada fica para sempre)
+        if len(_spv_feito) > 100:
+            for k in [k for k, v in _spv_feito.items() if time.time() - v[0] > 600]:
+                _spv_feito.pop(k, None)
+        if len(_spv_em_voo) > 200:
+            for k in [k for k, t in _spv_em_voo.items() if not t.locked()]:
+                _spv_em_voo.pop(k, None)
+    return jsonify(payload), cod
+
+
+def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
+    """(payload, código HTTP) da curva da usina no dia, montada agora (a rota cuida da cópia e da montagem única)."""
+    agora = t0 = time.time()
+    tempos = {}
     try:
         # Token da conta que ENXERGA a usina: a Tucano é da conta OEM (SEMP) e com o get_token()
         # da principal o day_inverter devolve o dict de erro — a curva da fonte SEMP nunca vinha.
         # O catálogo (/plants) é global, então o NOME continua vindo da conta principal abaixo.
         token = _pv_token_for(idusina)
     except Exception as e:                                                     # noqa: BLE001
-        return _spv_fonte_fora(idusina, data, e)
+        return _spv_fonte_fora_payload(idusina, data, e), 502
     # DIAS ANTERIORES → CORRENTE pela API PV (custom_query v2) quando ela tem o histórico; POTÊNCIA pela PV Plataforma
     # (trygenerate) no inversor, ou na usina, que não tiver (Levi, 28/09/2026). Histórico é imutável: cacheia p/ sempre
     # quando vier completo; vazio por falha de busca (token? fonte fora?) não cacheia → retenta depois.
     if data != hoje:
+        t1 = time.time()
         recs, motivo_api = _spv_day_records_hist(idusina, token, data)
+        tempos["api_pv_s"] = round(time.time() - t1, 1)
         corrente = _spv_payload_corrente(idusina, token, data, recs, full) if recs else None
         if corrente and corrente.get("inversores"):
+            t1 = time.time()
             _spv_completa_com_potencia(corrente, corrente.pop("_sem_corrente", []), idusina, data, full)
+            tempos["potencia_s"] = round(time.time() - t1, 1)
             corrente["historico"] = "api_pv"
+            corrente["tempos"] = _spv_tempos(tempos, t0, idusina, data)
             falhou = [x for x in corrente.get("faltando") or [] if x.get("motivo") != "sem_curva_na_fonte"]
             if not falhou:
                 _spv_cache[key] = {"ts": agora, "payload": corrente}
-            return jsonify(corrente)
+            return corrente, 200
         if corrente is not None and not motivo_api:
             motivo_api = "sem_strings_api"          # veio registro do dia, mas nenhum inversor com Ipv (String Box)
+        t1 = time.time()
         payload = _spv_usina_historico(idusina, token, data, full)
+        tempos["potencia_s"] = round(time.time() - t1, 1)
         payload["motivo_api"] = motivo_api
+        payload["tempos"] = _spv_tempos(tempos, t0, idusina, data)
         # "para sempre" só quando NENHUM inversor faltou por falha de busca: um que veio vazio por token
         # vencido ou fonte fora ficaria vazio no cache mesmo depois de renovar o token (28/09/2026)
         falhou = [x for x in payload.get("faltando") or [] if x.get("motivo") != "sem_curva_na_fonte"]
         if payload.get("inversores") and not falhou:
             _spv_cache[key] = {"ts": agora, "payload": payload}
-        return jsonify(payload)
+        return payload, 200
     # HOJE → corrente via day_inverter (inalterado)
     try:
         records = _spv_day_records(idusina, token, data)
     except Exception as e:                                                     # noqa: BLE001
-        return _spv_fonte_fora(idusina, data, e)
+        return _spv_fonte_fora_payload(idusina, data, e), 502
     if not records:
         payload = {"idusina": idusina, "data": data, "inversores": [],
                    "msg": "Sem dados de inversores para esta usina/data (API PV)."}
-        return jsonify(payload)
+        return payload, 200
     payload = _spv_payload_corrente(idusina, token, data, records, full)
     payload.pop("_sem_corrente", None)
     _spv_cache[key] = {"ts": agora, "payload": payload}
-    return jsonify(payload)
+    return payload, 200
 
 
-def _spv_fonte_fora(idusina, data, e):
+def _spv_fonte_fora_payload(idusina, data, e) -> dict:
     """A API PV não respondeu a curva de HOJE: 502 com o motivo (Diagnóstico, 10/10/2026: era 200 com lista vazia, e o
     dict de erro virava "Sem dados de inversores"). O corpo segue com `inversores` vazio e o `msg` de sempre, para quem
     lê o JSON sem olhar o status."""
     motivo = f"{type(e).__name__}: {str(e)[:200]}"
-    return jsonify({"idusina": idusina, "data": data, "inversores": [], "msg": f"API PV indisponível: {e}",
-                    "erro": f"API PV: {motivo}", "fonte": "API PV", "fonte_ok": False}), 502
+    return {"idusina": idusina, "data": data, "inversores": [], "msg": f"API PV indisponível: {e}",
+            "erro": f"API PV: {motivo}", "fonte": "API PV", "fonte_ok": False}
+
+
+def _spv_fonte_fora(idusina, data, e):
+    return jsonify(_spv_fonte_fora_payload(idusina, data, e)), 502
 
 
 def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) -> dict:

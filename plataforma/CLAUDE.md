@@ -3283,6 +3283,11 @@ real faz hoje tem de estar aqui, transformado.
 
 **Entrega 1 (no código): só leitura.** A tela não tem rota de dado própria nem grava nada. Lê:
 - a lateral e os números: `/api/entrada/tempo-real` (o pendente = `strings_nao_rec`, `trk_parados - trk_com_os`, `etm_alarmes`);
+  **a cor da bolinha diz o porquê ao passar o mouse (16/12/2026, Levi: "explicasse exatamente por que está naquela
+  cor")**: a Entrada leva `cor_porque` em cada usina e planta (`sala_controle.cor_porque`, a régua do `_macro_status` com
+  os números da linha: "Vermelho (crítico): 5 strings abaixo do esperado agora (com 5 ou mais fica vermelho; de 1 a 4,
+  laranja)"; `MACRO_STR_CRITICO` é o mesmo número nos dois). A usina SEM PRODUÇÃO não tinha cor na tela e saía verde
+  (Ibaté 2 com 12 de 12 inversores parados): agora é vermelha, entra no "Crítico agora" e ordena com as críticas;
 - "há quanto tempo", Insights, perda e "quando parou": `/api/painel/falhas?mes=` do mês corrente (`montar()` no template
   refaz no navegador a conta que o mockup fazia em Python; quem já vinha parado no 1º dia do mês sai "desde antes deste mês");
 - a usina, SÓ ao abrir (`lerUsina`): as rotas da fonte dela, com as mesmas chaves do Monitoramento (`SKEY`, `VKEY`,
@@ -3534,8 +3539,16 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
        356 chunks na hypertable), no servidor 3 a 5 s no normal e 39,9 s às 17:27 (`tempos.consulta_s`); naquela hora
        passou dos 90 s. O servidor terminava e guardava a cópia, mas a tela guardava o erro e não pedia mais. Agora o
        `pega` diz "a fonte não respondeu em N s" (com `demorou`), e o `pedirCurva` repete o pedido do banco uma vez (120 s):
-       o 2º pega a cópia ou espera a leitura no ar. Só no banco (fonte nossa); a API PV segue com um pedido. Prova:
-       `tests/test_sala_curva_demorada_30_11.py` (roda o JS no node). A lentidão do servidor em si é intermitente e não
+       o 2º pega a cópia ou espera a leitura no ar. Prova: `tests/test_sala_curva_demorada_30_11.py` (roda o JS no node).
+       **A API PV também vai de novo uma vez (16/12/2026)**: a Matão 2 em 14/12 (Herbert) deu "a fonte não respondeu em
+       90 s", e o portal da PV Operation mostrava a curva. O dia passado sai do histórico da API PV (`custom_query`, até
+       120 s por consulta, uma por inversor na usina grande demais) e a tela desiste aos 90 s. Agora o `api_spv_usina`
+       monta UMA vez por chave (`_spv_em_voo`; quem chega no meio espera e leva a cópia, ou a mesma resposta de falha em
+       `_spv_feito`, sem 2ª busca paga), a resposta diz onde foi o tempo (`tempos`: `api_pv_s`, `potencia_s`,
+       `total_s`; acima de 60 s vai ao log `[spv] curva`), e a tela pede de novo uma vez dizendo que continua esperando
+       (`ESPERA_CURVA`). O recado final é para quem não é da Performance (`curvaErro`: o dia, a fonte, quanto se esperou,
+       que não é falta de dado, que o servidor guarda o dia, "Tentar de novo"; o COS numa frase). Não medi o tempo da
+       Matão 2: a API PV é paga. Prova: `tests/test_sala_curva_e_cor_16_12.py`. A lentidão do servidor em si é intermitente e não
        tem causa achada: o banco estava ocioso nas amostras das 17:29;
     2. **API PV com logger no COS:** a curva vem do histórico gravado no COS (`curvaCos`, rota do Nexus
        `/t/performance/sala-de-controle/cos/entradas?inv=<logger>:<modbus>&dia=`). A ligação do inversor é a do Conferir

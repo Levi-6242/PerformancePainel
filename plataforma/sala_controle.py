@@ -804,3 +804,113 @@ def furto_para_tela(est) -> dict:
     """As marcas como a tela as recebe: sem quem marcou (a regra dos comentários, 03/11/2026: o e-mail de quem escreveu
     não vai para a tela; fica no estado e no log da máquina)."""
     return {k: {c: v for c, v in x.items() if c != "por"} for k, x in (est or {}).items() if isinstance(x, dict)}
+
+
+# ── 4. Por que a usina está nesta cor (16/12/2026) ──────────────────────────────────────────────────────────────────
+# Levi, 16/12/2026: "aquelas cores ali do lado das usinas, verde, vermelho, laranja, eu gostaria que ao passar o mouse em
+# cima da usina ou em cima daquela bolinha, explicasse exatamente por que está naquela cor". A régua é a do macro
+# (`app._macro_status` e `_macro_causa`): aqui só se escreve, com os números da linha, o que decidiu a cor. Quem lê pode
+# não ser da Performance: a frase diz a regra junto (5 strings ou mais é vermelho, de 1 a 4 é laranja).
+COR_DA_SITUACAO = {"ok": "Verde", "atencao": "Laranja (atenção)", "critico": "Vermelho (crítico)",
+                   "sem_producao": "Vermelho (sem produção)", "sem_comm": "Lilás (sem comunicação)",
+                   "desligada": "Cinza (desligada)"}
+
+
+def _pl(n, um, varios) -> str:
+    return f"{n} {um if n == 1 else varios}"
+
+
+def _quando(ts) -> str:
+    """'2026-12-16 06:10:00' → '16/12 às 06:10'."""
+    t = str(ts or "")
+    return f"{t[8:10]}/{t[5:7]} às {t[11:16]}" if len(t) >= 16 else ""
+
+
+_RX_PADRAO = re.compile(r"^(?P<inv>.+?) a (?P<r>-?\d+) % do padrão de (?P<b>-?\d+) % \([-+]?\d+ pp, (?P<q>[^)]+)\)(?P<resto>.*)$")
+_RX_PARADOS = re.compile(r"(\d+)/(\d+) inversores parados")
+
+
+def _padrao_frase(cor, st, causa) -> str:
+    """A causa da régua do padrão por inversor (`app._inv_padrao_causa`: "Inversor 1.6 a 84 % do padrão de 102 % (-18 pp,
+    11/12) · +2 inversor(es) abaixo do padrão") em frase. Formato que não casa vai como veio."""
+    m = _RX_PADRAO.match(causa)
+    if not m:
+        return f"{cor}: {causa}."
+    q = m["q"].strip()
+    quando = q if q == "ontem" else f"em {q}"
+    extra = []
+    for parte in [x.strip() for x in m["resto"].split(" · ") if x.strip()]:
+        k = re.match(r"^\+(\d+) inversor\(es\) abaixo do padrão$", parte)
+        z = re.match(r"^(\d+) inversor\(es\) parado\(s\)$", parte)
+        if k:
+            extra.append("mais " + _pl(int(k[1]), "inversor abaixo do padrão", "inversores abaixo do padrão"))
+        elif z:
+            extra.append(_pl(int(z[1]), "inversor parado", "inversores parados") + " agora")
+        else:
+            extra.append(parte)
+    quanto = "muito abaixo" if st == "critico" else "abaixo"
+    return (f"{cor}: o {m['inv']} rendeu {quanto} do padrão dele {quando}: {m['r']}%, quando o normal dele é {m['b']}%"
+            + ("; " + "; ".join(extra) if extra else "") + ".")
+
+
+def cor_porque(u, str_critico=5) -> str:
+    """A frase do passar o mouse na bolinha da usina (ou da planta da usina agrupada): a cor e o que a decidiu."""
+    u = u or {}
+    st, causa = u.get("status") or "", str(u.get("causa") or "").strip().rstrip(".")
+    cor = COR_DA_SITUACAO.get(st)
+    if not cor:
+        return causa
+    off, n, sf = u.get("inv_off"), u.get("qtd_inversores"), int(u.get("strings_faltando") or 0)
+    strs = lambda k: _pl(k, "string abaixo do esperado", "strings abaixo do esperado")
+    if st == "ok":
+        if causa.startswith("Sem visão por string"):
+            return (f"{cor}: a fonte não mostra a corrente de cada string desta usina, então só os inversores são julgados,"
+                    " e nenhum está fora do padrão.")
+        if causa.startswith("Baixa irradiância"):
+            return f"{cor}: pouca luz agora (nuvem, começo ou fim do dia); com pouca luz não se julga string nem inversor."
+        if causa.startswith("Sem sol"):
+            return f"{cor}: sem sol na usina agora; nada se julga ao vivo."
+        if causa in ("", "Normal"):
+            return f"{cor}: tudo normal agora, nenhum inversor parado e nenhuma string abaixo do esperado."
+        return f"{cor}: {causa}."
+    if st == "sem_producao":
+        m = _RX_PARADOS.search(causa)         # a causa traz a conta dela (a Boa Esperança do Sul 2 vinha com inv_off 0)
+        if m:
+            return f"{cor}: a usina está parada de dia, {m[1]} de {m[2]} inversores sem gerar."
+        if isinstance(off, int) and off and isinstance(n, int) and n:
+            return f"{cor}: a usina está parada de dia, {off} de {n} inversores sem gerar."
+        return f"{cor}: a usina está gerando quase nada de dia."
+    if st == "sem_comm":
+        if u.get("fora_da_fonte"):
+            return f"{cor}: {causa}."
+        q = _quando(u.get("ultima_leitura"))
+        if causa.startswith("Telemetria parada"):
+            return (f"{cor}: a última leitura chegou {'em ' + q if q else 'há mais de 2 h'}, e passou de 2 h sem leitura nova"
+                    " enquanto as outras usinas seguem mandando.")
+        return f"{cor}: a fonte não está mandando leitura desta usina" + (f"; a última chegou em {q}." if q else ".")
+    if st == "desligada":
+        return f"{cor}: {causa or 'usina desligada'}."
+    if "% do padrão de" in causa:               # a régua do padrão por inversor (o último dia julgado)
+        return _padrao_frase(cor, st, causa)
+    if st == "critico":
+        if causa.startswith("Baixa irradiância") and " · " in causa:
+            return f"{cor}: pouca luz agora, mas {causa.split(' · ', 1)[1]}."
+        if isinstance(off, int) and off > 0:
+            de = f" de {n}" if isinstance(n, int) and n else ""
+            return (f"{cor}: {_pl(off, 'inversor parado', 'inversores parados')}{de}, com a usina gerando"
+                    + (f", e {strs(sf)}." if sf else "."))
+        if sf >= str_critico:
+            return f"{cor}: {strs(sf)} agora (com {str_critico} ou mais fica vermelho; de 1 a {str_critico - 1}, laranja)."
+    if st == "atencao" and 0 < sf < str_critico:
+        return f"{cor}: {strs(sf)} agora (com {str_critico} ou mais fica vermelho)."
+    return f"{cor}: {causa}." if causa else f"{cor}."
+
+
+def com_cor_porque(entrada, str_critico=5):
+    """Põe `cor_porque` em cada usina e em cada planta (`partes`) da Entrada do tempo real. Devolve a mesma Entrada."""
+    for g in (entrada or {}).get("grupos") or []:
+        for u in g.get("usinas") or []:
+            u["cor_porque"] = cor_porque(u, str_critico)
+            for q in u.get("partes") or []:
+                q["cor_porque"] = cor_porque(q, str_critico)
+    return entrada
