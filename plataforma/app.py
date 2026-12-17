@@ -4234,6 +4234,14 @@ PV_OEM_PLANTS   = set().union(*PV_FONTES.values()) if PV_FONTES else set()
 PV_TRK_OUTRA_FONTE = set(PV_FONTES.get("2capi") or ())
 _pv_oem_token   = {"token": None, "exp": 0.0}
 _pv_oem_lock    = threading.Lock()
+# A usina da THOPEN que a conta principal deixou de listar e a oem@ enxerga (17/12/2026). Em 11/12/2026 a conta principal
+# parou de devolver 17 plantas (Segredo 1.1 a 1.5, Pharmas 2 a 4, Sarandi 1 e 2, Cipó-Guaçu 1 a 3, Santo Antônio da
+# Platina 1 e 2, Alvares Machado, Santo Anastácio); desde 15/12 a Sala as mostrava como "a API PV deixou de listar esta
+# usina", sem leitura nova. Levi, 17/12: "lá na própria API PV tá aparecendo normalmente". Medido nesse dia: a conta oem@
+# lista as 17 e lê o dia de 14 delas (Segredo 1.1: 8 inversores, leitura das 14:39, com o nome dos inversores no
+# plant_devices). A usina segue na aba da Thopen (fonte `pv`): só o token muda. O `get_plants` preenche, só com as que a
+# tela das Fontes do tempo real manda incluir na `pv` e a principal não trouxe; a que a principal voltar a listar sai daqui.
+_PV_PELA_OEM: frozenset = frozenset()
 
 
 def _pv_trk_fora(plant_id) -> bool:
@@ -4773,9 +4781,48 @@ def _pv_fonte_de(plant_id):
 def _pv_token_for(plant_id) -> str:
     """Token da conta que ENXERGA esta usina. É o que permite as ~25 chamadas de
     `get_plants(get_token())` espalhadas pelo app continuarem valendo sem alteração."""
-    if _pv_is_oem(plant_id):
+    if _pv_is_oem(plant_id) or _pv_pela_oem(plant_id):
         return get_token_oem() or get_token()
     return get_token()
+
+
+def _pv_pela_oem(plant_id) -> bool:
+    """A usina da Thopen que só a conta oem@ enxerga hoje (`_PV_PELA_OEM`, 17/12/2026)."""
+    try:
+        return int(plant_id) in _PV_PELA_OEM
+    except (TypeError, ValueError):
+        return False
+
+
+def _pv_tok_da_conta(plant_id, token):
+    """O token que o chamador passou, trocado pelo da oem@ SÓ na usina da Thopen que a principal deixou de listar
+    (17/12/2026). Os laços que vão a todas as usinas com o token da principal (strings, nomes dos inversores, ETM, curva)
+    passam por aqui: sem isto, a usina resgatada levaria "Invalid id, incident will be reported" da API PV."""
+    if _pv_pela_oem(plant_id):
+        return get_token_oem() or token
+    return token
+
+
+def _pv_pela_oem_define(lista) -> None:
+    global _PV_PELA_OEM
+    _PV_PELA_OEM = frozenset(p.get("id") for p in lista or () if isinstance(p, dict) and p.get("id") is not None)
+
+
+def _pv_resgate_da_oem(lista_oem, ids_principal) -> list:
+    """As usinas que a tela das Fontes manda incluir na Thopen (`pv`), a lista da conta principal não trouxe e a da oem@
+    trouxe (17/12/2026). Sem decisão da tela, nenhuma (nada se afirma); as das outras abas (PV_FONTES) ficam de fora."""
+    try:
+        faltam = set()
+        for c in _cob_sumidas("pv", ids_principal):
+            try:
+                faltam.add(int(c))
+            except (TypeError, ValueError):
+                continue
+    except Exception as e:                                      # noqa: BLE001 — sem as decisões, nada se resgata
+        print(f"[API PV/OEM] não consegui ler as Fontes do tempo real para o resgate: {e}")
+        return []
+    return [dict(p) for p in lista_oem or () if isinstance(p, dict) and p.get("id") in faltam
+            and p.get("id") not in PV_OEM_PLANTS]
 
 
 def get_plants(token: str, force=False) -> list:
@@ -4798,7 +4845,7 @@ def get_plants(token: str, force=False) -> list:
             # continuar funcionando sem saber que existe uma 2ª conta.
             if PV_OEM_USERNAME:
                 _ids = {p.get("id") for p in data}
-                extra = None
+                extra = resgate = None
                 try:
                     _t2 = get_token_oem()
                     if _t2:
@@ -4806,6 +4853,7 @@ def get_plants(token: str, force=False) -> list:
                                           headers={"x-access-token": _t2}, timeout=30).json()
                         if isinstance(_o, list) and _o:
                             extra = [p for p in _o if p.get("id") in PV_OEM_PLANTS and p.get("id") not in _ids]
+                            resgate = _pv_resgate_da_oem(_o, _ids)
                 except Exception as e:
                     print(f"[API PV/OEM] não consegui juntar as usinas da conta OEM: {e}")
                 _plants_cache["oem_ok"] = extra is not None    # só com a lista de verdade se diz que uma usina saiu dela
@@ -4825,6 +4873,18 @@ def get_plants(token: str, force=False) -> list:
                         print(f"[API PV/OEM] a lista da conta OEM não veio: seguem as {len(extra)} da última lista boa")
                 if extra:
                     data = data + extra
+                # A usina da Thopen que só a oem@ lista (17/12/2026, ver `_PV_PELA_OEM`): entra na lista da principal e
+                # passa a ser lida com o token da oem@. A lista da oem@ que não veio fica com o último resgate bom.
+                if resgate is not None:
+                    _plants_cache["pv_pela_oem"] = resgate
+                    if resgate:
+                        print(f"[API PV/OEM] {len(resgate)} usina(s) da Thopen pela conta oem@ (a principal não lista): "
+                              f"{[p.get('nome') or p.get('name') for p in resgate]}")
+                else:
+                    resgate = [p for p in (_plants_cache.get("pv_pela_oem") or []) if p.get("id") not in _ids]
+                _pv_pela_oem_define(resgate)
+                if resgate:
+                    data = data + [dict(p) for p in resgate]
             data = _pv_nome_do_cadastro(data)          # a API renomeia planta; o cadastro vai pelo id
             _plants_cache["data"], _plants_cache["ts"] = data, time.time()
         return data
@@ -5910,6 +5970,7 @@ def _pv_scada_meteo(pid):
 
 def _pv_meteo_do_dia(pid, token, timeout):
     """Os registros do day_meteo de hoje: a estação pelo SCADA da Grid primeiro (a Araputanga), a API PV de reserva."""
+    token = _pv_tok_da_conta(pid, token)
     return _pv_scada_meteo(pid) or _http().post(f"{BASE_URL}/day_meteo", headers={"x-access-token": token},
                                                 json={"id": pid}, timeout=timeout).json()
 
@@ -5917,6 +5978,7 @@ def _pv_meteo_do_dia(pid, token, timeout):
 def _pv_dia_do_inversor(pid, token, timeout):
     """(registros do day_inverter da usina, "scadaGridco" | "API PV"): o SCADA da Grid primeiro (a 2C que ele lê), a API
     PV de reserva. O erro da API PV sobe como antes. Sem o inversor desconsiderado no de-para (10/12/2026)."""
+    token = _pv_tok_da_conta(pid, token)
     recs = _pv_scada_dia(pid)
     if recs:
         return _pv_sem_desconsiderados(pid, recs), "scadaGridco"
@@ -16834,7 +16896,7 @@ def _recoleta_plantas_ler():
             pid = int(p.get("id"))
         except (TypeError, ValueError):
             continue
-        if not _pv_is_oem(pid):
+        if not _pv_is_oem(pid) and not _pv_pela_oem(pid):      # a recoleta vai pela principal (17/12/2026)
             out[pid] = (p.get("nome_api") or p.get("nome") or "").strip(), (p.get("nome") or "").strip()
     return out
 
@@ -24355,6 +24417,7 @@ def _pv_devs_com_a_tela(pid, devs: list) -> list:
 
 
 def _pv_dev_names(pid, token):
+    token = _pv_tok_da_conta(pid, token)
     ent = _pv_dev_names_cache.get(pid)
     if ent and time.time() - ent["ts"] < 1800:
         return _pv_nomes_com_a_tela(pid, ent["names"])
@@ -26455,7 +26518,7 @@ def _spv_day_records(idusina, token, data: str) -> list:
     (Tucano/SEMP, 06/08). Mesma armadilha já corrigida no /api/plant.
     Desde 10/10/2026 o dict de erro LEVANTA (a rota responde 502 com o motivo) em vez de virar lista vazia: vazio é "a
     usina não leu nada hoje", e a curva dizia "Sem dados de inversores" com a API respondendo erro (Diagnóstico)."""
-    H = {"x-access-token": token}
+    H = {"x-access-token": _pv_tok_da_conta(idusina, token)}
     hoje = datetime.now().strftime("%d/%m/%Y")
     if data == hoje:
         r = _http().post(f"{BASE_URL}/day_inverter", headers=H, json={"id": idusina}, timeout=60)
@@ -26788,6 +26851,7 @@ def _spv_trygenerate(idinv, data: str) -> dict:
 def _pv_devices_map(idusina, token) -> dict:
     """{device_id: nome da API} do /plant_devices. {} em qualquer falha — inclusive na conta OEM,
     que responde HTTP 200 com {"message":"Invalid permission"} em vez de erro."""
+    token = _pv_tok_da_conta(idusina, token)
     try:
         devs_raw = _http().get(f"{BASE_URL}/plant_devices", headers={"x-access-token": token},
                                json={"id": idusina}, timeout=20).json()
@@ -28318,6 +28382,7 @@ def _cache_save():
         # já na 1ª volta depois de um reinício, sem pedir o `plant_devices` de ninguém (ver `_pv_det_guarda`).
         # a lista de usinas da conta OEM (26/11/2026): a reserva de `get_plants` quando a de agora não vem
         "pv_oem":       list(_plants_cache.get("oem") or []),
+        "pv_pela_oem":  list(_plants_cache.get("pv_pela_oem") or []),     # a Thopen que só a oem@ lista (17/12/2026)
         "pv_devs":      {str(k): {"ts": v.get("ts", 0.0), "devs": v.get("devs")} for k, v in list(_pv_devs_cache.items())
                          if isinstance(v, dict) and isinstance(v.get("devs"), list)},
         # Metadata do SunOp/Axis (pathnames por usina). O WEB é reiniciado com o meta VAZIO e o
@@ -28430,6 +28495,9 @@ def _cache_load():
     n += 1 if _pvw else 0
     if ex.get("pv_oem") and not _plants_cache.get("oem"):
         _plants_cache["oem"] = [p for p in ex["pv_oem"] if isinstance(p, dict) and p.get("id") is not None]
+    if ex.get("pv_pela_oem") and not _plants_cache.get("pv_pela_oem"):
+        _plants_cache["pv_pela_oem"] = [p for p in ex["pv_pela_oem"] if isinstance(p, dict) and p.get("id") is not None]
+        _pv_pela_oem_define(_plants_cache["pv_pela_oem"])
     # Os dispositivos da API PV, nos DOIS processos (19/11/2026). A idade é a de quando foram lidos: a rota ao vivo
     # continua relendo depois de 30 min; o detalhe do ciclo usa de qualquer idade. O que a memória tem de mais novo fica.
     for k, v in (ex.get("pv_devs") or {}).items():

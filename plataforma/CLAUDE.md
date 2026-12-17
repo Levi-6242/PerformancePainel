@@ -1041,6 +1041,18 @@ coletada** (os dias fora ficam sem dado).
     Nexus (`performance/sala_avisos.py`), só no sino, não no pop-up. **O Nexus sobe antes**: o tipo que ele não conhece é
     descartado e a cópia dele anda para frente sem o aviso. A tela Fontes do tempo real já tinha o chip "sumiu"; agora
     com o nome da usina (`api_cob_fontes`).
+  - **A que a conta oem@ enxerga volta a ser lida por ela (17/12/2026).** Levi: "lá na própria API PV tá aparecendo
+    normalmente". Medido nesse dia: a conta oem@ lista as 17 e lê o dia de 14 delas (Segredo 1.1: 8 inversores, leitura
+    das 14:39, nome dos inversores no `plant_devices`, que em 31/07 essa conta negava); Segredo 1.3 a 1.5 e Nova Iguaçu
+    2.1/2.2 não têm leitura nenhuma hoje nas duas contas, e a Matão 1 só o multimedidor (inversores sem dado desde
+    30/11). O `get_plants` junta à lista da principal a usina que a tela manda incluir na `pv`, a principal não trouxe e
+    a oem@ trouxe (`_pv_resgate_da_oem`), e guarda os ids em `_PV_PELA_OEM`. A usina segue na aba da Thopen
+    (`_pv_fonte_de` = None); só o token muda: `_pv_token_for` e `_pv_tok_da_conta` (nos ajudantes que recebem o token da
+    principal: `_pv_dia_do_inversor`, `_pv_meteo_do_dia`, `_pv_dev_names`, `_pv_devices_map`, `_spv_day_records`) dão
+    o da oem@ **só** a essas; as outras usinas não mudam de conta. A lista da oem@ que não veio fica com o último resgate
+    bom; a que a principal voltar a listar sai do resgate; sem decisão da tela nada se resgata. A recoleta segue só com
+    a principal (a do coletor). O snapshot leva o resgate ao web (`pv_pela_oem`). Teste: `tests/test_thopen_pela_oem_17_12.py`.
+    **O coletor da noite lê pela principal**: o BD_Thopen dessas usinas parou em 10/12 (a Pharma IV na Análise, 17/12).
 - **O alarme de temperatura (17/12/2026).** Levi: "quero que fique mostrando o sensor de temperatura em tempo real. Caso
   chegue a 50 graus, manda um alarme [...] Manda notificação avisando", do inversor e do módulo, "caso tenha". Confirmou
   os **50 °C** sabendo que às 12:17 eram 121 das 172 usinas com a média dos inversores acima (12 em 65 °C), e escolheu
