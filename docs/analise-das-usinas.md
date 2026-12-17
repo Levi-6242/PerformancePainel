@@ -48,9 +48,10 @@ menu passa a levar à Análise e as telas antigas viram redirecionamento.
 
 1. **Cabeçalho**: nome, cliente, local, kWp, nº de inversores/strings/trackers, **mobilizada em** (o cadastro do Nexus);
    seletores de usina e mês (estilo Nexus); "Exportar relatório (PDF)". Sempre o mês atual; o mês a mês só no botão.
-2. **Parecer** numa linha e **5 números**: geração × P50, PR × meta, disponibilidade (ocorrências do COS), perda nas
+2. Os **números** (o parecer numa linha saiu daqui em 17/12/2026 e virou o resumo que abre os Ofensores): geração × P50, PR × meta, disponibilidade (ocorrências do COS), perda nas
    ocorrências (e quanto geraria sem elas), ocorrências do COS (nº, abertas, quedas).
-3. **Ofensores** (recolhível): inversor parado, **queda da usina ou da cabine** (15/12/2026, pelas ocorrências do COS:
+3. **Ofensores** (recolhível; abre com o **resumo**: o selo "Abaixo do esperado", o que está abaixo e "o principal
+   ofensor foi X", à vista também com o bloco recolhido): inversor parado, **queda da usina ou da cabine** (15/12/2026, pelas ocorrências do COS:
    quantas vezes cada escopo caiu, as horas, a perda, o tipo e a proteção; regra em `plataforma/CLAUDE.md`, "A queda nos
    Ofensores"), tracker parado, string sem corrente e **vegetação alta**; cada um com
    **o que já o cobre** e o próximo passo; e **Observações** à parte (a meta de PR que mudou, a conta dos expurgos que
@@ -67,14 +68,18 @@ menu passa a levar à Análise e as telas antigas viram redirecionamento.
    expurgo. Aí pode ter essa operação e não explicado, ele separado" e, vendo a 1ª versão, "sobre o expurgo, deixa como
    estava, um do lado do outro [...] um visual só de barras, aí embaixo as informações"): em cima, só barras, as colunas
    lado a lado em escada (**Esperado**, cada expurgo na sua coluna, **Esperado final** e **Real**) e a barra "Se não
-   tivesse cada problema"; embaixo, os três cartões (Expurgo, Operação, Não explicado); os avisos (conta estourou, sol
-   acima do P50, PR da cascata) em selos ao lado do título. A conta é a da cascata do Gerencial, só agrupada. "Mês a mês"
+   tivesse cada problema"; embaixo, os três cartões em blocos (Expurgo, Operação, Não explicado); os avisos (conta não
+   fecha, sol acima do P50, PR da cascata) em selos ao lado do título. Cores: Esperado no verde Grid escuro, Esperado
+   final no verde Grid, Real no cinza do dia a dia. Quando o não explicado é negativo a tela diz a conta com os números
+   ("faltaram 67,6 MWh para o P50 e as perdas estimadas somam 148,5: 80,9 a mais"): o real não passou do esperado, as
+   perdas estimadas é que somam mais do que faltou. A conta é a da cascata do Gerencial, só agrupada. "Mês a mês"
    no botão: de cada mês, o esperado, o sol abaixo, a queda de rede e o real (com o esperado final num traço) e,
    embaixo, a operação e o não explicado, com os números. (Antes: a escada P50 → sol → queda de rede → equipamento →
    trackers → não explicado → gerado, e as perdas empilhadas no mês a mês.)
-5. **Dia a dia** (redesenhado em 17/12/2026, Levi: "Parâmetro de cor com as linhas misturados. Bora hierarquizar"): os
-   **parâmetros**, um quadro cada (Geração em barras, PR em linha cheia, POA em linha tracejada), cada um com a referência
-   dele (P50 do dia, meta de PR, POA prevista); as **atenções** em faixas embaixo (Disponibilidade, Queda, Inversor
+5. **Dia a dia** (redesenhado em 17/12/2026, Levi: "Parâmetro de cor com as linhas misturados. Bora hierarquizar" e,
+   vendo a 1ª versão em quadros, "não deixa separado não [...] barra, linha, linha [...] Tem que estar junto"): os
+   **parâmetros** juntos num gráfico (Geração em barras, PR em linha cheia com a meta, irradiação em linha tracejada,
+   cada um no seu eixo); as **atenções** em faixas embaixo (Disponibilidade, Queda, Inversor
    parado, Dia sem explicação), uma marca por dia; a legenda em dois grupos de botões que ligam e desligam cada um. Em
    cima da barra, **amarelo cheio** = o que o inversor parado tirou, **contorno laranja** = o que as quedas tiraram; a
    conta no topo ("gerado X · sem as ocorrências geraria Y (+Z): inversor parado · quedas"). Mouse: os números do dia,
@@ -84,6 +89,10 @@ menu passa a levar à Análise e as telas antigas viram redirecionamento.
    tabela larga** (OS, tipo, equipamento, janela, horas, proteção, geraria, gerou, perda, como), só quando o dia tem
    ocorrência. A usina cuja curva só existe na API PV leva um selo ao lado do título, não uma frase (a API PV não é
    fonte paga: tem cota de consultas históricas, 800 por dia e 200 por hora na conta).
+   **Simular PR** (um botão, 17/12/2026): refaz o PR de cada dia trocando a irradiação pelo GHI da estação, pelo
+   SARAH-3 ou pelo INPE (a lista abre com o mouse em cima do botão, com o PR do período de cada base); "ver como" troca
+   o gráfico pela tabela de PR ou pela de valores (com a diferença para o IPOA e a média). É só para olhar: não muda o
+   PR oficial. O dado é a consulta de satélite do Nexus, lida pela tela com a sessão do Nexus.
    **Comparar inversores** (um botão): até 4 inversores e até 3 dias (calendário), sobrepostos, "Potência e POA" ou
    "Strings e POA", o mouse com os valores do instante.
    **Dias sem explicação** (Levi, 25/11/2026: "ser apontado os dias que não tem explicação [...] teve baixa performance,
@@ -190,7 +199,8 @@ Levi, conversando com a Gabriela (Performance). Prova: `tests/test_analise_equip
   vira texto); todo campo em que se escreve tem `data-rasc` (o rascunho sobrevive ao redesenho, com o cursor); o andamento
   ("Gravando…", "Não gravou: … O texto continua aqui: Enter tenta de novo.") fica ao lado do campo. O Ocultar usina
   passou pelo mesmo conserto.
-- **Ofensores incluídos pela equipe**: no bloco Ofensores da usina, "+ Incluir ofensor" (nome e comentário). **Não entram
+- **Ofensores incluídos pela equipe**: no bloco Ofensores da usina, o botão "+ Incluir ofensor" (nome e comentário), para
+  quem grava; o bloco "Incluídos pela equipe" só aparece quando o mês tem algum (17/12/2026). **Não entram
   na conta**; ficam no **mês em que entraram** (o mês aberto na tela) para o acompanhamento retroativo. Editar e apagar só
   quem incluiu (ou admin do Nexus). `POST /api/analise/ofensor {usina, mes, acao: incluir|editar|apagar, id, nome,
   comentario, nick}`, no estado `analise_ofensores` (`{usina: {mes: [itens]}}`), log em `logs/analise_usinas.log`; o

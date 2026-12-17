@@ -3130,19 +3130,35 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
     sem o expurgo) e o **Real**, com a reta tracejada do esperado final atravessando o real e, embaixo dele, "145% do
     esperado final" (cor só em alerta ou crítico). A ordem é leitura minha do "como fica no final": o real ao lado do
     esperado final, para a comparação ser direta. Ao lado, a barra "Se não tivesse cada problema", que ficou.
+    **As cores** (Levi, 17/12, vendo a bancada: "um esperado em um verde grid mais escuro, esperado final em verde grid de
+    fato, e o real [...] em cinza, que nem tá ali embaixo no dia a dia"): Esperado `--c-esp` (verde Grid escuro, token
+    novo), Esperado final `--verde`, Real `--c-ger-dia`; o mês a mês e a barra "Se não tivesse" seguem as mesmas.
   - **Embaixo, as informações**: `cartoesConta`, os três cartões (Expurgo, com o que as ocorrências do COS dão de queda;
-    Operação = equipamento + trackers; Não explicado).
-  - **Os avisos em selo ao lado do título** (`selosConta`, o porquê no mouse), no lugar das frases: "Conta estourou" (não
+    Operação = equipamento + trackers; Não explicado), **em blocos iguais com fundo e o texto no centro** (Levi: "eu
+    quero que ele fique separado em bloquinhos [...] Centralizado, até para dividir a hierarquia visual, separar o que é
+    sem fundo, o que é com fundo"): `.resumo.linha .it`, sem a borda de cor de cada um, na superfície `--sup3`
+    (#242e49, um degrau acima do bloco: "um pouquinho mais claro, pelo menos uns 20% mais claro"). `--sup3` é a
+    superfície do que é informação À PARTE dentro de um bloco: estes cartões, o resumo e as Observações dos Ofensores e
+    os incluídos pela equipe.
+  - **Os avisos em selo ao lado do título** (`selosConta`, o porquê no mouse), no lugar das frases: "Conta não fecha" (não
     explicado negativo), "Sol X MWh acima do P50" (não é perda nem expurgo: a coluna do sol some) e "PR da cascata" (a
     régua dela; os números do topo da tela são os do Gerencial).
+  - **A conta que não fecha se diz com os números, nunca "passou do P50"** (`sobraConta`, `fraseSobra`). A tela dizia
+    "passou 80,9 do P50" e "a conta estourou"; Levi, na Alto Paraná 1 de dezembro: "como é que aqui está dizendo [...]
+    que passou 80,9 do P50, sendo que no P50 está 231 e no real está 163? Não chegou a passar não [...] Tem que ser um
+    pouquinho mais explicativo". O real não passou de nada: são as perdas ESTIMADAS (sol abaixo, queda de rede,
+    equipamento, trackers) que somam mais do que faltou para a referência (o P50; com o sol acima do previsto, o
+    possível). A frase, no cartão Não explicado, no mouse do selo e no colchete da barra "Se não tivesse" (cujo rótulo
+    virou "perdas a mais: X MWh · o gerado + as perdas passaria do P50"): "faltaram 67,6 MWh para o P50 e as perdas
+    estimadas somam 148,5: 80,9 a mais". O número é o mesmo `nao_explicado` da cascata; só a leitura mudou.
   - A conta é a mesma da cascata do Gerencial (`contaEnergia`: expurgo = sol abaixo + rede; operação = equipamento +
     trackers; esperado − expurgo − operação − não explicado = real): nenhum número mudou.
   - O **Mês a mês** (`mesAMes`): em cima, de cada mês, o esperado, o sol abaixo, a queda de rede e o real, cada um na sua
-    barra, com o esperado final num traço em cima do real; embaixo, com a escala dele, a operação e o não explicado (o
-    negativo desce do zero, com a borda vermelha); a tabela ganhou os totais do Expurgo e da Operação. Antes era uma
+    barra, com o esperado final num traço verde Grid em cima do real; embaixo, com a escala dele, a operação e o não
+    explicado (o negativo desce do zero, com a borda vermelha); a tabela ganhou os totais do Expurgo e da Operação. Antes era uma
     pilha só das perdas, sem o esperado nem o real.
   - **O PDF da usina ainda leva a escada antiga** (`wfPdf`): não foi pedido e ficou como estava.
-- **A barra "Se não tivesse cada problema"** (`barraSeNao`, ao lado das colunas): o gerado na base e, em cima, o não explicado (positivo), trackers, equipamento, queda de rede e o sol abaixo do P50, cada degrau com o rótulo; o não explicado com a sombra vermelha a 60% de transparência, também na cascata (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido feito"). Não explicado negativo = a pilha passa do P50 (ou do possível, com o sol acima): o colchete vermelho tracejado.
+- **A barra "Se não tivesse cada problema"** (`barraSeNao`, ao lado das colunas): o gerado na base e, em cima, o não explicado (positivo), trackers, equipamento, queda de rede e o sol abaixo do P50, cada degrau com o rótulo; o não explicado com a sombra vermelha a 60% de transparência, também na cascata (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido feito"). Não explicado negativo = a pilha (o gerado + as perdas estimadas) passa do P50 (ou do possível, com o sol acima): o colchete vermelho tracejado, com o rótulo "perdas a mais: X MWh" (17/12/2026: dizia "passou X do P50", e o Levi leu como se o real tivesse passado; ver `sobraConta`).
 - **Velocidade (26/11/2026, Levi: "está demorando muito para calcular os expurgos").** A cascata é a do Gerencial
   (`_cascata_usina`) e faz coisas ao vivo dentro da página: o Fracttal da usina (10 min de cópia), o livro de paradas de
   tracker quando a cópia do web passa de 1 h e a lista de strings ainda abertas, que pode baixar a curva de string do
@@ -3187,7 +3203,7 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   (os kWh por kWp por dia vão no texto); a POA acima de 1,5× a prevista (Caxambu 2,5× em dez, PR falso de 18,5%; a normal
   mais alta foi Tanabi, 1,34× em nov) também tira o PR. A visão (`visao`) e o diagnóstico trocam `pr` por None e levam
   `pr_calc` (o número) e `pr_anom` {causa, rotulo, curto, txt}: a tela mostra o traço com o rótulo e o texto inteiro no
-  título, no parecer e no bloco do PR; a geração, a POA e o resto ficam. A cor do card não sai do PR que não vale, o PR
+  título, no resumo dos Ofensores e no bloco do PR; a geração, a POA e o resto ficam. A cor do card não sai do PR que não vale, o PR
   expurgado fica sem, e o PR do cliente (`agrega` e o `agg` da tela) não conta a usina, com "N fora (PR anômalo)" no
   cabeçalho. O Início da Performance põe a usina nos dados suspeitos com "PR anômalo: <causa>" (régua `anom`, 4ª barra)
   e fora do PR com expurgos do cliente. Prova: `tests/test_analise_pr_anomalo_15_12.py` (os casos reais) e, em produção,
@@ -3215,14 +3231,16 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   Dia a dia** ("Curva do dia: só na API PV"; sem o gêmeo, "Fora do gêmeo digital") e, sem a curva, o botão Comparar
   inversores não aparece (só mostraria o recado). Medido nesse dia: o gêmeo tem 25 usinas (18 do banco, 4 da SunOp, 3 da
   API PV) e, das 110 da Thopen, 93 estão fora dele; é por isso que "a curva do gêmeo não aparece" nelas.
-- **O dia a dia em quadros, com a legenda que liga e desliga (17/12/2026).** Levi: "eu quero que as opções que aparecem no
-  gráfico sejam clicáveis para ocultar o que eu desejo, como disponibilidade, queda, inversor parado [...] O que for
-  parâmetro, aí eu quero que fique separado [...] Parâmetro de cor com as linhas misturados. Bora hierarquizar [...] O
-  gráfico parece uma bagunça". Era um gráfico só com três eixos (MWh, PR, POA) e uma legenda em fila única.
-  - **Os parâmetros, um quadro cada, na sua escala** (`graficoDias`): Geração (barras; em cima, o que as ocorrências do
-    COS tiraram), PR (a linha branca cheia com o ponto na cor da meta) e POA (a linha laranja TRACEJADA: "Deixa o PR como
-    tá [...] Mesma cor, mas linha tracejada"). Cada quadro tem a referência dele, com o nome e o valor na margem direita:
-    P50 do dia, meta de PR, POA prevista (pontilhada, para não se confundir com a POA).
+- **O dia a dia num gráfico só, com a legenda em dois grupos que liga e desliga (17/12/2026).** Levi: "eu quero que as
+  opções que aparecem no gráfico sejam clicáveis para ocultar o que eu desejo, como disponibilidade, queda, inversor
+  parado [...] O que for parâmetro, aí eu quero que fique separado [...] Parâmetro de cor com as linhas misturados. Bora
+  hierarquizar [...] O gráfico parece uma bagunça". A 1ª versão (no ar das 09:50 às 12h de 17/12) pôs cada parâmetro num
+  quadro; ele, vendo: "no dia a dia, não deixa separado não [...] Como tava legal, que era aqui, barra, linha, linha [...]
+  a linha do IPOA e a linha do PR. Tem que estar junto". O que separa é a LEGENDA (e as atenções em faixas), não o gráfico.
+  - **Os parâmetros, juntos num gráfico** (`graficoDias`): Geração em barras (eixo MWh à esquerda; em cima, o que as
+    ocorrências do COS tiraram), PR na linha branca cheia com o ponto na cor da meta (eixo % à direita, com a reta "meta
+    de PR") e a irradiação na linha laranja TRACEJADA (eixo kWh/m² na ponta direita: "Deixa o PR como tá [...] Mesma cor,
+    mas linha tracejada"). Sem P50 do dia nem POA prevista no gráfico.
   - **As atenções, em faixas embaixo, uma marca por dia**: Disponibilidade (verde 98% ou mais, amarelo, vermelho abaixo de
     95%, cinza sem dado), Queda, Inversor parado, Dia sem explicação. A faixa sem marca nenhuma no mês NÃO aparece, e o
     item dela na legenda fica apagado com "0" (não é botão).
@@ -3242,6 +3260,42 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   - Prova: `tests/test_analise_dia_a_dia_17_12.py` (roda as funções da tela no node com os números da Alto Paraná 1 de
     dezembro, e as rotas) e a bancada do scratchpad (`bancada_dia.py`: a página deste código com as rotas da produção, só
     leitura).
+- **Simular PR, no Dia a dia (17/12/2026).** Levi: "Eu quero esse simular PR, esse botão no dia a dia [...] eu quero
+  simular com GHI, aí vai mudar o PR. Eu quero simular com satélite SARA 3 [...] com INPE, aí vai mudar o gráfico. E aí
+  ela pode até, talvez, ver em versão de tabela. O PR com o IPOA, né, o PR original, e os outros PRs. E também [...]
+  tabela de valores [...] a diferença, tudo mais, a média". Serve para ver quanto do PR ruim (ou bom demais) é da
+  estação: troca a irradiação do PR de cada dia por outra base e refaz a linha. **Não muda o PR oficial, os dias sem
+  explicação nem a conta de energia**: é só para olhar.
+  - **De onde vem o dado**: a tela lê, com a sessão do Nexus de quem está olhando (mesma origem, `app.gridco.com.br`), a
+    consulta de satélite DO NEXUS, `GET /t/performance/etm/satelite/consulta.json?usina_id=&ini=&fim=` (o dono; devolve
+    por dia `etm_ghi` = GHI da estação, `sarah` = SARAH-3, `inpe` = INPE, em kWh/m²). O `usina_id` vem do diagnóstico
+    (`nexus_id` = `_au_uid(usina)`, o mesmo id da vegetação; None quando a usina casa com mais de uma). A plataforma NÃO
+    calcula satélite nem conhece coordenada (ela mora só no Nexus e nunca vai à página). Período: do 1º dia do mês até
+    ontem (o Nexus recusa hoje e antes de 01/10/2026).
+  - **A conta** (`prDe`, `potDia`): PR simulado = geração ÷ (irradiação da base × potência do dia). A potência do dia sai
+    do próprio PR oficial (ger ÷ (pr × poa)), para levar a mesma potência que o BD usou; sem PR oficial no dia, a potência
+    da usina (`U.pot`). Base abaixo de 0,3 kWh/m² (`SIM_PISO`) não dá PR; PR fora de 0 a 150% não se desenha. Sem a base
+    no dia, o dia fica sem PR simulado (não se inventa). O PR do período é a soma dos dias que têm a base, e a diferença
+    para o IPOA é sempre NOS MESMOS DIAS (`simResumo`).
+  - **Na tela** (ajustado com ele na bancada: "não precisa da etiqueta ali em cima de PR simulado. Isso aí é óbvio [...]
+    fica ocupando espaço [...] ao passar o mouse em cima de simular PR aparecesse IPOA, GHI, SARA 3, INPE e mais o que
+    tiver para aparecer em lista [...] e esse Ver como aqui pode ficar embaixo das etiquetas e do botão"): o botão
+    **Simular PR** ao lado dos selos (`botaoSim`); ligado, ele diz a base e o PR do período ("Simular PR · SARAH-3
+    79,2%") e, com o mouse ou o foco em cima, abre a LISTA das bases (`.sim-l`: cada uma com o PR do período e os dias
+    com dado; a sem dado no mês apagada; no pé, "pelo IPOA nos mesmos N dias" e a diferença em p.p.). Clicar no botão
+    liga e desliga; clicar num item troca a base. O **ver como** (Gráfico, Tabela de PR, Tabela de valores: `vistaSim`)
+    fica no fim da linha da legenda, no lugar do lembrete do clique: nenhuma linha a mais. SEM etiqueta de "PR
+    simulado": quem diz é o botão e o item da legenda ("PR simulado · SARAH-3"). O que não deixou simular (sem sessão do
+    Nexus, usina sem coordenada, mês fora do histórico, usina que não liga ao cadastro) é uma linha curta (`.sim-a`).
+    Base nova = uma linha em `BASES`, um campo em `lerSim` e o item na lista de `botaoSim` e nas colunas de `tabelaSim`.
+  - **As tabelas** (`tabelaSim`): a de PR (o dia, a geração, o PR oficial e o de cada base; no pé, o período, a média dos
+    dias, a diferença para o IPOA nos mesmos dias e os dias com dado) e a de valores (a irradiação de cada base em
+    kWh/m² e cada base × IPOA em %; a "média do dia" das colunas × fica vazia de propósito: um dia ruim da estação, +352%,
+    levava a média a +43% com a soma em +10%).
+  - Números da Alto Paraná 1 em dezembro (14 dias, 17/12): IPOA 87,5% (igual ao KPI); GHI da estação 94,2% (10 dias,
+    +7,9 p.p. nos mesmos dias); SARAH-3 79,2% (−8,3 p.p.); INPE 85,8% (13 dias, −1,2 p.p.).
+  - **Fora do Nexus** (a plataforma aberta direto, sem a sessão de lá) a consulta devolve a página de entrada e a tela
+    diz "abra a Análise pelo Nexus". O contrato é do Nexus: mudou o nome de um campo lá, muda `lerSim` aqui.
 - O dia a dia não inventa: POA zerada é falta de dado (a linha para, não despenca a zero; Levi, 26/11/2026), o PR de
   sensor ruim (fora de 0 a 150%) some, e os dias do fim do mês que o BD ainda não fechou (geração 0, sem POA) saem.
 - `GET /api/analise/gemeo?usina=&dia=`: a curva do gêmeo (medido × o que o sol pedia) e as sugestões do dia, pelo serviço
@@ -3273,6 +3327,22 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
     temperatura e o `node --check` dos scripts dela).
 - `POST /api/analise/observacao {usina, inversor, texto}`: a observação do inversor, para a equipe (`analise_obs` no
   estado; texto vazio apaga; log em `logs/analise_usinas.log`); o gestor só lê.
+- **O resumo abre os Ofensores; o parecer do topo saiu (17/12/2026).** Levi: "Nesse abaixo do esperado lá em cima, está
+  dizendo por onde começar, né? Eu acho que os ofensores já dizem muito sobre isso. Talvez tire esse abaixo do esperado e
+  coloca um breve resumo ali na parte de ofensores, com um certo contraste do abaixo do esperado. Pode ser essa borda
+  vermelha aí, explicando, o principal ofensor foi tal". O bloco `parecer` (em cima dos números: "Gerou X% do P50 com PR
+  de Y%... Comece por...") saiu; `resumoOf` abre o bloco Ofensores, à vista também com ele recolhido: o selo (Abaixo do
+  esperado / No esperado / Sem dado) e a borda na cor do pior dos três (geração × P50, PR × meta, disponibilidade), SÓ o
+  que está abaixo ("Geração em 66% do P50 e disponibilidade de 86,9%"), "O principal ofensor foi X: ... Depois, Y" e o
+  que as ocorrências do COS tiraram (calado quando o principal ofensor já diz o mesmo número). O PR anômalo segue dito
+  ali. A ordem da tela: cabeçalho, números, Ofensores, energia, dia a dia.
+  - **Incluídos pela equipe só aparece com item** ("não tem que ficar 'nenhum neste mês'. Só não deixa aparecendo"):
+    sem nenhum no mês, fica só o botão **+ Incluir ofensor** (`.of-novo`), e só para quem grava (`gcEu.grava`: o gestor
+    e a chave de leitura não veem nada). Era um link pequeno na ponta da linha ("Eu não estou vendo esse botão de
+    incluir ofensor"); virou botão. Com item (ou incluindo), o bloco `.of-eq` com o título e o botão.
+  - **As Observações e os incluídos pela equipe têm fundo próprio** (`--sup3`, o dos cartões da conta de energia: "uma
+    cor diferente para mostrar que a gente está separando a informação").
+  - Prova: `tests/test_analise_dia_a_dia_17_12.py::test_o_resumo_abre_os_ofensores_e_o_bloco_da_equipe_so_aparece_com_item`.
 - **16/12/2026 (Levi com a Gabriela, detalhe em `docs/analise-das-usinas.md`, "O que a Performance pediu")**: a observação
   voltou a gravar (a tela chamava o `gcEu.grava`, que é sim/não, como função; e o redesenho apagava o texto: agora todo
   campo tem `data-rasc`); ofensores incluídos pela equipe (`POST /api/analise/ofensor`, estado `analise_ofensores`, fora

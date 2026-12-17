@@ -84,6 +84,15 @@ tratamento". O cabeçalho está COPIADO em `plataforma/diag_tratamento.py` (o do
 é por nome de coluna: coluna nova lá não quebra, renomear quebra. Detalhe em `plataforma/CLAUDE.md`, seção "Diagnóstico: o
 que já tem tratamento".
 
+## Acoplamento conhecido: plataforma (tela da Análise) → Nexus (consulta de satélite, 17/12/2026)
+
+O **Simular PR** do Dia a dia da Análise das usinas lê, do navegador e com a sessão do Nexus de quem está olhando (mesma
+origem), a consulta de satélite do Nexus: `GET /t/performance/etm/satelite/consulta.json?usina_id=&ini=&fim=`. A tela usa
+`linhas[].dia`, `etm_ghi`, `sarah`, `inpe`, `fontes` e `usina.nome`; o `usina_id` é o `nexus_id` do diagnóstico. O dono
+do dado e do formato é o Nexus (a coordenada mora só lá): mudou um campo lá, muda `lerSim` em
+`plataforma/templates/analise_usinas.html` no mesmo trabalho. Fonte nova de satélite entra no Nexus e ganha uma linha em
+`BASES`. Detalhe em `plataforma/CLAUDE.md`, "Simular PR, no Dia a dia".
+
 ## Acoplamento conhecido: Nexus → plataforma (porta única, 09/10/2026)
 
 O Nexus (outro repositório, `Grid-Co-CODE/nexus`) abre as telas da plataforma numa moldura com um passe assinado

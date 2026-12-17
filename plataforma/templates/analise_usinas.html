@@ -25,7 +25,7 @@
      regras em docs/analise-das-usinas.md. O CSS veio do mockup na entrega 1; daqui em diante se edita aqui. Tema navy +
      verde Grid, um nível de superfície, a cor só no estado; o tema claro do Nexus logo abaixo. */  :root{--fundo:#090d18;--sup:#161d30;--sup2:#1b2338;--linha:#232d45;--linha2:#2e3a57;--tinta:#eef2f8;--mudo:#a9b5c7;--fraco:#7d8aa0;
         --verde:#a3d900;--ok:#4ade80;--alerta:#ffd83d;--severo:#ff8f3c;--critico:#ff5b6e;--info:#7cb7ff;--neutro:#8a96ab;
-        --c-ger:#5aa9f5;--c-ger-dia:#7b8ca8;--c-poa:#f59a4a;--rolagem:#243154;--rolagem-hover:#34426b}
+        --c-ger:#5aa9f5;--c-ger-dia:#7b8ca8;--c-esp:#668800;--sup3:#242e49;--c-poa:#f59a4a;--rolagem:#243154;--rolagem-hover:#34426b}
   *{box-sizing:border-box}
   /* a rolagem do Nexus (nexus.css: fina, no tom da superfície, sem setas) em TODA rolagem da tela, a da página e as de
      dentro (a lista, os seletores, as tabelas do diagnóstico). Levi, 03/12/2026: "não aceito scroll despadronizado" */
@@ -165,10 +165,10 @@
   .contagem{display:flex;gap:14px;align-items:center;color:var(--mudo);font-size:12.5px;margin:-4px 0 -2px}
 
   /* diagnóstico */
-  .parecer{display:flex;gap:14px;align-items:center;border-left:3px solid var(--critico)}
-  .parecer .selo{flex:none;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:6px;padding:2px 9px}
-  .parecer p{margin:0;font-size:15px;line-height:1.55}
-  .parecer strong{font-weight:600}
+  .of-res{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border-left:3px solid var(--critico);background:var(--sup3);border-radius:0 10px 10px 0;padding:10px 14px;margin-bottom:12px}
+  .of-res .selo{flex:none;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:6px;padding:2px 9px}
+  .of-res p{margin:0;font-size:14px;line-height:1.5;flex:1 1 320px;min-width:0}
+  .of-res strong{font-weight:600}
   .ponte-g{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px 26px;align-items:center}
   @media (max-width:1180px){.ponte-g{grid-template-columns:minmax(0,1fr)}}
   svg text{font-family:inherit}
@@ -177,7 +177,8 @@
   .resumo .r{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mudo);font-weight:500}
   .resumo .v{font-size:20px;font-weight:600}
   .resumo .e{font-size:12px;color:var(--mudo)}
-  .resumo.linha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:14px}
+  .resumo.linha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+  .resumo.linha .it{border:1px solid var(--linha2);background:var(--sup3);border-radius:10px;padding:12px 14px;text-align:center}
   @media (max-width:760px){.resumo.linha{grid-template-columns:minmax(0,1fr)}}
   .legenda{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--mudo);font-size:12px}
   .legenda i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
@@ -210,7 +211,8 @@
   .conta b{font-weight:600;color:var(--tinta)}
   .cob{font-size:12.5px;border-left:3px solid var(--linha2);padding:2px 0 2px 10px;line-height:1.4}
   .cob-ok{border-color:var(--ok)}.cob-alerta{border-color:var(--alerta)}.cob-critico{border-color:var(--critico)}
-  .obs-l{margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)}
+  .obs-l,.of-eq{margin-top:12px;padding:12px 14px;border:1px solid var(--linha2);border-radius:10px;background:var(--sup3)}
+  .obs-l .tit{font-size:13px;font-weight:600;margin-bottom:4px}
   .obs-l .ob{font-size:13px;padding:4px 0;color:var(--tinta)}
   .obs-l .ob span{color:var(--mudo)}
   .cab-rec{all:unset;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;width:100%;cursor:pointer;border-radius:8px}
@@ -224,12 +226,13 @@
   tr.l:hover .obs-add{color:var(--info)}
   .obs-st{display:block;margin-top:4px;font-size:11.5px;color:var(--fraco);white-space:normal;line-height:1.35}
   .obs-st.erro,.of-pe .erro,.of-eq .erro{color:var(--critico)}
-  .of-eq{margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)}
   .of-eq .tit{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:13px;font-weight:600}
   .of-eq .tit span{color:var(--mudo);font-weight:400;font-size:12px}
-  .of-eq .tit .lnk{margin-left:auto}
+  .of-eq .tit .btn{margin-left:auto}
+  .of-novo{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:12px}
+  .of-novo span{color:var(--mudo);font-size:12px}
   .of-eq ul,.com-l{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
-  .of-i{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:8px 10px;border:1px solid var(--linha);border-radius:10px}
+  .of-i{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:8px 10px;border:1px solid var(--linha2);border-radius:10px;background:var(--sup)}
   .of-i > div{display:flex;flex-direction:column;gap:2px;min-width:0}
   .of-i b{font-weight:600}
   .of-i span{color:var(--tinta);font-size:13px;white-space:pre-wrap}
@@ -292,6 +295,31 @@
   .fl-c .dd-bt{background:var(--fundo)}
   /* a legenda do dia a dia: dois grupos (parâmetros e atenções), cada item um botão que liga e desliga o dele */
   .cab-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .btn[aria-pressed="true"]{border-color:var(--verde);color:var(--verde)}
+  .seg button:disabled{opacity:.38;cursor:default}
+  .sim-m{position:relative;display:inline-flex}
+  .sim-l{display:none;position:absolute;right:0;top:100%;z-index:40;padding-top:6px;min-width:310px}
+  .sim-m:hover .sim-l,.sim-m:focus-within .sim-l{display:block}
+  .sim-c{display:flex;flex-direction:column;gap:2px;padding:8px;border-radius:12px;border:1px solid var(--linha2);background:var(--sup);box-shadow:0 14px 34px rgba(0,0,0,.5)}
+  .sim-c em{font-style:normal;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mudo);font-weight:500;padding:4px 9px 6px}
+  .sim-i{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:baseline;gap:22px;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--tinta)}
+  .sim-i b{font-weight:500}
+  .sim-i span{color:var(--mudo);font-size:12.5px;white-space:nowrap}
+  .sim-i:hover{background:var(--linha)}
+  .sim-i[aria-checked="true"] b{color:var(--verde);font-weight:600}
+  .sim-i:disabled{opacity:.42;cursor:default;background:none}
+  .sim-n{color:var(--mudo);font-size:12px;padding:7px 9px 3px;border-top:1px solid var(--linha);margin-top:4px}
+  .sim-n b{color:var(--tinta);font-weight:600}
+  .sim-a{color:var(--mudo);font-size:13px;margin:0 0 10px}
+  .lg-v{margin-left:auto}
+  .lg-v .seg button{height:26px;padding:0 10px;font-size:12px}
+  table.simt{max-width:1020px;min-width:680px}
+  .simt th,.simt td{text-align:right}
+  .simt th:first-child,.simt td:first-child{text-align:left}
+  .simt th.at{color:var(--verde)}
+  .simt td.at{background:color-mix(in srgb,var(--verde) 7%,transparent)}
+  .simt tfoot td{border-bottom:0;border-top:1px solid var(--linha);font-weight:600}
+  .simt tfoot tr:first-child td{border-top:1px solid var(--linha2)}
   .lg-l{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;margin:0 0 10px}
   .lg-g{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
   .lg-g em{font-style:normal;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mudo);font-weight:500;margin-right:2px}
@@ -402,7 +430,7 @@
   @media (max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-left:0!important;border-top:1px solid var(--linha)}}
 
   html[data-tema="claro"]{--fundo:#ffffff;--sup:#eef1f5;--sup2:#e6eaf0;--linha:rgba(15,23,42,.10);--linha2:rgba(15,23,42,.18);--tinta:#0f172a;--mudo:#475569;--fraco:#64748b;
-    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-ger-dia:#8a98b0;--c-poa:#c8640f;--rolagem:#c3c9d3;--rolagem-hover:#a3abb8}
+    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-ger-dia:#8a98b0;--c-esp:#39450a;--sup3:#ffffff;--c-poa:#c8640f;--rolagem:#c3c9d3;--rolagem-hover:#a3abb8}
   html[data-tema="claro"] .seg button[aria-pressed="true"],html[data-tema="claro"] .btn.prim,html[data-tema="claro"] .dd-i.on .cb{color:#fff}
   html[data-tema="claro"] .fl-painel,html[data-tema="claro"] .dd-p,html[data-tema="claro"] #menu{box-shadow:0 14px 34px rgba(15,23,42,.18)}
 </style>
@@ -863,7 +891,7 @@ let DIA = null, MODO_DIA = "mes", PONTE = "mes", PR_MM = false, INV_ABERTO = nul
 const OBS_EST = {};            // {inversor: {st: "gravando" | "erro", msg}}: o andamento da gravação, ao lado do campo
 let OF_ED = null, OF_EST = {}, OF_APAGA = null;    // o ofensor da equipe em edição ("novo" ou o id), o andamento e o "apagar?"
 let CMP = [], CMP_D = [], CMP_G = "pot", CMP_GEO = null;
-// o que o dia a dia mostra: os parâmetros (geração, PR, POA: um quadro cada) e as atenções (as faixas embaixo)
+// o que o dia a dia mostra: os parâmetros (geração em barras, PR e POA em linha, no mesmo gráfico) e as atenções (as faixas embaixo)
 const SER = {ger: true, pr: true, poa: true, disp: true, queda: true, inv: true, sem: true};
 const CURVAS = {}, GEMEO = {};            // {dia ISO: resposta} (ou {lendo: true}) das curvas e do gêmeo, lidos no clique
 
@@ -887,6 +915,7 @@ async function lerJson(url) {
 async function lerUsina(nome, mes, empurra = true) {
   VIEW = "usina"; U = null; UERR = ""; ULENDO = true; UE = null; UEERR = ""; UM = null; UG = null; DIA = null; MODO_DIA = "mes"; PONTE = "mes"; PR_MM = false;
   INV_ABERTO = null; ACH = null; OBS_ED = null; CMP = []; CMP_D = []; AVISO = "";
+  Object.assign(SIM, {on: false, base: "ipoa", vista: "graf", chave: "", dias: null, lendo: false, erro: "", fontes: null, nome: ""});
   OF_ED = null; OF_EST = {}; OF_APAGA = null; COMS = null; COM_REC = true; COM_EST = {}; COM_APAGA = null;
   for (const k of Object.keys(OBS_EST)) delete OBS_EST[k];
   for (const k of Object.keys(CURVAS)) delete CURVAS[k];
@@ -1021,15 +1050,27 @@ function prAnom(g) {
   const a = g && g.pr_anom;
   return a ? `PR calculado de ${n1(g.pr_calc)}% não vale: ${a.txt}` : "";
 }
-function parecer() {
-  const g = U.ger, at = g.at != null ? g.at / 100 : null, rpr = g.pr != null && g.meta ? g.pr / g.meta : null;
-  const cor = [at == null ? "neutro" : sem3(at), rpr == null ? "neutro" : sem3(rpr), semDisp(U.disp.mes)].filter(x => x !== "neutro").sort((a, b) => ORDEM_SEM[a] - ORDEM_SEM[b])[0] || "neutro";
-  const of = U.ofensores[0], pm = perdaMes();
-  const txt = at == null ? `Sem a geração do mês no Gerencial${g.motivo ? ` (${esc(g.motivo)})` : ""}.`
-    : `Gerou <strong>${n1(g.at, 0)}% do P50</strong>${g.pr != null ? ` com PR de <strong>${n1(g.pr)}%</strong>${g.meta ? ` (meta ${n1(g.meta)}%)` : ""}` : prAnom(g) ? `; <span style="color:var(--alerta)">${esc(prAnom(g))}</span>` : `; sem o PR do mês${g.motivo ? ` (${esc(g.motivo)})` : ""}`}.`
-      + (pm > 0.05 ? ` As ocorrências do COS tiraram <strong>${n1(pm)} MWh</strong>.` : "")
-      + (of ? ` Comece por <strong>${esc(of.t.toLowerCase())}</strong>: ${esc(of.s)}.` : " Nenhum ofensor no mês.");
-  return `<section class="bloco parecer" style="border-left-color:${COR[cor]}"><span class="selo" style="color:${COR[cor]};border:1px solid ${COR[cor]}">${cor === "ok" ? "No esperado" : cor === "neutro" ? "Sem dado" : "Abaixo do esperado"}</span><p>${txt}</p></section>`;
+/* O resumo que abre o bloco Ofensores (17/12/2026, Levi: "Nesse abaixo do esperado lá em cima, está dizendo por onde
+   começar, né? Eu acho que os ofensores já dizem muito sobre isso. Talvez tire esse abaixo do esperado e coloca um breve
+   resumo ali na parte de ofensores, com um certo contraste do abaixo do esperado. Pode ser essa borda vermelha aí,
+   explicando, o principal ofensor foi tal"). Era um bloco em cima dos números (`parecer`), que repetia a geração e o PR
+   dos cartões logo abaixo e mandava "comece por". Agora: o selo e a borda na cor do pior dos três (geração × P50, PR ×
+   meta, disponibilidade), o que está abaixo (só o que está), o principal ofensor e o que as ocorrências do COS tiraram.
+   Fica à vista também com o bloco recolhido. */
+function resumoOf() {
+  const g = U.ger, at = g.at != null ? g.at / 100 : null, rpr = g.pr != null && g.meta ? g.pr / g.meta : null, dm = U.disp.mes;
+  const cor = [at == null ? "neutro" : sem3(at), rpr == null ? "neutro" : sem3(rpr), semDisp(dm)].filter(x => x !== "neutro").sort((a, b) => ORDEM_SEM[a] - ORDEM_SEM[b])[0] || "neutro";
+  const of = U.ofensores[0], of2 = U.ofensores[1], pm = perdaMes(), ruim = s => s === "alerta" || s === "critico", ab = [];
+  if (at != null && ruim(sem3(at))) ab.push(`geração em <strong>${n1(g.at, 0)}% do P50</strong>`);
+  if (rpr != null && ruim(sem3(rpr))) ab.push(`PR de <strong>${n1(g.pr)}%</strong> para a meta de ${n1(g.meta)}%`);
+  if (ruim(semDisp(dm))) ab.push(`disponibilidade de <strong>${n1(dm)}%</strong>`);
+  const frase = s => s.charAt(0).toUpperCase() + s.slice(1) + ".";
+  const txt = (at == null ? `Sem a geração do mês no Gerencial${g.motivo ? ` (${esc(g.motivo)})` : ""}. ` : ab.length ? frase(ab.join(ab.length > 2 ? ", " : " e ")) + " " : "")
+    + (prAnom(g) ? `<span style="color:var(--alerta)">${esc(prAnom(g))}.</span> ` : "")
+    + (of ? `O principal ofensor foi <strong>${esc(of.t.toLowerCase())}</strong>: ${esc(of.s)}.${of2 ? ` Depois, ${esc(of2.t.toLowerCase())}.` : ""}` : "Nenhum ofensor no mês.")
+    // o que as ocorrências do COS tiraram, a não ser que o principal ofensor já diga o mesmo número (a queda da usina)
+    + (pm > 0.05 && !(of && of.s.includes(`${n1(pm)} MWh`)) ? ` As ocorrências do COS tiraram <strong>${n1(pm)} MWh</strong>.` : "");
+  return `<div class="of-res" style="border-left-color:${COR[cor]}"><span class="selo" style="color:${COR[cor]};border:1px solid ${COR[cor]}">${cor === "ok" ? "No esperado" : cor === "neutro" ? "Sem dado" : "Abaixo do esperado"}</span><p>${txt}</p></div>`;
 }
 function kpisUsina() {
   const g = U.ger, at = g.at != null ? g.at / 100 : null, pm = perdaMes(), oss = new Set(U.ocorr.map(o => o.os)), px = g.pr_exp;
@@ -1051,16 +1092,22 @@ function achados() {
   // sempre aparece (16/12/2026): é onde a equipe inclui o ofensor que a conta não pega
   const it = U.ofensores, ob = U.observacoes, eq = U.ofensores_equipe || [];
   return `<section class="bloco" id="ach"><button class="cab cab-rec" data-achrec="1" aria-expanded="${!ACH_REC}"><h2><span class="seta">${ACH_REC ? "▸" : "▾"}</span> Ofensores</h2><span class="sub">${ACH_REC ? `${it.length} ofensores${eq.length ? `, ${eq.length} incluído${eq.length > 1 ? "s" : ""} pela equipe` : ""} e ${ob.length} observações · clique para abrir` : "o que tira energia da usina e o que já cobre cada um · clique para recolher"}</span></button>
+    ${resumoOf()}
     ${ACH_REC ? "" : `${it.length ? `<ol class="ach">${it.map((c, i) => `<li><button class="lin" data-ach="${i}" aria-expanded="${ACH === i}"><span class="n" style="background:${COR[c.sev]}">${i + 1}</span>
       <span class="t">${esc(c.t)}<small>${esc(c.s)}</small></span><span class="cob cob-${c.cob.tom}">${esc(c.cob.txt)}</span><span class="p"><b>Próximo passo</b>${esc(c.p)}</span><span class="mais">${ACH === i ? "−" : "+"}</span></button>
-      ${ACH === i ? `<div class="corpo">${c.c.map(k => `<div><b>${esc(k[0])}</b>${esc(k[1])}</div>`).join("")}</div>` : ""}</li>`).join("")}</ol>` : `<div style="color:var(--mudo)">Nenhum ofensor no mês: sem ocorrência de inversor, queda da usina ou da cabine, tracker parado, string sem corrente nem vegetação alta.</div>`}
+      ${ACH === i ? `<div class="corpo">${c.c.map(k => `<div><b>${esc(k[0])}</b>${esc(k[1])}</div>`).join("")}</div>` : ""}</li>`).join("")}</ol>` : `<div style="color:var(--mudo)">Sem ocorrência de inversor, queda da usina ou da cabine, tracker parado, string sem corrente nem vegetação alta no mês.</div>`}
     ${ofEquipe(eq)}
     ${ob.length ? `<div class="obs-l"><div class="tit">Observações</div>${ob.map(o => `<div class="ob"><b>${esc(o.t)}</b> · ${esc(o.s)}. <span>${esc(o.p)}</span></div>`).join("")}</div>` : ""}`}</section>`;
 }
 
 // Os ofensores que a equipe inclui (16/12/2026; Levi: "vai colocar o nome, acaba não entrando no cálculo, mas pelo menos
 // fica no histórico de ofensores ali daquele mês [...] quando a pessoa voltar, ela vai poder ver o ofensor que ela botou,
-// o comentário no ofensor que ela colocou, até para acompanhamento retroativo"): ficam no mês em que entraram (U.mes)
+// o comentário no ofensor que ela colocou, até para acompanhamento retroativo"): ficam no mês em que entraram (U.mes).
+// Sem nenhum no mês o bloco NÃO aparece (17/12/2026, Levi: "não tem que ficar 'nenhum neste mês'. Só não deixa
+// aparecendo"): fica só o botão "+ Incluir ofensor", para quem pode gravar ("como é que a equipe vai incluir? [...]
+// tem que ter, né? Eu não estou vendo esse botão": era um link pequeno na ponta da linha; virou botão). Com algum, o
+// bloco tem fundo próprio, como os cartões da conta de energia ("uma cor diferente para mostrar que a gente está
+// separando a informação"); as Observações também.
 function ofEquipe(eq) {
   const quando = ts => ts ? `${String(ts).slice(8, 10)}/${String(ts).slice(5, 7)} ${String(ts).slice(11, 16)}` : "";
   const form = (k, o) => `<div class="of-form">
@@ -1073,9 +1120,10 @@ function ofEquipe(eq) {
       ${PODE && o.pode_mexer ? (OF_APAGA === o.id ? `<span class="of-acoes">Apagar? <button class="lnk" data-ofapaga="${esc(o.id)}" data-sim="1">Sim</button><button class="lnk" data-ofapaga="">Não</button></span>`
         : `<span class="of-acoes"><button class="lnk" data-ofed="${esc(o.id)}">Editar</button><button class="lnk" data-ofapaga="${esc(o.id)}">Apagar</button></span>`) : ""}</li>`;
   const lista = eq.map(o => OF_ED === o.id ? `<li>${form(o.id, o)}</li>` : item(o)).join("") + (OF_ED === "novo" ? `<li>${form("novo", null)}</li>` : "");
-  return `<div class="of-eq"><div class="tit">Incluídos pela equipe<span>não entram na conta · ficam em ${esc(nomeMes(U.mes))}</span>${PODE && OF_ED !== "novo" ? `<button class="lnk" data-ofnovo="1">+ Incluir ofensor</button>` : ""}</div>
-    ${!OF_ED && OF_EST.st === "erro" ? `<div class="erro" style="font-size:12px;margin-top:6px">Não gravou: ${esc(OF_EST.msg)}</div>` : ""}
-    ${lista ? `<ul>${lista}</ul>` : `<div class="nada">Nenhum neste mês.</div>`}</div>`;
+  const erro = !OF_ED && OF_EST.st === "erro" ? `<div class="erro" style="font-size:12px;margin-top:6px">Não gravou: ${esc(OF_EST.msg)}</div>` : "";
+  if (!lista) return PODE ? `<div class="of-novo"><button class="btn" data-ofnovo="1">+ Incluir ofensor</button><span>o que a conta não pega: fica no histórico de ${esc(nomeMes(U.mes))}, fora do cálculo</span></div>${erro}` : "";
+  return `<div class="of-eq"><div class="tit">Incluídos pela equipe<span>não entram na conta · ficam em ${esc(nomeMes(U.mes))}</span>${PODE && OF_ED !== "novo" ? `<button class="btn" data-ofnovo="1">+ Incluir ofensor</button>` : ""}</div>
+    ${erro}<ul>${lista}</ul></div>`;
 }
 function comentarios() {
   const it = (COMS && COMS.itens) || [], n = it.length;
@@ -1108,6 +1156,16 @@ function comentarios() {
 const passoBom = (max, n = 5) => { const b = (max || 1) / n, p = Math.pow(10, Math.floor(Math.log10(b))), f = b / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
 const contaEnergia = c => { const sol = (c.possivel || 0) - (c.p50 || 0), solab = Math.max(0, -sol), rede = c.perda_rede || 0, exp = solab + rede;
   return {sol, solab, rede, exp, sem: Math.max(0, (c.p50 || 0) - exp), eq: c.perda_equip || 0, trk: c.perda_trk || 0, op: (c.perda_equip || 0) + (c.perda_trk || 0), ne: c.nao_explicado || 0}; };
+/* A conta que não fecha (o não explicado negativo), dita com os números (17/12/2026, Levi, lendo "passou 80,9 do P50" na
+   Alto Paraná 1: "como é que aqui está dizendo [...] que passou 80,9 do P50, sendo que no P50 está 231 e no real está
+   163? Não chegou a passar não [...] Tem que ser um pouquinho mais explicativo"). O real não passou de nada: as perdas
+   ESTIMADAS (sol abaixo, queda de rede, equipamento, trackers) é que somam mais do que faltou para a referência (o P50;
+   com o sol acima do previsto, o possível). Lá: faltaram 67,6 MWh para o P50 e as perdas somam 148,5, 80,9 a mais. */
+const sobraConta = c => { const k = contaEnergia(c), g = c.geracao || 0, noP50 = k.sol < 0, ref = noP50 ? (c.p50 || 0) : (c.possivel || 0);
+  return {nome: noP50 ? "P50" : "possível", falta: ref - g, perdas: k.solab + k.rede + k.op, sobra: -k.ne}; };
+const fraseSobra = c => { const s = sobraConta(c);
+  return s.falta >= 0 ? `faltaram ${n1(s.falta)} MWh para o ${s.nome} e as perdas estimadas somam ${n1(s.perdas)}: ${n1(s.sobra)} a mais`
+    : `o real passou o ${s.nome} em ${n1(-s.falta)} MWh e as perdas estimadas ainda somam ${n1(s.perdas)}`; };
 const HACH = id => `<pattern id="hx${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,143,60,.22)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--severo)" stroke-width="2.4"/></pattern>
     <pattern id="hi${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(124,183,255,.2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--info)" stroke-width="2.4"/></pattern>`;
 function ponte() {
@@ -1123,21 +1181,23 @@ function ponte() {
 function selosConta(c) {
   const k = contaEnergia(c), s = [];
   if (k.sol >= .05) s.push(`<span class="tag" title="O sol veio acima do previsto: mais energia possível; não é perda nem expurgo.">Sol ${n1(k.sol)} MWh acima do P50</span>`);
-  if (k.ne < -.05) s.push(`<span class="tag crit" title="A cascata pôs mais perda do que a usina perdeu: ela conta cada hora de OS como a usina inteira parada, e o sol abaixo sai da POA medida. Corrigir antes de usar como nota.">Conta estourou</span>`);
+  if (k.ne < -.05) s.push(`<span class="tag crit" title="A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do esperado: é a cascata que pôs mais perda do que a usina perdeu (o sol abaixo sai da POA medida pela estação, e cada hora de OS conta como a usina inteira parada). Corrigir antes de usar como nota.">Conta não fecha</span>`);
   s.push(`<span class="tag" title="A cascata tem a régua dela; os números do topo da tela são os do Gerencial.">PR da cascata ${pc(c.pr_real)}</span>`);
   return s.join("");
 }
 // só barras, lado a lado, em escada como a cascata era: o esperado, cada expurgo na sua coluna, o esperado final (o que
-// sobra do esperado sem o expurgo) e o real, que se mede contra a reta tracejada do esperado final
+// sobra do esperado sem o expurgo) e o real, que se mede contra a reta tracejada do esperado final. As cores (Levi,
+// 17/12/2026, vendo a bancada): "um esperado em um verde grid mais escuro, esperado final em verde grid de fato, e o
+// real [...] em cinza, que nem tá ali embaixo no dia a dia"
 function barrasConta(c) {
   const k = contaEnergia(c), g = c.geracao || 0, p50 = c.p50 || 0, tem = k.exp > .05;
   const f = k.exp > p50 && k.exp > 0 ? p50 / k.exp : 1;       // o expurgo maior que o P50 (raro): os degraus param no zero, na proporção
   const rz = tem ? (k.sem > 0 ? g / k.sem : null) : (p50 ? g / p50 : null), sg = sem3(rz);
-  const P = [{r: "Esperado", s: "P50 do BD", v: p50, cor: "var(--neutro)", op: .55, fim: !tem}];
+  const P = [{r: "Esperado", s: "P50 do BD", v: p50, cor: "var(--c-esp)", fim: !tem}];
   if (k.solab > .05) P.push({r: "Sol abaixo", s: "expurgo", d: k.solab, h: k.solab * f, cor: "url(#hi)"});
   if (k.rede > .05) P.push({r: "Queda de rede", s: "expurgo", d: k.rede, h: k.rede * f, cor: "url(#hx)"});
-  if (tem) P.push({r: "Esperado final", s: "sem o expurgo", v: k.sem, cor: "var(--neutro)", op: .85, fim: true});
-  P.push({r: "Real", s: rz == null ? "gerado no BD" : `${pc(rz, 0)} do esperado${tem ? " final" : ""}`, v: g, cor: "var(--c-ger)", corS: sg === "alerta" || sg === "critico" ? COR[sg] : ""});
+  if (tem) P.push({r: "Esperado final", s: "sem o expurgo", v: k.sem, cor: "var(--verde)", fim: true});
+  P.push({r: "Real", s: rz == null ? "gerado no BD" : `${pc(rz, 0)} do esperado${tem ? " final" : ""}`, v: g, cor: "var(--c-ger-dia)", corS: sg === "alerta" || sg === "critico" ? COR[sg] : ""});
   const topo = Math.max(p50, g, 1), passo = passoBom(topo * 1.1), max = Math.ceil(topo * 1.1 / passo) * passo;
   const W = 760, H = 280, t0 = 26, b0 = 46, x0 = 46, bw = 86, n = P.length, gap = Math.min(64, (W - x0 - 76 - bw * n) / Math.max(1, n - 1));
   const xi = x0 + 16 + (W - x0 - 76 - (bw * n + gap * (n - 1))) / 2, xb = i => xi + i * (bw + gap), y = v => t0 + (H - t0 - b0) * (1 - Math.max(0, v) / max);
@@ -1160,14 +1220,16 @@ function barrasConta(c) {
   });
   return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:520px;display:block" role="img" aria-label="O esperado, cada expurgo, o esperado final e o real do mês">${s}${ret}</svg></div>`;
 }
-// embaixo das barras, as informações: o expurgo, a operação e o não explicado, cada um com o seu número
+// embaixo das barras, as informações: o expurgo, a operação e o não explicado, cada um com o seu número, em blocos com
+// fundo e o texto no centro (17/12/2026, Levi: "eu quero que ele fique separado em bloquinhos [...] Centralizado, até
+// para dividir a hierarquia visual, separar o que é sem fundo, o que é com fundo, para ficar melhor de ler")
 function cartoesConta(c) {
   const k = contaEnergia(c), soma = t => U.ocorr.filter(t).reduce((a, o) => a + (o.perda || 0), 0) / 1000;
   return `<div class="resumo linha">
-      <div class="it" style="border-color:var(--severo)"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">sol abaixo ${n1(k.solab)} · queda de rede ${n1(k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
-      <div class="it" style="border-color:var(--critico)"><div class="r">Operação</div><div class="v num">${n1(k.op)} MWh</div><div class="e">equipamento ${n1(k.eq)} · trackers ${n1(k.trk)} · inversor parado pelo COS ${n1(soma(o => !ehQueda(o)))}</div></div>
-      <div class="it" style="border-color:var(--neutro)"><div class="r">Não explicado</div><div class="v num" style="${k.ne < 0 ? "color:var(--critico)" : ""}">${n1(k.ne)} MWh</div>
-        <div class="e">${k.ne < 0 ? "negativo: a conta estourou" : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
+      <div class="it"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">sol abaixo ${n1(k.solab)} · queda de rede ${n1(k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
+      <div class="it"><div class="r">Operação</div><div class="v num">${n1(k.op)} MWh</div><div class="e">equipamento ${n1(k.eq)} · trackers ${n1(k.trk)} · inversor parado pelo COS ${n1(soma(o => !ehQueda(o)))}</div></div>
+      <div class="it"><div class="r">Não explicado</div><div class="v num" style="${k.ne < 0 ? "color:var(--critico)" : ""}">${n1(k.ne)} MWh</div>
+        <div class="e">${k.ne < -.05 ? esc(fraseSobra(c)) : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
 }
 /* Pelo gêmeo digital (30/11/2026, Levi: "o gêmeo digital, seria uma extensão da análise das usinas"; desenho aprovado
    na Santarém 2): o que faltou do que o sol pedia no mês, por causa, na régua do gêmeo (esperado − medido = parado +
@@ -1192,7 +1254,7 @@ function lenteGemeo() {
    feito se não tivesse tido problema de sol, se não tivesse tido queda"; o não explicado "com uma linha vermelha [...] com
    60% de transparência atrás"). A pilha: o gerado, o não explicado (quando positivo), trackers, equipamento, queda de rede
    e, com o sol abaixo do P50, o sol. Não explicado negativo = a pilha passa do P50 (ou do possível, com o sol acima): o
-   colchete vermelho, a conta que estourou (MRO100 em novembro: 57,9 MWh). */
+   colchete vermelho, a conta que não fecha (MRO100 em novembro: 57,9 MWh), dita como "perdas a mais" (ver `sobraConta`). */
 function barraSeNao(c) {
   const g = c.geracao || 0, ne = c.nao_explicado || 0, sol = c.possivel - c.p50;
   const seg = [["n", "não explicado", Math.max(0, ne), "var(--neutro)"], ["t", "sem tracker parado", c.perda_trk || 0, "var(--alerta)"],
@@ -1205,7 +1267,7 @@ function barraSeNao(c) {
   let s = `<defs><pattern id="hx3" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,143,60,.22)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--severo)" stroke-width="2.4"/></pattern>
     <pattern id="hi3" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(124,183,255,.2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--info)" stroke-width="2.4"/></pattern></defs>`;
   s += `<text x="0" y="14" font-size="13" font-weight="600" fill="var(--tinta)">Se não tivesse cada problema</text>`;
-  s += `<rect x="${x0}" y="${y(g)}" width="${bw}" height="${Math.max(2, y(0) - y(g))}" rx="3" fill="var(--c-ger)"><title>Gerado: ${n1(g)} MWh</title></rect>`;
+  s += `<rect x="${x0}" y="${y(g)}" width="${bw}" height="${Math.max(2, y(0) - y(g))}" rx="3" fill="var(--c-ger-dia)"><title>Gerado: ${n1(g)} MWh</title></rect>`;
   let acc = g;
   const rot = [];
   seg.forEach(([k, r, v, cor]) => {
@@ -1216,15 +1278,15 @@ function barraSeNao(c) {
     rot.push({y: ya + h / 2, t: `+${n1(v)} ${r}`, cor: k === "n" ? "var(--critico)" : "var(--tinta)", forte: k === "n"});
     acc += v;
   });
-  if (ne < -0.05) {                       // a pilha passou da referência: a conta estourou
+  if (ne < -0.05) {                       // a pilha passou da referência: a conta não fecha
     const ya = y(topo), yb = y(ref);
-    s += `<rect x="${x0 - 5}" y="${ya - 2}" width="${bw + 10}" height="${Math.max(4, yb - ya + 4)}" rx="4" fill="none" stroke="var(--critico)" stroke-width="2" stroke-dasharray="4 3"/>`;
-    rot.push({y: (ya + yb) / 2, t: `passou ${n1(-ne)} do ${sol < 0 ? "P50" : "possível"}`, cor: "var(--critico)", forte: true,
-              sub: "não explicado negativo"});
+    s += `<rect x="${x0 - 5}" y="${ya - 2}" width="${bw + 10}" height="${Math.max(4, yb - ya + 4)}" rx="4" fill="transparent" stroke="var(--critico)" stroke-width="2" stroke-dasharray="4 3"><title>A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do ${sol < 0 ? "P50" : "possível"}.</title></rect>`;
+    rot.push({y: (ya + yb) / 2, t: `perdas a mais: ${n1(-ne)} MWh`, cor: "var(--critico)", forte: true,
+              sub: `o gerado + as perdas passaria do ${sol < 0 ? "P50" : "possível"}`});
   }
   // o P50 (a meta) e, com o sol acima, o possível no topo
   const yp = y(c.p50);
-  s += `<line x1="${x0 - 8}" x2="${x0 + bw + 8}" y1="${yp}" y2="${yp}" stroke="var(--info)" stroke-width="1.5" stroke-dasharray="4 3"/>
+  s += `<line x1="${x0 - 8}" x2="${x0 + bw + 8}" y1="${yp}" y2="${yp}" stroke="var(--c-esp)" stroke-width="2" stroke-dasharray="4 3"/>
     <text x="${x0 - 12}" y="${yp - 3}" text-anchor="end" font-size="11" fill="var(--mudo)">P50</text><text x="${x0 - 12}" y="${yp + 11}" text-anchor="end" font-size="11" fill="var(--mudo)">${n1(c.p50)}</text>`;
   // os rótulos: de cima para baixo, sem um cobrir o outro
   rot.sort((a, b) => a.y - b.y);
@@ -1264,25 +1326,25 @@ function mesAMes() {
     <text x="${x0}" y="${t2 - 12}" font-size="11.5" fill="var(--tinta)" font-weight="600">À parte: operação e não explicado <tspan fill="var(--mudo)" font-weight="400">MWh</tspan></text>`;
   Hs.forEach((h, i) => {
     const x = x0 + i * cw, bw = Math.min(18, cw * .17), g0 = x + (cw - 4 * bw - 9) / 2, xa = j => g0 + j * (bw + 3), m = MN[h.m];
-    s += `<rect x="${xa(0)}" y="${y1(h.p50)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.p50))}" rx="2" fill="var(--neutro)" opacity=".55"><title>${m}: esperado (P50) ${n1(h.p50)} MWh</title></rect>`;
+    s += `<rect x="${xa(0)}" y="${y1(h.p50)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.p50))}" rx="2" fill="var(--c-esp)"><title>${m}: esperado (P50) ${n1(h.p50)} MWh</title></rect>`;
     if (h.solab > 0) s += `<rect x="${xa(1)}" y="${y1(h.solab)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.solab))}" fill="url(#hi2)"><title>${m}: expurgo, sol abaixo ${n1(h.solab)} MWh</title></rect>`;
     if (h.rede > 0) s += `<rect x="${xa(2)}" y="${y1(h.rede)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.rede))}" fill="url(#hx2)"><title>${m}: expurgo, queda de rede ${n1(h.rede)} MWh</title></rect>`;
-    s += `<rect x="${xa(3)}" y="${y1(h.geracao)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.geracao))}" rx="2" fill="var(--c-ger)"><title>${m}: real ${n1(h.geracao)} MWh</title></rect>`;
-    if (h.exp > .05) s += `<line class="ef" x1="${xa(3) - 3}" x2="${xa(3) + bw + 3}" y1="${y1(h.sem)}" y2="${y1(h.sem)}" stroke="var(--tinta)" stroke-width="1.6" stroke-dasharray="3 2"><title>${m}: esperado final (sem o expurgo) ${n1(h.sem)} MWh</title></line>`;
+    s += `<rect x="${xa(3)}" y="${y1(h.geracao)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.geracao))}" rx="2" fill="var(--c-ger-dia)"><title>${m}: real ${n1(h.geracao)} MWh</title></rect>`;
+    if (h.exp > .05) s += `<line class="ef" x1="${xa(3) - 3}" x2="${xa(3) + bw + 3}" y1="${y1(h.sem)}" y2="${y1(h.sem)}" stroke="var(--verde)" stroke-width="2.4"><title>${m}: esperado final (sem o expurgo) ${n1(h.sem)} MWh</title></line>`;
     s += `<text x="${x + cw / 2}" y="${t1 + h1 + 16}" text-anchor="middle" font-size="12" fill="${h.m === mesN() ? "var(--verde)" : "var(--tinta)"}"${h.m === mesN() ? ` font-weight="600"` : ""}>${m}</text>`;
     s += `<text x="${x + cw / 2}" y="${t1 + h1 + 31}" text-anchor="middle" font-size="11" fill="${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</text>`;
     // à parte: a operação (equipamento embaixo, trackers em cima) e o não explicado
     const b2 = Math.min(26, cw * .22), xo = x + (cw - 2 * b2 - 6) / 2, xn = xo + b2 + 6;
     if (h.eq > 0) s += `<rect x="${xo}" y="${y2(h.eq)}" width="${b2}" height="${Math.max(1, y2(0) - y2(h.eq))}" fill="var(--critico)"><title>${m}: equipamento ${n1(h.eq)} MWh</title></rect>`;
     if (h.trk > 0) s += `<rect x="${xo}" y="${y2(h.eq + h.trk)}" width="${b2}" height="${Math.max(1, y2(h.eq) - y2(h.eq + h.trk))}" fill="var(--alerta)"><title>${m}: trackers ${n1(h.trk)} MWh</title></rect>`;
-    if (Math.abs(h.ne) > 0) s += `<rect x="${xn}" y="${Math.min(y2(0), y2(h.ne))}" width="${b2}" height="${Math.max(1, Math.abs(y2(h.ne) - y2(0)))}" fill="var(--neutro)"${h.ne < 0 ? ` stroke="var(--critico)" stroke-width="1.5"` : ""}><title>${m}: não explicado ${n1(h.ne)} MWh${h.ne < 0 ? " (a conta estourou)" : ""}</title></rect>`;
+    if (Math.abs(h.ne) > 0) s += `<rect x="${xn}" y="${Math.min(y2(0), y2(h.ne))}" width="${b2}" height="${Math.max(1, Math.abs(y2(h.ne) - y2(0)))}" fill="var(--neutro)"${h.ne < 0 ? ` stroke="var(--critico)" stroke-width="1.5"` : ""}><title>${m}: não explicado ${n1(h.ne)} MWh${h.ne < 0 ? " (a conta não fecha: as perdas estimadas somam mais do que faltou)" : ""}</title></rect>`;
   });
   s += `<text x="${x0 - 6}" y="${t1 + h1 + 31}" text-anchor="end" font-size="10" fill="var(--fraco)">× esp.</text>`;
   const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.p50)}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</td><td><b>${n1(h.exp)}</b></td><td>${n1(h.solab)}</td><td>${n1(h.rede)}</td><td><b>${n1(h.op)}</b></td><td>${n1(h.eq)}</td><td>${n1(h.trk)}</td><td style="${h.ne < 0 ? "color:var(--critico)" : ""}">${n1(h.ne)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
   return `<div class="rola"><svg viewBox="0 0 ${W} ${t2 + h2 + 12}" width="100%" style="min-width:760px" role="img" aria-label="Esperado, expurgos e real por mês; à parte, operação e não explicado">${s}</svg></div>
-    <div class="legenda" style="margin-top:6px"><span><i style="background:var(--neutro);opacity:.55"></i>esperado (P50)</span>
+    <div class="legenda" style="margin-top:6px"><span><i style="background:var(--c-esp)"></i>esperado (P50)</span>
       <b style="color:var(--tinta);font-weight:600;margin-left:10px">Expurgo</b><span><i style="background:repeating-linear-gradient(45deg,var(--info) 0 2px,transparent 2px 5px)"></i>sol abaixo do previsto</span><span><i style="background:repeating-linear-gradient(45deg,var(--severo) 0 2px,transparent 2px 5px)"></i>queda de rede</span>
-      <span style="margin-left:10px"><i style="background:var(--c-ger)"></i>real</span><span><i style="border-top:1.6px dashed var(--tinta);height:0;border-radius:0"></i>esperado final</span>
+      <span style="margin-left:10px"><i style="background:var(--c-ger-dia)"></i>real</span><span><i style="border-top:2.4px solid var(--verde);height:0;border-radius:0"></i>esperado final</span>
       <b style="color:var(--tinta);font-weight:600;margin-left:10px">À parte</b><span><i style="background:var(--critico)"></i>equipamento</span><span><i style="background:var(--alerta)"></i>trackers</span><span><i style="background:var(--neutro)"></i>não explicado</span></div>
     <details class="fontes" style="margin-top:10px"><summary>Ver os números (MWh)</summary><div class="rola"><table class="th"><thead><tr><th>Mês</th><th>Esperado</th><th>Real</th><th>× esp.</th><th>Expurgo</th><th>Sol abaixo</th><th>Rede</th><th>Operação</th><th>Equip.</th><th>Trackers</th><th>Não expl.</th><th>PR</th><th>Meta</th></tr></thead><tbody>${lin}</tbody></table></div></details>`;
 }
@@ -1315,44 +1377,51 @@ function selosDia() {
   return s.join("");
 }
 function diaADia() {
-  const bt = MODO_DIA !== "mes" ? `<button class="btn" data-modo="mes">← Voltar ao mês</button>` : U.curva ? `<button class="btn" data-modo="cmp">Comparar inversores</button>` : "";
+  const noMes = MODO_DIA === "mes";
+  const bt = !noMes ? `<button class="btn" data-modo="mes">← Voltar ao mês</button>` : `${botaoSim()}${U.curva ? `<button class="btn" data-modo="cmp">Comparar inversores</button>` : ""}`;
   const gm = geradoMes(), pm = perdaMes(), pi = U.dias.reduce((a, d) => a + perdaTipo(d.d, "inv"), 0), pq = U.dias.reduce((a, d) => a + perdaTipo(d.d, "queda"), 0);
-  const conta = MODO_DIA === "mes" ? `<span class="sub conta">gerado <b>${n1(gm)} MWh</b>${pm > 0 ? ` · sem as ocorrências do COS geraria <b>${n1(gm + pm)} MWh</b> <b style="color:var(--alerta)">(+${n1(pm)})</b>: inversor parado ${n1(pi)} · quedas <b style="color:var(--severo)">${n1(pq)}</b>` : ""}</span>` : "";
+  const conta = noMes ? `<span class="sub conta">gerado <b>${n1(gm)} MWh</b>${pm > 0 ? ` · sem as ocorrências do COS geraria <b>${n1(gm + pm)} MWh</b> <b style="color:var(--alerta)">(+${n1(pm)})</b>: inversor parado ${n1(pi)} · quedas <b style="color:var(--severo)">${n1(pq)}</b>` : ""}</span>` : "";
   if (!U.dias.length) return `<section class="bloco" id="dia"><div class="cab"><h2>Dia a dia</h2></div><div class="toast">Sem o dia a dia desta usina no BD neste mês.</div></section>`;
-  return `<section class="bloco" id="dia"><div class="cab"><div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline"><h2>${MODO_DIA === "mes" ? "Dia a dia" : "Comparar inversores"}</h2>${conta}</div><div class="cab-d">${selosDia()}${bt}</div></div>${notaPoa()}${MODO_DIA === "cmp" ? compararInversores() : graficoDias() + faixaDia()}</section>`;
+  const emTabela = noMes && SIM.on && SIM.dias && SIM.vista !== "graf";
+  // o que não deixou simular vai numa linha curta (a lista do botão só aparece com o mouse em cima)
+  const aviso = noMes && SIM.on && SIM.erro ? `<div class="sim-a">${esc(SIM.erro)}</div>` : "";
+  const corpo = MODO_DIA === "cmp" ? compararInversores() : aviso + (emTabela ? `<div class="lg-l"><span class="lg-v">${vistaSim()}</span></div>${tabelaSim()}` : graficoDias() + faixaDia());
+  return `<section class="bloco" id="dia"><div class="cab"><div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline"><h2>${noMes ? "Dia a dia" : "Comparar inversores"}</h2>${conta}</div><div class="cab-d">${selosDia()}${bt}</div></div>${notaPoa()}${corpo}</section>`;
 }
+/* O dia a dia num gráfico só (17/12/2026, Levi, depois de ver os três quadros: "no dia a dia, não deixa separado não [...]
+   Como tava legal, que era aqui, barra, linha, linha. Né? Que é a linha do IPOA e a linha do PR. Tem que estar junto"):
+   a geração em barras (o eixo da esquerda), o PR em linha cheia e a irradiação em linha tracejada (os dois eixos da
+   direita), com as atenções em faixas embaixo. A legenda segue em Parâmetros e Atenções, e cada item liga e desliga o
+   seu. Com o Simular PR ligado, o PR e a irradiação são os da base escolhida (`baseSim`). */
 function graficoDias() {
-  const mp = metaPr(), W = 1300, x0 = 74, xr = 112, n = U.dias.length, cw = (W - x0 - xr) / Math.max(n, 1);
+  const mp = metaPr(), W = 1300, x0 = 74, xr = 104, top = 30, hB = 220, n = U.dias.length, cw = (W - x0 - xr) / Math.max(n, 1);
+  const B = baseSim(), sim = B !== "ipoa";
   const tem = (d, queda) => U.ocorr.some(o => o.d === d && ehQueda(o) === queda);
   const pI = d => SER.inv ? perdaTipo(d, "inv") : 0, pQ = d => SER.queda ? perdaTipo(d, "queda") : 0;
-  // os quadros ligados, de cima para baixo (cada um com 20 de título em cima), e depois as faixas
-  const Q = [["ger", 150], ["pr", 84], ["poa", 70]].filter(q => SER[q[0]]);
   // quantos dias cada atenção marca no mês: vai no item da legenda, e a faixa sem marca nenhuma não aparece (não ocupa a tela vazia)
   const N = {disp: U.dias.filter(d => d.disp != null && d.disp < 98).length, queda: U.dias.filter(d => tem(d.d, true)).length,
              inv: U.dias.filter(d => tem(d.d, false)).length, sem: U.dias.filter(d => d.sem_expl).length};
   const F = [["disp", "Disponib."], ["queda", "Queda"], ["inv", "Inv. parado"], ["sem", "Sem explic."]].filter(f => SER[f[0]] && (f[0] === "disp" || N[f[0]]));
-  const T = {}; let yc = 6;
-  Q.forEach(([k, h]) => { T[k] = {t: yc + 22, h}; yc += 22 + h + 8; });
-  const yF = yc + 8; F.forEach(([k], i) => { T[k] = {c: yF + i * 20 + 9}; });
-  const yX = yF + F.length * 20 + 16, H = yX + 8;
-  // as escalas: a geração com o que as ocorrências tiraram e o P50 do dia dentro; o PR até 100% (150% no máximo: o sensor
-  // de POA ruim, PR de 1.170% num dia, não achata o mês); a POA com a prevista dentro
-  const gmax = Math.max(.2, U.p50_dia || 0, ...U.dias.map(d => (d.ger || 0) + pI(d.d) + pQ(d.d))), pg = passoBom(gmax * 1.08, 4), gtop = Math.ceil(gmax * 1.08 / pg) * pg;
-  const prtop = Math.min(150, Math.max(100, Math.ceil(Math.max(0, ...U.dias.map(d => (d.pr || 0) * 100)) / 25) * 25));
-  const pmax = Math.max(1, U.poa_meta || 0, ...U.dias.map(d => d.poa || 0)), ppo = passoBom(pmax * 1.1, 2), ptop = Math.ceil(pmax * 1.1 / ppo) * ppo;
-  const E = {ger: [gtop, pg, pg < 1 ? 1 : 0, ""], pr: [prtop, 50, 0, "%"], poa: [ptop, ppo, ppo < 1 ? 1 : 0, ""]};
-  const Y = k => v => T[k].t + T[k].h * (1 - Math.max(0, Math.min(v, E[k][0])) / E[k][0]);
-  const NOME = {ger: ["Geração", "MWh"], pr: ["PR", "%"], poa: ["POA", "kWh/m²"]};
+  const T = {}, yF = top + hB + 24; F.forEach(([k], i) => { T[k] = {c: yF + i * 20}; });
+  const yX = yF + F.length * 20 + 8, H = yX + 8;
+  // as escalas: a geração com o que as ocorrências tiraram dentro; o PR até 100% (150% no máximo: o sensor de POA ruim, PR
+  // de 1.170% num dia, não achata o mês); a irradiação da base em uso
+  const gmax = Math.max(.2, ...U.dias.map(d => (d.ger || 0) + pI(d.d) + pQ(d.d))), pg = passoBom(gmax * 1.1, 5), gtop = Math.ceil(gmax * 1.1 / pg) * pg;
+  const prtop = Math.min(150, Math.max(100, Math.ceil(Math.max(0, ...U.dias.map(d => (prDe(d, B) || 0) * 100)) / 25) * 25));
+  const ptop = Math.ceil(Math.max(1, ...U.dias.map(d => irrDe(d, B) || 0)) * 1.15 / 2) * 2;
+  const lim = (v, t) => Math.max(0, Math.min(v, t));
+  const y = v => top + hB * (1 - lim(v, gtop) / gtop), yP = v => top + hB * (1 - lim(v, prtop) / prtop), yI = v => top + hB * (1 - lim(v, ptop) / ptop);
   let s = "";
-  Q.forEach(([k]) => { const y = Y(k), [topo, passo, casas, un] = E[k];
-    for (let t = 0; t <= topo + 1e-9; t += passo) s += `<line x1="${x0}" x2="${W - xr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/><text x="${x0 - 8}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, casas)}${un}</text>`;
-    s += `<text x="${x0}" y="${T[k].t - 9}" font-size="12" font-weight="600" fill="var(--tinta)">${NOME[k][0]} <tspan font-weight="400" fill="var(--mudo)" font-size="11">${NOME[k][1]}</tspan></text>`; });
+  for (let t = 0; t <= gtop + 1e-9; t += pg) s += `<line x1="${x0}" x2="${W - xr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/>${SER.ger ? `<text x="${x0 - 8}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, pg < 1 ? 1 : 0)}</text>` : ""}`;
+  if (SER.pr) for (let t = 0; t <= prtop; t += 25) s += `<text x="${W - xr + 8}" y="${yP(t) + 4}" font-size="11" fill="var(--tinta)">${t}%</text>`;
+  if (SER.poa) [0, .5, 1].forEach(f => { s += `<text x="${W - 4}" y="${yI(ptop * f) + 4}" text-anchor="end" font-size="11" fill="var(--c-poa)">${n1(ptop * f, 0)}</text>`; });
+  s += `${SER.ger ? `<text x="${x0 - 8}" y="${top - 14}" text-anchor="end" font-size="10.5" fill="var(--fraco)">MWh</text>` : ""}${SER.pr ? `<text x="${W - xr + 8}" y="${top - 14}" font-size="10.5" fill="var(--tinta)">PR</text>` : ""}${SER.poa ? `<text x="${W - 4}" y="${top - 14}" text-anchor="end" font-size="10.5" fill="var(--c-poa)">kWh/m²</text>` : ""}`;
   F.forEach(([k, r]) => { s += `<line x1="${x0}" x2="${W - xr}" y1="${T[k].c}" y2="${T[k].c}" stroke="var(--linha)" stroke-dasharray="1 5"/><text x="${x0 - 8}" y="${T[k].c + 4}" text-anchor="end" font-size="10.5" fill="var(--fraco)">${r}</text>`; });
-  let lPR = "", lPOA = "", abPR = false, abPOA = false, pts = "";
+  let lPR = "", lIRR = "", abPR = false, abIRR = false, pts = "";
   U.dias.forEach((d, i) => {
     const x = x0 + i * cw, bw = Math.min(46, cw * .58), xb = x + (cw - bw) / 2, sel = d.d === DIA, cx = x + cw / 2, ger = d.ger || 0;
     s += `<g data-dia="${d.d}" style="cursor:pointer"><rect class="col${sel ? " sel" : ""}" x="${x + 1}" y="2" width="${cw - 2}" height="${H - 4}" rx="5"/>`;
-    if (T.ger) { const y = Y("ger"), pi = pI(d.d), pq = pQ(d.d);
+    if (SER.ger) { const pi = pI(d.d), pq = pQ(d.d);
       if (d.ger != null) s += `<rect x="${xb}" y="${y(ger)}" width="${bw}" height="${Math.max(0, y(0) - y(ger))}" rx="3" fill="var(--c-ger-dia)" opacity="${sel ? 1 : .8}"/>`;
       if (pi > 0) s += `<rect x="${xb}" y="${y(ger + pi)}" width="${bw}" height="${Math.max(2, y(ger) - y(ger + pi))}" rx="2" fill="var(--alerta)"/>`;
       if (pq > 0) { const hq = Math.max(4, y(ger + pi) - y(ger + pi + pq));
@@ -1362,25 +1431,143 @@ function graficoDias() {
     if (T.inv && tem(d.d, false)) s += `<circle cx="${cx}" cy="${T.inv.c}" r="5" fill="var(--alerta)"/>`;
     if (T.sem && d.sem_expl) s += `<rect x="${cx - 6}" y="${T.sem.c - 6}" width="12" height="12" rx="2" fill="none" stroke="var(--critico)" stroke-width="2.2"/>`;
     s += `<text x="${cx}" y="${yX}" text-anchor="middle" font-size="11" fill="${sel ? "var(--verde)" : "var(--mudo)"}" font-weight="${sel ? 600 : 400}">${d.d}</text></g>`;
-    if (T.pr) { if (d.pr != null) { const yy = Y("pr")(d.pr * 100); lPR += `${abPR ? "L" : "M"}${cx} ${yy} `; abPR = true;
-        pts += `<circle cx="${cx}" cy="${yy}" r="3.5" fill="${COR[sem3(mp ? d.pr / mp : null)]}" stroke="var(--sup)" stroke-width="1.5" pointer-events="none"/>`; } else abPR = false; }
-    if (T.poa) { if (d.poa != null) { const yy = Y("poa")(d.poa); lPOA += `${abPOA ? "L" : "M"}${cx} ${yy} `; abPOA = true;
-        pts += `<circle cx="${cx}" cy="${yy}" r="2.6" fill="var(--c-poa)" pointer-events="none"/>`; } else abPOA = false; }
+    const pr = prDe(d, B), irr = irrDe(d, B);
+    if (SER.pr) { if (pr != null) { const yy = yP(pr * 100); lPR += `${abPR ? "L" : "M"}${cx} ${yy} `; abPR = true;
+        pts += `<circle cx="${cx}" cy="${yy}" r="3.5" fill="${COR[sem3(mp ? pr / mp : null)]}" stroke="var(--sup)" stroke-width="1.5" pointer-events="none"/>`; } else abPR = false; }
+    if (SER.poa) { if (irr != null) { lIRR += `${abIRR ? "L" : "M"}${cx} ${yI(irr)} `; abIRR = true; } else abIRR = false; }
   });
-  // a referência de cada quadro, tracejada, com o nome na ponta direita
-  const ref = (k, v, r, q, traco = "4 4") => v == null || v > E[k][0] ? "" : `<line x1="${x0}" x2="${W - xr + 6}" y1="${Y(k)(v)}" y2="${Y(k)(v)}" stroke="var(--tinta)" stroke-opacity=".5" stroke-dasharray="${traco}" pointer-events="none"/><text x="${W - xr + 10}" y="${Y(k)(v) - 2}" font-size="11" fill="var(--mudo)" pointer-events="none">${r}</text><text x="${W - xr + 10}" y="${Y(k)(v) + 12}" font-size="11.5" font-weight="600" fill="var(--tinta)" pointer-events="none">${q}</text>`;
-  if (T.ger && U.p50_dia) s += ref("ger", U.p50_dia, "P50 do dia", `${n1(U.p50_dia, 1)} MWh`);
-  if (T.pr) s += `<path d="${lPR}" fill="none" stroke="var(--tinta)" stroke-width="2.2" pointer-events="none"/>` + (mp ? ref("pr", mp * 100, "meta de PR", pc(mp)) : "");
-  if (T.poa) s += `<path d="${lPOA}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>` + (U.poa_meta ? ref("poa", U.poa_meta, "prevista", `${n1(U.poa_meta, 1)} kWh/m²`, "1 4") : "");
-  s += pts;
+  if (SER.poa) s += `<path class="l-irr" d="${lIRR}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>`;
+  if (SER.pr) {
+    s += `<path class="l-pr" d="${lPR}" fill="none" stroke="var(--tinta)" stroke-width="2.2" pointer-events="none"/>${pts}`;
+    if (mp) s += `<line x1="${x0}" x2="${W - xr}" y1="${yP(mp * 100)}" y2="${yP(mp * 100)}" stroke="var(--tinta)" stroke-opacity=".45" stroke-dasharray="3 4" pointer-events="none"/><text x="${W - xr - 6}" y="${yP(mp * 100) - 6}" text-anchor="end" font-size="11" fill="var(--mudo)" stroke="var(--sup)" stroke-width="4" paint-order="stroke" pointer-events="none">meta de PR ${pc(mp)}</text>`;
+  }
   // o item com a contagem de dias (as atenções); o que não tem dia nenhum no mês fica apagado e não é botão
   const chip = (k, r, ic, tt) => N[k] === 0 ? `<span class="lg nada" title="${esc(tt)}. Nenhum dia neste mês.">${ic}${r}<b class="num">0</b></span>`
     : `<button class="lg ${SER[k] ? "" : "off"}" data-ser="${k}" aria-pressed="${SER[k]}" title="${esc(tt)}. Clique para ${SER[k] ? "esconder" : "mostrar"}.">${ic}${r}${N[k] ? `<b class="num">${N[k]}</b>` : ""}</button>`;
   const leg = `<div class="lg-l">
-      <span class="lg-g"><em>Parâmetros</em>${chip("ger", "Geração", `<i style="background:var(--c-ger-dia)"></i>`, "A geração do dia no BD (MWh), com o que as ocorrências do COS tiraram em cima da barra; a linha tracejada é o P50 do dia")}${chip("pr", "PR", `<i class="ln" style="border-top:2.4px solid var(--tinta)"></i>`, "O PR do dia (%); o ponto leva a cor pela meta e a linha tracejada é a meta de PR")}${chip("poa", "POA", `<i class="ln" style="border-top:2.4px dashed var(--c-poa)"></i>`, "A irradiação no plano dos painéis (kWh/m²), em linha tracejada; a reta pontilhada é a prevista")}</span>
+      <span class="lg-g"><em>Parâmetros</em>${chip("ger", "Geração", `<i style="background:var(--c-ger-dia)"></i>`, "A geração do dia no BD (MWh), em barras, com o que as ocorrências do COS tiraram em cima da barra")}${chip("pr", sim ? `PR simulado · ${BASES[B][0]}` : "PR", `<i class="ln" style="border-top:2.4px solid var(--tinta)"></i>`, sim ? `O PR do dia recalculado com ${BASES[B][2]} no lugar do IPOA; o ponto leva a cor pela meta e a reta tracejada é a meta de PR` : "O PR do dia (%), em linha cheia; o ponto leva a cor pela meta e a reta tracejada é a meta de PR")}${chip("poa", sim ? BASES[B][1] : "POA", `<i class="ln" style="border-top:2.4px dashed var(--c-poa)"></i>`, sim ? `A irradiação do dia por ${BASES[B][2]} (kWh/m²), em linha tracejada` : "A irradiação no plano dos painéis (kWh/m²), em linha tracejada")}</span>
       <span class="lg-g"><em>Atenções</em>${chip("disp", "Disponibilidade", `<i style="background:linear-gradient(90deg,color-mix(in srgb,var(--ok) 60%,transparent) 50%,var(--critico) 50%)"></i>`, "A disponibilidade do dia pela régua do COS: verde com 98% ou mais, amarelo de 95 a 98%, vermelho abaixo de 95%, cinza sem dado. O número é quantos dias ficaram abaixo de 98%")}${chip("queda", "Queda", `<i style="background:transparent;border:2px solid var(--severo)"></i>`, "O dia com queda da usina ou da cabine (ocorrência do COS); o contorno laranja em cima da barra é a energia que a queda tirou")}${chip("inv", "Inversor parado", `<i style="background:var(--alerta);border-radius:50%"></i>`, "O dia com inversor parado (ocorrência do COS); em amarelo, em cima da barra, a energia que ele tirou")}${chip("sem", "Dia sem explicação", `<i style="background:transparent;border:2px solid var(--critico)"></i>`, "O PR do dia fica abaixo de 85% da meta mesmo devolvendo as ocorrências")}</span>
-      <span class="lg-d">${DIA == null ? "clique num dia para abrir" : "clique no dia aberto para fechar"}</span></div>`;
+      ${SIM.on && SIM.dias ? `<span class="lg-v">${vistaSim()}</span>` : `<span class="lg-d">${DIA == null ? "clique num dia para abrir" : "clique no dia aberto para fechar"}</span>`}</div>`;
   return `${leg}<div class="rola"><svg id="svg-dia" viewBox="0 0 ${W} ${H}" width="100%" style="min-width:760px" role="img" aria-label="O mês dia a dia">${s}</svg></div>`;
+}
+/* ── Simular PR (17/12/2026) ─────────────────────────────────────────────────────────────────────────────────────────
+   Levi: "Eu quero esse simular PR, esse botão no dia a dia [...] ela clica, eu quero simular com GHI, aí vai mudar o PR.
+   Eu quero simular com satélite SARA 3, aí vai mudar o PR. Eu quero simular com INPE, aí vai mudar o gráfico. E aí ela
+   pode até, talvez, ver em versão de tabela. O PR com o IPO, né, o PR original, e os outros PRs. E também mudar a visão,
+   não só tabela de PR, mas sim tabela de valores [...] vai ter a diferença, tudo mais, a média".
+   De onde vem: o GHI da estação, o SARAH-3 e o INPE do dia são os da consulta do Nexus (Performance › Validação de dados
+   › ETMs › Satélite, `consulta.json`), lida pelo navegador com a sessão do Nexus, que mora no mesmo endereço; a
+   plataforma não guarda coordenada nem refaz a conta do satélite. A geração, o IPOA e o PR oficial são os do dia a dia.
+   A conta: PR simulado = geração ÷ (irradiação da base × a potência do dia). A potência do dia é a que o PR oficial
+   usou (geração ÷ (PR × IPOA), que leva a validação do BD_Performance); no dia sem PR oficial, a potência da usina.
+   Dia com a base abaixo de 0,3 kWh/m² fica sem PR (a mesma régua do IPOA no BD_Thopen), e PR fora de 0 a 150% não se
+   desenha. Nada disto muda o PR oficial, os dias sem explicação nem a conta da energia: é só a simulação do dia a dia. */
+const SIM = {on: false, base: "ipoa", vista: "graf", chave: "", dias: null, lendo: false, erro: "", fontes: null, nome: ""};
+const SIM_ROTA = "/t/performance/etm/satelite/consulta.json", SIM_PISO = .3;
+const BASES = {ipoa: ["IPOA", "IPOA da estação", "a irradiação no plano dos painéis medida pela estação (a do PR oficial)"],
+               ghi: ["GHI", "GHI da estação", "o GHI medido pela estação (a irradiação global horizontal)"],
+               sarah: ["SARAH-3", "SARAH-3", "o GHI do satélite SARAH-3 (EUMETSAT)"],
+               inpe: ["INPE", "INPE", "o GHI do satélite do INPE (GOES-19)"]};
+const baseSim = () => SIM.on && SIM.dias ? SIM.base : "ipoa";
+const irrDe = (d, b) => { const v = b === "ipoa" ? d.poa : ((SIM.dias || {})[d.d] || {})[b]; return v == null ? null : v; };
+const potDia = d => d.ger > 0 && d.pr > 0 && d.poa > 0 ? d.ger / (d.pr * d.poa) : (U.pot || null);
+function prDe(d, b) {
+  if (b === "ipoa") return d.pr;
+  const irr = irrDe(d, b), k = potDia(d);
+  if (irr == null || irr < SIM_PISO || d.ger == null || !k) return null;
+  const pr = d.ger / (irr * k);
+  return pr >= 0 && pr <= 1.5 ? pr : null;
+}
+/* o período pela base `b`, nos dias com a geração e a base: o PR pela soma dos dias, a média dos dias, quantos dias e o
+   mesmo PR pelo IPOA só nos dias em que as duas existem (a diferença que vale é a dos mesmos dias: o SARAH-3 sai com dois
+   dias de atraso e a estação falha em dias diferentes) */
+function simResumo(b) {
+  let g = 0, e = 0, n = 0, sp = 0, np = 0, si = 0, gc = 0, ec = 0, e0 = 0, nc = 0, ncp = 0, ic = 0, i0 = 0;
+  U.dias.forEach(d => {
+    const irr = irrDe(d, b), k = potDia(d);
+    if (irr == null) return;
+    si += irr; n++;
+    if (d.poa != null) { ic += irr; i0 += d.poa; nc++; }
+    if (irr < SIM_PISO || d.ger == null || !k) return;
+    g += d.ger; e += irr * k;
+    const p = prDe(d, b); if (p != null) { sp += p; np++; }
+    if (d.poa != null && d.poa >= SIM_PISO) { gc += d.ger; ec += irr * k; e0 += d.poa * k; ncp++; }
+  });
+  return {n, soma: n ? si : null, media: n ? si / n : null, pr: e ? g / e : null, prMedia: np ? sp / np : null,
+          prMesmos: ec ? gc / ec : null, pr0Mesmos: e0 ? gc / e0 : null, nc, ncp, difIrr: i0 ? ic / i0 - 1 : null};
+}
+async function lerSim() {
+  const u0 = U, chave = `${U.usina}|${U.mes}`;
+  if (SIM.chave === chave && (SIM.dias || SIM.lendo || SIM.erro)) return;
+  Object.assign(SIM, {chave, dias: null, erro: "", fontes: null, nome: "", lendo: false});
+  const ult = new Date(ano(), mesN(), 0).getDate(), on = new Date(Date.now() - 864e5);
+  const ini = `${U.mes}-01`, fim = [`${U.mes}-${dd2(ult)}`, `${on.getFullYear()}-${dd2(on.getMonth() + 1)}-${dd2(on.getDate())}`].sort()[0];
+  if (!U.nexus_id) SIM.erro = "Esta usina não está ligada ao cadastro do Nexus: sem o satélite e o GHI dela para simular.";
+  else if (fim < ini) SIM.erro = "O satélite do dia só sai depois que o dia acaba: ainda não há dia fechado neste mês.";
+  if (SIM.erro) { tudo(); return; }
+  SIM.lendo = true; tudo();
+  try {
+    const r = await fetch(`${SIM_ROTA}?usina_id=${encodeURIComponent(U.nexus_id)}&ini=${ini}&fim=${fim}`, {credentials: "same-origin"});
+    // sem a sessão do Nexus a resposta é a página de entrada (HTML), e na plataforma aberta fora do Nexus a rota nem existe
+    if (!/json/i.test(r.headers.get("content-type") || "")) throw new Error("Para simular, abra a Análise pelo Nexus: o satélite e o GHI da estação vêm de Performance › Validação de dados › Satélite.");
+    const j = await r.json();
+    if (!j.ok) throw new Error(/^Escolha a usina/.test(j.texto || "") ? "Esta usina está sem latitude e longitude no cadastro do Nexus: sem o satélite para simular." : (j.texto || "O Nexus recusou a consulta do satélite."));
+    const dias = {};
+    (j.linhas || []).forEach(x => { dias[+String(x.dia).slice(8, 10)] = {ghi: x.etm_ghi, sarah: x.sarah, inpe: x.inpe}; });
+    if (U !== u0 || SIM.chave !== chave) return;
+    const f = j.fontes || {};
+    SIM.dias = dias; SIM.nome = (j.usina || {}).nome || "";
+    SIM.fontes = {ghi: {erro: (f.etm || {}).ok === false ? (f.etm.erro || "fora") : "", de: ((f.etm || {}).abas || []).join(", ")},
+                  sarah: {erro: (f.sarah || {}).ok === false ? (f.sarah.erro || "fora") : ""}, inpe: {erro: (f.inpe || {}).ok === false ? (f.inpe.erro || "fora") : ""}};
+  } catch (e) { if (U !== u0 || SIM.chave !== chave) return; SIM.erro = String(e && e.message || e); if (/fetch|network/i.test(SIM.erro)) SIM.erro = "O Nexus não respondeu agora: tente de novo em instantes."; }
+  SIM.lendo = false; tudo();
+}
+const nrmSim = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+/* O botão e a lista dele (17/12/2026, Levi, vendo a 1ª versão com uma barra de botões e uma etiqueta: "não precisa da
+   etiqueta ali em cima de PR simulado. Isso aí é óbvio [...] fica ocupando espaço na tela, deixa o gráfico menor [...]
+   quando esse PR simulado estiver ativado, ao passar o mouse em cima de simular PR aparecesse IPO, GHI, SARA 3, INPE e
+   mais o que tiver para aparecer em lista [...] e esse Ver como aqui pode ficar embaixo das etiquetas e do botão"): o
+   botão diz a base em uso e o PR do período por ela; a lista abre com o mouse (ou o foco) em cima do botão, com cada
+   base, o PR do período dela e em quantos dias tem dado; a base sem dado no mês fica apagada. Clicar no botão liga e
+   desliga a simulação. */
+function botaoSim() {
+  if (!U.dias.length) return "";
+  const dica = "Recalcula o PR de cada dia trocando a irradiação: o GHI da estação, o SARAH-3 ou o INPE no lugar do IPOA. Não muda o PR oficial.";
+  if (!SIM.on) return `<button class="btn" data-simpr="1" aria-pressed="false" title="${dica}">Simular PR</button>`;
+  if (SIM.lendo) return `<button class="btn" data-simpr="1" aria-pressed="true" title="Lendo o satélite e o GHI da estação no Nexus">Simular PR · lendo…</button>`;
+  if (!SIM.dias) return `<button class="btn" data-simpr="1" aria-pressed="true" title="${esc(SIM.erro || dica)}">Simular PR</button>`;
+  const B = baseSim(), R = simResumo(B), dif = R.prMesmos != null && R.pr0Mesmos != null ? (R.prMesmos - R.pr0Mesmos) * 100 : null;
+  const itens = ["ipoa", "ghi", "sarah", "inpe"].map(b => {
+    const r = simResumo(b), f = (SIM.fontes || {})[b] || {};
+    const tt = b === "ipoa" ? "O PR oficial do dia: a geração pelo IPOA da estação" : !r.n ? `Sem ${BASES[b][1]} em nenhum dia deste mês${f.erro ? ` (${f.erro})` : ""}` : `O PR recalculado com ${BASES[b][2]}${f.de ? `, de ${f.de}` : ""}`;
+    return `<button class="sim-i" role="menuitemradio" data-simbase="${b}" aria-checked="${B === b}" ${r.n ? "" : "disabled"} title="${esc(tt)}"><b>${BASES[b][1]}${b === "ipoa" ? " (oficial)" : ""}</b><span class="num">${r.n ? `${pc(r.pr)} · ${r.n} ${r.n === 1 ? "dia" : "dias"}` : "sem dado no mês"}</span></button>`; }).join("");
+  const pe = B === "ipoa" || dif == null ? "" : `<div class="sim-n">pelo IPOA nos mesmos ${R.ncp} dias: <b class="num">${pc(R.pr0Mesmos)}</b> (<b class="num">${dif > 0 ? "+" : dif < 0 ? "−" : ""}${n1(Math.abs(dif))} p.p.</b>)</div>`;
+  const outra = SIM.nome && nrmSim(SIM.nome) !== nrmSim(U.usina) ? `<div class="sim-n">no Nexus: ${esc(SIM.nome)}</div>` : "";
+  return `<span class="sim-m"><button class="btn" data-simpr="1" aria-pressed="true" aria-haspopup="menu" title="Clique para voltar ao PR oficial">Simular PR · ${BASES[B][0]} ${pc(R.pr)}</button>
+    <div class="sim-l"><div class="sim-c" role="menu" aria-label="PR calculado com"><em>PR do período, calculado com</em>${itens}${pe}${outra}</div></div></span>`;
+}
+const vistaSim = () => `<span class="seg" role="group" aria-label="Ver como">${[["graf", "Gráfico"], ["pr", "Tabela de PR"], ["val", "Tabela de valores"]].map(v => `<button data-simvista="${v[0]}" aria-pressed="${SIM.vista === v[0]}">${v[1]}</button>`).join("")}</span>`;
+/* as duas tabelas do Simular PR: a de PR (o oficial e o de cada base, dia a dia) e a de valores (a irradiação de cada
+   base e a diferença de cada uma para o IPOA). No rodapé, o período, a média dos dias, a diferença nos mesmos dias e
+   quantos dias cada base tem. A coluna da base em uso vai marcada. */
+function tabelaSim() {
+  const KS = ["ipoa", "ghi", "sarah", "inpe"], B = baseSim(), R = Object.fromEntries(KS.map(b => [b, simResumo(b)]));
+  const at = b => b === B ? " at" : "", sn = v => v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${n1(Math.abs(v))}`;
+  const gs = U.dias.filter(d => d.ger != null), sg = gs.reduce((a, d) => a + d.ger, 0);
+  if (SIM.vista === "pr") {
+    const lin = U.dias.map(d => `<tr><td class="num">${dd2(d.d)}/${dd2(mesN())}</td><td class="num">${d.ger == null ? "—" : n1(d.ger, 2)}</td>${KS.map(b => `<td class="num${at(b)}">${pc(prDe(d, b))}</td>`).join("")}</tr>`).join("");
+    return `<div class="rola"><table class="osd simt" id="sim-pr"><thead><tr><th>Dia</th><th>Geração (MWh)</th>${KS.map(b => `<th class="${at(b).trim()}" title="${esc(b === "ipoa" ? "O PR oficial do dia" : "O PR do dia recalculado com " + BASES[b][2])}">PR · ${BASES[b][1]}${b === "ipoa" ? " (oficial)" : ""}</th>`).join("")}</tr></thead><tbody>${lin}</tbody>
+      <tfoot><tr><td>Período (soma dos dias)</td><td class="num">${n1(sg, 1)}</td>${KS.map(b => `<td class="num${at(b)}">${pc(R[b].pr)}</td>`).join("")}</tr>
+      <tr><td>Média dos dias</td><td class="num">${gs.length ? n1(sg / gs.length, 2) : "—"}</td>${KS.map(b => `<td class="num${at(b)}">${pc(R[b].prMedia)}</td>`).join("")}</tr>
+      <tr title="O PR do período pela base menos o PR pelo IPOA, só nos dias em que as duas têm dado"><td>Diferença para o IPOA, nos mesmos dias (p.p.)</td><td></td>${KS.map(b => `<td class="num${at(b)}">${b === "ipoa" || R[b].prMesmos == null || R[b].pr0Mesmos == null ? "—" : sn((R[b].prMesmos - R[b].pr0Mesmos) * 100)}</td>`).join("")}</tr>
+      <tr><td>Dias com dado</td><td class="num">${gs.length}</td>${KS.map(b => `<td class="num${at(b)}">${R[b].n}</td>`).join("")}</tr></tfoot></table></div>`;
+  }
+  const AL = ["ghi", "sarah", "inpe"], dif = (d, b) => { const a = irrDe(d, b); return a == null || !d.poa ? null : (a / d.poa - 1) * 100; };
+  const lin = U.dias.map(d => `<tr><td class="num">${dd2(d.d)}/${dd2(mesN())}</td>${KS.map(b => { const v = irrDe(d, b); return `<td class="num${at(b)}">${v == null ? "—" : n1(v, 2)}</td>`; }).join("")}${AL.map(b => `<td class="num">${dif(d, b) == null ? "—" : sn(dif(d, b)) + "%"}</td>`).join("")}</tr>`).join("");
+  return `<div class="rola"><table class="osd simt" id="sim-val"><thead><tr><th>Dia</th>${KS.map(b => `<th class="${at(b).trim()}" title="${esc(BASES[b][2])}">${BASES[b][1]} (kWh/m²)</th>`).join("")}${AL.map(b => `<th title="Quanto a base fica acima ou abaixo do IPOA da estação, nos dias em que as duas têm dado">${BASES[b][0]} × IPOA</th>`).join("")}</tr></thead><tbody>${lin}</tbody>
+    <tfoot><tr title="A soma de cada base nos dias dela; a diferença é a soma da base contra a do IPOA só nos dias em que as duas têm dado"><td>Soma</td>${KS.map(b => `<td class="num${at(b)}">${R[b].soma == null ? "—" : n1(R[b].soma, 1)}</td>`).join("")}${AL.map(b => `<td class="num">${R[b].difIrr == null ? "—" : sn(R[b].difIrr * 100) + "%"}</td>`).join("")}</tr>
+    <tr><td>Média do dia</td>${KS.map(b => `<td class="num${at(b)}">${R[b].media == null ? "—" : n1(R[b].media, 2)}</td>`).join("")}${AL.map(() => `<td></td>`).join("")}</tr>
+    <tr><td>Dias com dado</td>${KS.map(b => `<td class="num${at(b)}">${R[b].n}</td>`).join("")}${AL.map(b => `<td class="num">${R[b].nc}</td>`).join("")}</tr></tfoot></table></div>`;
 }
 function tipDia(d) {
   const mp = metaPr(), oc = U.ocorr.filter(o => o.d === d.d), pd = perdaDia(d.d);
@@ -1390,6 +1577,7 @@ function tipDia(d) {
     ${U.p50_dia ? `<div class="l"><span>P50 do dia (meta)</span><span class="num">${n1(U.p50_dia, 1)} MWh</span></div>` : ""}
     ${pd > 0 ? `<div class="l"><span>Sem as ocorrências do COS</span><b class="num" style="color:var(--alerta)">${n1((d.ger || 0) + pd, 1)} MWh</b></div>` : ""}
     <hr><div class="l"><span>PR (gerado ÷ o que o sol permite)</span><b class="num" style="color:${COR[sem3(mp && d.pr != null ? d.pr / mp : null)]}">${pc(d.pr)}</b></div>
+    ${baseSim() !== "ipoa" ? `<div class="l"><span>PR simulado · ${esc(BASES[baseSim()][1])}</span><b class="num">${pc(prDe(d, baseSim()))}</b></div><div class="l"><span>${esc(BASES[baseSim()][1])} (kWh/m²)</span><span class="num">${irrDe(d, baseSim()) == null ? "—" : n1(irrDe(d, baseSim()), 2)}</span></div>` : ""}
     ${mp ? `<div class="l"><span>Meta de PR</span><span class="num">${pc(mp)}</span></div>` : ""}
     <div class="l"><span>POA (sol no plano dos painéis)</span><span class="num">${d.poa == null ? "—" : n1(d.poa, 2) + " kWh/m²"}</span></div>
     <div class="l"><span>Disponibilidade (COS)</span><span class="num" style="color:${COR[semDisp(d.disp)]}">${d.disp == null ? "—" : n1(d.disp) + "%"}</span></div>
@@ -1651,7 +1839,7 @@ function fontes() {
 function diagnostico() {
   if (ULENDO || (!U && !UERR)) return `<div class="topo"><div><div class="olho"><button class="volta" data-view="geral">← Análise das usinas</button></div><h1>Lendo o diagnóstico…</h1><div class="ficha">o Gerencial, o BD, a régua do COS, a Falhas e a ronda</div></div></div>`;
   if (UERR) return `<div class="topo"><div><div class="olho"><button class="volta" data-view="geral">← Análise das usinas</button></div><h1>Diagnóstico</h1></div></div><div class="toast" style="border-left-color:var(--critico)">O diagnóstico não montou: ${esc(UERR)}.</div>`;
-  return topoUsina() + parecer() + kpisUsina() + achados() + ponte() + diaADia() + comentarios() + prEInversores() + fontes();
+  return topoUsina() + kpisUsina() + achados() + ponte() + diaADia() + comentarios() + prEInversores() + fontes();
 }
 
 /* ── o PDF da usina, no molde do Criador de relatório: seções numeradas, capa com o selo, quadros, a leitura em texto,
@@ -1809,6 +1997,9 @@ document.addEventListener("click", e => {
   if ((x = q("[data-ofapaga]"))) { const id = x.getAttribute("data-ofapaga"); if (x.hasAttribute("data-sim")) gravaOf("apagar", id); else { OF_APAGA = id || null; OF_EST = {}; tudo(); } return; }
   if ((x = q("[data-modo]"))) { MODO_DIA = x.getAttribute("data-modo"); tudo(); return; }
   if ((x = q("[data-ser]"))) { const k = x.getAttribute("data-ser"); SER[k] = !SER[k]; tudo(); return; }
+  if ((x = q("[data-simpr]"))) { SIM.on = !SIM.on; if (!SIM.on) { SIM.base = "ipoa"; SIM.vista = "graf"; } else if (SIM.erro) SIM.chave = ""; tudo(); if (SIM.on) lerSim(); return; }
+  if ((x = q("[data-simbase]"))) { SIM.base = x.getAttribute("data-simbase"); tudo(); return; }
+  if ((x = q("[data-simvista]"))) { SIM.vista = x.getAttribute("data-simvista"); tudo(); return; }
   if ((x = q("[data-cmpg]"))) { CMP_G = x.getAttribute("data-cmpg"); tudo(); return; }
   if ((x = q("[data-ponte]"))) { PONTE = x.getAttribute("data-ponte"); tudo(); return; }
   if ((x = q("[data-prmm]"))) { PR_MM = !PR_MM; tudo(); return; }

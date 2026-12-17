@@ -15,6 +15,13 @@
    esperado, real, os expurgos e como fica no final [...] esse à parte aqui, bota para baixo, para ficar [...] um visual
    só de barras, aí embaixo as informações. E tem muito texto [...] coloca um card lá em cima": as colunas lado a lado
    (esperado, cada expurgo, esperado final, real), os cartões embaixo e os selos ao lado do título.
+5. Depois de ver os três quadros do dia a dia: "no dia a dia, não deixa separado não [...] Como tava legal, que era aqui,
+   barra, linha, linha. Né? Que é a linha do IPOA e a linha do PR. Tem que estar junto": um gráfico só (a geração em
+   barras, o PR em linha cheia, a irradiação tracejada), com a legenda em dois grupos e as faixas das atenções.
+6. "Eu quero esse simular PR, esse botão no dia a dia [...] simular com GHI, aí vai mudar o PR [...] SARA 3 [...] INPE
+   [...] ver em versão de tabela. O PR com o IPO, né, o PR original, e os outros PRs [...] tabela de valores [...] a
+   diferença, tudo mais, a média": o botão, as quatro bases, o gráfico e as duas tabelas. O GHI da estação, o SARAH-3 e
+   o INPE vêm da consulta de satélite do Nexus (a tela lê com o `nexus_id` do diagnóstico); nada muda o PR oficial.
 
 Os números do teste da tela são os da Alto Paraná 1 em dezembro de 2026, lidos da produção nesse dia.
 """
@@ -59,7 +66,7 @@ def _node(script, tmp_path):
 # a Alto Paraná 1 em dezembro de 2026 (a usina do print): 4 quedas, nenhum inversor parado, o dia 9 sem explicação,
 # a curva só na API PV e fora do gêmeo
 _U = {"usina": "Alto Paraná 1", "mes": "2026-12", "meta_pr": 0.715, "p50_dia": 16.5, "poa_meta": 7.74, "ger": {"meta": 71.5},
-      "curva": None, "curva_so": "API PV", "gemeo": None, "sem_expl": [9], "sem_poa": [], "invs": [],
+      "curva": None, "curva_so": "API PV", "gemeo": None, "sem_expl": [9], "sem_poa": [], "invs": [], "pot": 3.257, "nexus_id": "2",
       "dias": [{"d": 5, "disp": 90.5, "ger": 5.38, "poa": 1.6, "pr": 1.03, "sem_expl": False},
                {"d": 7, "disp": 25.0, "ger": 3.91, "poa": 3.44, "pr": 0.349, "sem_expl": False},
                {"d": 8, "disp": 100.0, "ger": 10.79, "poa": 1.53, "pr": None, "sem_expl": False},
@@ -70,6 +77,11 @@ _U = {"usina": "Alto Paraná 1", "mes": "2026-12", "meta_pr": 0.715, "p50_dia": 
                 {"d": 7, "escopo": "Usina inteira", "os": "21468", "perda": 3189, "trechos": "07:30-15:00", "tipo": "desligamento de usina", "h": 7.5, "metodo": "dia_tipico"},
                 {"d": 13, "escopo": "Cabine 1", "os": "22113", "perda": 4007, "trechos": "12:14-13:50", "tipo": "desligamento de QGBT", "h": 1.6, "metodo": "dia_tipico"},
                 {"d": 14, "escopo": "Usina inteira", "os": "22200", "perda": 1501, "trechos": "10:15-10:55", "tipo": "desligamento de usina", "h": 0.67, "metodo": "dia_tipico"}]}
+# o GHI da estação, o SARAH-3 e o INPE dos mesmos dias, lidos da consulta do Nexus em 17/12/2026 (kWh/m²); o dia 5 sem o
+# GHI da estação
+_SAT = {"5": {"ghi": None, "sarah": 2.24, "inpe": 1.70}, "7": {"ghi": 3.49, "sarah": 4.68, "inpe": 4.40},
+        "8": {"ghi": 1.68, "sarah": 3.79, "inpe": 3.53}, "9": {"ghi": 5.29, "sarah": 1.94, "inpe": 1.50},
+        "13": {"ghi": 7.51, "sarah": 8.20, "inpe": 8.57}, "14": {"ghi": 5.86, "sarah": 6.44, "inpe": 6.48}}
 _CASCATA = {"ok": True, "p50": 231.0, "possivel": 133.4, "geracao": 163.4, "perda_rede": 20.6, "perda_equip": 3.6, "perda_trk": 26.7,
             "nao_explicado": -80.9, "pr_real": 0.8755, "pr_meta": 0.715}
 
@@ -79,16 +91,20 @@ def _js_tela():
     return ("\n".join(_linha(p) for p in (
         "const esc = ", "const n1 = ", "const pc = ", "const COR = ", "const sem3 = ", "const semDisp = ", "const SEM = ", "const MN = ",
         "const dd2 = ", "const SER = ", "const ano = ", "const diaIso = ", "const nomeDia = ", "const perdaTipo = ", "const perdaDia = ",
-        "const perdaMes = ", "const ehQueda = ", "const geradoMes = ", "const metaPr = ", "const passoBom = "))
-        + _linha("const contaEnergia = ", 2) + _linha("const HACH = ", 2)
+        "const perdaMes = ", "const ehQueda = ", "const geradoMes = ", "const metaPr = ", "const passoBom = ",
+        "const SIM = ", "const SIM_ROTA = ", "const baseSim = ", "const irrDe = ", "const potDia = ", "const nrmSim = "))
+        + _linha("const contaEnergia = ", 2) + _linha("const sobraConta = ", 2) + _linha("const fraseSobra = ", 3)
+        + _linha("const HACH = ", 2) + _linha("const BASES = ", 4) + _linha("const vistaSim = ")
         + "".join(_func(f) for f in ("function notaPoa(", "function selosDia(", "function diaADia(", "function graficoDias(", "function tipDia(",
                                      "function faixaDia(", "function ponte(", "function selosConta(", "function barrasConta(", "function cartoesConta(",
-                                     "function mesAMes("))
+                                     "function mesAMes(", "function prDe(", "function simResumo(", "async function lerSim(", "function botaoSim(",
+                                     "function tabelaSim("))
         + """
 let U = null, DIA = null, MODO_DIA = "mes", PONTE = "mes", UE = null, UEERR = "", UM = null, MES = "2026-12";
 const MET = {}, COMO = m => m;
 const compararInversores = () => "[comparar]", curvaInversores = () => "[curva dos inversores]", curvaGemeo = () => "[curva do gêmeo]",
       sugGemeo = () => "[sugestões]", lenteGemeo = () => "", barraSeNao = () => "[se não tivesse]", gemOk = () => false, lerMeses = () => {};
+const tudo = () => {};
 """)
 
 
@@ -121,20 +137,23 @@ def test_o_clique_no_dia_aberto_fecha_e_a_tela_nao_abre_dia_sozinha():
 def test_a_legenda_separa_parametros_de_atencoes_e_cada_item_liga_e_desliga_o_dele(tmp_path):
     r = _node(_js_tela() + f"U = {json.dumps(_U)};\n" + """
 const conta = (s, t) => s.split(t).length - 1;
-const tudo = graficoDias();
+const cheio = graficoDias();
 SER.queda = false; const semQueda = graficoDias(); SER.queda = true;
 SER.pr = false; const semPr = graficoDias(); SER.pr = true;
 SER.disp = false; SER.sem = false; const semDisp_ = graficoDias();
-console.log(JSON.stringify({tudo, semQueda, semPr, semDisp_,
-  marcas: conta(tudo, 'class="mq"'), marcasSem: conta(semQueda, 'class="mq"'), caixas: conta(tudo, 'class="pq"')}));
+console.log(JSON.stringify({tudo: cheio, semQueda, semPr, semDisp_,
+  marcas: conta(cheio, 'class="mq"'), marcasSem: conta(semQueda, 'class="mq"'), caixas: conta(cheio, 'class="pq"')}));
 """, tmp_path)
     t = r["tudo"]
     # os dois grupos, na ordem, com os sete itens
     assert t.index("<em>Parâmetros</em>") < t.index('data-ser="ger"') < t.index('data-ser="pr"') < t.index('data-ser="poa"') \
         < t.index("<em>Atenções</em>") < t.index('data-ser="disp"') < t.index('data-ser="queda"') < t.index('data-ser="sem"')
-    # cada parâmetro no seu quadro, com a referência dele; a POA em linha tracejada (Levi, 17/12, vendo a bancada)
-    for nome in ("Geração <tspan", "PR <tspan", "POA <tspan", "P50 do dia", "meta de PR", "prevista"):
-        assert nome in t, nome
+    # um gráfico só, como era (Levi, 17/12, depois de ver os três quadros: "barra, linha, linha [...] Tem que estar junto"):
+    # as barras da geração, a linha cheia do PR com a meta e a linha tracejada da POA, cada uma com o seu eixo
+    assert t.count("<svg") == 1 and "<tspan" not in t and "P50 do dia" not in t and "prevista" not in t
+    svg0 = t[t.index("<svg"):]
+    for eixo in (">MWh</text>", ">PR</text>", ">kWh/m²</text>", "meta de PR 71,5%", 'class="l-pr"', 'class="l-irr"'):
+        assert eixo in svg0, eixo
     assert 'stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4"' in t
     # as atenções em faixas: 4 dias com queda (5, 7, 13 e 14), a contagem no item, e o dia sem explicação marcado
     assert r["marcas"] == 4 and '>Queda<b class="num">4</b>' in t and '>Dia sem explicação<b class="num">1</b>' in t
@@ -148,9 +167,10 @@ console.log(JSON.stringify({tudo, semQueda, semPr, semDisp_,
     q = r["semQueda"]
     assert r["marcasSem"] == 0 and ">Queda</text>" not in q and 'class="pq"' not in q and ">Disponib.</text>" in q
     assert 'class="lg off" data-ser="queda"' in q
-    # desligar o PR tira o quadro e a meta dele; desligar a disponibilidade e o dia sem explicação tira as faixas
+    # desligar o PR tira a linha, o eixo e a meta dele; desligar a disponibilidade e o dia sem explicação tira as faixas
     svg = r["semPr"][r["semPr"].index("<svg"):]                       # o item da legenda segue lá (apagado), com o título dele
-    assert "meta de PR" not in svg and "PR <tspan" not in svg and "Geração <tspan" in svg and 'class="lg off" data-ser="pr"' in r["semPr"]
+    assert "meta de PR" not in svg and 'class="l-pr"' not in svg and ">PR</text>" not in svg and ">MWh</text>" in svg
+    assert 'class="l-irr"' in svg and 'class="lg off" data-ser="pr"' in r["semPr"]
     assert ">Disponib.</text>" not in r["semDisp_"] and ">Sem explic.</text>" not in r["semDisp_"] and ">Queda</text>" in r["semDisp_"]
 
 
@@ -206,6 +226,158 @@ def test_a_usina_com_curva_no_banco_nao_leva_o_selo(diag, monkeypatch):
     assert j["curva"] == {"fonte": "pg", "id": "8"} and j["curva_so"] is None
 
 
+# ── 6. o Simular PR: o botão, as quatro bases, o gráfico e as duas tabelas ────────────────────────────────�
+def _pr_sim(d, irr, pot=3.257):
+    """A conta da tela, refeita aqui: geração ÷ (irradiação × a potência do dia). A potência do dia é a do PR oficial
+    (geração ÷ (PR × IPOA)); no dia sem PR oficial, a da usina."""
+    k = d["ger"] / (d["pr"] * d["poa"]) if d.get("pr") else pot
+    return d["ger"] / (irr * k)
+
+
+@sem_node
+def test_o_simular_pr_troca_o_pr_e_a_irradiacao_do_grafico_pela_base_escolhida(tmp_path):
+    r = _node(_js_tela() + f"U = {json.dumps(_U)}; const SAT = {json.dumps(_SAT)};\n" + """
+const fechado = diaADia();
+SIM.on = true; const lendo = (SIM.lendo = true, diaADia()); SIM.lendo = false;
+SIM.dias = SAT; SIM.fontes = {ghi: {erro: "", de: "BD_Thopen · Alto Paraná 1"}, sarah: {erro: ""}, inpe: {erro: ""}}; SIM.nome = "Alto Paraná 1";
+const oficial = diaADia();
+SIM.base = "sarah"; const sarah = diaADia(), prs = U.dias.map(d => prDe(d, "sarah")), res = simResumo("sarah"), tip = tipDia(U.dias[1]);
+SIM.base = "ghi"; const ghi = diaADia(), prGhi5 = prDe(U.dias[0], "ghi");
+SIM.dias = Object.fromEntries(Object.entries(SAT).map(([k, v]) => [k, {...v, ghi: null}])); SIM.base = "sarah"; const semGhi = botaoSim();
+SIM.nome = "Santarem 1 e 2"; const outroNome = botaoSim();
+SIM.dias = null; SIM.erro = "Para simular, abra a Análise pelo Nexus: a consulta de satélite pede a sessão de lá."; const comErro = diaADia();
+console.log(JSON.stringify({fechado, lendo, oficial, sarah, prs, res, tip, ghi, prGhi5, semGhi, outroNome, comErro}));
+""", tmp_path)
+    # desligado: só o botão, sem a lista; ligado e lendo: o botão diz, e o gráfico segue o oficial
+    assert 'data-simpr="1" aria-pressed="false"' in r["fechado"] and "sim-l" not in r["fechado"] and "PR simulado" not in r["fechado"]
+    assert "data-simvista" not in r["fechado"] and "clique num dia para abrir" in r["fechado"]
+    assert "Simular PR · lendo…" in r["lendo"] and "<svg" in r["lendo"] and "PR simulado" not in r["lendo"] and "sim-l" not in r["lendo"]
+    # com o dado e a base no IPOA: a lista do botão com as quatro bases (aparece com o mouse em cima), as três vistas no
+    # fim da linha da legenda, e nada de "simulado"
+    o = r["oficial"]
+    lista = o[o.index('<div class="sim-l">'):o.index("</div></div></span>", o.index('<div class="sim-l">'))]
+    assert [b for b in ("ipoa", "ghi", "sarah", "inpe") if f'data-simbase="{b}"' in lista] == ["ipoa", "ghi", "sarah", "inpe"]
+    assert lista.index('data-simbase="ipoa"') < lista.index('data-simbase="ghi"') < lista.index('data-simbase="sarah"') < lista.index('data-simbase="inpe"')
+    leg = o[o.index('<div class="lg-l">'):o.index("<svg")]
+    for v in ("graf", "pr", "val"):
+        assert f'data-simvista="{v}"' in leg
+    assert 'class="lg-v"' in leg and "clique num dia para abrir" not in leg                # o "ver como" no lugar do lembrete
+    assert 'data-simbase="ipoa" aria-checked="true"' in o and "PR simulado" not in o and "PR do período, calculado com" in o
+    assert "IPOA da estação (oficial)</b>" in o and "Simular PR · IPOA " in o and "pelo IPOA nos mesmos" not in o
+    # pelo SARAH-3: SEM etiqueta ao lado do título (Levi: "não precisa da etiqueta [...] fica ocupando espaço"); o botão
+    # diz a base, o item da legenda leva o nome dela e o PR de cada dia é refeito
+    s = r["sarah"]
+    assert "não é o oficial" not in s and "PR simulado por" not in s and 'class="sim-b"' not in s
+    assert "PR simulado · SARAH-3" in s and 'data-simbase="sarah" aria-checked="true"' in s and "Simular PR · SARAH-3 " in s
+    assert "pelo IPOA nos mesmos 6 dias" in s and "· 6 dias</span>" in s
+    esperado = [_pr_sim(d, _SAT[str(d["d"])]["sarah"]) for d in _U["dias"]]
+    for d, got, exp in zip(_U["dias"], r["prs"], esperado):
+        assert got == pytest.approx(exp, rel=1e-9), d["d"]
+    # o dia 7 (queda da usina): 34,9% pelo IPOA e 25,7% pelo SARAH-3; o dia 8 (PR oficial fora da faixa, IPOA de 1,53) dá
+    # 87,4% pelo SARAH-3, com a potência da usina
+    assert round(r["prs"][1] * 100, 1) == 25.7 and round(r["prs"][2] * 100, 1) == 87.4
+    # o período: a soma dos dias com a base; e, nos mesmos dias, o do IPOA, para a diferença
+    k = [d["ger"] / (d["pr"] * d["poa"]) if d.get("pr") else 3.257 for d in _U["dias"]]
+    g = sum(d["ger"] for d in _U["dias"])
+    assert r["res"]["pr"] == pytest.approx(g / sum(_SAT[str(d["d"])]["sarah"] * kk for d, kk in zip(_U["dias"], k)), rel=1e-9)
+    assert r["res"]["pr0Mesmos"] == pytest.approx(g / sum(d["poa"] * kk for d, kk in zip(_U["dias"], k)), rel=1e-9)
+    assert r["res"]["n"] == 6 and r["res"]["ncp"] == 6
+    assert "PR simulado · SARAH-3" in r["tip"] and "25,7%" in r["tip"] and "34,9%" in r["tip"]
+    # pelo GHI da estação: o dia 5 não tem o GHI e fica sem PR simulado (não se inventa)
+    assert "Simular PR · GHI " in r["ghi"] and "· 5 dias</span>" in r["ghi"] and r["prGhi5"] is None
+    # a base sem dia nenhum no mês fica apagada na lista; a usina que o Nexus chama por outro nome aparece dita
+    assert 'data-simbase="ghi" aria-checked="false" disabled' in r["semGhi"] and "sem dado no mês" in r["semGhi"]
+    assert 'data-simbase="inpe" aria-checked="false"  title' in r["semGhi"]
+    assert "no Nexus: Santarem 1 e 2" in r["outroNome"] and "no Nexus" not in r["semGhi"]
+    # o que não deixou simular vira uma linha curta em cima do gráfico (a lista só aparece com o mouse), e o gráfico segue
+    assert '<div class="sim-a">Para simular, abra a Análise pelo Nexus' in r["comErro"] and "<svg" in r["comErro"] and "sim-l" not in r["comErro"]
+
+
+@sem_node
+def test_as_duas_tabelas_do_simular_pr_tem_o_oficial_as_bases_a_diferenca_e_a_media(tmp_path):
+    r = _node(_js_tela() + f"U = {json.dumps(_U)}; SIM.on = true; SIM.dias = {json.dumps(_SAT)}; SIM.base = 'sarah';\n" + """
+SIM.vista = "pr"; const pr = tabelaSim(), blocoPr = diaADia();
+SIM.vista = "val"; const val = tabelaSim();
+console.log(JSON.stringify({pr, val, blocoPr}));
+""", tmp_path)
+    # a tabela no lugar do gráfico: o botão com a lista e o "ver como" ficam
+    assert 'id="sim-pr"' in r["blocoPr"] and "<svg" not in r["blocoPr"] and 'data-simvista="pr" aria-pressed="true"' in r["blocoPr"]
+    assert "Simular PR · SARAH-3 " in r["blocoPr"] and r["blocoPr"].index("data-simvista") < r["blocoPr"].index('id="sim-pr"')
+    p = r["pr"]
+    for cab in ("PR · IPOA da estação (oficial)", "PR · GHI da estação", "PR · SARAH-3", "PR · INPE", "Período (soma dos dias)", "Média dos dias",
+                "Diferença para o IPOA, nos mesmos dias (p.p.)", "Dias com dado"):
+        assert cab in p, cab
+    # o dia 7: 34,9% oficial, 34,4% pelo GHI, 25,7% pelo SARAH-3 e 27,3% pelo INPE (os números da tela em 17/12)
+    assert '<td class="num">07/12</td><td class="num">3,91</td><td class="num">34,9%</td><td class="num">34,4%</td><td class="num at">25,7%</td><td class="num">27,3%</td>' in p
+    # o dia 8 não tem PR oficial (fora da faixa) e tem o simulado
+    assert '<td class="num">08/12</td><td class="num">10,79</td><td class="num">—</td>' in p and 'class="at"' in p
+    v = r["val"]
+    for cab in ("IPOA da estação (kWh/m²)", "GHI da estação (kWh/m²)", "SARAH-3 (kWh/m²)", "INPE (kWh/m²)", "GHI × IPOA", "SARAH-3 × IPOA", "INPE × IPOA",
+                "Soma", "Média do dia", "Dias com dado"):
+        assert cab in v, cab
+    # o dia 7: IPOA 3,44; SARAH-3 4,68 = +36,0%; o dia 5 sem o GHI da estação fica em traço
+    assert '<td class="num">3,44</td><td class="num">3,49</td><td class="num at">4,68</td><td class="num">4,40</td><td class="num">+1,5%</td><td class="num">+36,0%</td><td class="num">+27,9%</td>' in v
+    assert '<td class="num">05/12</td><td class="num">1,60</td><td class="num">—</td>' in v
+    # a soma: o IPOA dos 6 dias, e a diferença do SARAH-3 nos mesmos dias
+    ip, sa = sum(d["poa"] for d in _U["dias"]), sum(x["sarah"] for x in _SAT.values())
+    assert f'<td>Soma</td><td class="num">{ip:.1f}'.replace(".", ",") in v
+    assert ("+" if sa > ip else "−") + f"{abs(sa / ip - 1) * 100:.1f}%".replace(".", ",") in v
+
+
+@sem_node
+def test_o_simular_pr_le_a_consulta_do_nexus_e_diz_por_que_nao_leu(tmp_path):
+    r = _node(_js_tela() + f"U = {json.dumps(_U)};\n" + """
+const pedidos = [];
+const resp = (tipo, corpo) => ({headers: {get: () => tipo}, json: async () => corpo});
+(async () => {
+  const o = {};
+  // a resposta do Nexus: o GHI da estação, o SARAH-3 e o INPE por dia
+  globalThis.fetch = async url => { pedidos.push(url); return resp("application/json", {ok: true, usina: {nome: "Alto Paraná 1"},
+    fontes: {etm: {ok: true, abas: ["BD_Thopen · Alto Paraná 1"]}, sarah: {ok: true}, inpe: {ok: false, erro: "fora"}},
+    linhas: [{dia: "2026-12-07", etm_ghi: 3.49, sarah: 4.68, inpe: null}, {dia: "2026-12-13", etm_ghi: 7.51, sarah: 8.2, inpe: null}]}); };
+  await lerSim(); o.ok = {dias: SIM.dias, fontes: SIM.fontes, erro: SIM.erro, lendo: SIM.lendo};
+  await lerSim(); o.umaVez = pedidos.length;
+  // sem a sessão do Nexus volta a página de entrada (HTML)
+  SIM.chave = ""; globalThis.fetch = async () => resp("text/html; charset=utf-8", {});
+  await lerSim(); o.semSessao = SIM.erro; o.semDado = SIM.dias;
+  // o Nexus recusa (o mês antes do histórico) e a usina sem coordenada
+  SIM.chave = ""; globalThis.fetch = async () => resp("application/json", {ok: false, texto: "O histórico de satélite começa em 01/10/2026."});
+  await lerSim(); o.recusa = SIM.erro;
+  SIM.chave = ""; globalThis.fetch = async () => resp("application/json", {ok: false, texto: "Escolha a usina da lista (só as que têm latitude e longitude no cadastro)."});
+  await lerSim(); o.semCoord = SIM.erro;
+  // a usina que o Registro mestre não liga a uma só do Nexus: nem pede
+  SIM.chave = ""; U.nexus_id = null; const antes = pedidos.length; globalThis.fetch = async url => { pedidos.push(url); return resp("application/json", {ok: true, linhas: []}); };
+  await lerSim(); o.semId = SIM.erro; o.naoPediu = pedidos.length === antes;
+  o.url = pedidos[0];
+  console.log(JSON.stringify(o));
+})();
+""", tmp_path)
+    assert r["ok"]["dias"] == {"7": {"ghi": 3.49, "sarah": 4.68, "inpe": None}, "13": {"ghi": 7.51, "sarah": 8.2, "inpe": None}}
+    assert r["ok"]["erro"] == "" and r["ok"]["lendo"] is False and r["umaVez"] == 1
+    assert r["ok"]["fontes"]["ghi"]["de"] == "BD_Thopen · Alto Paraná 1" and r["ok"]["fontes"]["inpe"]["erro"] == "fora"
+    # só o id da usina e o período vão ao Nexus, no mesmo endereço (a coordenada nunca sai do servidor dele)
+    assert r["url"].startswith("/t/performance/etm/satelite/consulta.json?usina_id=2&ini=2026-12-01&fim=2026-12-")
+    assert "abra a Análise pelo Nexus" in r["semSessao"] and r["semDado"] is None
+    assert r["recusa"] == "O histórico de satélite começa em 01/10/2026."
+    assert "sem latitude e longitude no cadastro do Nexus" in r["semCoord"]
+    assert "não está ligada ao cadastro do Nexus" in r["semId"] and r["naoPediu"] is True
+
+
+def test_o_simular_pr_volta_ao_oficial_ao_trocar_de_usina_e_tem_os_cliques():
+    for trecho in ('q("[data-simpr]")', 'q("[data-simbase]")', 'q("[data-simvista]")',
+                   'Object.assign(SIM, {on: false, base: "ipoa", vista: "graf", chave: "", dias: null, lendo: false, erro: "", fontes: null, nome: ""});'):
+        assert trecho in TPL, trecho
+
+
+def test_o_diagnostico_manda_o_id_da_usina_no_nexus(diag, monkeypatch):
+    monkeypatch.setattr(app, "_au_uid", lambda u: "2")
+    assert diag.get("/api/analise/usina?usina=Usina A&mes=2026-11").get_json()["nexus_id"] == "2"
+    # casou com mais de uma (ou o Registro mestre fora): sem o id, e a tela diz que a usina não liga
+    app._AU_DIAG.clear()
+    monkeypatch.setattr(app, "_au_uid", lambda u: None)
+    assert diag.get("/api/analise/usina?usina=Usina A&mes=2026-11").get_json()["nexus_id"] is None
+
+
 # ── 4. o esperado, cada expurgo, o esperado final e o real; os cartões embaixo e os selos em cima ──────────────────────
 @sem_node
 def test_a_conta_de_energia_tem_as_colunas_lado_a_lado_os_cartoes_embaixo_e_os_selos_em_cima(tmp_path):
@@ -213,7 +385,8 @@ def test_a_conta_de_energia_tem_as_colunas_lado_a_lado_os_cartoes_embaixo_e_os_s
 const k = contaEnergia(UE.cascata), p = ponte();
 const solAcima = {...UE.cascata, possivel: 240, nao_explicado: 25.7};
 const semExp = {...UE.cascata, possivel: 231, perda_rede: 0, nao_explicado: 37.3};
-console.log(JSON.stringify({k, p, bSol: barrasConta(solAcima), sSol: selosConta(solAcima), bSem: barrasConta(semExp)}));
+const frases = [UE.cascata, {...UE.cascata, possivel: 240, geracao: 200, nao_explicado: -10.9}, {...UE.cascata, geracao: 250, nao_explicado: -167.5}].map(fraseSobra);
+console.log(JSON.stringify({k, p, bSol: barrasConta(solAcima), sSol: selosConta(solAcima), bSem: barrasConta(semExp), frases}));
 """, tmp_path)
     k, p = r["k"], r["p"]
     # a mesma conta da cascata, só agrupada: expurgo = sol abaixo + queda de rede; operação = equipamento + trackers
@@ -232,17 +405,33 @@ console.log(JSON.stringify({k, p, bSol: barrasConta(solAcima), sSol: selosConta(
     c = p[p.index('<div class="resumo linha">'):]
     assert p.index("[se não tivesse]") < p.index('<div class="resumo linha">')
     assert c.index(">Expurgo<") < c.index(">Operação<") < c.index(">Não explicado<")
-    for txt in ("118,2 MWh", "sol abaixo 97,6 · queda de rede 20,6 (pelo COS 8,7)", "30,3 MWh", "equipamento 3,6 · trackers 26,7", "-80,9 MWh",
-                "negativo: a conta estourou"):
+    for txt in ("118,2 MWh", "sol abaixo 97,6 · queda de rede 20,6 (pelo COS 8,7)", "30,3 MWh", "equipamento 3,6 · trackers 26,7", "-80,9 MWh"):
         assert txt in c, txt
+    # os cartões são blocos iguais, com fundo e o texto no centro (o estilo), sem a borda de cor de cada um
+    assert c.count('<div class="it">') == 3 and "border-color" not in c
+    # um degrau mais claros que o bloco (Levi: "um pouquinho mais claro, pelo menos uns 20% mais claro"): a superfície `--sup3`
+    assert ".resumo.linha .it{border:1px solid var(--linha2);background:var(--sup3);border-radius:10px;padding:12px 14px;text-align:center}" in TPL
+    assert "--sup3:#242e49;" in TPL and "--sup3:#ffffff;" in TPL
+    # as cores (Levi, 17/12): o esperado no verde Grid escuro, o esperado final no verde Grid e o real no cinza do dia a dia
+    cor = lambda tit: barras[barras.rindex("<rect", 0, barras.index(f"<title>{tit}")):barras.index(f"<title>{tit}")]
+    assert 'fill="var(--c-esp)"' in cor("Esperado: 231,0") and 'fill="var(--verde)"' in cor("Esperado final: 112,8") and 'fill="var(--c-ger-dia)"' in cor("Real: 163,4")
+    assert 'fill="var(--c-ger)"' not in barras and "--c-esp:#668800" in TPL
+    # a conta que não fecha, dita com os números (Levi, lendo "passou 80,9 do P50": "no P50 está 231 e no real está 163.
+    # Não chegou a passar não"): faltaram 67,6 para o P50 e as perdas estimadas somam 148,5, 80,9 a mais
+    frase = "faltaram 67,6 MWh para o P50 e as perdas estimadas somam 148,5: 80,9 a mais"
+    assert r["frases"][0] == frase and frase in c and "estourou" not in p
+    # com o sol acima do previsto a referência é o possível; e o real que passou da referência é dito assim
+    assert r["frases"][1] == "faltaram 40,0 MWh para o possível e as perdas estimadas somam 50,9: 10,9 a mais"
+    assert r["frases"][2] == "o real passou o P50 em 19,0 MWh e as perdas estimadas ainda somam 148,5"
+    assert "perdas a mais: ${n1(-ne)} MWh" in TPL and "passou ${n1(-ne)} do" not in TPL          # a barra "se não tivesse"
     # o que era frase virou selo ao lado do título, com o porquê no mouse
     cab = p[:p.index('<div class="ponte-g">')]
-    assert '<span class="tag crit" title="A cascata pôs mais perda do que a usina perdeu' in cab and ">Conta estourou</span>" in cab
+    assert f'<span class="tag crit" title="A conta não fecha: {frase}. O real não passou do esperado' in cab and ">Conta não fecha</span>" in cab
     assert ">PR da cascata 87,6%</span>" in cab and 'data-ponte="mm"' in cab
     assert "alerta-l" not in p and "en-frase" not in p and "A cascata tem a régua dela (PR" not in p
     # o sol acima do P50 não é expurgo: sem a coluna do sol, o selo diz, e o esperado final só tira a queda de rede
     assert ">Sol abaixo</text>" not in r["bSol"] and ">Queda de rede</text>" in r["bSol"] and ">210,4</text>" in r["bSol"]
-    assert ">Sol 9,0 MWh acima do P50</span>" in r["sSol"] and "Conta estourou" not in r["sSol"]
+    assert ">Sol 9,0 MWh acima do P50</span>" in r["sSol"] and "Conta não fecha" not in r["sSol"]
     # sem expurgo nenhum: só o esperado e o real, medido contra o próprio esperado
     assert ">Esperado final</text>" not in r["bSem"] and ">expurgo</text>" not in r["bSem"] and ">71% do esperado</text>" in r["bSem"]
 
@@ -261,12 +450,70 @@ console.log(JSON.stringify({m, n: m.split("esperado (P50) ").length - 1, tracos:
     assert "Esperado, expurgos e real" in m and "À parte: operação e não explicado" in m and r["n"] == 2       # só os meses com cascata
     for t in ("dez: esperado (P50) 231,0 MWh", "dez: real 163,4 MWh", "dez: expurgo, sol abaixo 97,6 MWh", "dez: expurgo, queda de rede 20,6 MWh",
               "dez: esperado final (sem o expurgo) 112,8 MWh", "dez: equipamento 3,6 MWh", "dez: trackers 26,7 MWh",
-              "dez: não explicado -80,9 MWh (a conta estourou)", "nov: real 383,0 MWh"):
+              "dez: não explicado -80,9 MWh (a conta não fecha: as perdas estimadas somam mais do que faltou)", "nov: real 383,0 MWh"):
         assert t in m, t
+    # as mesmas cores da conta do mês: esperado verde escuro, real cinza, e o esperado final num traço verde Grid
+    antes = lambda tit: m[m.rindex("<", 0, m.index(f"<title>{tit}")):m.index(f"<title>{tit}")]
+    assert 'fill="var(--c-esp)"' in antes("dez: esperado (P50)") and 'fill="var(--c-ger-dia)"' in antes("dez: real")
+    assert 'stroke="var(--verde)"' in antes("dez: esperado final") and 'fill="var(--c-ger)"' not in m
     # cada expurgo na sua barra, lado a lado (não empilhados), na ordem das colunas do mês; o esperado final num traço no real
     assert r["xs"] == sorted(r["xs"]) and len(set(r["xs"])) == 4 and r["tracos"] == 2
     # a tabela dos números leva os totais do expurgo e da operação
     assert "<th>Esperado</th><th>Real</th><th>× esp.</th><th>Expurgo</th>" in m and "<td><b>118,2</b></td>" in m and "<td><b>30,3</b></td>" in m
+
+
+# ── 7. o resumo que abre os Ofensores (no lugar do parecer do topo) e o bloco da equipe só com item ─────────────────────
+@sem_node
+def test_o_resumo_abre_os_ofensores_e_o_bloco_da_equipe_so_aparece_com_item(tmp_path):
+    u = dict(_U, ger={"at": 66.0, "pr": 87.5, "meta": 71.5, "prod": 163.4, "p50": 231.0}, disp={"mes": 86.9, "h": 30.0},
+             ofensores=[{"t": "Queda da usina ou da cabine", "s": "A usina caiu 4 vezes · 8,7 MWh no mês", "sev": "critico",
+                         "cob": {"tom": "ok", "txt": "4 ocorrências do COS"}, "p": "Ver a proteção que atuou", "c": []},
+                        {"t": "Tracker parado", "s": "3 trackers", "sev": "alerta", "cob": {"tom": "ok", "txt": "chamado aberto"}, "p": "Acompanhar", "c": []}],
+             observacoes=[{"t": "Última ronda", "s": "12/12", "p": "vegetação no nível 2"}], ofensores_equipe=[])
+    r = _node(_js_tela() + _linha("const ORDEM_SEM = ") + "".join(_func(f) for f in ("function prAnom(", "function resumoOf(", "function achados(", "function ofEquipe("))
+              + f"U = {json.dumps(u)};\n" + """
+let ACH = null, ACH_REC = false, OF_ED = null, OF_APAGA = null, PODE = true;
+const OF_EST = {st: ""}, RASC = {}, EU = {identificado: true}, nomeMes = () => "dezembro de 2026", nickGuardado = () => "";
+const aberto = achados();
+ACH_REC = true; const recolhido = achados(); ACH_REC = false;
+PODE = false; const soLe = achados(); PODE = true;
+U.ofensores_equipe = [{id: "a1", nome: "Sombra da torre", comentario: "vista na ronda", quem: "Ana", ts: "2026-12-10T14:05:00", pode_mexer: true}];
+const comItem = achados(); PODE = false; const comItemSoLe = achados(); PODE = true;
+U.ofensores_equipe = []; OF_ED = "novo"; const incluindo = achados(); OF_ED = null;
+U.ofensores = [U.ofensores[1]]; const outro = resumoOf();
+U.ofensores = []; U.ger = {at: 101, pr: 80, meta: 71.5}; U.disp = {mes: 99.5}; U.ocorr = []; const bom = resumoOf(), semOf = achados();
+U.ger = {at: null, motivo: "sem linha no Gerencial"}; U.disp = {mes: null}; const semDado = resumoOf();
+console.log(JSON.stringify({aberto, recolhido, soLe, comItem, comItemSoLe, incluindo, outro, bom, semOf, semDado}));
+""", tmp_path)
+    a = r["aberto"]
+    # o parecer saiu de cima dos números (Levi: "tire esse abaixo do esperado e coloca um breve resumo ali na parte de
+    # ofensores, com [...] essa borda vermelha aí, explicando, o principal ofensor foi tal")
+    assert "return topoUsina() + kpisUsina() + achados()" in TPL and "function parecer(" not in TPL and ".parecer" not in TPL
+    assert a.index('<div class="of-res" style="border-left-color:') < a.index('<ol class="ach">') and ">Abaixo do esperado</span>" in a
+    # só o que está abaixo entra na frase (o PR de 87,5% passa da meta de 71,5% e fica de fora)
+    assert "Geração em <strong>66% do P50</strong> e disponibilidade de <strong>86,9%</strong>. " in a and "PR de" not in a[:a.index('<ol class="ach">')]
+    assert "O principal ofensor foi <strong>queda da usina ou da cabine</strong>: A usina caiu 4 vezes · 8,7 MWh no mês. Depois, tracker parado." in a
+    # o que o COS tirou não se repete quando o principal ofensor já diz o número; com outro ofensor na frente, aparece
+    assert "As ocorrências do COS tiraram" not in a and "As ocorrências do COS tiraram <strong>8,7 MWh</strong>." in r["outro"]
+    # o resumo fica à vista com o bloco recolhido; a lista e o resto não
+    assert 'class="of-res"' in r["recolhido"] and '<ol class="ach">' not in r["recolhido"] and "of-novo" not in r["recolhido"]
+    # sem ofensor da equipe no mês: nem o título nem "Nenhum neste mês"; só o botão, para quem grava
+    assert "Incluídos pela equipe" not in a and "Nenhum neste mês" not in a and 'class="of-eq"' not in a
+    assert '<div class="of-novo"><button class="btn" data-ofnovo="1">+ Incluir ofensor</button>' in a
+    assert "data-ofnovo" not in r["soLe"] and "of-novo" not in r["soLe"] and "Incluídos pela equipe" not in r["soLe"]
+    # com algum (ou incluindo): o bloco com fundo, o título e o botão
+    c = r["comItem"]
+    assert '<div class="of-eq">' in c and "Incluídos pela equipe" in c and "Sombra da torre" in c and "of-novo" not in c
+    assert '<button class="btn" data-ofnovo="1">+ Incluir ofensor</button>' in c and "data-ofnovo" not in r["comItemSoLe"] and "Sombra da torre" in r["comItemSoLe"]
+    assert '<div class="of-eq">' in r["incluindo"] and 'class="of-form"' in r["incluindo"] and "data-ofnovo" not in r["incluindo"]
+    # as observações e os incluídos pela equipe com o fundo dos cartões da conta de energia ("uma cor diferente para
+    # mostrar que a gente está separando a informação")
+    assert '<div class="obs-l">' in a
+    assert ".obs-l,.of-eq{margin-top:12px;padding:12px 14px;border:1px solid var(--linha2);border-radius:10px;background:var(--sup3)}" in TPL
+    # no esperado e sem ofensor; e sem a geração do mês
+    assert ">No esperado</span>" in r["bom"] and "<p>Nenhum ofensor no mês.</p>" in r["bom"]
+    assert "Sem ocorrência de inversor, queda da usina ou da cabine" in r["semOf"]
+    assert ">Sem dado</span>" in r["semDado"] and "<p>Sem a geração do mês no Gerencial (sem linha no Gerencial). Nenhum ofensor no mês.</p>" in r["semDado"]
 
 
 @pytest.mark.skipif(not NODE, reason="sem o node")

@@ -34068,6 +34068,9 @@ def _au_diagnostico(usina, mes):
             "ofensores": ofs, "observacoes": obsv, "vegetacao": veg, "sem_expl": sem_expl,
             "curva": {"fonte": curva[0], "id": curva[2]} if curva else None, "curva_so": None if curva else _au_curva_so(nome),
             "gemeo": gid,
+            # o id da usina no Nexus (17/12/2026): com ele o Simular PR da tela lê o satélite e o GHI da estação na
+            # consulta do Nexus (Validação de dados › Satélite); sem ele (casou com mais de uma), a tela diz que não liga
+            "nexus_id": uid,
             "trk_chamados": trk_ch, "n_trk_falhas": len({r.get("tracker") for r in trk}),
             "frescor": {"gerencial": g.get("cache_ts"), "disp": (disp or {}).get("periodo"),
                         "falhas": fal.get("gerado_em"), "bd_ult": max((d["d"] for d in dias if d.get("ger") is not None), default=None),
