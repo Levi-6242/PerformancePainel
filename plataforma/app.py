@@ -34370,6 +34370,12 @@ def _au_cascata(cli, nome, a, m):
         out["motivo"] = "o BD tem a geração do mês, mas não a irradiação (POA), e a cascata parte do que o sol permitia"
     if isinstance(out.get("trk"), dict):
         out["trk"] = {k: out["trk"].get(k) for k in ("trackers", "frota", "paradas", "horas_solares")}
+    # a referência da conta na tela (17/12/2026, Levi: "essa cascata aqui, é interessante que ela seja por PR, tá? Não por
+    # P50 [...] quando o PR estiver anômalo, aí vai ser P50"): o PR da cascata pelas réguas do PR anômalo do topo
+    # (`analise_usinas.pr_anomalia`, em %); com ele, a tela parte do P50 e não do PR meta × o sol que veio
+    if out.get("ok") and out.get("pr_real") is not None:
+        out["pr_anom"] = _au.pr_anomalia(out["pr_real"] * 100, c.get("poa"), c.get("poa_prev"), c.get("pot"),
+                                         c.get("geracao"), c.get("dias"))
     return out
 
 
@@ -37276,7 +37282,13 @@ def _cascata_usina(cliente, usina, ano, mes, com_abertos=True):
     with app.test_request_context(f"/api/g/diario?cliente={cliente}&usina={usina}&ano={ano}&mes={mes}"):
         base = api_g_diario().get_json()
     _marca("serie")
-    pts = [p for p in (base.get("pontos") or []) if p.get("geracao") is not None]
+    pts = sorted((p for p in (base.get("pontos") or []) if p.get("geracao") is not None), key=lambda p: p.get("dia") or 0)
+    # o BD_Performance traz o mês inteiro, com 0 nos dias que ainda não fecharam: saem os do fim do mês sem geração e sem
+    # POA, a regra do dia a dia da Análise. Em 17/12/2026 a Iramaia II contava 31 dias com 15 fechados: o P50 de 558 MWh
+    # (18 × 31) contra a geração de 15 dias, um "sol abaixo" de 268,9 que era quase todo dia por vir, e a perda de
+    # equipamento diluída nos 31 dias (Levi: "Teve uma perda aqui de equipamento parado, mas não está na cascata")
+    while pts and not pts[-1].get("geracao") and not (pts[-1].get("poa") or 0) > 0:
+        pts.pop()
     if not pts:
         return {"ok": False, "motivo": "sem série diária no período"}
     pot, prm = base.get("pot"), base.get("meta")

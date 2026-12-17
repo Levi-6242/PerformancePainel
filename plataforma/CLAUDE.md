@@ -3168,9 +3168,15 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   `usina_id` do Nexus, que é o SITE ("Santarem 1 e 2" = 122): `_au_uid` casa pelo Registro mestre e pelo de-para (qualquer
   sistema); casou com mais de um id, fica sem a ronda (nunca chutar).
 - `GET /api/analise/usina/energia?usina=&mes=[&meses=1]`: a cascata do mês (e a de cada mês do ano, em paralelo) À PARTE,
-  porque a do mês corrente leva uns 24 s na 1ª vez (medido no servidor em 26/11; os meses fechados, 0,3 s). O "Sol
-  abaixo" dela é a POA meta menos a real em energia: (POA real × potência × PR meta) − P50 (MRO100 em novembro: 161,2
-  kWh/m² contra 198,0 previstos = −184,6 MWh, expurgo).
+  porque a do mês corrente leva uns 24 s na 1ª vez (medido no servidor em 26/11; os meses fechados, 0,3 s). Cada mês
+  leva `pr_anom` (o PR da cascata pelas réguas do PR anômalo do topo, `analise_usinas.pr_anomalia`, em %; None = PR que
+  vale): é por ele que a tela escolhe a referência (ver "Pelo PR, não pelo P50", abaixo).
+- **A cascata não conta os dias que o BD ainda não fechou** (`_cascata_usina`, 17/12/2026): o BD_Performance traz o mês
+  inteiro, com 0 nos dias por vir. A Iramaia II, no dia 17, contava 31 dias com 15 fechados: P50 de 558 MWh (18 × 31)
+  contra a geração de 15 dias, um "sol abaixo" de 268,9 que era quase todo dia por vir, e a perda de equipamento diluída
+  nos 31 dias (8,7 MWh; nos 15 dias, 18,0). Saem os dias do FIM do mês sem geração e sem POA (a regra do dia a dia); o
+  dia do meio com a usina parada e a POA medida fica (é perda). Vale também para a cascata do Gerencial (`/api/cascata`).
+  Teste: `test_a_cascata_nao_conta_os_dias_que_o_bd_ainda_nao_fechou`.
 - **Para onde foi a energia: só barras em cima, as informações embaixo, os avisos em selo (17/12/2026).** Levi, olhando a
   Alto Paraná 1: "essa cascata tá muito confusa [...] eu quero que tenha o esperado. Esperado, real, expurgo. Aí pode ter
   essa operação e não explicado, ele separado [...] Mês a mês também". A escada de sete colunas (P50, sol abaixo, queda
@@ -3179,11 +3185,21 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   interessante ver o esperado, real, os expurgos e como fica no final [...] você está tentando juntar os expurgos, não
   precisa. E aí, esse à parte aqui, bota para baixo, para ficar [...] um visual só de barras, aí embaixo as informações.
   E tem muito texto [...] coloca um card lá em cima". Ficou (`ponte`):
-  - **Em cima, só barras**: `barrasConta`, as colunas lado a lado em escada, como a cascata era: **Esperado** (o P50), cada
-    expurgo na SUA coluna (**Sol abaixo**, **Queda de rede**; a que é zero não aparece), o **Esperado final** (o que sobra
-    sem o expurgo) e o **Real**, com a reta tracejada do esperado final atravessando o real e, embaixo dele, "145% do
-    esperado final" (cor só em alerta ou crítico). A ordem é leitura minha do "como fica no final": o real ao lado do
-    esperado final, para a comparação ser direta. Ao lado, a barra "Se não tivesse cada problema", que ficou.
+  - **Em cima, só barras**: `barrasConta`, as colunas em escada: **Esperado** (pelo PR; ver abaixo), a **Queda de rede**
+    (o expurgo; zero não aparece), o **Esperado final** (o que sobra sem o expurgo), os degraus da operação
+    (**Equipamento** parado, **Trackers** parados e o **Não explicado** positivo; cada um só quando passa de 0,05) e o
+    **Real**, com a reta tracejada do esperado final atravessando a operação até o real e, embaixo dele, "110% do
+    esperado final" (cor só em alerta ou crítico). Até 7 colunas: elas estreitam e o gráfico fica da mesma altura.
+    Ao lado, a barra "Se não tivesse cada problema".
+  - **Pelo PR, não pelo P50 (17/12/2026).** Levi, na Iramaia II: "Teve uma perda aqui de equipamento parado, mas não está
+    na cascata. E outra, essa cascata aqui, é interessante que ela seja por PR, tá? Não por P50 [...] E aí, quando o PR
+    estiver anômalo, aí vai ser P50". O **esperado é o PR meta × o sol que veio × a potência** (o `possivel` da cascata),
+    então o sol abaixo do previsto deixou de ser coluna e expurgo (ele já está no esperado; o expurgo é só a queda de
+    rede), e a operação, que ficava só no cartão, desce em degraus até o real. **No mês de PR anômalo** (`pr_anom`) **ou
+    sem a POA** (o possível zero), o esperado é o **P50 do BD, sem o sol** (a irradiação medida não vale para o
+    esperado), e o não explicado se refaz contra ele: P50 − rede − operação − real. Quem decide é `contaEnergia` (`pr`,
+    `esp`, `ref`); o selo amarelo "Pelo P50 · PR anômalo (causa)" diz quando (`.tag.al`), e o "PR da cascata" só aparece
+    pelo PR. No mês pelo PR, o não explicado é o do servidor (possível − trackers − rede − equipamento − real).
     **As cores** (Levi, 17/12, vendo a bancada: "um esperado em um verde grid mais escuro, esperado final em verde grid de
     fato, e o real [...] em cinza, que nem tá ali embaixo no dia a dia"): Esperado `--c-esp` (verde Grid escuro, token
     novo), Esperado final `--verde`, Real `--c-ger-dia`; o mês a mês e a barra "Se não tivesse" seguem as mesmas.
@@ -3195,24 +3211,24 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
     superfície do que é informação À PARTE dentro de um bloco: estes cartões, o resumo e as Observações dos Ofensores e
     os incluídos pela equipe.
   - **Os avisos em selo ao lado do título** (`selosConta`, o porquê no mouse), no lugar das frases: "Conta não fecha" (não
-    explicado negativo), "Sol X MWh acima do P50" (não é perda nem expurgo: a coluna do sol some) e "PR da cascata" (a
-    régua dela; os números do topo da tela são os do Gerencial).
+    explicado negativo), "Pelo P50 · PR anômalo (causa)" (o mês que não vai pelo PR) e "PR da cascata" (a régua dela;
+    os números do topo da tela são os do Gerencial).
   - **A conta que não fecha se diz com os números, nunca "passou do P50"** (`sobraConta`, `fraseSobra`). A tela dizia
     "passou 80,9 do P50" e "a conta estourou"; Levi, na Alto Paraná 1 de dezembro: "como é que aqui está dizendo [...]
     que passou 80,9 do P50, sendo que no P50 está 231 e no real está 163? Não chegou a passar não [...] Tem que ser um
-    pouquinho mais explicativo". O real não passou de nada: são as perdas ESTIMADAS (sol abaixo, queda de rede,
-    equipamento, trackers) que somam mais do que faltou para a referência (o P50; com o sol acima do previsto, o
-    possível). A frase, no cartão Não explicado, no mouse do selo e no colchete da barra "Se não tivesse" (cujo rótulo
-    virou "perdas a mais: X MWh · o gerado + as perdas passaria do P50"): "faltaram 67,6 MWh para o P50 e as perdas
-    estimadas somam 148,5: 80,9 a mais". O número é o mesmo `nao_explicado` da cascata; só a leitura mudou.
-  - A conta é a mesma da cascata do Gerencial (`contaEnergia`: expurgo = sol abaixo + rede; operação = equipamento +
-    trackers; esperado − expurgo − operação − não explicado = real): nenhum número mudou.
-  - O **Mês a mês** (`mesAMes`): em cima, de cada mês, o esperado, o sol abaixo, a queda de rede e o real, cada um na sua
-    barra, com o esperado final num traço verde Grid em cima do real; embaixo, com a escala dele, a operação e o não
+    pouquinho mais explicativo". O real não passou de nada: são as perdas ESTIMADAS (queda de rede, equipamento,
+    trackers) que somam mais do que faltou para a referência (o esperado pelo PR; no PR anômalo, o P50). A frase, no
+    cartão Não explicado, no mouse do selo e no colchete da barra "Se não tivesse" ("perdas a mais: X MWh · o gerado +
+    as perdas passaria do esperado"): "faltaram 33,4 MWh para o esperado e as perdas estimadas somam 50,9: 17,5 a mais".
+  - A conta (`contaEnergia`): esperado − expurgo (rede) − operação (equipamento + trackers) − não explicado = real. A
+    cascata do Gerencial segue com o P50 e o sol abaixo; só a Análise vai pelo PR.
+  - O **Mês a mês** (`mesAMes`): em cima, de cada mês, o esperado (pelo PR; o mês de PR anômalo pelo P50, com a borda
+    amarela tracejada e "P50" na coluna "Pelo" da tabela), a queda de rede e o real, cada um na sua barra, com o
+    esperado final num traço verde Grid em cima do real; o "× esp." é o real ÷ esse esperado; embaixo, com a escala dele, a operação e o não
     explicado (o negativo desce do zero, com a borda vermelha); a tabela ganhou os totais do Expurgo e da Operação. Antes era uma
     pilha só das perdas, sem o esperado nem o real.
   - **O PDF da usina ainda leva a escada antiga** (`wfPdf`): não foi pedido e ficou como estava.
-- **A barra "Se não tivesse cada problema"** (`barraSeNao`, ao lado das colunas): o gerado na base e, em cima, o não explicado (positivo), trackers, equipamento, queda de rede e o sol abaixo do P50, cada degrau com o rótulo; o não explicado com a sombra vermelha a 60% de transparência, também na cascata (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido feito"). Não explicado negativo = a pilha (o gerado + as perdas estimadas) passa do P50 (ou do possível, com o sol acima): o colchete vermelho tracejado, com o rótulo "perdas a mais: X MWh" (17/12/2026: dizia "passou X do P50", e o Levi leu como se o real tivesse passado; ver `sobraConta`).
+- **A barra "Se não tivesse cada problema"** (`barraSeNao`, ao lado das colunas): o gerado na base e, em cima, o não explicado (positivo), trackers, equipamento e queda de rede, até a referência da conta (o esperado pelo PR, ou o P50 no PR anômalo; o sol abaixo saiu com a cascata pelo PR, 17/12/2026), cada degrau com o rótulo; o não explicado com a sombra vermelha a 60% de transparência, também na cascata (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido feito"). Não explicado negativo = a pilha (o gerado + as perdas estimadas) passa da referência: o colchete vermelho tracejado, com o rótulo "perdas a mais: X MWh" (17/12/2026: dizia "passou X do P50", e o Levi leu como se o real tivesse passado; ver `sobraConta`).
 - **Velocidade (26/11/2026, Levi: "está demorando muito para calcular os expurgos").** A cascata é a do Gerencial
   (`_cascata_usina`) e faz coisas ao vivo dentro da página: o Fracttal da usina (10 min de cópia), o livro de paradas de
   tracker quando a cópia do web passa de 1 h e a lista de strings ainda abertas, que pode baixar a curva de string do

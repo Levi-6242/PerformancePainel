@@ -386,88 +386,104 @@ def test_o_diagnostico_manda_o_id_da_usina_no_nexus(diag, monkeypatch):
     assert diag.get("/api/analise/usina?usina=Usina A&mes=2026-11").get_json()["nexus_id"] is None
 
 
-# ── 4. o esperado, cada expurgo, o esperado final e o real; os cartões embaixo e os selos em cima ──────────────────────
+# ── 4. a cascata pelo PR (o PR anômalo, pelo P50): o esperado, o expurgo, o esperado final, a operação e o real ───────
+_ANOM = {"causa": "poa_baixa", "rotulo": "POA baixa", "curto": "POA baixa (31% da prevista)",
+         "txt": "a POA do mês soma 40 kWh/m², 31% da prevista (129) para os mesmos dias: o sensor lê baixo ou faltou a POA de dias que geraram"}
+
+
 @sem_node
-def test_a_conta_de_energia_tem_as_colunas_lado_a_lado_os_cartoes_embaixo_e_os_selos_em_cima(tmp_path):
-    r = _node(_js_tela() + f"U = {json.dumps(_U)}; UE = {{cascata: {json.dumps(_CASCATA)}}};\n" + """
+def test_a_cascata_e_pelo_pr_com_o_equipamento_parado_nela_e_pelo_p50_no_pr_anomalo(tmp_path):
+    """Levi, 17/12/2026, na Iramaia II: "Teve uma perda aqui de equipamento parado, mas não está na cascata. E outra, essa
+    cascata aqui, é interessante que ela seja por PR, tá? Não por P50 [...] quando o PR estiver anômalo, aí vai ser P50"."""
+    r = _node(_js_tela() + f"U = {json.dumps(_U)}; UE = {{cascata: {json.dumps(_CASCATA)}}}; const ANOM = {json.dumps(_ANOM)};\n" + """
 const k = contaEnergia(UE.cascata), p = ponte();
-const solAcima = {...UE.cascata, possivel: 240, nao_explicado: 25.7};
-const semExp = {...UE.cascata, possivel: 231, perda_rede: 0, nao_explicado: 37.3};
-const frases = [UE.cascata, {...UE.cascata, possivel: 240, geracao: 200, nao_explicado: -10.9}, {...UE.cascata, geracao: 250, nao_explicado: -167.5}].map(fraseSobra);
-console.log(JSON.stringify({k, p, bSol: barrasConta(solAcima), sSol: selosConta(solAcima), bSem: barrasConta(semExp), frases}));
+const p50 = {...UE.cascata, pr_anom: ANOM}, k50 = contaEnergia(p50), semPoa = {...UE.cascata, possivel: 0, pr_real: null};
+const comNe = {...UE.cascata, geracao: 60.0, nao_explicado: 22.5}, semExp = {...UE.cascata, perda_rede: 0, nao_explicado: -60.3};
+const frases = [UE.cascata, {...p50, geracao: 200.0}, {...UE.cascata, geracao: 100.0, nao_explicado: -17.5}].map(fraseSobra);
+console.log(JSON.stringify({k, p, k50, b50: barrasConta(p50), s50: selosConta(p50), kSemPoa: contaEnergia(semPoa), sSemPoa: selosConta(semPoa),
+  bNe: barrasConta(comNe), bSem: barrasConta(semExp), frases}));
 """, tmp_path)
     k, p = r["k"], r["p"]
-    # a mesma conta da cascata, só agrupada: expurgo = sol abaixo + queda de rede; operação = equipamento + trackers
-    assert round(k["solab"], 1) == 97.6 and round(k["exp"], 1) == 118.2 and round(k["sem"], 1) == 112.8 and round(k["op"], 1) == 30.3
-    assert round(_CASCATA["p50"] - k["exp"] - k["op"] - k["ne"], 1) == _CASCATA["geracao"]          # fecha no real
-    # só barras, lado a lado: o esperado, cada expurgo na SUA coluna (não juntos), o esperado final e o real
+    # pelo PR: o esperado é o PR meta × o sol que veio × a potência (o `possivel`); o sol abaixo não é mais coluna
+    assert k["pr"] is True and k["esp"] == 133.4 and round(k["sem"], 1) == 112.8 and round(k["op"], 1) == 30.3 and k["ne"] == -80.9
+    assert round(k["esp"] - k["exp"] - k["op"] - k["ne"], 1) == _CASCATA["geracao"]                 # fecha no real
     barras = p[p.index("<svg"):p.index("</svg>")]
-    assert barras.index(">Esperado</text>") < barras.index(">Sol abaixo</text>") < barras.index(">Queda de rede</text>") \
-        < barras.index(">Esperado final</text>") < barras.index(">Real</text>")
-    for txt in (">231,0</text>", ">−97,6</text>", ">−20,6</text>", ">112,8</text>", ">163,4</text>", ">sem o expurgo</text>", ">145% do esperado final</text>"):
+    ordem = [">Esperado</text>", ">Queda de rede</text>", ">Esperado final</text>", ">Equipamento</text>", ">Trackers</text>", ">Real</text>"]
+    assert [barras.index(t) for t in ordem] == sorted(barras.index(t) for t in ordem)
+    for txt in (">133,4</text>", ">−20,6</text>", ">112,8</text>", ">−3,6</text>", ">−26,7</text>", ">163,4</text>", ">sem o expurgo</text>",
+                ">145% do esperado final</text>", ">parado</text>", ">parados</text>", "pelo PR meta "):
         assert txt in barras, txt
-    assert barras.count(">expurgo</text>") == 2 and ">Expurgo</text>" not in barras
-    # a operação e o não explicado saíram das colunas (eram cinco perdas em escada)
-    assert ">Trackers</text>" not in barras and ">Equipamento</text>" not in barras and "Não explicado" not in barras
-    # embaixo das barras, as informações: os três cartões, depois do gráfico e da barra "se não tivesse"
+    assert ">Sol abaixo</text>" not in barras and barras.count(">expurgo</text>") == 1 and "Não explicado" not in barras   # o negativo não é degrau
+    # as cores: o esperado no verde Grid escuro, o esperado final no verde Grid, o real no cinza do dia a dia; a operação
+    # nas cores da barra "Se não tivesse"
+    cor = lambda b, tit: b[b.rindex("<rect", 0, b.index(f"<title>{tit}")):b.index(f"<title>{tit}")]
+    assert 'fill="var(--c-esp)"' in cor(barras, "Esperado: 133,4") and 'fill="var(--verde)"' in cor(barras, "Esperado final: 112,8")
+    assert 'fill="var(--c-ger-dia)"' in cor(barras, "Real: 163,4") and 'fill="var(--critico)"' in cor(barras, "Equipamento: −3,6")
+    assert 'fill="var(--alerta)"' in cor(barras, "Trackers: −26,7") and "--c-esp:#668800" in TPL
+    # a reta do esperado final atravessa a operação até o real
+    assert barras.count('stroke-dasharray="5 4"><title>Esperado final: 112,8 MWh</title></line>') == 1
+    # embaixo, os três cartões: o expurgo é só a queda de rede
     c = p[p.index('<div class="resumo linha">'):]
     assert p.index("[se não tivesse]") < p.index('<div class="resumo linha">')
     assert c.index(">Expurgo<") < c.index(">Operação<") < c.index(">Não explicado<")
-    for txt in ("118,2 MWh", "sol abaixo 97,6 · queda de rede 20,6 (pelo COS 8,7)", "30,3 MWh", "equipamento 3,6 · trackers 26,7", "-80,9 MWh"):
+    for txt in ("20,6 MWh", "queda de rede 20,6 (pelo COS 8,7)", "30,3 MWh", "equipamento 3,6 · trackers 26,7", "-80,9 MWh"):
         assert txt in c, txt
-    # os cartões são blocos iguais, com fundo e o texto no centro (o estilo), sem a borda de cor de cada um
-    assert c.count('<div class="it">') == 3 and "border-color" not in c
-    # um degrau mais claros que o bloco (Levi: "um pouquinho mais claro, pelo menos uns 20% mais claro"): a superfície `--sup3`
+    assert "sol abaixo" not in c and c.count('<div class="it">') == 3 and "border-color" not in c
     assert ".resumo.linha .it{border:1px solid var(--linha2);background:var(--sup3);border-radius:10px;padding:12px 14px;text-align:center}" in TPL
     assert "--sup3:#242e49;" in TPL and "--sup3:#ffffff;" in TPL
-    # as cores (Levi, 17/12): o esperado no verde Grid escuro, o esperado final no verde Grid e o real no cinza do dia a dia
-    cor = lambda tit: barras[barras.rindex("<rect", 0, barras.index(f"<title>{tit}")):barras.index(f"<title>{tit}")]
-    assert 'fill="var(--c-esp)"' in cor("Esperado: 231,0") and 'fill="var(--verde)"' in cor("Esperado final: 112,8") and 'fill="var(--c-ger-dia)"' in cor("Real: 163,4")
-    assert 'fill="var(--c-ger)"' not in barras and "--c-esp:#668800" in TPL
-    # a conta que não fecha, dita com os números (Levi, lendo "passou 80,9 do P50": "no P50 está 231 e no real está 163.
-    # Não chegou a passar não"): faltaram 67,6 para o P50 e as perdas estimadas somam 148,5, 80,9 a mais
-    frase = "faltaram 67,6 MWh para o P50 e as perdas estimadas somam 148,5: 80,9 a mais"
-    assert r["frases"][0] == frase and frase in c and "estourou" not in p
-    # com o sol acima do previsto a referência é o possível; e o real que passou da referência é dito assim
-    assert r["frases"][1] == "faltaram 40,0 MWh para o possível e as perdas estimadas somam 50,9: 10,9 a mais"
-    assert r["frases"][2] == "o real passou o P50 em 19,0 MWh e as perdas estimadas ainda somam 148,5"
-    assert "perdas a mais: ${n1(-ne)} MWh" in TPL and "passou ${n1(-ne)} do" not in TPL          # a barra "se não tivesse"
-    # o que era frase virou selo ao lado do título, com o porquê no mouse
+    # a conta que não fecha, dita com os números e contra a referência da conta (o esperado pelo PR; no PR anômalo, o P50)
+    assert r["frases"] == ["o real passou o esperado em 30,0 MWh e as perdas estimadas ainda somam 50,9",
+                           "faltaram 31,0 MWh para o P50 e as perdas estimadas somam 50,9: 19,9 a mais",
+                           "faltaram 33,4 MWh para o esperado e as perdas estimadas somam 50,9: 17,5 a mais"]
     cab = p[:p.index('<div class="ponte-g">')]
-    assert f'<span class="tag crit" title="A conta não fecha: {frase}. O real não passou do esperado' in cab and ">Conta não fecha</span>" in cab
-    assert ">PR da cascata 87,6%</span>" in cab and 'data-ponte="mm"' in cab
-    assert "alerta-l" not in p and "en-frase" not in p and "A cascata tem a régua dela (PR" not in p
-    # o sol acima do P50 não é expurgo: sem a coluna do sol, o selo diz, e o esperado final só tira a queda de rede
-    assert ">Sol abaixo</text>" not in r["bSol"] and ">Queda de rede</text>" in r["bSol"] and ">210,4</text>" in r["bSol"]
-    assert ">Sol 9,0 MWh acima do P50</span>" in r["sSol"] and "Conta não fecha" not in r["sSol"]
-    # sem expurgo nenhum: só o esperado e o real, medido contra o próprio esperado
-    assert ">Esperado final</text>" not in r["bSem"] and ">expurgo</text>" not in r["bSem"] and ">71% do esperado</text>" in r["bSem"]
+    assert f'<span class="tag crit" title="A conta não fecha: {r["frases"][0]}. O real não passou do esperado' in cab and ">Conta não fecha</span>" in cab
+    assert ">PR da cascata 87,6%</span>" in cab and 'data-ponte="mm"' in cab and "Pelo P50" not in cab and "acima do P50" not in cab
+    assert "perdas a mais: ${n1(-ne)} MWh" in TPL and "estourou" not in p
+    # o PR anômalo: a cascata parte do P50, sem o sol, e o não explicado se refaz contra ele (231 − 20,6 − 30,3 − 163,4)
+    k50 = r["k50"]
+    assert k50["pr"] is False and k50["esp"] == 231.0 and round(k50["sem"], 1) == 210.4 and round(k50["ne"], 1) == 16.7
+    b = r["b50"]
+    assert ">P50 do BD</text>" in b and ">231,0</text>" in b and ">Sol abaixo</text>" not in b and ">78% do esperado final</text>" in b
+    assert b.index(">Trackers</text>") < b.index(">Não explicado</text>") < b.index(">Real</text>") and ">−16,7</text>" in b and ">sem causa</text>" in b
+    assert '<span class="tag al" title="O PR do mês não vale: a POA do mês soma 40' in r["s50"] and ">Pelo P50 · PR anômalo (POA baixa (31% da prevista))</span>" in r["s50"]
+    assert "PR da cascata" not in r["s50"] and ".tag.al{" in TPL
+    # sem a POA do mês (o possível zero): também pelo P50
+    assert r["kSemPoa"]["pr"] is False and r["kSemPoa"]["esp"] == 231.0 and ">Pelo P50 · sem a POA</span>" in r["sSemPoa"]
+    # o não explicado positivo é o último degrau antes do real
+    bn = r["bNe"]
+    assert bn.index(">Trackers</text>") < bn.index(">Não explicado</text>") < bn.index(">Real</text>") and ">−22,5</text>" in bn
+    # sem expurgo nenhum: sem o esperado final, e o real medido contra o próprio esperado
+    assert ">Esperado final</text>" not in r["bSem"] and ">expurgo</text>" not in r["bSem"] and "% do esperado</text>" in r["bSem"]
+    assert 'stroke-dasharray="5 4"><title>Esperado: 133,4 MWh</title>' in r["bSem"]
 
 
 @sem_node
-def test_o_mes_a_mes_tem_o_esperado_cada_expurgo_e_o_real_e_o_resto_a_parte(tmp_path):
-    meses = [dict(_CASCATA, m=11, p50=495.0, possivel=380.0, geracao=383.0, perda_rede=14.0, perda_equip=2.0, perda_trk=30.0, nao_explicado=-49.0),
+def test_o_mes_a_mes_tem_o_esperado_pelo_pr_o_expurgo_e_o_real_e_o_resto_a_parte(tmp_path):
+    meses = [dict(_CASCATA, m=11, p50=495.0, possivel=380.0, geracao=383.0, perda_rede=14.0, perda_equip=2.0, perda_trk=30.0, nao_explicado=-49.0, pr_anom=_ANOM),
              dict(_CASCATA, m=12), {"m": 10, "ok": False}]
     r = _node(_js_tela() + f"U = {json.dumps(_U)}; UM = {{meses: {json.dumps(meses)}}};\n" + """
 const m = mesAMes();
 const x = t => +m.slice(m.lastIndexOf("<rect", m.indexOf(t))).match(/x="([\\d.]+)"/)[1];
-console.log(JSON.stringify({m, n: m.split("esperado (P50) ").length - 1, tracos: m.split('class="ef"').length - 1,
-  xs: ["dez: esperado (P50)", "dez: expurgo, sol abaixo", "dez: expurgo, queda de rede", "dez: real"].map(x)}));
+console.log(JSON.stringify({m, tracos: m.split('class="ef"').length - 1,
+  xs: ["dez: esperado pelo PR", "dez: expurgo, queda de rede", "dez: real"].map(x)}));
 """, tmp_path)
     m = r["m"]
-    assert "Esperado, expurgos e real" in m and "À parte: operação e não explicado" in m and r["n"] == 2       # só os meses com cascata
-    for t in ("dez: esperado (P50) 231,0 MWh", "dez: real 163,4 MWh", "dez: expurgo, sol abaixo 97,6 MWh", "dez: expurgo, queda de rede 20,6 MWh",
+    assert "Esperado, expurgos e real" in m and "À parte: operação e não explicado" in m
+    assert m.count("esperado pelo PR ") == 1 and m.count(": esperado (P50") == 1                    # só os meses com cascata
+    for t in ("dez: esperado pelo PR 133,4 MWh", "dez: real 163,4 MWh", "dez: expurgo, queda de rede 20,6 MWh",
               "dez: esperado final (sem o expurgo) 112,8 MWh", "dez: equipamento 3,6 MWh", "dez: trackers 26,7 MWh",
-              "dez: não explicado -80,9 MWh (a conta não fecha: as perdas estimadas somam mais do que faltou)", "nov: real 383,0 MWh"):
+              "dez: não explicado -80,9 MWh (a conta não fecha: as perdas estimadas somam mais do que faltou)",
+              "nov: esperado (P50, PR anômalo: POA baixa (31% da prevista)) 495,0 MWh", "nov: não explicado 66,0 MWh", "nov: real 383,0 MWh"):
         assert t in m, t
-    # as mesmas cores da conta do mês: esperado verde escuro, real cinza, e o esperado final num traço verde Grid
+    assert "sol abaixo" not in m
     antes = lambda tit: m[m.rindex("<", 0, m.index(f"<title>{tit}")):m.index(f"<title>{tit}")]
-    assert 'fill="var(--c-esp)"' in antes("dez: esperado (P50)") and 'fill="var(--c-ger-dia)"' in antes("dez: real")
-    assert 'stroke="var(--verde)"' in antes("dez: esperado final") and 'fill="var(--c-ger)"' not in m
-    # cada expurgo na sua barra, lado a lado (não empilhados), na ordem das colunas do mês; o esperado final num traço no real
-    assert r["xs"] == sorted(r["xs"]) and len(set(r["xs"])) == 4 and r["tracos"] == 2
-    # a tabela dos números leva os totais do expurgo e da operação
-    assert "<th>Esperado</th><th>Real</th><th>× esp.</th><th>Expurgo</th>" in m and "<td><b>118,2</b></td>" in m and "<td><b>30,3</b></td>" in m
+    assert 'fill="var(--c-esp)"' in antes("dez: esperado pelo PR") and 'stroke="var(--alerta)"' not in antes("dez: esperado pelo PR")
+    assert 'stroke="var(--alerta)"' in antes("nov: esperado (P50")                                   # o mês pelo P50, marcado
+    assert 'fill="var(--c-ger-dia)"' in antes("dez: real") and 'stroke="var(--verde)"' in antes("dez: esperado final")
+    assert r["xs"] == sorted(r["xs"]) and len(set(r["xs"])) == 3 and r["tracos"] == 2
+    # a tabela: por qual referência cada mês foi, o expurgo (a rede) e a operação
+    assert "<th>Esperado</th><th>Pelo</th><th>Real</th><th>× esp.</th><th>Expurgo (rede)</th><th>Operação</th>" in m
+    assert "<td><b>20,6</b></td>" in m and "<td><b>30,3</b></td>" in m and ">P50</td>" in m and "<td>PR</td>" in m
 
 
 # ── 7. o resumo que abre os Ofensores (no lugar do parecer do topo) e o bloco da equipe só com item ─────────────────────

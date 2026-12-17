@@ -193,11 +193,11 @@ def test_o_nome_do_gerencial_vira_o_da_aba_do_bd_thopen_so_quando_difere(monkeyp
     assert app._au_nome_bd("Athon", "Piracicaba I") == "Piracicaba I"     # fora do BD_Thopen, o nome fica
 
 
-def _cascata_dublada(monkeypatch, chamadas):
+def _cascata_dublada(monkeypatch, chamadas, pontos=None):
     class _R:
         def get_json(self):
             return {"pot": 6.94, "meta": 0.698, "meta_ger": 32.19, "meta_poa": 6.6,
-                    "pontos": [{"dia": 1, "geracao": 30.0, "poa": 6.0}, {"dia": 2, "geracao": 28.0, "poa": 5.5}]}
+                    "pontos": pontos or [{"dia": 1, "geracao": 30.0, "poa": 6.0}, {"dia": 2, "geracao": 28.0, "poa": 5.5}]}
     monkeypatch.setattr(app, "api_g_diario", lambda: _R())
     monkeypatch.setattr(app, "_fonte_da_usina", lambda u: "sunop")
     monkeypatch.setattr(app, "_paradas_book_get", lambda f, force=False: {"rows": []})
@@ -221,6 +221,34 @@ def test_a_cascata_da_analise_nao_monta_a_lista_de_strings_abertas(monkeypatch):
     monkeypatch.setattr(app, "_cascata_usina", lambda cli, u, a, m, com_abertos=True: pedidos.append(com_abertos) or {"ok": True})
     app._au_cascata("Athon", "MRO100", 2026, 11)
     assert pedidos == [False]
+
+
+def test_a_cascata_nao_conta_os_dias_que_o_bd_ainda_nao_fechou(monkeypatch):
+    # 17/12/2026, a Iramaia II: o BD_Performance traz o mês inteiro, com 0 nos dias por vir; a cascata contava 31 dias com
+    # 15 fechados (P50 de 558 MWh = 18 × 31 contra a geração de 15 dias). Sai o fim do mês sem geração e sem POA; o dia do
+    # meio com a usina parada e a POA medida fica (é perda, não dia por vir)
+    pts = [{"dia": 1, "geracao": 30.0, "poa": 6.0}, {"dia": 2, "geracao": 0.0, "poa": 5.5}, {"dia": 3, "geracao": 28.0, "poa": 5.5},
+           {"dia": 4, "geracao": 0.0, "poa": 0.0}, {"dia": 5, "geracao": 0.0, "poa": None}]
+    _cascata_dublada(monkeypatch, [], pontos=pts)
+    c = app._cascata_usina("Athon", "MRO100", 2026, 12, com_abertos=False)
+    assert c["ok"] and c["dias"] == 3 and c["p50"] == pytest.approx(32.19 * 3, abs=.1) and c["geracao"] == 58.0
+    assert c["poa_prev"] == pytest.approx(6.6 * 3, abs=.1)
+
+
+def test_a_cascata_da_analise_diz_o_pr_anomalo_para_a_tela_partir_do_p50(monkeypatch):
+    # Levi, 17/12/2026: "essa cascata aqui, é interessante que ela seja por PR, tá? Não por P50 [...] quando o PR estiver
+    # anômalo, aí vai ser P50". A régua é a do PR anômalo do topo (`analise_usinas.pr_anomalia`, em %)
+    base = {"ok": True, "p50": 231.0, "possivel": 133.4, "geracao": 163.4, "poa": 120.0, "poa_prev": 129.0, "pot": 1.556,
+            "pr_real": 0.8755, "pr_meta": 0.715, "dias": 14, "nao_explicado": -80.9}
+    casc = lambda **k: monkeypatch.setattr(app, "_cascata_usina", lambda cli, u, a, m, com_abertos=True: dict(base, **k))
+    casc()
+    assert app._au_cascata("Thopen", "Alto Paraná 1", 2026, 12)["pr_anom"] is None
+    casc(poa=40.0, pr_real=2.62)                                  # PR de 262% com a POA em 31% da prevista
+    assert app._au_cascata("Thopen", "Alto Paraná 1", 2026, 12)["pr_anom"]["causa"] == "poa_baixa"
+    casc(poa=400.0, pr_real=0.40)                                 # a POA 3,1× a prevista: o PR sai baixo demais
+    assert app._au_cascata("Thopen", "Alto Paraná 1", 2026, 12)["pr_anom"]["causa"] == "poa_alta"
+    casc(pr_real=None)                                            # sem a POA do mês: a tela vai pelo P50 pelo possível zero
+    assert "pr_anom" not in app._au_cascata("Thopen", "Alto Paraná 1", 2026, 12)
 
 
 def test_a_energia_pega_o_cliente_do_gerencial_e_o_nome_da_aba_do_bd(cli, monkeypatch):

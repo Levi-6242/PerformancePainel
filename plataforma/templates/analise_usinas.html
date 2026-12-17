@@ -200,6 +200,7 @@
   .tag{border:1px solid var(--linha2);border-radius:999px;padding:0 8px;font-size:11px;color:var(--mudo);white-space:nowrap}
   .tag.os{border-color:color-mix(in srgb,var(--info) 50%,transparent);color:var(--info)}
   .tag.crit{border-color:color-mix(in srgb,var(--critico) 55%,transparent);color:var(--critico)}
+  .tag.al{border-color:color-mix(in srgb,var(--alerta) 55%,transparent);color:var(--alerta)}
   .exp{position:relative;align-self:flex-end}
   .exp .btn{display:inline-flex;gap:7px;align-items:center;height:36px}
   .exp svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -1152,17 +1153,24 @@ function comentarios() {
    informações. E tem muito texto [...] coloca um card lá em cima". Ficou: em cima, SÓ BARRAS (as colunas lado a lado, em
    escada como a cascata era: o esperado, cada expurgo na sua coluna, o esperado final e o real; ao lado, a barra "Se não
    tivesse cada problema", pedido dele de 26/11); embaixo, os três cartões (expurgo, operação, não explicado); e o que
-   era frase virou selo ao lado do título. A conta é a mesma da cascata do Gerencial: nada muda de número. */
+   era frase virou selo ao lado do título.
+   PELO PR, NÃO PELO P50 (17/12/2026, Levi, vendo a Iramaia II: "Teve uma perda aqui de equipamento parado, mas não está
+   na cascata. E outra, essa cascata aqui, é interessante que ela seja por PR, tá? Não por P50 [...] E aí, quando o PR
+   estiver anômalo, aí vai ser P50"): o esperado é o PR meta × o sol que veio × a potência (o `possivel` da cascata do
+   Gerencial), então o sol abaixo do previsto deixa de ser coluna (ele já está no esperado); o equipamento parado, os
+   trackers e o não explicado (positivo) descem em degraus depois do esperado final, até o real. No mês de PR anômalo
+   (`pr_anom` da cascata, as réguas de `analise_usinas.pr_anomalia`) ou sem a POA, o esperado é o P50 do BD, sem o sol
+   (a irradiação medida não vale), e o não explicado se refaz contra ele. A cascata do Gerencial não muda. */
 const passoBom = (max, n = 5) => { const b = (max || 1) / n, p = Math.pow(10, Math.floor(Math.log10(b))), f = b / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
-const contaEnergia = c => { const sol = (c.possivel || 0) - (c.p50 || 0), solab = Math.max(0, -sol), rede = c.perda_rede || 0, exp = solab + rede;
-  return {sol, solab, rede, exp, sem: Math.max(0, (c.p50 || 0) - exp), eq: c.perda_equip || 0, trk: c.perda_trk || 0, op: (c.perda_equip || 0) + (c.perda_trk || 0), ne: c.nao_explicado || 0}; };
+const contaEnergia = c => { const pr = !c.pr_anom && c.possivel > 0, esp = (pr ? c.possivel : c.p50) || 0, rede = c.perda_rede || 0, eq = c.perda_equip || 0, trk = c.perda_trk || 0, op = eq + trk;
+  return {pr, esp, ref: pr ? "esperado" : "P50", rede, exp: rede, sem: Math.max(0, esp - rede), eq, trk, op, ne: pr ? (c.nao_explicado || 0) : esp - rede - op - (c.geracao || 0)}; };
 /* A conta que não fecha (o não explicado negativo), dita com os números (17/12/2026, Levi, lendo "passou 80,9 do P50" na
    Alto Paraná 1: "como é que aqui está dizendo [...] que passou 80,9 do P50, sendo que no P50 está 231 e no real está
    163? Não chegou a passar não [...] Tem que ser um pouquinho mais explicativo"). O real não passou de nada: as perdas
-   ESTIMADAS (sol abaixo, queda de rede, equipamento, trackers) é que somam mais do que faltou para a referência (o P50;
-   com o sol acima do previsto, o possível). Lá: faltaram 67,6 MWh para o P50 e as perdas somam 148,5, 80,9 a mais. */
-const sobraConta = c => { const k = contaEnergia(c), g = c.geracao || 0, noP50 = k.sol < 0, ref = noP50 ? (c.p50 || 0) : (c.possivel || 0);
-  return {nome: noP50 ? "P50" : "possível", falta: ref - g, perdas: k.solab + k.rede + k.op, sobra: -k.ne}; };
+   ESTIMADAS (queda de rede, equipamento, trackers) é que somam mais do que faltou para a referência (o esperado pelo PR;
+   no mês de PR anômalo, o P50). Lá: faltaram 67,6 MWh para o P50 e as perdas somam 148,5, 80,9 a mais. */
+const sobraConta = c => { const k = contaEnergia(c), g = c.geracao || 0;
+  return {nome: k.ref, falta: k.esp - g, perdas: k.rede + k.op, sobra: -k.ne}; };
 const fraseSobra = c => { const s = sobraConta(c);
   return s.falta >= 0 ? `faltaram ${n1(s.falta)} MWh para o ${s.nome} e as perdas estimadas somam ${n1(s.perdas)}: ${n1(s.sobra)} a mais`
     : `o real passou o ${s.nome} em ${n1(-s.falta)} MWh e as perdas estimadas ainda somam ${n1(s.perdas)}`; };
@@ -1180,28 +1188,31 @@ function ponte() {
 // o que era frase embaixo do gráfico, em selos ao lado do título, como no dia a dia (o porquê de cada um fica no mouse)
 function selosConta(c) {
   const k = contaEnergia(c), s = [];
-  if (k.sol >= .05) s.push(`<span class="tag" title="O sol veio acima do previsto: mais energia possível; não é perda nem expurgo.">Sol ${n1(k.sol)} MWh acima do P50</span>`);
-  if (k.ne < -.05) s.push(`<span class="tag crit" title="A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do esperado: é a cascata que pôs mais perda do que a usina perdeu (o sol abaixo sai da POA medida pela estação, e cada hora de OS conta como a usina inteira parada). Corrigir antes de usar como nota.">Conta não fecha</span>`);
-  s.push(`<span class="tag" title="A cascata tem a régua dela; os números do topo da tela são os do Gerencial.">PR da cascata ${pc(c.pr_real)}</span>`);
+  if (!k.pr) s.push(`<span class="tag al" title="${esc(c.pr_anom ? `O PR do mês não vale: ${c.pr_anom.txt}. A cascata parte do P50 do BD, sem o sol: a irradiação medida não serve para o esperado.` : "O BD não tem a irradiação (POA) deste mês: a cascata parte do P50 do BD.")}">${c.pr_anom ? `Pelo P50 · PR anômalo (${esc(c.pr_anom.curto)})` : "Pelo P50 · sem a POA"}</span>`);
+  if (k.ne < -.05) s.push(`<span class="tag crit" title="A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do esperado: é a cascata que pôs mais perda do que a usina perdeu (cada hora de OS conta como a usina inteira parada). Corrigir antes de usar como nota.">Conta não fecha</span>`);
+  if (k.pr) s.push(`<span class="tag" title="O esperado é o PR meta (${pc(c.pr_meta)}) × o sol que veio × a potência: o sol abaixo do previsto já está nele. A cascata tem a régua dela; os números do topo da tela são os do Gerencial.">PR da cascata ${pc(c.pr_real)}</span>`);
   return s.join("");
 }
-// só barras, lado a lado, em escada como a cascata era: o esperado, cada expurgo na sua coluna, o esperado final (o que
-// sobra do esperado sem o expurgo) e o real, que se mede contra a reta tracejada do esperado final. As cores (Levi,
-// 17/12/2026, vendo a bancada): "um esperado em um verde grid mais escuro, esperado final em verde grid de fato, e o
-// real [...] em cinza, que nem tá ali embaixo no dia a dia"
+// só barras, em escada: o esperado (pelo PR; no mês de PR anômalo, o P50), a queda de rede (expurgo), o esperado final
+// (o que sobra sem o expurgo), cada perda da operação (equipamento parado, trackers) e o não explicado, e o real, que se
+// mede contra a reta tracejada do esperado final. As cores (Levi, 17/12/2026, vendo a bancada): "um esperado em um verde
+// grid mais escuro, esperado final em verde grid de fato, e o real [...] em cinza, que nem tá ali embaixo no dia a dia";
+// as da operação, as mesmas da barra "Se não tivesse"
 function barrasConta(c) {
-  const k = contaEnergia(c), g = c.geracao || 0, p50 = c.p50 || 0, tem = k.exp > .05;
-  const f = k.exp > p50 && k.exp > 0 ? p50 / k.exp : 1;       // o expurgo maior que o P50 (raro): os degraus param no zero, na proporção
-  const rz = tem ? (k.sem > 0 ? g / k.sem : null) : (p50 ? g / p50 : null), sg = sem3(rz);
-  const P = [{r: "Esperado", s: "P50 do BD", v: p50, cor: "var(--c-esp)", fim: !tem}];
-  if (k.solab > .05) P.push({r: "Sol abaixo", s: "expurgo", d: k.solab, h: k.solab * f, cor: "url(#hi)"});
-  if (k.rede > .05) P.push({r: "Queda de rede", s: "expurgo", d: k.rede, h: k.rede * f, cor: "url(#hx)"});
-  if (tem) P.push({r: "Esperado final", s: "sem o expurgo", v: k.sem, cor: "var(--verde)", fim: true});
+  const k = contaEnergia(c), g = c.geracao || 0, esp = k.esp, tem = k.rede > .05;
+  const op = [["Equipamento", "parado", k.eq, "var(--critico)"], ["Trackers", "parados", k.trk, "var(--alerta)"], ["Não explicado", "sem causa", k.ne, "var(--neutro)"]].filter(x => x[2] > .05);
+  const tot = k.rede + op.reduce((a, x) => a + x[2], 0), f = tot > esp && tot > 0 ? esp / tot : 1;   // as perdas maiores que o esperado (raro): os degraus param no zero, na proporção
+  const rz = tem ? (k.sem > 0 ? g / k.sem : null) : (esp ? g / esp : null), sg = sem3(rz);
+  const P = [{r: "Esperado", s: k.pr ? `pelo PR meta ${pc(c.pr_meta, 0)}` : "P50 do BD", v: esp, cor: "var(--c-esp)", fim: !tem}];
+  if (tem) P.push({r: "Queda de rede", s: "expurgo", d: k.rede, h: k.rede * f, cor: "url(#hx)", sc: "var(--severo)"},
+                  {r: "Esperado final", s: "sem o expurgo", v: k.sem, cor: "var(--verde)", fim: true});
+  op.forEach(([r, sub, v, cor]) => P.push({r, s: sub, d: v, h: v * f, cor}));
   P.push({r: "Real", s: rz == null ? "gerado no BD" : `${pc(rz, 0)} do esperado${tem ? " final" : ""}`, v: g, cor: "var(--c-ger-dia)", corS: sg === "alerta" || sg === "critico" ? COR[sg] : ""});
-  const topo = Math.max(p50, g, 1), passo = passoBom(topo * 1.1), max = Math.ceil(topo * 1.1 / passo) * passo;
-  const W = 760, H = 280, t0 = 26, b0 = 46, x0 = 46, bw = 86, n = P.length, gap = Math.min(64, (W - x0 - 76 - bw * n) / Math.max(1, n - 1));
+  const topo = Math.max(esp, g, 1), passo = passoBom(topo * 1.1), max = Math.ceil(topo * 1.1 / passo) * passo, n = P.length;
+  // com a operação a cascata vai a sete colunas: elas estreitam, e o gráfico fica da mesma altura
+  const W = 760, H = 280, t0 = 26, b0 = 46, x0 = 46, bw = Math.min(86, (W - x0 - 76 - 14 * (n - 1)) / n), gap = Math.min(64, (W - x0 - 76 - bw * n) / Math.max(1, n - 1));
   const xi = x0 + 16 + (W - x0 - 76 - (bw * n + gap * (n - 1))) / 2, xb = i => xi + i * (bw + gap), y = v => t0 + (H - t0 - b0) * (1 - Math.max(0, v) / max);
-  let s = `<defs>${HACH("")}</defs>`, ret = "", acc = 0;
+  let s = `<defs>${HACH("")}</defs>`, ret = "", acc = 0, fim = null;
   for (let t = 0; t <= max + 1e-9; t += passo) s += `<line x1="${x0}" x2="${W - 6}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/><text x="${x0 - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, passo < 1 ? 1 : 0)}</text>`;
   s += `<text x="${x0 - 6}" y="${t0 - 12}" text-anchor="end" font-size="10" fill="var(--fraco)">MWh</text>`;
   P.forEach((p, i) => {
@@ -1210,15 +1221,17 @@ function barrasConta(c) {
     if (deg) { b = acc; a = Math.max(0, acc - p.h); }
     acc = deg ? a : p.v;
     const ya = y(b), yb = y(a), val = deg ? "−" + n1(p.d) : n1(p.v);
-    s += `<rect x="${x}" y="${ya}" width="${bw}" height="${Math.max(2, yb - ya)}" rx="3" fill="${p.cor}"${p.op ? ` opacity="${p.op}"` : ""}><title>${p.r}${deg ? " (expurgo)" : ""}: ${val} MWh</title></rect>`;
+    s += `<rect x="${x}" y="${ya}" width="${bw}" height="${Math.max(2, yb - ya)}" rx="3" fill="${p.cor}"${p.op ? ` opacity="${p.op}"` : ""}><title>${p.r}${p.sc ? " (expurgo)" : ""}: ${val} MWh</title></rect>`;
     s += `<text x="${x + bw / 2}" y="${ya - 7}" text-anchor="middle" font-size="14" font-weight="600" fill="var(--tinta)">${val}</text>`;
-    s += `<text x="${x + bw / 2}" y="${H - b0 + 18}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--tinta)">${p.r}</text><text x="${x + bw / 2}" y="${H - b0 + 34}" text-anchor="middle" font-size="11" fill="${deg ? "var(--severo)" : p.corS || "var(--fraco)"}">${p.s}</text>`;
+    s += `<text x="${x + bw / 2}" y="${H - b0 + 18}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--tinta)">${p.r}</text><text x="${x + bw / 2}" y="${H - b0 + 34}" text-anchor="middle" font-size="11" fill="${p.sc || p.corS || "var(--fraco)"}">${p.s}</text>`;
+    if (p.fim) fim = {x: x + bw, v: acc};
     if (i === n - 1) return;
-    // a reta que leva um degrau ao seguinte; a do esperado final atravessa o real: é contra ela que o real se mede
-    if (p.fim) ret += `<line x1="${x + bw}" x2="${xb(i + 1) + bw + 8}" y1="${y(acc)}" y2="${y(acc)}" stroke="var(--tinta)" stroke-width="1.5" stroke-dasharray="5 4"><title>${tem ? "Esperado final" : "Esperado"}: ${n1(acc)} MWh</title></line>`;
-    else s += `<line x1="${x + bw}" x2="${xb(i + 1)}" y1="${y(acc)}" y2="${y(acc)}" stroke="var(--fraco)" stroke-dasharray="2 3"/>`;
+    // a reta que leva um degrau ao seguinte; a do esperado final (abaixo) leva ao real
+    if (!p.fim) s += `<line x1="${x + bw}" x2="${xb(i + 1)}" y1="${y(acc)}" y2="${y(acc)}" stroke="var(--fraco)" stroke-dasharray="2 3"/>`;
   });
-  return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:520px;display:block" role="img" aria-label="O esperado, cada expurgo, o esperado final e o real do mês">${s}${ret}</svg></div>`;
+  // a reta do esperado final atravessa as perdas da operação até o real: é contra ela que o real se mede
+  if (fim) ret = `<line x1="${fim.x}" x2="${xb(n - 1) + bw + 8}" y1="${y(fim.v)}" y2="${y(fim.v)}" stroke="var(--tinta)" stroke-width="1.5" stroke-dasharray="5 4"><title>${tem ? "Esperado final" : "Esperado"}: ${n1(fim.v)} MWh</title></line>`;
+  return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:520px;display:block" role="img" aria-label="O esperado, o expurgo, o esperado final, as perdas da operação e o real do mês">${s}${ret}</svg></div>`;
 }
 // embaixo das barras, as informações: o expurgo, a operação e o não explicado, cada um com o seu número, em blocos com
 // fundo e o texto no centro (17/12/2026, Levi: "eu quero que ele fique separado em bloquinhos [...] Centralizado, até
@@ -1226,9 +1239,9 @@ function barrasConta(c) {
 function cartoesConta(c) {
   const k = contaEnergia(c), soma = t => U.ocorr.filter(t).reduce((a, o) => a + (o.perda || 0), 0) / 1000;
   return `<div class="resumo linha">
-      <div class="it"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">sol abaixo ${n1(k.solab)} · queda de rede ${n1(k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
+      <div class="it"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">queda de rede ${n1(k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
       <div class="it"><div class="r">Operação</div><div class="v num">${n1(k.op)} MWh</div><div class="e">equipamento ${n1(k.eq)} · trackers ${n1(k.trk)} · inversor parado pelo COS ${n1(soma(o => !ehQueda(o)))}</div></div>
-      <div class="it"><div class="r">Não explicado</div><div class="v num" style="${k.ne < 0 ? "color:var(--critico)" : ""}">${n1(k.ne)} MWh</div>
+      <div class="it"><div class="r">Não explicado</div><div class="v num" style="${k.ne < -.05 ? "color:var(--critico)" : ""}">${n1(k.ne)} MWh</div>
         <div class="e">${k.ne < -.05 ? esc(fraseSobra(c)) : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
 }
 /* Pelo gêmeo digital (30/11/2026, Levi: "o gêmeo digital, seria uma extensão da análise das usinas"; desenho aprovado
@@ -1252,16 +1265,16 @@ function lenteGemeo() {
 }
 /* A barra "se não tivesse" (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido
    feito se não tivesse tido problema de sol, se não tivesse tido queda"; o não explicado "com uma linha vermelha [...] com
-   60% de transparência atrás"). A pilha: o gerado, o não explicado (quando positivo), trackers, equipamento, queda de rede
-   e, com o sol abaixo do P50, o sol. Não explicado negativo = a pilha passa do P50 (ou do possível, com o sol acima): o
-   colchete vermelho, a conta que não fecha (MRO100 em novembro: 57,9 MWh), dita como "perdas a mais" (ver `sobraConta`). */
+   60% de transparência atrás"). A pilha: o gerado, o não explicado (quando positivo), trackers, equipamento e queda de
+   rede, até o esperado (pelo PR; no mês de PR anômalo, o P50: ver `contaEnergia`; o sol abaixo saiu com a cascata pelo
+   PR, 17/12/2026). Não explicado negativo = a pilha passa do esperado: o colchete vermelho, a conta que não fecha (MRO100
+   em novembro: 57,9 MWh), dita como "perdas a mais" (ver `sobraConta`). */
 function barraSeNao(c) {
-  const g = c.geracao || 0, ne = c.nao_explicado || 0, sol = c.possivel - c.p50;
-  const seg = [["n", "não explicado", Math.max(0, ne), "var(--neutro)"], ["t", "sem tracker parado", c.perda_trk || 0, "var(--alerta)"],
-    ["e", "sem equipamento parado", c.perda_equip || 0, "var(--critico)"], ["r", "sem queda de rede", c.perda_rede || 0, "url(#hx3)"],
-    ["s", "sem o sol abaixo", Math.max(0, -sol), "url(#hi3)"]];
-  const topo = g + seg.reduce((a, x) => a + x[2], 0), ref = sol < 0 ? c.p50 : c.possivel;
-  const max = Math.max(topo, c.p50 || 0, c.possivel || 0, 1) * 1.04;
+  const k = contaEnergia(c), g = c.geracao || 0, ne = k.ne, ref = k.esp;
+  const seg = [["n", "não explicado", Math.max(0, ne), "var(--neutro)"], ["t", "sem tracker parado", k.trk, "var(--alerta)"],
+    ["e", "sem equipamento parado", k.eq, "var(--critico)"], ["r", "sem queda de rede", k.rede, "url(#hx3)"]];
+  const topo = g + seg.reduce((a, x) => a + x[2], 0);
+  const max = Math.max(topo, ref, 1) * 1.04;
   const W = 340, H = 300, t0 = 30, b0 = 12, x0 = 70, bw = 56, xl = x0 + bw + 18;
   const y = v => t0 + (H - t0 - b0) * (1 - v / max);
   let s = `<defs><pattern id="hx3" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,143,60,.22)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--severo)" stroke-width="2.4"/></pattern>
@@ -1280,14 +1293,14 @@ function barraSeNao(c) {
   });
   if (ne < -0.05) {                       // a pilha passou da referência: a conta não fecha
     const ya = y(topo), yb = y(ref);
-    s += `<rect x="${x0 - 5}" y="${ya - 2}" width="${bw + 10}" height="${Math.max(4, yb - ya + 4)}" rx="4" fill="transparent" stroke="var(--critico)" stroke-width="2" stroke-dasharray="4 3"><title>A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do ${sol < 0 ? "P50" : "possível"}.</title></rect>`;
+    s += `<rect x="${x0 - 5}" y="${ya - 2}" width="${bw + 10}" height="${Math.max(4, yb - ya + 4)}" rx="4" fill="transparent" stroke="var(--critico)" stroke-width="2" stroke-dasharray="4 3"><title>A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do ${k.ref}.</title></rect>`;
     rot.push({y: (ya + yb) / 2, t: `perdas a mais: ${n1(-ne)} MWh`, cor: "var(--critico)", forte: true,
-              sub: `o gerado + as perdas passaria do ${sol < 0 ? "P50" : "possível"}`});
+              sub: `o gerado + as perdas passaria do ${k.ref}`});
   }
-  // o P50 (a meta) e, com o sol acima, o possível no topo
-  const yp = y(c.p50);
+  // a referência no topo: o esperado pelo PR (no mês de PR anômalo, o P50)
+  const yp = y(ref);
   s += `<line x1="${x0 - 8}" x2="${x0 + bw + 8}" y1="${yp}" y2="${yp}" stroke="var(--c-esp)" stroke-width="2" stroke-dasharray="4 3"/>
-    <text x="${x0 - 12}" y="${yp - 3}" text-anchor="end" font-size="11" fill="var(--mudo)">P50</text><text x="${x0 - 12}" y="${yp + 11}" text-anchor="end" font-size="11" fill="var(--mudo)">${n1(c.p50)}</text>`;
+    <text x="${x0 - 12}" y="${yp - 3}" text-anchor="end" font-size="11" fill="var(--mudo)">${k.pr ? "Esperado" : "P50"}</text><text x="${x0 - 12}" y="${yp + 11}" text-anchor="end" font-size="11" fill="var(--mudo)">${n1(ref)}</text>`;
   // os rótulos: de cima para baixo, sem um cobrir o outro
   rot.sort((a, b) => a.y - b.y);
   let ant = t0 - 4;
@@ -1297,24 +1310,22 @@ function barraSeNao(c) {
     s += `<text x="${xl}" y="${r.ly}" font-size="12" fill="${r.cor}"${r.forte ? ` font-weight="600"` : ""}>${esc(r.t)}</text>`;
     if (r.sub) s += `<text x="${xl}" y="${r.ly + 14}" font-size="11" fill="var(--mudo)">${esc(r.sub)}</text>`;
   });
-  let yn = ant + 24;
-  if (sol >= 0.05) { s += `<text x="${xl}" y="${yn}" font-size="11" fill="var(--mudo)">o sol veio ${n1(sol)} acima do P50</text><text x="${xl}" y="${yn + 14}" font-size="11" fill="var(--mudo)">(não é perda)</text>`; yn += 34; }
-  const yg = Math.min(H - 22, Math.max(yn + 8, (y(g) + y(0)) / 2));
+  const yg = Math.min(H - 22, Math.max(ant + 32, (y(g) + y(0)) / 2));
   s += `<text x="${xl}" y="${yg}" font-size="13" font-weight="600" fill="var(--tinta)">Gerado ${n1(g)} MWh</text>
-    <text x="${xl}" y="${yg + 16}" font-size="11.5" fill="var(--mudo)">${c.p50 ? pc(g / c.p50, 0) + " do P50" : ""}</text>`;
+    <text x="${xl}" y="${yg + 16}" font-size="11.5" fill="var(--mudo)">${ref ? pc(g / ref, 0) + " do " + k.ref : ""}</text>`;
   return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:300px;max-width:400px;display:block;margin:0 auto" role="img" aria-label="O que a usina teria gerado sem cada problema">${s}</svg></div>`;
 }
 /* O mês a mês com as mesmas diferenças (17/12/2026, Levi: "Mês a mês também. Tem que ter essas diferenças"): em cima, de
-   cada mês, o esperado, cada expurgo na sua barra (sol abaixo, queda de rede: "você está tentando juntar os expurgos, não
-   precisa") e o real, com o esperado final num traço em cima dele; embaixo, à parte, a operação (equipamento + trackers)
-   e o não explicado. Antes era uma pilha só das perdas, sem o esperado nem o real. */
+   cada mês, o esperado (pelo PR; no mês de PR anômalo, o P50, como na conta do mês), a queda de rede (o expurgo) e o
+   real, com o esperado final num traço em cima dele; embaixo, à parte, a operação (equipamento + trackers) e o não
+   explicado. Antes era uma pilha só das perdas, sem o esperado nem o real. */
 function mesAMes() {
   if (!UM) { lerMeses(); return `<div class="toast">Calculando a conta de energia de cada mês do ano…</div>`; }
   if (UM.erro) return `<div class="toast">O mês a mês não veio: ${esc(UM.erro)}.</div>`;
   const Hs = (UM.meses || []).filter(h => h.ok).map(h => ({...h, ...contaEnergia(h)}));
   if (!Hs.length) return `<div class="toast">Sem a cascata de nenhum mês do ano.</div>`;
   const W = 1200, x0 = 48, cw = (W - x0 - 10) / Hs.length, t1 = 30, h1 = 170, t2 = t1 + h1 + 66, h2 = 86;
-  const top1 = Math.max(1, ...Hs.map(h => Math.max(h.p50 || 0, h.geracao || 0, h.exp))), p1 = passoBom(top1 * 1.06, 4), m1 = Math.ceil(top1 * 1.06 / p1) * p1;
+  const top1 = Math.max(1, ...Hs.map(h => Math.max(h.esp, h.geracao || 0))), p1 = passoBom(top1 * 1.06, 4), m1 = Math.ceil(top1 * 1.06 / p1) * p1;
   // o quadro de baixo tem a escala dele (a operação é pequena perto do esperado); o não explicado negativo desce do zero
   const top2 = Math.max(1, ...Hs.map(h => Math.max(h.op, h.ne))), bot2 = Math.min(0, ...Hs.map(h => h.ne)), p2 = passoBom((top2 - bot2) * 1.06, 3);
   const m2 = Math.ceil(top2 * 1.06 / p2) * p2, n2 = Math.floor(bot2 * 1.06 / p2) * p2;
@@ -1325,14 +1336,13 @@ function mesAMes() {
   s += `<text x="${x0}" y="${t1 - 12}" font-size="11.5" fill="var(--tinta)" font-weight="600">Esperado, expurgos e real <tspan fill="var(--mudo)" font-weight="400">MWh</tspan></text>
     <text x="${x0}" y="${t2 - 12}" font-size="11.5" fill="var(--tinta)" font-weight="600">À parte: operação e não explicado <tspan fill="var(--mudo)" font-weight="400">MWh</tspan></text>`;
   Hs.forEach((h, i) => {
-    const x = x0 + i * cw, bw = Math.min(18, cw * .17), g0 = x + (cw - 4 * bw - 9) / 2, xa = j => g0 + j * (bw + 3), m = MN[h.m];
-    s += `<rect x="${xa(0)}" y="${y1(h.p50)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.p50))}" rx="2" fill="var(--c-esp)"><title>${m}: esperado (P50) ${n1(h.p50)} MWh</title></rect>`;
-    if (h.solab > 0) s += `<rect x="${xa(1)}" y="${y1(h.solab)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.solab))}" fill="url(#hi2)"><title>${m}: expurgo, sol abaixo ${n1(h.solab)} MWh</title></rect>`;
-    if (h.rede > 0) s += `<rect x="${xa(2)}" y="${y1(h.rede)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.rede))}" fill="url(#hx2)"><title>${m}: expurgo, queda de rede ${n1(h.rede)} MWh</title></rect>`;
-    s += `<rect x="${xa(3)}" y="${y1(h.geracao)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.geracao))}" rx="2" fill="var(--c-ger-dia)"><title>${m}: real ${n1(h.geracao)} MWh</title></rect>`;
-    if (h.exp > .05) s += `<line class="ef" x1="${xa(3) - 3}" x2="${xa(3) + bw + 3}" y1="${y1(h.sem)}" y2="${y1(h.sem)}" stroke="var(--verde)" stroke-width="2.4"><title>${m}: esperado final (sem o expurgo) ${n1(h.sem)} MWh</title></line>`;
+    const x = x0 + i * cw, bw = Math.min(18, cw * .17), g0 = x + (cw - 3 * bw - 6) / 2, xa = j => g0 + j * (bw + 3), m = MN[h.m];
+    s += `<rect x="${xa(0)}" y="${y1(h.esp)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.esp))}" rx="2" fill="var(--c-esp)"${h.pr ? "" : ` stroke="var(--alerta)" stroke-width="1.5" stroke-dasharray="3 2"`}><title>${m}: esperado ${h.pr ? "pelo PR" : `(P50${h.pr_anom ? ", PR anômalo: " + h.pr_anom.curto : ", sem a POA"})`} ${n1(h.esp)} MWh</title></rect>`;
+    if (h.rede > 0) s += `<rect x="${xa(1)}" y="${y1(h.rede)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.rede))}" fill="url(#hx2)"><title>${m}: expurgo, queda de rede ${n1(h.rede)} MWh</title></rect>`;
+    s += `<rect x="${xa(2)}" y="${y1(h.geracao)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.geracao))}" rx="2" fill="var(--c-ger-dia)"><title>${m}: real ${n1(h.geracao)} MWh</title></rect>`;
+    if (h.exp > .05) s += `<line class="ef" x1="${xa(2) - 3}" x2="${xa(2) + bw + 3}" y1="${y1(h.sem)}" y2="${y1(h.sem)}" stroke="var(--verde)" stroke-width="2.4"><title>${m}: esperado final (sem o expurgo) ${n1(h.sem)} MWh</title></line>`;
     s += `<text x="${x + cw / 2}" y="${t1 + h1 + 16}" text-anchor="middle" font-size="12" fill="${h.m === mesN() ? "var(--verde)" : "var(--tinta)"}"${h.m === mesN() ? ` font-weight="600"` : ""}>${m}</text>`;
-    s += `<text x="${x + cw / 2}" y="${t1 + h1 + 31}" text-anchor="middle" font-size="11" fill="${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</text>`;
+    s += `<text x="${x + cw / 2}" y="${t1 + h1 + 31}" text-anchor="middle" font-size="11" fill="${COR[sem3(h.esp ? h.geracao / h.esp : null)]}">${h.esp ? pc(h.geracao / h.esp, 0) : "—"}</text>`;
     // à parte: a operação (equipamento embaixo, trackers em cima) e o não explicado
     const b2 = Math.min(26, cw * .22), xo = x + (cw - 2 * b2 - 6) / 2, xn = xo + b2 + 6;
     if (h.eq > 0) s += `<rect x="${xo}" y="${y2(h.eq)}" width="${b2}" height="${Math.max(1, y2(0) - y2(h.eq))}" fill="var(--critico)"><title>${m}: equipamento ${n1(h.eq)} MWh</title></rect>`;
@@ -1340,13 +1350,13 @@ function mesAMes() {
     if (Math.abs(h.ne) > 0) s += `<rect x="${xn}" y="${Math.min(y2(0), y2(h.ne))}" width="${b2}" height="${Math.max(1, Math.abs(y2(h.ne) - y2(0)))}" fill="var(--neutro)"${h.ne < 0 ? ` stroke="var(--critico)" stroke-width="1.5"` : ""}><title>${m}: não explicado ${n1(h.ne)} MWh${h.ne < 0 ? " (a conta não fecha: as perdas estimadas somam mais do que faltou)" : ""}</title></rect>`;
   });
   s += `<text x="${x0 - 6}" y="${t1 + h1 + 31}" text-anchor="end" font-size="10" fill="var(--fraco)">× esp.</text>`;
-  const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.p50)}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</td><td><b>${n1(h.exp)}</b></td><td>${n1(h.solab)}</td><td>${n1(h.rede)}</td><td><b>${n1(h.op)}</b></td><td>${n1(h.eq)}</td><td>${n1(h.trk)}</td><td style="${h.ne < 0 ? "color:var(--critico)" : ""}">${n1(h.ne)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
+  const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.esp)}</td><td${h.pr ? "" : ` style="color:var(--alerta)" title="${esc(h.pr_anom ? "PR anômalo: " + h.pr_anom.txt : "sem a POA do mês")}"`}>${h.pr ? "PR" : "P50"}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.esp ? h.geracao / h.esp : null)]}">${h.esp ? pc(h.geracao / h.esp, 0) : "—"}</td><td><b>${n1(h.rede)}</b></td><td><b>${n1(h.op)}</b></td><td>${n1(h.eq)}</td><td>${n1(h.trk)}</td><td style="${h.ne < 0 ? "color:var(--critico)" : ""}">${n1(h.ne)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
   return `<div class="rola"><svg viewBox="0 0 ${W} ${t2 + h2 + 12}" width="100%" style="min-width:760px" role="img" aria-label="Esperado, expurgos e real por mês; à parte, operação e não explicado">${s}</svg></div>
-    <div class="legenda" style="margin-top:6px"><span><i style="background:var(--c-esp)"></i>esperado (P50)</span>
-      <b style="color:var(--tinta);font-weight:600;margin-left:10px">Expurgo</b><span><i style="background:repeating-linear-gradient(45deg,var(--info) 0 2px,transparent 2px 5px)"></i>sol abaixo do previsto</span><span><i style="background:repeating-linear-gradient(45deg,var(--severo) 0 2px,transparent 2px 5px)"></i>queda de rede</span>
+    <div class="legenda" style="margin-top:6px"><span><i style="background:var(--c-esp)"></i>esperado pelo PR</span><span><i style="background:var(--c-esp);outline:1.5px dashed var(--alerta)"></i>pelo P50 (PR anômalo)</span>
+      <b style="color:var(--tinta);font-weight:600;margin-left:10px">Expurgo</b><span><i style="background:repeating-linear-gradient(45deg,var(--severo) 0 2px,transparent 2px 5px)"></i>queda de rede</span>
       <span style="margin-left:10px"><i style="background:var(--c-ger-dia)"></i>real</span><span><i style="border-top:2.4px solid var(--verde);height:0;border-radius:0"></i>esperado final</span>
       <b style="color:var(--tinta);font-weight:600;margin-left:10px">À parte</b><span><i style="background:var(--critico)"></i>equipamento</span><span><i style="background:var(--alerta)"></i>trackers</span><span><i style="background:var(--neutro)"></i>não explicado</span></div>
-    <details class="fontes" style="margin-top:10px"><summary>Ver os números (MWh)</summary><div class="rola"><table class="th"><thead><tr><th>Mês</th><th>Esperado</th><th>Real</th><th>× esp.</th><th>Expurgo</th><th>Sol abaixo</th><th>Rede</th><th>Operação</th><th>Equip.</th><th>Trackers</th><th>Não expl.</th><th>PR</th><th>Meta</th></tr></thead><tbody>${lin}</tbody></table></div></details>`;
+    <details class="fontes" style="margin-top:10px"><summary>Ver os números (MWh)</summary><div class="rola"><table class="th"><thead><tr><th>Mês</th><th>Esperado</th><th>Pelo</th><th>Real</th><th>× esp.</th><th>Expurgo (rede)</th><th>Operação</th><th>Equip.</th><th>Trackers</th><th>Não expl.</th><th>PR</th><th>Meta</th></tr></thead><tbody>${lin}</tbody></table></div></details>`;
 }
 /* ── dia a dia (17/12/2026, Levi: "Parâmetro de cor com as linhas misturados. Bora hierarquizar [...] O gráfico parece uma
    bagunça. Quem bate o olho assim não entende"). Era um gráfico só com três eixos (MWh, PR e POA) e uma legenda em que
