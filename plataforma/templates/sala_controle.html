@@ -139,18 +139,8 @@
   .nota{margin-top:34px;border-top:1px solid var(--linha);padding-top:14px;color:var(--fraco);font-size:12px;max-width:980px}
   @media (max-width:1100px){.tela{grid-template-columns:1fr}.lado{position:static;height:auto;border-right:0;border-bottom:1px solid var(--linha)}.kpis,.dois{grid-template-columns:1fr 1fr}}
 
-  /* 3ª rodada: o sino, as ocorrências novas, as cabines, o estado da usina */
+  /* 3ª rodada: as ocorrências novas, as cabines, o estado da usina (o sino da Sala saiu em 17/12/2026) */
   .topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-  .sino{position:relative}
-  .sino>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;border:1px solid var(--linha2);border-radius:10px;padding:7px 12px;color:var(--mudo)}
-  .sino>summary::-webkit-details-marker{display:none}
-  .sino>summary svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
-  .sino>summary em{font-style:normal;background:var(--info);color:#06121f;border-radius:9px;padding:0 7px;font-weight:700;font-size:11.5px}
-  .sino>div{position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:min(460px,calc(100vw - 40px));max-height:70vh;overflow:auto;background:#1c2233;border:1px solid var(--linha2);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:8px}
-  .sino h4{margin:6px 8px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--fraco)}
-  .nt{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px;cursor:pointer}
-  .nt:hover{background:rgba(148,163,184,.08)}
-  .nt b{font-weight:600}.nt small{display:block;color:var(--mudo)}
   .nv{display:inline-block;margin-left:6px;border-radius:8px;padding:0 6px;font-size:10px;font-weight:700;background:var(--info);color:#06121f;vertical-align:middle}
   .quatro{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
   .cx{background:var(--sup);border-radius:10px;padding:11px 13px;min-width:0}
@@ -406,12 +396,12 @@
   .pulsa .nv,.inv .nv,.aba .nv,.cabine>summary .nv{display:inline-block;animation:pulsoN 1.4s ease-in-out infinite}
   .inv:has(.l1 .nv){animation:pulsoI 1.8s ease-in-out infinite}
   @keyframes pulsoI{0%,100%{outline:1.5px solid rgba(240,222,150,.18)}50%{outline:1.5px solid rgba(240,222,150,.95)}}
-  .nv,.sino>summary em{background:#f0de96;color:#2a2410}
+  .nv{background:#f0de96;color:#2a2410}
 
   /* 16ª rodada: o pulso em vermelho (sem sombra, sem mexer no tamanho), e o bloco "o que olhar primeiro" */
   @keyframes pulsoL{0%,100%{background:transparent}50%{background:rgba(255,91,110,.13)}}
   @keyframes pulsoI{0%,100%{outline:1.5px solid rgba(255,91,110,.2)}50%{outline:1.5px solid rgba(255,91,110,1)}}
-  .nv,.sino>summary em{background:var(--critico);color:#2a070c}
+  .nv{background:var(--critico);color:#2a070c}
   .prio{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}
   .pc{background:var(--sup);border-radius:12px;padding:13px 15px;min-width:0}
   .pc h4{margin:0;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--fraco);font-weight:600}
@@ -533,7 +523,6 @@
   .fd>.fac{display:flex;gap:6px;justify-content:flex-end}.ocit .btnl{padding:2px 9px}
   .oslig{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.oslig label{display:flex;gap:8px;align-items:center;color:var(--mudo)}.oslig .campo{width:110px}
   .fmais{display:flex;gap:10px;align-items:center;justify-content:center;margin:12px 0}
-  .nt .nth{color:var(--info);font-variant-numeric:tabular-nums;font-weight:600}.nt.ntv{text-align:center;color:var(--info);font-weight:600;border-top:1px solid var(--linha);border-radius:0 0 8px 8px;margin-top:4px}
   @media(max-width:1100px){.fd{grid-template-columns:52px minmax(0,1fr) minmax(0,1.2fr) 140px 100px}.fd>span:nth-child(4),.fd>span:nth-child(6),.fd>span:nth-child(8){display:none}.ocard{margin-left:12px}}
   @media(max-width:640px){.fd{grid-template-columns:44px minmax(0,1fr) 100px}.fd>span:nth-child(3),.fd>span:nth-child(5){display:none}}
   .gi{margin:2px 0 10px;padding:10px 12px;border-radius:10px;background:var(--fundo)}.gi p{margin:0;color:var(--mudo);font-size:12.5px}
@@ -654,8 +643,8 @@
   html[data-tema="claro"] .btnl{background:#ffffff;color:#334155}html[data-tema="claro"] .legb{color:#334155}
   html[data-tema="claro"] .btnl:hover{border-color:#566610;color:#0f172a}
   html[data-tema="claro"] .btnl.on{background:rgba(86,102,16,.12);border-color:#566610;color:#3d4a0a}
-  html[data-tema="claro"] .toast,html[data-tema="claro"] #dica,html[data-tema="claro"] .sino>div,html[data-tema="claro"] .acao{background:#ffffff;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.18)}
-  html[data-tema="claro"] .sino>summary em,html[data-tema="claro"] .nv{color:#ffffff}
+  html[data-tema="claro"] .toast,html[data-tema="claro"] #dica,html[data-tema="claro"] .acao{background:#ffffff;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.18)}
+  html[data-tema="claro"] .nv{color:#ffffff}
   html[data-tema="claro"] .lado .nv{color:var(--critico)}
   html[data-tema="claro"] .expb,html[data-tema="claro"] .eng{color:#475569}
   html[data-tema="claro"] .campo{color:#0f172a}
@@ -683,8 +672,7 @@
         <p>Strings, trackers e ETM vêm do Tempo real. Os Insights vêm das falhas do mês. "Abaixo dos demais" compara cada inversor com a média dos outros da usina no dia.</p>
       </div></details>
     </h1></div>
-    <div style="display:flex;align-items:center">
-    <details class="sino" id="sino"><summary aria-label="Notificações da Performance"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Novas <em id="sinoN"></em></summary><div id="sinoL"></div></details></div>
+    <div style="display:flex;align-items:center"></div>
     </div>
     <div class="toast" id="toast" hidden></div>
     <div id="esclista" role="listbox" aria-label="Opções" hidden></div>
@@ -1441,7 +1429,6 @@ function cliqueFeed(q) { let x;
   if ((x = q("[data-kbdia]"))) { FEED.kdia = x.dataset.kbdia; desenhar();
     const c = document.querySelector(".kbcab"), fx = $("abasFix"); if (c) { const t = c.getBoundingClientRect().top - (fx ? fx.offsetHeight : 0) - 8; if (t < 0 || t > innerHeight * .6) scrollTo(0, scrollY + t); } return true; }
   if ((x = q("[data-kbmais]"))) { const k = FEED.kdia + x.dataset.kbmais; FEED.kmais[k] = (FEED.kmais[k] || 30) + 30; desenhar(); return true; }
-  if ((x = q("[data-vgoc]"))) { SEL = {g: null, u: null}; VG = "oc"; FEED.n = 50; $("sino").open = false; desenhar(); scrollTo(0, 0); return true; }
   if ((x = q(".fd[data-fd]"))) { const fk = x.dataset.fd, it = feedItem(fk); FEED.aberta = FEED.aberta === fk ? null : fk; if (it && FEED.aberta) ocPrepara(it.u, it.o); desenhar(); return true; }
   return false;
 }
@@ -1943,7 +1930,7 @@ let ADM = null;
 async function lerEu() { if (lerEu.indo || ADM) return; lerEu.indo = true; try { ADM = await pega("/api/eu", 20000); } catch (e) { ADM = {abre_admin: false, erro: true}; } finally { lerEu.indo = false; if (SEL.u && ABA === "dp") redesenhar(); } }
 // redesenha sem atropelar quem está digitando (o comentário, o acompanhamento) nem o editor do de-para aberto
 const digitando = () => { const a = document.activeElement; return !!(a && /INPUT|TEXTAREA/.test(a.tagName) && a.closest("#corpo") && a.value && a.id !== "acomp"); };
-function redesenhar() { if (digitando()) { recontaSd(); arvore(); sino(); return; } desenhar(); }
+function redesenhar() { if (digitando()) { recontaSd(); arvore(); return; } desenhar(); }
 // A STRING TRANCADA NÃO CONTA NO "+2 H HOJE" NEM NA COLUNA STR. (Levi, 23/11/2026, na Nova Iguaçu 2.2: "na diferença tem
 // tudo zerado. Porém, esse mais de 2 horas hoje tem 3 [...] parece que tem string fora e não tem"; "assim que eu tranco [...]
 // tem que atualizar esse valor"). O pacote das falhas só deixa a trava de fora no ciclo seguinte (e naquela hora estava
@@ -4077,22 +4064,6 @@ function detalhe(u, bx) {
   $("corpo").innerHTML = h;
 }
 
-// o sino: as ocorrências novas (cada string ou tracker que parou desde a última vez); abrir uma tira ela da lista. UMA LINHA
-// POR NOTIFICAÇÃO, a mais nova em cima (Levi, 08/12/2026: "Tava agrupando por usina e isso estava atrapalhando [...] Deixa
-// por notificação mesmo e por data"): a notificação é a ocorrência do feed que tem algo novo (o que caiu junto, 10 min),
-// e o fim da lista leva ao feed, que é o histórico delas.
-function sino() {
-  const nv = new Set(novasS().concat(novasT()).map(x => x.k)), n = nv.size;
-  $("sinoN").textContent = n; $("sinoN").hidden = !n;
-  if (!n) { $("sinoL").innerHTML = `<div class="nt"><small>${D.novas.desde ? "Nada novo que você ainda não tenha aberto." : "O registro do que você já viu não abriu agora."}</small></div><button class="nt ntv" data-vgoc="1">Ver todas as ocorrências</button>`; return; }
-  const l = feedTodas(D, true).map(it => ({it, ss: it.o.ss.filter(e => nv.has(e.k)), ts: it.o.ts.filter(e => nv.has(e.k))})).filter(x => x.ss.length || x.ts.length);
-  const pl = (q, um, mais) => q + " " + (q > 1 ? mais : um);
-  $("sinoL").innerHTML = `<h4>Pararam desde ${dm(D.novas.desde.slice(0, 10))} às ${esc(D.novas.desde.slice(11, 16))}</h4>` +
-    l.slice(0, 15).map(({it, ss, ts}) => { const {u, o} = it, invs = [...new Set(ss.map(e => e.inv))].sort(natural), q = o.dia === HOJE ? "" : dm(o.dia) + " ";
-      const oq = [ss.length ? pl(ss.length, "string", "strings") + " em " + (invs.length === 1 ? invs[0].replace("Inversor ", "Inv. ") : invs.length + " inversores") : "", ts.length ? (tk => tk.length <= 3 ? tk.map(trkRot).join(", ") : tk.length + " trackers")([...new Set(ts.map(e => e.id))]) : ""].filter(Boolean).join(" · ");
-      return `<button class="nt" data-nu="${esc(u.u)}" data-ng="${u.g}" data-na="${ss.length ? "str" : "trk"}" data-nl="${esc(JSON.stringify({i: invs, t: ts.map(e => String(e.id))}))}"><b><span class="nth">${q}${o.comHora ? o.t.slice(11, 16) : ""}</span> ${esc(rotN(u.u, u.g))}</b><small>${esc(oq)}</small></button>`; }).join("") +
-    (l.length > 15 ? `<div class="nt"><small>e mais ${l.length - 15} notificações</small></div>` : "") + '<button class="nt ntv" data-vgoc="1">Ver todas as ocorrências</button>';
-}
 // ver = marcar como visto por mim: some para mim e os outros passam a ver quem viu. Grava em fundo (a falha não desfaz a tela).
 const marcaVisto = l => { const ks = l.filter(x => !VISTO.has(x.k)).map(x => x.k); if (!ks.length) return;
   ks.forEach(k => { VISTO.add(k); (D.vis.vistos[k] = D.vis.vistos[k] || []).push({nome: EU.nome || "você", quando: HOJE + " " + agora(), eu: true}); });
@@ -4161,7 +4132,7 @@ function desenhar() {
   if (SEL.u && us[0]) detalhe(us[0], bx); else visaoGeral(us, bx);
   fixaAbas();
   falMes(us);
-  arvore(); sino();
+  arvore();
 }
 // AS FALHAS DO MÊS DENTRO DA SALA (18/11/2026). Levi, 17/11: "A parte de string e trackers vai passar por um rework indo
 // para todas as fontes da sala de controle"; e em 18/11: "trazer os trackers e strings para a parte de 'todas as fontes'
@@ -4278,10 +4249,6 @@ document.addEventListener("click", e => {
   if ((x = q("[data-escx]"))) { ESC = null; desenhar(); escPinta(); return; }
   if ((x = q("[data-escab]"))) { ESC = {t: x.dataset.escab, k: x.dataset.esck}; ESCA = -1; desenhar(); const i = document.querySelector("input[data-escin]"); if (i) i.focus(); escPinta(); return; }
   if ((x = q("[data-limpam]"))) { ({trk: MARCT, bx: MARCB}[x.dataset.limpam] || MARC).clear(); desenhar(); return; }
-  if ((x = q(".nt[data-nu]"))) { const u = x.dataset.nu;      // os inversores e trackers que a notificação cita
-    let nl = null; try { nl = JSON.parse(x.dataset.nl || "null"); } catch (e2) {}
-    irParaNovo(x.dataset.ng, u, x.dataset.na, nl ? nl.i : [...new Set(novasS(u).map(n => n.i))], nl ? nl.t : novasT(u).map(n => String(n.tk)));
-    $("sino").open = false; desenhar(); scrollTo(0, 0); irAoNovo(); return; }
   if ((x = q("[data-denovo2]"))) { const k = x.dataset.denovo2, u = usinas()[0];
     if (k === "ger" && u) delete GERF[u.u]; else if (k === "pot" && u) delete POTF[u.u]; else if (k === "pot2") D.pot = {usina: null}; else if (k === "cf" && u) delete D.conf.usinas[u.u]; else if (k === "abx") { ABX_ERRO = ""; lerAbaixo(); } else if (k === "disp") DISP_ERRO = ""; else if (k === "scada" && u) delete D.scada[u.u]; else if (k === "raiox") RAIOX = null; else if (k === "cos") { COS = null; lerCos(); } else if (k === "cosi") { COSI = null; COSI_EM = 0; lerCosInv(); }
     desenhar(); return; }
@@ -4411,7 +4378,7 @@ document.addEventListener("click", e => {
     // e (16/11, noite): "Só aparece a visão da fonte caso eu clique no nome da fonte, se eu clicar no quadrado só expande"
     if (id && !q(".gn")) { if (ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id); arvore(); return; }
     if (id) { ABERTOS.add(id); SEL = {g: id, u: null}; INV = null; desenhar(); return; } if (!id) SEL = {g: null, u: null}; else { if (SEL.g === id && !SEL.u && ABERTOS.has(id)) ABERTOS.delete(id); else ABERTOS.add(id); SEL = {g: id, u: null}; } INV = null; desenhar(); return; }
-  document.querySelectorAll(".explica[open], .sino[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  document.querySelectorAll(".explica[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
 });
 $("q").addEventListener("input", () => { if (D) arvore(); });
 document.addEventListener("input", e => { const x = e.target; if (x && x.dataset && x.dataset.cpq) { CP.q = x.value; cosPainelPinta(); } });

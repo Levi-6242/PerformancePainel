@@ -166,12 +166,11 @@ def test_os_da_ocorrencia_sem_fracttal():
     assert r[2] == [["800", "Em verificação"]]
 
 
-def test_a_tela_tem_o_feed_na_frente_e_o_sino_por_notificacao():
+def test_a_tela_tem_o_feed_na_frente():
     i = TPL.index("function abasVg(")
     barra = TPL[i:TPL.index("\n}\n", i)]
     assert barra.index('ab("oc", "Ocorrências"') < barra.index('ab("str", "Strings"')
-    s = TPL[TPL.index("function sino() {"):TPL.index("// ver = marcar como visto por mim")]
-    assert "por usina</h4>" not in s and 'data-vgoc="1"' in s and "data-nl=" in s
+    assert "function sino() {" not in TPL                       # o sino "Novas" da Sala saiu em 17/12/2026 (Levi)
     # o filtro de usina é digitável (a regra de ouro, 25/11/2026): desde 09/12/2026 pela lista da Sala (#esclista), a
     # mesma do tracker e do chamado, no lugar da datalist; a fonte também
     assert 'comb("u", "fu", "Usina (digite parte do nome)"' in TPL and 'comb("f", "ff", "Fonte (digite)"' in TPL

@@ -3504,7 +3504,10 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   arquivos dos meses não mudam. Na prova de 16/11: strings paradas desde 04/09 (73 dias), sem OS.
 - **O novo, por pessoa** (`/api/sala/visto`, `sala_controle.Vistos`, arquivo `sala_visto.json`): novo = parou depois da
   1ª vez que ESTA pessoa abriu a tela, segue parado e ela ainda não abriu. Abrir o inversor (ou a aba Trackers) grava o
-  visto; o cartão mostra a todos quem já viu. O sino da tela junta POR USINA. A senha compartilhada é "uma pessoa só".
+  visto; o cartão mostra a todos quem já viu. A senha compartilhada é "uma pessoa só". **O sino "Novas" da própria Sala
+  saiu em 17/12/2026** (Levi, com o print "Novas 982": "uma porrada, assim, mais de 1000, pode tirar essa porcaria aí,
+  não usa isso não"): o elemento, o `sino()`, os cliques dele e o estilo. O novo por pessoa segue (a marca "nova" no
+  inversor, o número na árvore e o sino do Nexus, `sala_novas`, que pergunta `/api/sala/novas`).
   O gestor também marca (é o que a pessoa olhou, não dado da Performance: `POSTS_DE_CONSULTA_GESTOR`).
 - **Geração e PR**: `/api/<fonte>/inversores/historico/<id>` (0,4 s a frio com o servidor assentado; os 212 s medidos às
   16:11 de 16/11 eram a largada depois de um deploy, ver "O deploy no meio do dia" abaixo; a resposta vale 10 min) e,

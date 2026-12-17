@@ -211,15 +211,12 @@ def test_a_idade_real_e_o_novo_por_pessoa_entram_na_montagem():
     assert "const quemViu = (u, i) =>" in html
 
 
-def test_o_sino_lista_por_notificacao():
-    """Levi, 08/12/2026, vendo a proposta do feed de Ocorrências: "Tava agrupando por usina e isso estava atrapalhando
-    [...] Deixa por notificação mesmo e por data". O sino é o feed das notificações novas: uma linha por ocorrência, com a
-    hora, e o clique leva à usina, à aba e aos inversores/trackers dela."""
+def test_o_sino_novas_saiu_da_sala():
+    """O sino "Novas" de dentro da Sala (uma linha por notificação desde 08/12/2026) saiu em 17/12/2026 (Levi, com o print
+    "Novas 982": "pode tirar essa porcaria aí, não usa isso não"). O sino do Nexus segue abrindo a Sala na usina."""
     html = _html()
-    sino = html[html.index("function sino() {"):html.index("// ver = marcar como visto por mim")]
-    assert "feedTodas(D, true)" in sino and 'data-nu="${esc(u.u)}"' in sino and "data-nl=" in sino
-    assert "por usina</h4>" not in sino and "por[x.u] = por[x.u] ||" not in sino
-    assert 'data-vgoc="1">Ver todas as ocorrências' in sino
+    assert "function sino() {" not in html and 'id="sino"' not in html and "data-vgoc" not in html
+    assert 'q(".nt[data-nu]")' not in html
 
 
 def test_geracao_potencia_e_disponibilidade_leem_as_rotas_que_ja_existem():
@@ -500,7 +497,7 @@ def test_a_notificacao_do_nexus_abre_na_usina_e_nos_equipamentos():
     """22/11/2026, Levi, com o print do sino do Nexus ("Segredo · 120 strings em 8 inversores · 1 tracker"): "quando eu
     abrir uma notificação da sala de controle tem que abrir exatamente na usina e nos equipamentos citados, se não, não
     serve". O link do sino traz `?usina=&aba=&inv=&trk=`; a Sala abre a usina, abre as strings de CADA inversor citado
-    (destacados até o clique) e aponta os trackers citados; o sino de dentro da Sala faz o mesmo."""
+    (destacados até o clique) e aponta os trackers citados (o sino de dentro da Sala saiu em 17/12/2026)."""
     html = _html()
     assert "const PEDIDO = (() => { const p = new URLSearchParams(location.search)" in html
     assert 'p.getAll("inv")' in html and 'p.getAll("trk")' in html
@@ -508,9 +505,6 @@ def test_a_notificacao_do_nexus_abre_na_usina_e_nos_equipamentos():
     assert "if (PEDIDO && !PEDIDO.feito) { PEDIDO.feito = true; const P = PEDIDO, sem = !P.inv.length && !P.trk.length;" in html
     # o link sem lista (o Nexus tira a lista que não cabe no limite da porta): o novo da usina pela mesma regra
     assert "irParaNovo(P.g, P.u, P.aba, sem ? [...new Set(novasS(P.u).map(n => n.i))] : P.inv, sem ? novasT(P.u).map(n => String(n.tk)) : P.trk); }" in html
-    # o sino de dentro da Sala abre todos os inversores citados, não só o 1º
-    nt = html[html.index('if ((x = q(".nt[data-nu]")))'):]
-    assert nt[:400].count("irParaNovo(") == 1
     # cada inversor citado fica aberto e destacado; a aba de trackers citada pulsa até o clique
     assert "FOCO.inv.has(i.n)" in html and "FOCO.trk" in html
     # os trackers apontados são exatamente os citados, não todos os novos da usina (prova de 22/11: a Aparecida 3 com 3
@@ -1688,7 +1682,7 @@ def test_a_string_trancada_sai_do_mais_de_2h_e_do_grafico():
     assert '(d.sdS[k] = d.sdS[k] || []).push(String(e.string));' in html
     assert 'return k in TRANCA ? !!TRANCA[k] : s[2] === "trancada"; }' in html
     assert "function desenhar() {\n  recontaSd();" in html.replace("\r\n", "\n")
-    assert "if (digitando()) { recontaSd(); arvore(); sino(); return; }" in html
+    assert "if (digitando()) { recontaSd(); arvore(); return; }" in html
     assert 'const ser = Object.keys(cv.s).filter(n => stDe[numS(n)] !== "trancada").map(' in html
 
 

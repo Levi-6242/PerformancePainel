@@ -66,15 +66,14 @@ def _node(js):
 
 def test_o_tracker_que_para_duas_vezes_no_dia_conta_uma_vez():
     """Barretos, 13/12/2026 (1º pacote da régua nova, 14/12 02:26): 46 paradas de 39 trackers no dia da frota, e a linha
-    dizia "46 trackers" ao lado de "Frota parada: 39 de 63". O rótulo conta tracker, não parada; o sino também."""
+    dizia "46 trackers" ao lado de "Frota parada: 39 de 63". O rótulo conta tracker, não parada (o sino da Sala, que
+    também contava, saiu em 17/12/2026)."""
     r = _node("""const rows = []; for (let i = 1; i <= 6; i++) rows.push(trk('T' + i, 5, '06:20'));
       rows.push(trk('T1', 5, '10:00'), trk('T2', 5, '15:00', {fim: null}));
       const o = ocorrenciasDe(UA, pac(rows, {'1|2026-12-05': {n: 6, m: 8}}))[0];
       process.stdout.write(JSON.stringify({equip: ocEquip(o), paradas: o.ts.length, frota: o.frota, kwh: o.kwh}));""")
     assert r["paradas"] == 8 and r["kwh"] == 80                # as paradas e a perda seguem todas na linha
     assert r["equip"] == "6 trackers" and r["frota"] == {"n": 6, "m": 8, "ab": 1}
-    i = TPL.index('$("sinoL").innerHTML = `<h4>Pararam desde')
-    assert "([...new Set(ts.map(e => e.id))])" in TPL[i:TPL.index("\n", TPL.index("const oq = ", i))]
 
 
 def test_o_dia_de_frota_parada_e_uma_linha_da_usina():
@@ -186,3 +185,7 @@ def test_a_tela_liga_a_frota_do_pacote_as_ocorrencias():
     # a aba Ocorrências da usina usa os mesmos textos do feed (antes tinha cópias próprias)
     aba = _bloco('} else if (ABA === "oc") {', '} else if (ABA === "cf") {')
     assert "ocEquip(o)" in aba and "ocOque(o)" in aba and "ocPerda(o)" in aba and "const equip = " not in aba
+def test_o_sino_novas_saiu_da_sala():
+    """Levi, 17/12/2026, com o print "Novas 982": "pode tirar essa porcaria aí, não usa isso não"."""
+    assert 'id="sino"' not in TPL and "function sino()" not in TPL and "sinoN" not in TPL
+    assert "function irAoNovo()" in TPL, "abrir a usina pela notificação do Nexus segue"
