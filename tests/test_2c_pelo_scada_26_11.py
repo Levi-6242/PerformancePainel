@@ -136,5 +136,7 @@ def test_o_dia_da_estacao_vem_do_scada_e_a_api_pv_e_a_reserva(scada, monkeypatch
 
 def test_a_sala_casa_a_ipixuna_e_a_uniao_do_cos_pelo_codigo():
     html = open(app.os.path.join(app._AQUI, "templates", "sala_controle.html"), encoding="utf-8").read()
-    assert 'const COS_APELIDO = {"2C-IPX100": "Ipixuna do Pará", "2C-UNI100": "União 1 e 2"};' in html
-    assert ".concat(COS_APELIDO[x.codigo] ? [normN(COS_APELIDO[x.codigo])] : [])" in html
+    # desde 17/12/2026 a tabela fixa também casa pelo id do logger e tem as usinas que o cadastro não liga pelo código
+    # (Pacaembu, Pharmas 3 e 4, Rio do Peixe): a Ipixuna e a União seguem nela
+    assert 'const COS_APELIDO = {"2C-IPX100": "Ipixuna do Pará", "2C-UNI100": "União 1 e 2", ' in html
+    assert "COS_APELIDO[x.id], COS_APELIDO[x.codigo]].filter(Boolean).map(normN))" in html
