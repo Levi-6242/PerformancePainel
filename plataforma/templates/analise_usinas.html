@@ -1467,7 +1467,12 @@ const SIM_ROTA = "/t/performance/etm/satelite/consulta.json", SIM_PISO = .3;
 const BASES = {ipoa: ["IPOA", "IPOA da estação", "a irradiação no plano dos painéis medida pela estação (a do PR oficial)"],
                ghi: ["GHI", "GHI da estação", "o GHI medido pela estação (a irradiação global horizontal)"],
                sarah: ["SARAH-3", "SARAH-3", "o GHI do satélite SARAH-3 (EUMETSAT)"],
-               inpe: ["INPE", "INPE", "o GHI do satélite do INPE (GOES-19)"]};
+               inpe: ["INPE", "INPE", "o GHI do INPE (CPTEC, das imagens do GOES-19)"],
+               goes: ["GOES-19", "GOES-19", "o GHI do satélite GOES-19 (NOAA), pelo Open-Meteo"],
+               lsa: ["LSA SAF", "LSA SAF", "o GHI do LSA SAF (EUMETSAT, Meteosat), pelo Open-Meteo"]};
+// as bases na ordem da lista e das tabelas (GOES-19 e LSA SAF desde 17/12/2026, Levi: "na parte do dia a dia ali, não tá
+// aparecendo a opção do GOES nem do LSA, não. Tem que aparecer"); a consulta do Nexus já devolve `goes` e `lsa` por dia
+const SIM_KS = Object.keys(BASES);
 const baseSim = () => SIM.on && SIM.dias ? SIM.base : "ipoa";
 const irrDe = (d, b) => { const v = b === "ipoa" ? d.poa : ((SIM.dias || {})[d.d] || {})[b]; return v == null ? null : v; };
 const potDia = d => d.ger > 0 && d.pr > 0 && d.poa > 0 ? d.ger / (d.pr * d.poa) : (U.pot || null);
@@ -1513,12 +1518,13 @@ async function lerSim() {
     const j = await r.json();
     if (!j.ok) throw new Error(/^Escolha a usina/.test(j.texto || "") ? "Esta usina está sem latitude e longitude no cadastro do Nexus: sem o satélite para simular." : (j.texto || "O Nexus recusou a consulta do satélite."));
     const dias = {};
-    (j.linhas || []).forEach(x => { dias[+String(x.dia).slice(8, 10)] = {ghi: x.etm_ghi, sarah: x.sarah, inpe: x.inpe}; });
+    (j.linhas || []).forEach(x => { dias[+String(x.dia).slice(8, 10)] = {ghi: x.etm_ghi, sarah: x.sarah, inpe: x.inpe, goes: x.goes, lsa: x.lsa}; });
     if (U !== u0 || SIM.chave !== chave) return;
     const f = j.fontes || {};
     SIM.dias = dias; SIM.nome = (j.usina || {}).nome || "";
-    SIM.fontes = {ghi: {erro: (f.etm || {}).ok === false ? (f.etm.erro || "fora") : "", de: ((f.etm || {}).abas || []).join(", ")},
-                  sarah: {erro: (f.sarah || {}).ok === false ? (f.sarah.erro || "fora") : ""}, inpe: {erro: (f.inpe || {}).ok === false ? (f.inpe.erro || "fora") : ""}};
+    const fora = k => (f[k] || {}).ok === false ? (f[k].erro || "fora") : "";
+    SIM.fontes = {ghi: {erro: fora("etm"), de: ((f.etm || {}).abas || []).join(", ")}, sarah: {erro: fora("sarah")}, inpe: {erro: fora("inpe")},
+                  goes: {erro: fora("goes")}, lsa: {erro: fora("lsa")}};
   } catch (e) { if (U !== u0 || SIM.chave !== chave) return; SIM.erro = String(e && e.message || e); if (/fetch|network/i.test(SIM.erro)) SIM.erro = "O Nexus não respondeu agora: tente de novo em instantes."; }
   SIM.lendo = false; tudo();
 }
@@ -1532,12 +1538,12 @@ const nrmSim = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toL
    desliga a simulação. */
 function botaoSim() {
   if (!U.dias.length) return "";
-  const dica = "Recalcula o PR de cada dia trocando a irradiação: o GHI da estação, o SARAH-3 ou o INPE no lugar do IPOA. Não muda o PR oficial.";
+  const dica = "Recalcula o PR de cada dia trocando a irradiação: o GHI da estação ou de um satélite (SARAH-3, INPE, GOES-19, LSA SAF) no lugar do IPOA. Não muda o PR oficial.";
   if (!SIM.on) return `<button class="btn" data-simpr="1" aria-pressed="false" title="${dica}">Simular PR</button>`;
   if (SIM.lendo) return `<button class="btn" data-simpr="1" aria-pressed="true" title="Lendo o satélite e o GHI da estação no Nexus">Simular PR · lendo…</button>`;
   if (!SIM.dias) return `<button class="btn" data-simpr="1" aria-pressed="true" title="${esc(SIM.erro || dica)}">Simular PR</button>`;
   const B = baseSim(), R = simResumo(B), dif = R.prMesmos != null && R.pr0Mesmos != null ? (R.prMesmos - R.pr0Mesmos) * 100 : null;
-  const itens = ["ipoa", "ghi", "sarah", "inpe"].map(b => {
+  const itens = SIM_KS.map(b => {
     const r = simResumo(b), f = (SIM.fontes || {})[b] || {};
     const tt = b === "ipoa" ? "O PR oficial do dia: a geração pelo IPOA da estação" : !r.n ? `Sem ${BASES[b][1]} em nenhum dia deste mês${f.erro ? ` (${f.erro})` : ""}` : `O PR recalculado com ${BASES[b][2]}${f.de ? `, de ${f.de}` : ""}`;
     return `<button class="sim-i" role="menuitemradio" data-simbase="${b}" aria-checked="${B === b}" ${r.n ? "" : "disabled"} title="${esc(tt)}"><b>${BASES[b][1]}${b === "ipoa" ? " (oficial)" : ""}</b><span class="num">${r.n ? `${pc(r.pr)} · ${r.n} ${r.n === 1 ? "dia" : "dias"}` : "sem dado no mês"}</span></button>`; }).join("");
@@ -1551,7 +1557,7 @@ const vistaSim = () => `<span class="seg" role="group" aria-label="Ver como">${[
    base e a diferença de cada uma para o IPOA). No rodapé, o período, a média dos dias, a diferença nos mesmos dias e
    quantos dias cada base tem. A coluna da base em uso vai marcada. */
 function tabelaSim() {
-  const KS = ["ipoa", "ghi", "sarah", "inpe"], B = baseSim(), R = Object.fromEntries(KS.map(b => [b, simResumo(b)]));
+  const KS = SIM_KS, B = baseSim(), R = Object.fromEntries(KS.map(b => [b, simResumo(b)]));
   const at = b => b === B ? " at" : "", sn = v => v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${n1(Math.abs(v))}`;
   const gs = U.dias.filter(d => d.ger != null), sg = gs.reduce((a, d) => a + d.ger, 0);
   if (SIM.vista === "pr") {
@@ -1562,7 +1568,7 @@ function tabelaSim() {
       <tr title="O PR do período pela base menos o PR pelo IPOA, só nos dias em que as duas têm dado"><td>Diferença para o IPOA, nos mesmos dias (p.p.)</td><td></td>${KS.map(b => `<td class="num${at(b)}">${b === "ipoa" || R[b].prMesmos == null || R[b].pr0Mesmos == null ? "—" : sn((R[b].prMesmos - R[b].pr0Mesmos) * 100)}</td>`).join("")}</tr>
       <tr><td>Dias com dado</td><td class="num">${gs.length}</td>${KS.map(b => `<td class="num${at(b)}">${R[b].n}</td>`).join("")}</tr></tfoot></table></div>`;
   }
-  const AL = ["ghi", "sarah", "inpe"], dif = (d, b) => { const a = irrDe(d, b); return a == null || !d.poa ? null : (a / d.poa - 1) * 100; };
+  const AL = SIM_KS.slice(1), dif = (d, b) => { const a = irrDe(d, b); return a == null || !d.poa ? null : (a / d.poa - 1) * 100; };
   const lin = U.dias.map(d => `<tr><td class="num">${dd2(d.d)}/${dd2(mesN())}</td>${KS.map(b => { const v = irrDe(d, b); return `<td class="num${at(b)}">${v == null ? "—" : n1(v, 2)}</td>`; }).join("")}${AL.map(b => `<td class="num">${dif(d, b) == null ? "—" : sn(dif(d, b)) + "%"}</td>`).join("")}</tr>`).join("");
   return `<div class="rola"><table class="osd simt" id="sim-val"><thead><tr><th>Dia</th>${KS.map(b => `<th class="${at(b).trim()}" title="${esc(BASES[b][2])}">${BASES[b][1]} (kWh/m²)</th>`).join("")}${AL.map(b => `<th title="Quanto a base fica acima ou abaixo do IPOA da estação, nos dias em que as duas têm dado">${BASES[b][0]} × IPOA</th>`).join("")}</tr></thead><tbody>${lin}</tbody>
     <tfoot><tr title="A soma de cada base nos dias dela; a diferença é a soma da base contra a do IPOA só nos dias em que as duas têm dado"><td>Soma</td>${KS.map(b => `<td class="num${at(b)}">${R[b].soma == null ? "—" : n1(R[b].soma, 1)}</td>`).join("")}${AL.map(b => `<td class="num">${R[b].difIrr == null ? "—" : sn(R[b].difIrr * 100) + "%"}</td>`).join("")}</tr>

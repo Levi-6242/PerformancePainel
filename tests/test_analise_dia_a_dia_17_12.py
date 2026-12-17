@@ -94,7 +94,7 @@ def _js_tela():
         "const perdaMes = ", "const ehQueda = ", "const geradoMes = ", "const metaPr = ", "const passoBom = ",
         "const SIM = ", "const SIM_ROTA = ", "const baseSim = ", "const irrDe = ", "const potDia = ", "const nrmSim = "))
         + _linha("const contaEnergia = ", 2) + _linha("const sobraConta = ", 2) + _linha("const fraseSobra = ", 3)
-        + _linha("const HACH = ", 2) + _linha("const BASES = ", 4) + _linha("const vistaSim = ")
+        + _linha("const HACH = ", 2) + _linha("const BASES = ", 9) + _linha("const vistaSim = ")
         + "".join(_func(f) for f in ("function notaPoa(", "function selosDia(", "function diaADia(", "function graficoDias(", "function tipDia(",
                                      "function faixaDia(", "function ponte(", "function selosConta(", "function barrasConta(", "function cartoesConta(",
                                      "function mesAMes(", "function prDe(", "function simResumo(", "async function lerSim(", "function botaoSim(",
@@ -256,8 +256,11 @@ console.log(JSON.stringify({fechado, lendo, oficial, sarah, prs, res, tip, ghi, 
     # fim da linha da legenda, e nada de "simulado"
     o = r["oficial"]
     lista = o[o.index('<div class="sim-l">'):o.index("</div></div></span>", o.index('<div class="sim-l">'))]
-    assert [b for b in ("ipoa", "ghi", "sarah", "inpe") if f'data-simbase="{b}"' in lista] == ["ipoa", "ghi", "sarah", "inpe"]
-    assert lista.index('data-simbase="ipoa"') < lista.index('data-simbase="ghi"') < lista.index('data-simbase="sarah"') < lista.index('data-simbase="inpe"')
+    ks = ["ipoa", "ghi", "sarah", "inpe", "goes", "lsa"]
+    assert [b for b in ks if f'data-simbase="{b}"' in lista] == ks
+    assert [lista.index(f'data-simbase="{b}"') for b in ks] == sorted(lista.index(f'data-simbase="{b}"') for b in ks)
+    # GOES-19 e LSA SAF na lista (17/12/2026); sem o dado deles no mês, apagados
+    assert 'data-simbase="goes" aria-checked="false" disabled' in lista and "<b>GOES-19</b>" in lista and "<b>LSA SAF</b>" in lista
     leg = o[o.index('<div class="lg-l">'):o.index("<svg")]
     for v in ("graf", "pr", "val"):
         assert f'data-simvista="{v}"' in leg
@@ -316,7 +319,10 @@ console.log(JSON.stringify({pr, val, blocoPr}));
                 "Soma", "Média do dia", "Dias com dado"):
         assert cab in v, cab
     # o dia 7: IPOA 3,44; SARAH-3 4,68 = +36,0%; o dia 5 sem o GHI da estação fica em traço
-    assert '<td class="num">3,44</td><td class="num">3,49</td><td class="num at">4,68</td><td class="num">4,40</td><td class="num">+1,5%</td><td class="num">+36,0%</td><td class="num">+27,9%</td>' in v
+    assert ('<td class="num">3,44</td><td class="num">3,49</td><td class="num at">4,68</td><td class="num">4,40</td><td class="num">—</td><td class="num">—</td>'
+            '<td class="num">+1,5%</td><td class="num">+36,0%</td><td class="num">+27,9%</td><td class="num">—</td><td class="num">—</td>') in v
+    for cab in ("GOES-19 (kWh/m²)", "LSA SAF (kWh/m²)", "GOES-19 × IPOA", "LSA SAF × IPOA"):
+        assert cab in v, cab
     assert '<td class="num">05/12</td><td class="num">1,60</td><td class="num">—</td>' in v
     # a soma: o IPOA dos 6 dias, e a diferença do SARAH-3 nos mesmos dias
     ip, sa = sum(d["poa"] for d in _U["dias"]), sum(x["sarah"] for x in _SAT.values())
@@ -333,8 +339,8 @@ const resp = (tipo, corpo) => ({headers: {get: () => tipo}, json: async () => co
   const o = {};
   // a resposta do Nexus: o GHI da estação, o SARAH-3 e o INPE por dia
   globalThis.fetch = async url => { pedidos.push(url); return resp("application/json", {ok: true, usina: {nome: "Alto Paraná 1"},
-    fontes: {etm: {ok: true, abas: ["BD_Thopen · Alto Paraná 1"]}, sarah: {ok: true}, inpe: {ok: false, erro: "fora"}},
-    linhas: [{dia: "2026-12-07", etm_ghi: 3.49, sarah: 4.68, inpe: null}, {dia: "2026-12-13", etm_ghi: 7.51, sarah: 8.2, inpe: null}]}); };
+    fontes: {etm: {ok: true, abas: ["BD_Thopen · Alto Paraná 1"]}, sarah: {ok: true}, inpe: {ok: false, erro: "fora"}, goes: {ok: true}, lsa: {ok: false, erro: "Open-Meteo fora"}},
+    linhas: [{dia: "2026-12-07", etm_ghi: 3.49, sarah: 4.68, inpe: null, goes: 4.51, lsa: null}, {dia: "2026-12-13", etm_ghi: 7.51, sarah: 8.2, inpe: null, goes: 7.9, lsa: null}]}); };
   await lerSim(); o.ok = {dias: SIM.dias, fontes: SIM.fontes, erro: SIM.erro, lendo: SIM.lendo};
   await lerSim(); o.umaVez = pedidos.length;
   // sem a sessão do Nexus volta a página de entrada (HTML)
@@ -352,7 +358,9 @@ const resp = (tipo, corpo) => ({headers: {get: () => tipo}, json: async () => co
   console.log(JSON.stringify(o));
 })();
 """, tmp_path)
-    assert r["ok"]["dias"] == {"7": {"ghi": 3.49, "sarah": 4.68, "inpe": None}, "13": {"ghi": 7.51, "sarah": 8.2, "inpe": None}}
+    assert r["ok"]["dias"] == {"7": {"ghi": 3.49, "sarah": 4.68, "inpe": None, "goes": 4.51, "lsa": None},
+                               "13": {"ghi": 7.51, "sarah": 8.2, "inpe": None, "goes": 7.9, "lsa": None}}
+    assert r["ok"]["fontes"]["goes"]["erro"] == "" and r["ok"]["fontes"]["lsa"]["erro"] == "Open-Meteo fora"
     assert r["ok"]["erro"] == "" and r["ok"]["lendo"] is False and r["umaVez"] == 1
     assert r["ok"]["fontes"]["ghi"]["de"] == "BD_Thopen · Alto Paraná 1" and r["ok"]["fontes"]["inpe"]["erro"] == "fora"
     # só o id da usina e o período vão ao Nexus, no mesmo endereço (a coordenada nunca sai do servidor dele)
@@ -524,3 +532,22 @@ def test_o_javascript_da_tela_segue_com_sintaxe_valida(tmp_path):
     f.write_text(js, encoding="utf-8")
     r = subprocess.run([NODE, "--check", str(f)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+@sem_node
+def test_o_simular_pr_pelo_goes_19_e_pelo_lsa_saf(tmp_path):
+    """Levi, 17/12/2026: "na parte do dia a dia ali, não tá aparecendo a opção do GOES nem do LSA, não. Tem que aparecer"."""
+    sat = {k: {**v, "goes": round(v["sarah"] * 0.97, 2), "lsa": round(v["sarah"] * 1.04, 2)} for k, v in _SAT.items()}
+    r = _node(_js_tela() + f"U = {json.dumps(_U)}; SIM.on = true; SIM.dias = {json.dumps(sat)};\n" + """
+SIM.fontes = {ghi: {erro: ""}, sarah: {erro: ""}, inpe: {erro: ""}, goes: {erro: ""}, lsa: {erro: ""}};
+SIM.base = "goes"; const goes = diaADia(), prsG = U.dias.map(d => prDe(d, "goes"));
+SIM.base = "lsa"; const lsa = botaoSim(), prsL = U.dias.map(d => prDe(d, "lsa"));
+SIM.vista = "pr"; const pr = tabelaSim();
+console.log(JSON.stringify({goes, prsG, lsa, prsL, pr}));
+""", tmp_path)
+    assert "Simular PR · GOES-19 " in r["goes"] and 'data-simbase="goes" aria-checked="true"' in r["goes"] and "PR simulado · GOES-19" in r["goes"]
+    assert "Simular PR · LSA SAF " in r["lsa"] and 'data-simbase="lsa" aria-checked="true"' in r["lsa"]
+    for b, prs in (("goes", r["prsG"]), ("lsa", r["prsL"])):
+        for d, got in zip(_U["dias"], prs):
+            assert got == pytest.approx(_pr_sim(d, sat[str(d["d"])][b]), rel=1e-9), (b, d["d"])
+    assert "PR · GOES-19" in r["pr"] and "PR · LSA SAF" in r["pr"]

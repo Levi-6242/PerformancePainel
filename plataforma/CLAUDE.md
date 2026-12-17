@@ -3328,7 +3328,10 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   explicação nem a conta de energia**: é só para olhar.
   - **De onde vem o dado**: a tela lê, com a sessão do Nexus de quem está olhando (mesma origem, `app.gridco.com.br`), a
     consulta de satélite DO NEXUS, `GET /t/performance/etm/satelite/consulta.json?usina_id=&ini=&fim=` (o dono; devolve
-    por dia `etm_ghi` = GHI da estação, `sarah` = SARAH-3, `inpe` = INPE, em kWh/m²). O `usina_id` vem do diagnóstico
+    por dia `etm_ghi` = GHI da estação, `sarah` = SARAH-3, `inpe` = INPE, `goes` = GOES-19 e `lsa` = LSA SAF, em
+    kWh/m²). **GOES-19 e LSA SAF desde 17/12/2026** (Levi: "na parte do dia a dia ali, não tá aparecendo a opção do
+    GOES nem do LSA, não. Tem que aparecer"): os dois vêm do Open-Meteo, como o SARAH-3, e entram na lista e nas
+    tabelas como as outras bases; a ordem é a de `BASES` (`SIM_KS`). O `usina_id` vem do diagnóstico
     (`nexus_id` = `_au_uid(usina)`, o mesmo id da vegetação; None quando a usina casa com mais de uma). A plataforma NÃO
     calcula satélite nem conhece coordenada (ela mora só no Nexus e nunca vai à página). Período: do 1º dia do mês até
     ontem (o Nexus recusa hoje e antes de 01/10/2026).
