@@ -735,6 +735,19 @@ fica sem leitura, mesmo que a rota dele tenha respondido.**
   —" com o selo e o `v2Status` deixa de tomar `eday` nulo como prova de inversor parado. O `/api/pg/plant` manda também
   `cache_ts`, `snapshot_idade_s` e `snapshot_velho` (acima de `PG_SNAPSHOT_VELHO_S` = 30 min): os números ficam, com
   "não atualizou (snapshot de N min): números da leitura das HH:MM" (`FALHA.plantVelho`, sem faixa).
+- **As strings do PG não esperam o banco (17/12/2026).** Levi, na Ipixuna 1 da Sala: "essa demora toda para ler strings
+  [...] essa fonte vem do nosso PG e a resposta é praticamente instantânea". As strings saem do snapshot em memória
+  (0,02 s), mas o `/api/pg/plant` pedia o PR do dia (`_pg_pr_get`) para o `eday`: vencida a cópia de 5 min, a conta ia
+  ao banco DENTRO do pedido e com a trava de todos. Às 10:58 o servidor perdeu o caminho até o banco ("No route to host"
+  e "timeout expired", 12 a 22 s por tentativa; do notebook a porta abria em 0,1 s; voltou às 11:07, com o PR em 13,8 s),
+  e cada usina aberta esperava a sua tentativa e a dos outros (13 s e 18 s seguidos). Agora o drill lê
+  `_pg_pr_sem_esperar`: a última conta que houver, na hora, com `eday_em` (hora da conta); a conta nova roda em fundo
+  (`_pg_pr_em_fundo`, uma por vez); depois de uma falha, o banco só é tentado de novo passados `PG_PR_PAUSA_S` (60 s), e
+  a falha vai em `eday_aviso`. Sem conta nenhuma do dia (1ª abertura do dia ou logo depois de um reinício), espera no
+  máximo `PG_PR_ESPERA_S` (2 s) e, sem ela, segue o `eday_ok: false` de antes. O `/api/pg/pr` e a Análise seguem
+  esperando a conta (é o dado delas). Na Sala, o snapshot velho do PG (`snapshot_velho`) vira o selo "leitura do banco
+  das HH:MM, há N min" em cor de alerta (`dr.banco`): sem ele, a Ipixuna 1 mostrava as strings das 10:50 como de agora.
+  Prova: `tests/test_sala_pg_strings_sem_esperar_banco_17_12.py`.
 - **SunOp sem ler** (pausa de domingo, teto do dia, borda aberta, Axis sem token de API e web vencido): o
   `_sunop_plant_build` devolvia `[]` e o `/api/sunop/plant` respondia 200 com a lista vazia ("Inversores 0", "Hoje 0
   kWh"). O motivo fica em `_so_plant_falha` (`_sunop_motivo_sem_leitura` diz qual: pausa, borda, credencial) e a rota

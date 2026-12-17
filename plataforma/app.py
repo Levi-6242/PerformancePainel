@@ -22432,17 +22432,19 @@ def api_pg_plant(plant_id):
             # fora da conta não tem diferença — a linha da usina e as outras abas dizem '—'. Recalcular aqui a devolvia
             # (25/09/2026: o desligado aparecia com −4 no drill do Banco).
             inv["diferenca"] = None if _fo else inv["strings_ativas"] - inv["str_esp"]
-    # energia de HOJE por inversor: o snapshot não a tem, o cache de PR do dia (mesmo banco, TTL 5 min) tem
+    # energia de HOJE por inversor: o snapshot não a tem, o cache de PR do dia (mesmo banco, TTL 5 min) tem. Sem esperar o
+    # banco (`_pg_pr_sem_esperar`, 17/12/2026): as strings não ficam presas à conta da energia.
     out = {"plant_id": plant_id, "inversores": invs}
-    try:
-        _, _prd = _pg_pr_get(datetime.now().date().isoformat())
+    _prd, _pr_ts, _pr_aviso = _pg_pr_sem_esperar(datetime.now().date().isoformat())
+    if _prd is None:
+        # Sem conta nenhuma do dia, todo eday fica None, e às 10:00 o Diagnóstico mostrava "Inversores 30 · 30 sem
+        # produção" e "Hoje 0 kWh" (revisão de 11/10/2026). A energia que não foi lida é dita aqui.
+        out.update(eday_ok=False, eday_erro=f"PR do dia (PG): {_pr_aviso}")
+    else:
         _inv_eday_do_pr(invs, _prd.get(plant_id, []))
-    except Exception as e:                                                    # noqa: BLE001 — sem banco o detalhe segue sem energia
-        # O PR do dia não tem reserva velha: com o PG fora, levanta. O snapshot dos inversores é SWR (no web, serve o velho
-        # sem limite de idade), então a rota seguia 200 com TODOS os eday em None, e às 10:00 o Diagnóstico mostrava
-        # "Inversores 30 · 30 sem produção" e "Hoje 0 kWh" (revisão de 11/10/2026). A energia que não foi lida é dita aqui.
-        print(f"[pg] plant {plant_id}: eday do PR indisponível ({e})")
-        out.update(eday_ok=False, eday_erro=f"PR do dia (PG): {type(e).__name__}: {str(e)[:160]}")
+        out["eday_em"] = datetime.fromtimestamp(_pr_ts).strftime("%H:%M:%S")
+        if _pr_aviso:
+            out["eday_aviso"] = f"PR do dia (PG): {_pr_aviso}"
     out.update(_pg_snapshot_idade())
     return jsonify(out)
 
@@ -23110,6 +23112,60 @@ def _pg_pr_get(dia: str, force=False):
         summary, detail = _pg_pr_build(dia)
         _pg_pr_cache[dia] = {"ts": agora, "summary": summary, "detail": detail}
         return summary, detail
+
+
+# A ENERGIA DE HOJE NO DRILL SEM SEGURAR AS STRINGS (17/12/2026). Levi, na Ipixuna 1: "essa demora toda para ler strings
+# [...] essa fonte vem do nosso PG e a resposta é praticamente instantânea". As strings saem do snapshot em memória
+# (0,02 s medido), mas o drill pedia o PR do dia para a energia por inversor: vencida a cópia de 5 min, a conta voltava ao
+# banco DENTRO do pedido e com a trava de todos (`_pg_pr_lock`). Às 10:58 o servidor perdeu o caminho até o banco ("No
+# route to host" e "timeout expired", de 12 a 22 s por tentativa; do notebook a porta abria em 0,1 s), e cada usina
+# aberta esperava a própria tentativa e a dos outros (13 s e 18 s seguidos). Agora o drill usa a última conta que houver,
+# na hora, e refaz em fundo, uma conta por vez; depois de uma falha, o banco só é tentado de novo passada a pausa. Sem
+# conta nenhuma do dia (a 1ª abertura do dia ou logo depois de um reinício), espera no máximo PG_PR_ESPERA_S: a conta
+# normal leva de 1 a 2 s e ainda entra no mesmo pedido.
+PG_PR_PAUSA_S = 60
+PG_PR_ESPERA_S = 2.0
+_pg_pr_fundo = {"thread": None, "falhou_em": 0.0, "erro": ""}
+_pg_pr_fundo_lock = threading.Lock()
+
+
+def _pg_pr_em_fundo(dia: str):
+    """Dispara a conta do PR do dia numa thread e devolve a thread que está no ar (a nova ou a que já estava), ou None
+    na pausa depois de uma falha. Uma conta por vez: cinco usinas abertas juntas não são cinco consultas no banco."""
+    with _pg_pr_fundo_lock:
+        t = _pg_pr_fundo["thread"]
+        if t is not None and t.is_alive():
+            return t
+        if time.time() - _pg_pr_fundo["falhou_em"] < PG_PR_PAUSA_S:
+            return None
+
+        def _conta():
+            try:
+                _pg_pr_get(dia)
+                _pg_pr_fundo.update(falhou_em=0.0, erro="")
+            except Exception as e:                                       # noqa: BLE001 — o drill diz, não quebra
+                _pg_pr_fundo.update(falhou_em=time.time(), erro=f"{type(e).__name__}: {str(e)[:160]}")
+                print(f"[pg] PR do dia em fundo falhou ({e})")
+        t = threading.Thread(target=_conta, name="pg-pr-dia", daemon=True)
+        _pg_pr_fundo["thread"] = t
+        t.start()
+        return t
+
+
+def _pg_pr_sem_esperar(dia: str):
+    """(detail, ts da conta, aviso) do PR do dia para o drill, sem esperar o banco. `detail` None quando não há conta
+    nenhuma do dia; `aviso` traz a última falha do banco enquanto ela vale (a conta servida é a de antes dela)."""
+    ent = _pg_pr_cache.get(dia)
+    if ent and time.time() - ent["ts"] < CACHE_TTL:
+        return ent["detail"], ent["ts"], ""
+    t = _pg_pr_em_fundo(dia)
+    if ent is None and t is not None:
+        t.join(PG_PR_ESPERA_S)
+        ent = _pg_pr_cache.get(dia)
+    erro = _pg_pr_fundo["erro"]
+    if ent is None:
+        return None, 0.0, erro or f"a conta da energia de hoje passou de {PG_PR_ESPERA_S:g} s no banco e segue em fundo"
+    return ent["detail"], ent["ts"], erro
 
 
 def _pr_dia_arg() -> str:

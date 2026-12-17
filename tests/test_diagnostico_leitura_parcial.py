@@ -34,10 +34,14 @@ def _pg_inv(n):
 
 def test_plant_do_pg_com_o_pr_do_dia_fora_marca_a_energia_sem_leitura(cli, monkeypatch):
     monkeypatch.setattr(app, "_pg_get_snapshot", lambda force=False: ([{"plant_id": 20}], {20: [_pg_inv(1), _pg_inv(2)]}))
+    # o drill pede o PR do dia sem esperar o banco desde 17/12/2026 (`_pg_pr_sem_esperar`, ver
+    # test_sala_pg_strings_sem_esperar_banco_17_12.py): a falha chega pela conta em fundo, que o pedido espera até 2 s
+    monkeypatch.setattr(app, "_pg_pr_cache", {})
+    monkeypatch.setattr(app, "_pg_pr_fundo", {"thread": None, "falhou_em": 0.0, "erro": ""})
 
-    def _pr_fora(dia, force=False):
+    def _pr_fora(dia):
         raise RuntimeError("PG fora do ar (simulado)")
-    monkeypatch.setattr(app, "_pg_pr_get", _pr_fora)
+    monkeypatch.setattr(app, "_pg_pr_build", _pr_fora)
     monkeypatch.setitem(app._pg_cache, "ts", time.time() - 95 * 60)
     r = cli.get("/api/pg/plant/20")
     assert r.status_code == 200, "os inversores vieram (o snapshot): só a energia do dia não"
@@ -46,7 +50,8 @@ def test_plant_do_pg_com_o_pr_do_dia_fora_marca_a_energia_sem_leitura(cli, monke
     assert len(j["inversores"]) == 2 and all(i.get("eday") is None for i in j["inversores"])
     assert j["snapshot_velho"] is True and j["snapshot_idade_s"] >= 95 * 60 and j["cache_ts"]
     # zero de verdade: o PR do dia respondeu, e a geração é 0 (de madrugada)
-    monkeypatch.setattr(app, "_pg_pr_get", lambda dia, force=False: (
+    monkeypatch.setattr(app, "_pg_pr_fundo", {"thread": None, "falhou_em": 0.0, "erro": ""})
+    monkeypatch.setattr(app, "_pg_pr_build", lambda dia: (
         [], {20: [{"id": 1, "geracao_kwh": 0.0}, {"id": 2, "geracao_kwh": 0.0}]}))
     monkeypatch.setitem(app._pg_cache, "ts", time.time())
     j = cli.get("/api/pg/plant/20").get_json()
