@@ -553,7 +553,7 @@
   .kpis[hidden]{display:none}
   .st.inativa{background:rgba(148,163,184,.14);color:var(--fraco)}
   .ilista{margin-top:8px;border-radius:10px;overflow:hidden;background:var(--sup)}
-  .il{display:grid;grid-template-columns:24px minmax(150px,1.3fr) 84px 96px 104px 84px 84px minmax(0,1.7fr) 34px;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--linha);border-left:3px solid var(--ok);cursor:pointer;font-size:12.5px}
+  .il{display:grid;grid-template-columns:24px minmax(150px,1.3fr) 84px 96px 62px 104px 84px 84px minmax(0,1.7fr) 34px;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--linha);border-left:3px solid var(--ok);cursor:pointer;font-size:12.5px}
   .il.c{border-left-color:var(--critico)}.il.s{border-left-color:var(--severo)}.il.n{border-left-color:var(--fraco)}
   .il.cab{cursor:default;border-top:0;border-left-color:transparent;color:var(--fraco);font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:7px 12px}
   .il.on{background:rgba(163,217,0,.07)}.il:not(.cab):hover{background:rgba(148,163,184,.07)}
@@ -2018,7 +2018,7 @@ async function lerUsina(u, calada) {
   try {
     if (EPT[sk]) extras.push(pega(EPT[sk] + "/" + encodeURIComponent(pid), 90000).then(tk => { if (tk && tk.tem_trackers !== false && (tk.trackers || []).length) dr.trk = {total: tk.total, parados: tk.parados, com: tk.parados_com, sem: tk.parados_sem, severos: tk.severos, lido: tk.ultima_leitura || "", semHist: !!tk.sem_historico, propDesde: tk.curva_propria_desde || "",
       l: tk.trackers.filter(x => x.status !== "normal" || x.sem_comunicacao).map(x => [x.id, x.atual, x.alvo, x.disparidade, x.status, x.ticket_status, !!x.sem_comunicacao])}; else dr.trk = {fora: true, l: []}; }).catch(() => { dr.trk = {fora: true, erro: true, l: []}; }).finally(() => pinta("trk")));
-    if (EPE[sk]) extras.push((ETMS[sk] = ETMS[sk] || pega(EPE[sk], 60000)).then(e => { const r = (e.rows || []).find(x => String(x.plant_id) === String(pid) || x.usina === u.u); if (r) { const sp = r.spark || {}; dr.etm = {flags: r.flags || [], sens: r.sensores || {}, x: sp.labels || [], ghi: sp.ghi || [], poa: sp.poa || []}; } }).catch(() => { delete ETMS[sk]; }).finally(() => { dr.etmLendo = false; pinta("etm"); }));
+    if (EPE[sk]) extras.push((ETMS[sk] = ETMS[sk] || pega(EPE[sk], 60000)).then(e => { const r = (e.rows || []).find(x => String(x.plant_id) === String(pid) || x.usina === u.u); if (r) { const sp = r.spark || {}; dr.etm = {flags: r.flags || [], sens: r.sensores || {}, x: sp.labels || [], ghi: sp.ghi || [], poa: sp.poa || [], tm: r.temp_mod || null}; } }).catch(() => { delete ETMS[sk]; }).finally(() => { dr.etmLendo = false; pinta("etm"); }));
     // nas fontes da API PV, o detalhe que o ciclo do servidor já montou (`?tabela=1`: na hora, com até 15 min), em vez
     // de baixar de novo o dia inteiro da fonte paga a cada abertura (12 a 62 s medidos em 17/11/2026)
     const urlPl = PLANT[sk] + encodeURIComponent(pid) + (PLANT[sk] === "/api/plant/" ? (AOVIVO[u.u] ? "?force=1" : "?tabela=1") : "");
@@ -2291,6 +2291,12 @@ function levaCurvasCos(u, dr) {
 // inversor sai do histórico do logger (`curvaCos`). A API PV, quando responde, entra no lugar. A corrente do logger vai na
 // string de MESMO número; o inversor em que as duas leituras já discordaram fica fora (a Rodrigues 1 de 17/11/2026), e o
 // que a tela confere entre as duas fica guardado no servidor (`enviaConfCos`). O quadro cru segue só quando isso não dá.
+// A TEMPERATURA (17/12/2026, Levi: "quero que fique mostrando o sensor de temperatura em tempo real. Caso chegue a 50
+// graus, manda um alarme"; do inversor e do módulo, "caso tenha"): a da leitura de agora da fonte, em vermelho a partir de
+// TEMP_AVISO (a régua do aviso que sai no Nexus, `TEMP_AVISO_C` do servidor). Fora de 0 a 100 °C é leitura podre do
+// sensor (0, 6553,5): traço, como no servidor.
+const TEMP_AVISO = 50, tempOk = t => typeof t === "number" && t > 0 && t <= 100;
+const tempCel = t => !tempOk(t) ? "—" : t >= TEMP_AVISO ? `<b style="color:var(--critico)" title="Em ${TEMP_AVISO} °C ou mais: sai um aviso no Nexus (um por usina por dia)">${nf(t, 0)} °C</b>` : nf(t, 0) + " °C";
 const invDoDrill = i => ({n: i.nome, id: i.id, kw: i.active_power, eday: i.eday, desl: !!i.desligado, fc: !!i.falha_comunicacao, esp: i.str_esp, at: i.strings_ativas, dif: i.diferenca, fora: !!i.fora_da_conta, temp: i.temp,
   cos: i.cos || "", semCos: !!i.sem_cos, sv: !!i.sem_visao, s: (i.strings || []).map(s => [s.id, s.corrente, s.status || (s.trancada ? "trancada" : s.ativa === false ? "sem_corrente" : "ativa")])});
 const COSDR = {};           // a usina em que o formato de sempre pelo logger não deu, e por quê (fica o quadro cru)
@@ -3858,7 +3864,7 @@ function detalhe(u, bx) {
       <span style="flex:1"></span>${nG > 1 ? `<button class="btnl" data-grafx="1">Fechar as ${nG} curvas</button>` : ""}<button class="btnl" data-expi="*">${dr.inv.every(i => EXPI.has(u.u + "|" + i.n)) ? "Recolher as strings de todos" : "Abrir as strings de todos"}</button>${PODE ? (MARC.size ? `<span class="tag i" style="align-self:center">${MARC.size} marcado${MARC.size > 1 ? "s" : ""} para a OS</span><button class="btnl" data-limpam="str">Limpar</button>` : `<span style="color:var(--mudo);font-size:12px;align-self:center">Marque os inversores (a caixa ou o botão direito) e use o Criar OS, no alto</span>`) : ""}</div>` +
       Object.keys(cab).sort((a, b) => a - b).map(c => { const l = cab[c], fora = l.reduce((a, i) => a + faltaDe(i), 0), bxc = l.reduce((a, i) => a + i.s.filter(s => est(i, s) === "baixa_perf").length, 0), nov = l.reduce((a, i) => a + novasS(u.u, i.n).length, 0);
       return `<details class="cabine" data-cab="${c}" ${FECHADAS.has(u.u + "|" + c) ? "" : "open"}><summary>${c === "—" ? "Inversores" : "Cabine " + esc(c)} <small>${l.length} inversor${l.length > 1 ? "es" : ""} · ${fora ? fora + " string" + (fora > 1 ? "s" : "") + " fora" : "nenhuma string fora"}${bxc ? " · " + bxc + " com corrente baixa" : ""}</small>${pill(nov)}</summary>
-        <div class="ilista"><div class="il cab"><span></span><span class="n">Inversor</span><span>Potência</span><span>Hoje</span><span title="Strings gerando agora / esperadas pelo cadastro">Ativas / esperadas</span><span title="Ativas menos esperadas">Diferença</span><span title="Strings com mais de 2 h sem corrente no período solar de hoje">+2 h hoje</span><span class="sit">Situação</span><span></span></div>` +
+        <div class="ilista"><div class="il cab"><span></span><span class="n">Inversor</span><span>Potência</span><span>Hoje</span><span title="Temperatura do inversor na leitura de agora da fonte; em vermelho a partir de ${TEMP_AVISO} °C, quando sai o aviso no Nexus">Temp.</span><span title="Strings gerando agora / esperadas pelo cadastro">Ativas / esperadas</span><span title="Ativas menos esperadas">Diferença</span><span title="Strings com mais de 2 h sem corrente no período solar de hoje">+2 h hoje</span><span class="sit">Situação</span><span></span></div>` +
         l.map(i => { const r = faltaDe(i), bx1 = i.s.filter(s => est(i, s) === "baixa_perf").length, tr1 = i.s.filter(s => est(i, s) === "trancada").length, cls = i.desl || i.fc ? "n" : r ? "c" : bx1 ? "s" : "", nv = novasS(u.u, i.n), gr = GRAF.has(u.u + "|" + i.n), ab = EXPI.has(u.u + "|" + i.n) || OSINV === i.n || nv.length > 0, sd = D.sdI[u.u + "|" + i.n] || 0;      // o inversor com ocorrência nova já vem com as strings abertas ("já carrega as strings e fica pulsando o inversor")
           const k = u.u + "|" + i.n, cri = CRIADAS[k], o = osRecentes(u.u, i.n)[0], qv = quemViu(u.u, i.n), extra = [];
           if (tr1) extra.push(tr1 + " trancada" + (tr1 > 1 ? "s" : "")); const fu1 = i.s.filter(s => FURTO[furtoChave(u.pid, i.id, s[0])]).length; if (fu1) extra.push('<b style="color:var(--severo)">' + fu1 + " em furto</b>"); const sl1 = i.s.filter(s => est(i, s) === "sem_leitura").length; if (sl1) extra.push(sl1 + " sem leitura"); if (qv) extra.push(qv); if (cri) extra.push("<b>OS criada por você</b> às " + cri); else if (o) extra.push("<b>OS " + esc(o.os) + "</b> há " + diasAte(o.criada) + " dias · " + esc(o.status));
@@ -3867,7 +3873,7 @@ function detalhe(u, bx) {
           return `<div class="il ${cls} ${gr ? "on" : ""} ${nv.length || (FOCO.u === u.u && FOCO.inv.has(i.n)) ? "pulsa" : ""} ${MARC.has(i.n) ? "marc" : ""}" role="button" tabindex="0" data-inv="${esc(i.n)}" aria-expanded="${gr}" title="${gr ? "Clique para fechar a curva deste inversor" : "Clique para abrir a curva das strings deste inversor aqui embaixo (dá para abrir vários)"}">
             <span><input type="checkbox" class="selinv" data-sel="${esc(i.n)}" ${MARC.has(i.n) ? "checked" : ""} title="Escolher para criar OS" aria-label="Escolher ${esc(i.n)} para criar OS"></span>
             <span class="n">${esc(i.n)}${nv.length ? '<span class="nv">nova</span>' : ""}${osDe(i.n).length || osRecentes(u.u, i.n).length || cri ? `<button class="ferr" data-os="${esc(i.n)}" title="OS de performance deste inversor" aria-label="OS de performance deste inversor"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></button>` : ""}</span>
-            <span>${i.kw == null ? "—" : nf(i.kw, 1) + " kW"}</span><span>${i.eday == null ? "—" : nf(i.eday) + " kWh"}</span>
+            <span>${i.kw == null ? "—" : nf(i.kw, 1) + " kW"}</span><span>${i.eday == null ? "—" : nf(i.eday) + " kWh"}</span><span>${tempCel(i.temp)}</span>
             <span>${i.at == null ? "—" : i.at} / ${i.esp == null ? "—" : i.esp}</span>
             <span>${i.dif == null || i.fora ? T : i.dif < 0 ? (i.kw > 0 ? `<b style="color:var(--critico)">${i.dif}</b>` : `<span style="color:var(--mudo)" title="Sem geração agora: a diferença é a das esperadas inteiras">${i.dif}</span>`) : i.dif > 0 ? "+" + i.dif : Z}</span>
             <span>${sd ? `<span class="tag s">${sd}</span>` : Z}</span>
@@ -3946,7 +3952,7 @@ function detalhe(u, bx) {
     else { const tp = {crit: "c", warn: "a", info: "i", nota: "n"}, sn = {poa: "POA", ghi: "GHI", poari: "POA-RI"}, crit = e.flags.filter(f => f.tipo === "crit").length, av = e.flags.filter(f => f.tipo === "warn").length;
       h += `<div class="painel" style="border-left:3px solid ${crit ? "var(--critico)" : av ? "var(--alerta)" : "var(--ok)"}"><h3>Estação solarimétrica · ${crit ? "com alarme" : av ? "com aviso" : "sem alarme"}</h3>
         <p>Só IPOA (POA) e GHI em zero com sol alarmam; o resto é aviso. Sem comunicação sai em violeta.</p>
-        <div class="sens">${Object.entries(e.sens).map(([k, v]) => `<div><small>${sn[k] || k}</small><b>${v.status === "ok" ? nf(v.pico, 0) + " W/m²" : "—"}</b> <span class="tag ${v.status === "ok" ? "o" : "n"}">${v.status === "ok" ? "pico de hoje" : "sem leitura"}</span></div>`).join("")}</div>
+        <div class="sens">${Object.entries(e.sens).map(([k, v]) => `<div><small>${sn[k] || k}</small><b>${v.status === "ok" ? nf(v.pico, 0) + " W/m²" : "—"}</b> <span class="tag ${v.status === "ok" ? "o" : "n"}">${v.status === "ok" ? "pico de hoje" : "sem leitura"}</span></div>`).join("")}${e.tm && tempOk(e.tm.agora) ? `<div><small>Temperatura do módulo</small><b>${tempCel(e.tm.agora)}</b> <span class="tag n" title="A leitura mais nova da estação e o maior valor de hoje">às ${esc(e.tm.em || "")} · pico ${nf(e.tm.pico, 0)} °C</span></div>` : ""}</div>
         <div>${e.flags.map(f => `<span class="tag ${f.sensor === "COM" ? "" : (tp[f.tipo] || "n")}" style="margin:0 6px 6px 0${f.sensor === "COM" ? ";background:rgba(180,151,255,.16);color:var(--violeta)" : ""}">${esc(f.sensor)} · ${esc(f.t)}${f.info ? " (" + esc(f.info) + ")" : ""}</span>`).join("") || '<span class="tag o">Nenhum sinal</span>'}</div>
         ${etmGrafico(u, e)}
         <div class="diasel" style="margin-top:12px">${PODE ? '<button class="btnl" data-etmos="1">Abrir OS da estação</button>' : ""}<button class="btnl" data-etmhist="0">OSs da estação</button></div></div>`; }
@@ -4089,7 +4095,8 @@ function irAoNovo() {
 // a usina abriu nas strings, a aba Trackers pulsa até o clique. Abrir pela notificação é ver: o citado sai do sino.
 const FOCO = {u: null, inv: new Set(), trk: false};
 const PEDIDO = (() => { const p = new URLSearchParams(location.search), u = (p.get("usina") || "").trim();
-  return u ? {u, g: p.get("g") || "", aba: p.get("aba") === "trk" ? "trk" : "str", inv: p.getAll("inv"), trk: p.getAll("trk")} : null; })();
+  // aba=etm: o aviso de temperatura só do módulo (17/12/2026) abre a estação da usina
+  return u ? {u, g: p.get("g") || "", aba: ["trk", "etm"].includes(p.get("aba")) ? p.get("aba") : "str", inv: p.getAll("inv"), trk: p.getAll("trk")} : null; })();
 function irParaNovo(g, u, aba, invs, trks) {
   const achadas = todas().filter(x => x.u === u), nv = D.novas.s.concat(D.novas.t).find(x => x.u === u);
   const esta = achadas.find(x => x.g === g) || (nv && achadas.find(x => x.g === nv.g)) || achadas[0];
@@ -4104,7 +4111,7 @@ function irParaNovo(g, u, aba, invs, trks) {
     marcaVisto(nt);
     NOVT[u] = trk.map(k => { const n = nt.find(x => String(x.tk) === k), r = n ? null : D.trkRows.find(r => r.usina === u && String(r.tracker) === k && !r.fim);
       return {tk: k, d: n ? n.d : r ? String(r.inicio).slice(0, 10) : HOJE}; }); }
-  ABA = inv.length && aba !== "trk" ? "str" : trk.length ? "trk" : "str";
+  ABA = inv.length && aba !== "trk" ? "str" : trk.length ? "trk" : aba === "etm" ? "etm" : "str";
   FOCO.trk = ABA === "str" && trk.length > 0;
   IR_NOVO = ABA === "str" && inv.length ? u : null;
   return true;

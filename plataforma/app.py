@@ -2378,6 +2378,56 @@ STR_STATUS_CONTA = ("ativa", "baixa_perf", "sem_leitura")   # o que entra em "at
 _trancadas = set()              # chaves "plant_id|inv_id|Ipv" das strings trancadas (preenchido do estado)
 TEMP_ALERT         = 65.0
 COMM_ALERT_MINUTES = 30
+# O ALARME DE TEMPERATURA da Sala de controle (Levi, 17/12/2026: "quero que fique mostrando o sensor de temperatura em
+# tempo real. Caso chegue a 50 graus, manda um alarme [...] Manda notificação avisando"; do inversor e do módulo, "caso
+# tenha"). A régua é a dele, de propósito abaixo do TEMP_ALERT (o status da usina, que não muda): às 12:17 de 17/12, 121
+# das 172 usinas com temperatura tinham a média dos inversores em 50 °C ou mais (12 em 65 °C), e ele confirmou os 50.
+# Fora da faixa é leitura podre do sensor (0, 6553,5), não calor: não entra no máximo, não aparece e não alarma.
+TEMP_AVISO_C = 50.0
+TEMP_FAIXA_OK = (0.0, 100.0)
+
+
+def _temp_ok(t) -> bool:
+    return isinstance(t, (int, float)) and not isinstance(t, bool) and TEMP_FAIXA_OK[0] < t <= TEMP_FAIXA_OK[1]
+
+
+def _temp_mais_quente(pares) -> dict:
+    """[(inversor, °C)] → {"temp_max", "temp_max_inv", "temp_n_aviso"}: o inversor mais quente de agora e quantos estão em
+    TEMP_AVISO_C ou mais; {} sem leitura boa. Vai no resumo da usina de cada fonte e, pelo rollup, no aviso da Sala."""
+    ok = [(str(n), float(t)) for n, t in (pares or []) if _temp_ok(t)]
+    if not ok:
+        return {}
+    n, t = max(ok, key=lambda x: x[1])
+    return {"temp_max": round(t, 1), "temp_max_inv": n, "temp_n_aviso": sum(1 for _n, v in ok if v >= TEMP_AVISO_C)}
+
+
+def _temp_mod_do_dia(pares, hoje=None) -> dict:
+    """[(hora, °C)] da temperatura do módulo na estação, de hoje → {"agora", "pico", "em" (HH:MM), "ts" (AAAA-MM-DD
+    HH:MM)}, da leitura mais nova; None sem leitura boa. `hora` = datetime, "AAAA-MM-DD HH:MM[:SS]" ou "HH:MM" (de hoje)."""
+    ok = [(h, float(t)) for h, t in (pares or []) if h is not None and _temp_ok(t)]
+    if not ok:
+        return None
+    ok.sort(key=lambda x: x[0].isoformat() if hasattr(x[0], "isoformat") else str(x[0]))
+    h, agora = ok[-1]
+    if hasattr(h, "strftime"):
+        ts = h.strftime("%Y-%m-%d %H:%M")
+    else:
+        h = str(h)
+        ts = h[:16] if len(h) >= 16 else f"{hoje or datetime.now().strftime('%Y-%m-%d')} {h[:5]}"
+    return {"agora": round(agora, 1), "pico": round(max(t for _h, t in ok), 1), "em": ts[11:16], "ts": ts}
+
+
+def _etm_temp_mod_cj(cj):
+    """A temperatura do módulo de um registro do day_meteo: `tempMod` (ou `tempCell1/2`) na API PV, `TempMod` no SCADA
+    da Grid (`pv_scada.registros_meteo`); None sem o campo."""
+    for k in ("tempMod", "TempMod", "tempCell1", "tempCell2"):
+        v = (cj or {}).get(k)
+        try:
+            if v not in (None, "", "-"):
+                return float(v)
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 # ── O PROCESSO TEM DE RODAR EM HORÁRIO DE BRASÍLIA ───────────────────────────────────────────────
@@ -5211,6 +5261,7 @@ def build_summary(plant: dict, records: list) -> dict:
 
     strings_ativas = 0
     temps = []
+    temps_inv = []                            # (id do inversor, °C): o mais quente vai no aviso de temperatura (17/12/2026)
     pacs, ativas_inv = [], []                 # potência ativa (Pac) + strings ativas POR inversor
     sb = plant["nome"].strip() in STRING_BOX
     sem_visao = 0                             # inversores String Box SEM combiner exposta na Plataforma
@@ -5305,6 +5356,7 @@ def build_summary(plant: dict, records: list) -> dict:
         t = cj.get("Temp")
         if isinstance(t, (int, float)):
             temps.append(t)
+            temps_inv.append((inv_id, t))
 
     esp       = ESPERADO.get(plant["nome"].strip(), {})
     inv_esp   = esp.get("inv_esp")
@@ -5386,6 +5438,14 @@ def build_summary(plant: dict, records: list) -> dict:
         strings_fora = round(sum(_esp_de(i) for i in desl_ids))
         str_esp = max(0, str_esp - strings_com_os - strings_fora)
     _eq_n = EQUIP_NAMES.get(plant["nome"].strip()) or {}
+    _tq = _temp_mais_quente(temps_inv)
+    if _tq:
+        # o nome do inversor como o drill o escreve (o link do aviso abre a Sala nele); o plant_devices tem cache de 30 min
+        try:
+            _nq = _nomes_dispositivos().get(_tq["temp_max_inv"]) or ""
+        except Exception:                            # noqa: BLE001 — sem o nome, o id
+            _nq = ""
+        _tq["temp_max_inv"] = _equip_lookup(_eq_n, _nq) or _nq or str(_tq["temp_max_inv"])
     desl_nomes = sorted(_equip_lookup(_eq_n, _dn_n.get(i)) or _dn_n.get(i) or str(i) for i in desl_ids)
     # Inversor do cadastro SEM LEITURA HOJE, com sol e os outros gerando (Levi, 25/09/2026: "o inversor 1.3 de Colorado 2
     # está desligado, a plataforma não conta como desligado"): o day_inverter nem traz o inversor, e as 22 esperadas dele
@@ -5437,6 +5497,7 @@ def build_summary(plant: dict, records: list) -> dict:
         "inv_esp": inv_esp, "str_esp": str_esp, "diferenca": diferenca,
         "strings_acima_cadastro": acima_cadastro,       # sobra que não paga falta (a tela explica no título da diferença)
         "temp_media": round(sum(temps) / len(temps), 1) if temps else None,
+        **_tq,
         "ultima_leitura": ts_max or None,
         "sem_dados": False,
         "falha_comunicacao": falha,
@@ -8274,6 +8335,7 @@ def _analisa_etm_plant(token: str, plant: dict) -> dict:
         return base
     series = []
     poari_serie = []
+    tmod_serie = []
     for rec in recs:
         ts = rec.get("tsleitura_new", "")
         if not ts:
@@ -8286,13 +8348,15 @@ def _analisa_etm_plant(token: str, plant: dict) -> dict:
         series.append((t, _etm_clamp(_pick_irr(cj, "IrPOA", "piraPOA1", "Ir", "Ir1")),
                           _etm_clamp(_pick_irr(cj, "IrGHI", "piraGHI1"))))
         poari_serie.append((t, _etm_clamp(_pick_irr(cj, "IrPOA_RI", "piraPOA_RI1", "RadPoaRI"))))
+        tmod_serie.append((t, _etm_temp_mod_cj(cj)))    # a temperatura do módulo (17/12/2026), no mesmo registro
     # a estação está no MESMO registrador dos inversores: o relógio aprendido lá vale aqui (a da Diamantino vinha
     # "Sem comunicação · última há 65 min" pelo mesmo motivo, 28/09/2026)
     series, poari_serie = _pv_relogio_serie(pid, series), _pv_relogio_serie(pid, poari_serie)
+    tmod_serie = _pv_relogio_serie(pid, tmod_serie)
     diag = _diagnostico_etm(series, poari=poari_serie)
     if diag["ultima_leitura"] is None:
         return base
-    return {"usina": nome, "plant_id": pid, "sem_dados": False, **diag}
+    return {"usina": nome, "plant_id": pid, "sem_dados": False, **diag, "temp_mod": _temp_mod_do_dia(tmod_serie)}
 
 
 def _agrupar_skids_etm(rows: list) -> list:
@@ -9697,6 +9761,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
 
     # Processa inversores
     temps       = []
+    temps_inv   = []     # (inversor, °C): o mais quente vai no aviso de temperatura da Sala (17/12/2026)
     ts_max      = ""
     total_str   = 0
     total_ativas = 0
@@ -9734,6 +9799,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
             t = by_path[temp_path].get("value")
             if isinstance(t, (int, float)):
                 temps.append(t)
+                temps_inv.append((_sunop_inv_display(plant_name, inv_name), t))
 
     if qtd_inv_com_dados == 0:
         return base
@@ -9812,6 +9878,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
         "inv_desligados": len(desligados), "strings_fora": strings_fora,
         "inv_desligados_nomes": [_sunop_inv_display(plant_name, inv) for inv in desligados],
         "temp_media": round(sum(temps) / len(temps), 1) if temps else None,
+        **_temp_mais_quente(temps_inv),              # o alarme de temperatura da Sala (17/12/2026)
         "ultima_leitura": ts_max or None,
         "sem_dados": False,
         "falha_comunicacao": falha_comm,
@@ -17913,6 +17980,7 @@ def _sg_avalia(fonte, cfg, leit):
     sem = [not x["ok"] and not _sg_leu_hoje(x) for _n, x in itens]
     desl = _inv_desligados_por_potencia(pots, com_sol, sem)
     invs, pares, ativas_t, temps, ts_ok = [], [], 0, [], []
+    temps_inv = []                    # (inversor, °C): o aviso de temperatura da Sala (17/12/2026)
     esp_total, esp_fora, todas_esp = 0, 0, True
     for (nome, x), fora in zip(itens, desl):
         esp = cad.get(nome)
@@ -17935,6 +18003,7 @@ def _sg_avalia(fonte, cfg, leit):
             ts_ok.append(x["ts"])
             if x["temp"] is not None:
                 temps.append(x["temp"])
+                temps_inv.append((nome, x["temp"]))
         # inversor lendo e sem string ativa (a noite, ou parado) é "desligado" no drill, sem diferença — como na
         # RenoGrid e na Athon; quem sai da conta da LINHA é só o `fora` (régua de potência, com sol)
         parado = x["ok"] and ativas == 0
@@ -17963,7 +18032,7 @@ def _sg_avalia(fonte, cfg, leit):
     pk = sorted(p for p in pots if p is not None)
     linha.update(strings_ativas=ativas_t, str_esp=str_esp, diferenca=dif, strings_acima_cadastro=acima,
                  inv_desligados=len(nomes_fora), strings_fora=esp_fora, inv_desligados_nomes=nomes_fora,
-                 temp_media=round(sum(temps) / len(temps), 1) if temps else None,
+                 temp_media=round(sum(temps) / len(temps), 1) if temps else None, **_temp_mais_quente(temps_inv),
                  pot_med=pk[len(pk) // 2] if pk else None, pot_inv_med=pk[len(pk) // 2] if pk else None,
                  ultima_leitura=_sg.ts_local(max(ts_ok)), sem_dados=False)
     return linha, invs
@@ -18122,7 +18191,8 @@ def _sg_etm_build(fonte: str) -> dict:
             continue
         _ch, diag, est = melhor
         rows.append({"usina": cfg["usina"], "plant_id": cfg["id"], "sem_dados": False, **diag,
-                     "estacao": est["estacao"], "estacoes": len(ests), "pluviometro": bool(est["chuva"])})
+                     "estacao": est["estacao"], "estacoes": len(ests), "pluviometro": bool(est["chuva"]),
+                     "temp_mod": _temp_mod_do_dia(est.get("temp_modulo"))})
     rows.sort(key=lambda r: (0 if r.get("sem_dados") else 1 if r.get("severidade") == 0 else
                              2 if r.get("severidade") == 1 else 3, r["usina"]))
     return {"rows": rows, "fonte": fonte,
@@ -19573,6 +19643,9 @@ def _macro_item(fonte: str, r: dict) -> dict:
         "inv_off": r.get("inv_off"), "qtd_inversores": r.get("qtd_inversores"),
         "ultima_leitura": r.get("ultima_leitura"),
         "fora_da_fonte": bool(r.get("fora_da_fonte")),   # a fonte deixou de listar a usina (15/12/2026)
+        # a temperatura dos inversores, para o alarme de 50 °C da Sala (17/12/2026, `_sala_avisos_temperatura`)
+        "temp_media": r.get("temp_media"), "temp_max": r.get("temp_max"), "temp_max_inv": r.get("temp_max_inv"),
+        "temp_n_aviso": r.get("temp_n_aviso"),
     }
 
 
@@ -19704,6 +19777,11 @@ def _somar_partes_da_usina(item, irmas):
     item["inv_off"] = _soma("inv_off")
     item["strings_ativas"] = _soma("strings_ativas")
     item["str_esp"] = _soma("str_esp")
+    _q = [x for x in irmas if isinstance(x.get("temp_max"), (int, float))]
+    if _q:                                    # o inversor mais quente da usina INTEIRA (o alarme de 17/12/2026)
+        _m = max(_q, key=lambda x: x["temp_max"])
+        item.update(temp_max=_m["temp_max"], temp_max_inv=_m.get("temp_max_inv"),
+                    temp_n_aviso=sum(int(x.get("temp_n_aviso") or 0) for x in _q))
     # cada irmã JÁ vem silenciada pelo _macro_item (sem produção / sem comunicação / sem visão entram com
     # 0). Somar o campo já silenciado é o único jeito de KPI, card e /tempo-real falarem o mesmo número —
     # recalcular por Σativas − Σesperadas ressuscitaria o déficit da fatia que a régua tinha calado.
@@ -22719,7 +22797,8 @@ def _build_pg_analise_payload():
     # dbt congelado → curva do dia vem da tabela CRUA public.raw_weather_station (hoje LOCAL)
     sql = """
       SELECT w.power_plant_id, p.name, (w.timestamp AT TIME ZONE 'America/Sao_Paulo') AS ts,
-             (w.json_data->>'irradiance_poa')::float, (w.json_data->>'irradiance_ghi')::float
+             (w.json_data->>'irradiance_poa')::float, (w.json_data->>'irradiance_ghi')::float,
+             (w.json_data->>'module_temperature')::float
       FROM public.raw_weather_station w
       LEFT JOIN public.tb_power_plants p ON p.id = w.power_plant_id
       WHERE w.timestamp >= ((now() AT TIME ZONE 'America/Sao_Paulo')::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'
@@ -22730,12 +22809,13 @@ def _build_pg_analise_payload():
     recs = cur.fetchall(); conn.close()
 
     plants = {}
-    for pid, nome, ts, poa, ghi in recs:
+    for pid, nome, ts, poa, ghi, tmod in recs:
         if not _cob_entra("pg", pid):                    # tirada na tela (Fontes do tempo real)
             continue
-        p = plants.setdefault(pid, {"sup": (nome or f"Usina {pid}").strip(), "serie": []})
+        p = plants.setdefault(pid, {"sup": (nome or f"Usina {pid}").strip(), "serie": [], "tm": []})
         p["serie"].append((ts, _etm_clamp(float(poa) if poa is not None else None),
                                _etm_clamp(float(ghi) if ghi is not None else None)))
+        p["tm"].append((ts, tmod))                        # a temperatura do módulo (17/12/2026)
     rows = []
     for pid, p in plants.items():
         diag = _diagnostico_etm(p["serie"])
@@ -22745,7 +22825,7 @@ def _build_pg_analise_payload():
                          "spark": {"labels": [], "poa": [], "ghi": []},
                          "ultima_leitura": None, "sem_dados": True})
         else:
-            rows.append({"usina": usina, "plant_id": pid, "sem_dados": False, **diag})
+            rows.append({"usina": usina, "plant_id": pid, "sem_dados": False, **diag, "temp_mod": _temp_mod_do_dia(p["tm"])})
     rows.sort(key=lambda x: (x["severidade"], x["usina"]))
     return {
         "rows": rows,
@@ -35185,10 +35265,67 @@ def _sala_avisos_da_fonte() -> None:
         print(f"[sala] {n} aviso(s) de usina que a fonte deixou de listar: {', '.join(sorted(v['usina'] for v in fora.values()))[:300]}")
 
 
+# O ALARME DE TEMPERATURA (17/12/2026, `sala_controle.Avisos.da_temperatura`): o inversor mais quente de cada usina
+# vem do rollup (`_macro_cache`, de 5 em 5 min) e a temperatura do módulo, das análises da estação que o worker mantém
+# (API PV, SEMP, Alves Lima, 2C, banco da Thopen e SCADA da Grid). Só lê memória: nenhuma fonte é chamada aqui.
+_SALA_TEMP_ETM = (("_etm_analise_cache",), ("_semp_etm_analise_cache",), ("_alveslima_etm_analise_cache",),
+                  ("_2capi_etm_analise_cache",), ("_pg_analise_cache",))
+_sala_temp_visto = {"dia": None, "usinas": frozenset()}     # o que já foi entregue ao `da_temperatura` hoje
+
+
+def _sala_quentes(agora=None) -> dict:
+    """{usina: {"inv", "c", "n", "mod"}} das usinas com um inversor (leitura de hoje, com comunicação) ou o módulo (leitura
+    da última hora) em TEMP_AVISO_C ou mais. A usina que aparece nas duas leituras com nomes diferentes (a estação da
+    API PV junta os skids) casa pelo nome normalizado do rollup."""
+    agora = agora or datetime.now()
+    hoje = agora.strftime("%Y-%m-%d")
+    quentes, por_nrm = {}, {}
+    for u in ((_macro_cache.get("data") or {}).get("usinas") or []):
+        nome, t = u.get("usina"), u.get("temp_max")
+        if not nome:
+            continue
+        por_nrm[_nrm(_macro_usina_nome(nome))] = nome
+        if (_temp_ok(t) and t >= TEMP_AVISO_C and u.get("status") != "sem_comm" and not u.get("fora_da_fonte")
+                and str(u.get("ultima_leitura") or "")[:10] == hoje):
+            quentes[nome] = {"inv": u.get("temp_max_inv") or "", "c": t, "n": int(u.get("temp_n_aviso") or 1)}
+    caches = [globals().get(n[0]) for n in _SALA_TEMP_ETM] + list((globals().get("_SG_ETM_CACHE") or {}).values())
+    for c in caches:
+        for r in (((c or {}).get("payload") or {}).get("rows") or []):
+            tm = r.get("temp_mod") or {}
+            try:
+                fresca = (agora - datetime.strptime(str(tm.get("ts") or ""), "%Y-%m-%d %H:%M")) <= timedelta(hours=1)
+            except ValueError:
+                fresca = False
+            if not (r.get("usina") and fresca and _temp_ok(tm.get("agora")) and tm["agora"] >= TEMP_AVISO_C):
+                continue
+            nome = por_nrm.get(_nrm(_macro_usina_nome(r["usina"]))) or r["usina"]
+            q = quentes.setdefault(nome, {})
+            q["mod"] = max(tm["agora"], q.get("mod") or 0)
+    return quentes
+
+
+def _sala_avisos_temperatura() -> None:
+    """Entrega ao `da_temperatura` as usinas quentes de agora; a mesma lista do dia não grava de novo. Sem o rollup montado
+    (logo depois de subir), espera: semear vazio faria a frota inteira avisar no ciclo seguinte."""
+    if _macro_cache.get("data") is None:
+        return
+    agora = datetime.now()
+    hoje = agora.strftime("%Y-%m-%d")
+    quentes = _sala_quentes(agora)
+    v = _sala_temp_visto
+    if v["dia"] == hoje and set(quentes) <= v["usinas"]:
+        return
+    n = _SALA_AVISOS.da_temperatura(quentes, hoje, agora)
+    v.update(dia=hoje, usinas=frozenset(set(v["usinas"] if v["dia"] == hoje else ()) | set(quentes)))
+    if n:
+        print(f"[sala] {n} aviso(s) de temperatura (>= {TEMP_AVISO_C:.0f} °C)")
+
+
 @app.route("/api/sala/avisos")
 def api_sala_avisos():
     """Os avisos do tempo real (string sem corrente e tracker parado que começaram hoje, um por usina a cada publicação;
-    e, desde 15/12/2026, a usina que a fonte deixou de listar, tipo "fonte") para o sino e o pop-up do Nexus.
+    desde 15/12/2026, a usina que a fonte deixou de listar, tipo "fonte"; desde 17/12/2026, o inversor ou o módulo em
+    50 °C ou mais, tipo "temperatura", um por usina por dia) para o sino e o pop-up do Nexus.
     ?desde=<id> = só os depois dele; sem ele, os últimos. Só lê."""
     desde = (flask_request.args.get("desde") or "").strip()
     if desde and not desde.isdigit():
@@ -35196,6 +35333,7 @@ def api_sala_avisos():
     try:
         _sala_avisos_atualizar()
         _sala_avisos_da_fonte()
+        _sala_avisos_temperatura()
         d = _SALA_AVISOS.depois_de(int(desde) if desde else None)
     except (OSError, ValueError) as e:
         return jsonify({"ok": False, "motivo": f"os avisos não abriram ({type(e).__name__})"}), 500

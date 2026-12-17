@@ -728,7 +728,8 @@ class Avisos:
             corte = (agora.date() - timedelta(days=AVISOS_GUARDA_DIAS)).isoformat()
             avisos = [a for a in (d.get("avisos") or []) if str(a.get("em") or "")[:10] >= corte] + saem
             self._gravar({"seq": seq, "dia": hoje, "marca": marca, "oc": estado, "avisos": avisos[-AVISOS_MAX:],
-                          **({"fora": d["fora"]} if d.get("fora") else {})})      # a memória do `da_fonte` segue
+                          # a memória do `da_fonte` e a do `da_temperatura` seguem
+                          **{k: d[k] for k in ("fora", "quente") if d.get(k)}})
             return len(saem)
 
     def da_fonte(self, fora, presentes, agora: datetime) -> int:
@@ -759,6 +760,36 @@ class Avisos:
                 saem.append({"id": seq, "tipo": "fonte", "usina": nomes[0], "fonte": fonte, "usinas": nomes,
                              "em": agora_txt, "inicio": agora_txt, "trackers": [], "strings": [], "inv": [], "trk": []})
             d.update(seq=seq, fora=sorted(ficam), avisos=((d.get("avisos") or []) + saem)[-AVISOS_MAX:])
+            self._gravar(d)
+            return len(saem)
+
+    def da_temperatura(self, quentes, hoje, agora: datetime) -> int:
+        """O ALARME DE TEMPERATURA (Levi, 17/12/2026: "Caso chegue a 50 graus, manda um alarme [...] Manda notificação
+        avisando"; do inversor e do módulo) → quantos avisos saíram: UM por usina por dia, na 1ª vez que ela aparece em
+        `quentes` ({usina: {"inv", "c", "n", "mod"}}: o inversor mais quente, a temperatura dele, quantos estão em 50 °C
+        ou mais e a do módulo; o que a usina não tem fica de fora). Aviso {"tipo": "temperatura", "usina", "em", "inicio",
+        "temp": {...}, "inv": [o inversor]}; os campos de tracker e de string vão vazios. A memória (`quente`: {"dia",
+        "usinas"}) zera na troca de dia. A 1ª vez que roda (sem a memória: o dia da subida) só SEMEIA, como o `atualizar`:
+        às 12:17 de 17/12 eram ~120 usinas acima, e ninguém recebe o dia inteiro de uma vez."""
+        quentes = quentes or {}
+        with self._trava:
+            d = self._ler()
+            q = d.get("quente")
+            semear = not isinstance(q, dict)
+            ja = set((q or {}).get("usinas") or []) if (q or {}).get("dia") == hoje else set()
+            novas = sorted((u for u in quentes if u not in ja), key=_ordem_natural)
+            if not novas and not semear and (q or {}).get("dia") == hoje:
+                return 0
+            agora_txt = agora.strftime("%Y-%m-%d %H:%M")
+            seq, saem = int(d.get("seq") or 0), []
+            for u in ([] if semear else novas):
+                x = quentes.get(u) or {}
+                t = {k: x[k] for k in ("inv", "c", "n", "mod") if x.get(k) not in (None, "")}
+                seq += 1
+                saem.append({"id": seq, "tipo": "temperatura", "usina": u, "em": agora_txt, "inicio": agora_txt, "temp": t,
+                             "trackers": [], "strings": [], "inv": [str(t["inv"])] if t.get("inv") else [], "trk": []})
+            d.update(seq=seq, quente={"dia": hoje, "usinas": sorted(ja | set(novas), key=_ordem_natural)},
+                     avisos=((d.get("avisos") or []) + saem)[-AVISOS_MAX:])
             self._gravar(d)
             return len(saem)
 
