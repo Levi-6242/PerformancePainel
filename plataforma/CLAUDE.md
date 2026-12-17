@@ -1046,6 +1046,11 @@ coletada** (os dias fora ficam sem dado).
   os **50 °C** sabendo que às 12:17 eram 121 das 172 usinas com a média dos inversores acima (12 em 65 °C), e escolheu
   **um aviso por usina por dia**. A régua é `TEMP_AVISO_C`; o `TEMP_ALERT` (65 °C, o status da usina) não mudou. Leitura
   fora de 0 a 100 °C é sensor podre (0, 6553,5): não entra em nada (`_temp_ok`).
+  **O AVISO É SÓ DA ALVES LIMA** (`TEMP_AVISO_FONTES`; Levi, 17/12, uma hora depois de subir, com 23 avisos soltos: "esse
+  alarme de temperatura eu quero só para Alves Lima, tá? Pode tirar de todas as outras usinas"). A leitura segue em todas
+  as fontes, na tela, sem o vermelho; os avisos já soltos das outras saem do `sala_avisos.json` uma vez por processo
+  (`Avisos.so_temperatura_de`, flag `_sala_temp_limpo`). O Nexus guarda cópia em memória: os já recebidos somem lá no
+  próximo reinício dele.
   - **O inversor**: os três montadores do resumo que leem temperatura por inversor (API PV `build_summary`, SunOp
     `process_plant_sunop`, SCADA da Grid `_sg_avalia`) mandam `temp_max`, `temp_max_inv` (o nome como o drill escreve;
     na API PV pelo `plant_devices`, que tem cache) e `temp_n_aviso` (`_temp_mais_quente`); o `_macro_item` leva ao
@@ -1055,14 +1060,16 @@ coletada** (os dias fora ficam sem dado).
     Alves Lima e 2C (`tempMod`/`tempCell1/2`; `TempMod` quando a estação vem do SCADA da Grid), do banco da Thopen (a
     coluna `module_temperature` na consulta de `_build_pg_analise_payload`) e do SCADA da Grid (`temp_modulo` de
     `etm_do_dia`). SunOp, Axis e Owen ficaram de fora (não lemos temperatura de módulo nelas).
-  - **O aviso**: `_sala_quentes` junta o rollup (leitura de hoje, sem `sem_comm`) e o módulo (leitura da última hora) e
+  - **O aviso**: `_sala_quentes` junta o rollup (só as linhas de `fonte` em `TEMP_AVISO_FONTES`, leitura de hoje, sem
+    `sem_comm`) e o módulo (só a análise da estação da Alves Lima, leitura da última hora, a usina casada no rollup) e
     `Avisos.da_temperatura` solta `{"tipo": "temperatura", "usina", "temp": {inv, c, n, mod}, "inv"}` na 1ª vez do dia de
     cada usina (memória `quente` no `sala_avisos.json`, que o `atualizar` preserva). A 1ª vez que roda só semeia (como o
     `atualizar`) e sem o rollup montado espera. Chega em até 5 min (o ciclo do rollup). O Nexus mostra no sino e no
     pop-up, em vermelho, e abre a Sala no inversor (só o módulo: `aba=etm`, que o `PEDIDO` passou a aceitar). **O Nexus
     sobe antes.**
-  - **Na Sala**: coluna "Temp." na linha do inversor (aba Strings), em vermelho a partir de 50 °C (`tempCel`); na aba
-    ETM, "Temperatura do módulo" com a de agora e o pico do dia. Prova: `tests/test_sala_temperatura_50c_17_12.py`.
+  - **Na Sala**: coluna "Temp." na linha do inversor (aba Strings); na aba ETM, "Temperatura do módulo" com a de agora e
+    o pico do dia. O vermelho a partir de 50 °C só no grupo `alveslima` (`tempCel(t, u.g)`, `TEMP_ALARME_G`): cor só onde
+    sai aviso. Prova: `tests/test_sala_temperatura_50c_17_12.py`.
   - **Na Sala** (`sala_controle.html`): a usina segue na lista como sem comunicação, com a causa. Na aba Strings, com
     logger no COS, entra a leitura do logger no formato de sempre (`cosParaDrill`) com "a API PV deixou de listar esta
     usina, e a leitura de agora dela é a do logger"; sem logger (ou sem dar para ligar), o motivo e o quadro do logger,
@@ -3212,6 +3219,12 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   do mês inteiro sobre a geração de 4 dias dava 105%.
   O sol abaixo não entra (o PR já tira o sol); a limitação imposta (o cadastro de Performance › Limitações do Nexus) ainda
   não, porque a plataforma não lê esse cadastro. `ger.pr_exp` = {pr, delta, mwh, quedas}.
+- **Uma usina, uma aba** (`_g_registry`, 17/12/2026, Levi: "os dias são duplicados [...] na IRAMAIA 2, tem 2 dias 1 para
+  dezembro"): duas abas do BD_Performance do servidor casavam com a Iramaia II (o casamento aceita o começo do nome), a
+  usina entrava duas vezes na Apolo e o `_g_build` lia a mesma aba duas vezes: o `/api/g/diario` vinha com 62 pontos
+  para 31 dias, e o dia a dia da Análise com cada dia em dobro. Fica a aba de nome exato do cadastro (empate: a última);
+  a sobra vai ao log e ao `/api/admin/bases` (`abas_repetidas`), para tirar da planilha. O `_au_diagnostico` também não
+  repete o dia. Prova: `tests/test_g_registry_aba_repetida_17_12.py`.
 - **O nome do BD** (`_au_nome_bd`): o Gerencial escreve 'Piracicaba I' e 'Marajoara I' (o PG) e a aba do BD_Thopen é
   'Piracicaba 1' e 'Marajoara 1'; por aquele nome o dia a dia, o PR por inversor e a cascata vinham vazios ("sem série
   diária no período"). A rota da energia pega o cliente e o nome da linha do Gerencial (`_au_cliente`), como o diagnóstico;

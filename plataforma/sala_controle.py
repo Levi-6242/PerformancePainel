@@ -793,6 +793,24 @@ class Avisos:
             self._gravar(d)
             return len(saem)
 
+    def so_temperatura_de(self, usinas) -> int:
+        """Tira do arquivo os avisos de temperatura de usinas fora de `usinas` → quantos saíram (17/12/2026, Levi, uma hora
+        depois de subir o alarme: "eu quero só para Alves Lima [...] Pode tirar de todas as outras usinas"; das 14:03 às
+        14:18 tinham saído 23, de outras fontes). A memória `quente` perde as mesmas usinas. Sem nada a tirar, não grava."""
+        usinas = set(usinas or ())
+        with self._trava:
+            d = self._ler()
+            lista = d.get("avisos") or []
+            fica = [a for a in lista if a.get("tipo") != "temperatura" or a.get("usina") in usinas]
+            if len(fica) == len(lista):
+                return 0
+            q = d.get("quente")
+            if isinstance(q, dict):
+                q = {**q, "usinas": [u for u in q.get("usinas") or [] if u in usinas]}
+            d.update(avisos=fica, **({"quente": q} if isinstance(q, dict) else {}))
+            self._gravar(d)
+            return len(lista) - len(fica)
+
     def depois_de(self, apos, limite=AVISOS_POR_PEDIDO) -> dict:
         """{"seq", "dia", "avisos"}: os avisos com id > `apos`, do mais antigo ao mais novo, no máximo `limite` (os mais
         novos). `apos` None = os últimos `limite`."""

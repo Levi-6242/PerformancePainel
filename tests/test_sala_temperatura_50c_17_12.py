@@ -5,6 +5,10 @@ Levi: "quero que fique mostrando o sensor de temperatura em tempo real. Caso che
 Manda notificação avisando"; do inversor e do módulo, "caso tenha"; confirmou os 50 °C sabendo que às 12:17 eram 121 das
 172 usinas com a média dos inversores em 50 °C ou mais. Escolha dele: um aviso por usina por dia, na 1ª vez que um
 inversor ou o módulo passa de 50 °C, no pop-up e no sino do Nexus.
+
+Uma hora depois de subir (14:03 a 14:18, 23 avisos): "esse alarme de temperatura eu quero só para Alves Lima, tá? Pode tirar
+de todas as outras usinas". O aviso passou a ser só das fontes de `TEMP_AVISO_FONTES`; a temperatura segue na tela de todas,
+sem o vermelho, e os avisos já soltos das outras saem do arquivo.
 """
 import json
 from datetime import datetime
@@ -37,22 +41,42 @@ def test_a_temperatura_do_modulo_de_hoje_agora_e_pico():
     assert app._etm_temp_mod_cj({"tempCell1": 44}) == 44.0 and app._etm_temp_mod_cj({"IrPOA": 900}) is None
 
 
-def test_as_quentes_do_rollup_e_da_estacao(monkeypatch):
+def test_as_quentes_do_rollup_e_da_estacao_so_da_alves_lima(monkeypatch):
+    AL = "Alves Lima"
     monkeypatch.setattr(app, "_macro_cache", {"ts": 1.0, "data": {"usinas": [
-        {"usina": "Quente", "status": "ok", "temp_max": 55.0, "temp_max_inv": "Inversor 1.2", "temp_n_aviso": 3,
+        {"usina": "Quente", "fonte": AL, "status": "ok", "temp_max": 55.0, "temp_max_inv": "Inversor 1.2", "temp_n_aviso": 3,
          "ultima_leitura": "2026-12-17 12:25:00"},
-        {"usina": "Morna", "status": "ok", "temp_max": 49.9, "temp_max_inv": "1.1", "ultima_leitura": "2026-12-17 12:25:00"},
-        {"usina": "Calada", "status": "sem_comm", "temp_max": 70.0, "ultima_leitura": "2026-12-17 09:00:00"},
-        {"usina": "De ontem", "status": "ok", "temp_max": 60.0, "ultima_leitura": "2026-12-16 15:00:00"},
+        {"usina": "Morna", "fonte": AL, "status": "ok", "temp_max": 49.9, "temp_max_inv": "1.1",
+         "ultima_leitura": "2026-12-17 12:25:00"},
+        {"usina": "Calada", "fonte": AL, "status": "sem_comm", "temp_max": 70.0, "ultima_leitura": "2026-12-17 09:00:00"},
+        {"usina": "De ontem", "fonte": AL, "status": "ok", "temp_max": 60.0, "ultima_leitura": "2026-12-16 15:00:00"},
+        # de outra fonte: quente, mas o alarme é só da Alves Lima (Levi, 17/12: "Pode tirar de todas as outras usinas")
+        {"usina": "PEII", "fonte": "GreenYellow", "status": "ok", "temp_max": 83.2, "temp_max_inv": "Inversor 1.3",
+         "ultima_leitura": "2026-12-17 12:25:00"},
     ]}})
-    monkeypatch.setattr(app, "_etm_analise_cache", {"ts": 1.0, "payload": {"rows": [
+    monkeypatch.setattr(app, "_alveslima_etm_analise_cache", {"ts": 1.0, "payload": {"rows": [
         {"usina": "Morna", "temp_mod": {"agora": 61.0, "pico": 62.0, "em": "12:20", "ts": "2026-12-17 12:20"}},
         {"usina": "Estação parada", "temp_mod": {"agora": 58.0, "pico": 58.0, "em": "10:00", "ts": "2026-12-17 10:00"}},
+        {"usina": "Fora do rollup", "temp_mod": {"agora": 58.0, "pico": 58.0, "em": "12:20", "ts": "2026-12-17 12:20"}},
     ]}})
-    for n in ("_semp_etm_analise_cache", "_alveslima_etm_analise_cache", "_2capi_etm_analise_cache", "_pg_analise_cache"):
-        monkeypatch.setattr(app, n, {"ts": 0.0, "payload": None})
+    # a estação das outras fontes não entra, mesmo quente
+    monkeypatch.setattr(app, "_etm_analise_cache", {"ts": 1.0, "payload": {"rows": [
+        {"usina": "PEII", "temp_mod": {"agora": 70.0, "pico": 70.0, "em": "12:20", "ts": "2026-12-17 12:20"}}]}})
     q = app._sala_quentes(AGORA)
     assert q == {"Quente": {"inv": "Inversor 1.2", "c": 55.0, "n": 3}, "Morna": {"mod": 61.0}}
+    assert app.TEMP_AVISO_FONTES == ("Alves Lima",) and app._SALA_TEMP_ETM == (("_alveslima_etm_analise_cache",),)
+
+
+def test_os_avisos_de_temperatura_das_outras_usinas_saem_do_arquivo(tmp_path):
+    av = S.Avisos(str(tmp_path / "sala_avisos.json"))
+    av.da_temperatura({}, HOJE, AGORA)                                             # semeia
+    av.da_temperatura({"PEII": {"c": 83.2}, "Morada Nova": {"c": 62.4}, "Irece 2": {"mod": 56.0}}, HOJE, AGORA)
+    assert len(av.depois_de(None)["avisos"]) == 3
+    assert av.so_temperatura_de({"Morada Nova"}) == 2
+    assert [a["usina"] for a in av.depois_de(None)["avisos"]] == ["Morada Nova"]
+    d = json.loads((tmp_path / "sala_avisos.json").read_text(encoding="utf-8"))
+    assert d["quente"]["usinas"] == ["Morada Nova"] and d["seq"] == 3              # a conta não volta: o Nexus segue dela
+    assert av.so_temperatura_de({"Morada Nova"}) == 0                              # nada a tirar: não grava
 
 
 def test_um_aviso_por_usina_por_dia_e_a_primeira_vez_so_semeia(tmp_path):
@@ -83,6 +107,7 @@ def test_a_comparacao_do_pacote_nao_apaga_a_memoria_da_temperatura(tmp_path):
 def test_a_rota_entrega_as_quentes_sem_esperar_fonte(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "_SALA_AVISOS", S.Avisos(str(tmp_path / "sala_avisos.json")))
     monkeypatch.setattr(app, "_sala_temp_visto", {"dia": None, "usinas": frozenset()})
+    monkeypatch.setattr(app, "_sala_temp_limpo", [True])
     monkeypatch.setattr(app, "_macro_cache", {"ts": 0.0, "data": None})
     app._sala_avisos_temperatura()                                  # sem o rollup montado: espera, não semeia vazio
     assert not (tmp_path / "sala_avisos.json").exists()
@@ -98,9 +123,25 @@ def test_a_rota_entrega_as_quentes_sem_esperar_fonte(monkeypatch, tmp_path):
     assert "_sala_avisos_temperatura()" in rota
 
 
+def test_a_rota_tira_uma_vez_os_avisos_das_outras_fontes(monkeypatch, tmp_path):
+    av = S.Avisos(str(tmp_path / "sala_avisos.json"))
+    av.da_temperatura({}, HOJE, AGORA)
+    av.da_temperatura({"PEII": {"c": 83.2}, "Morada Nova": {"c": 62.4}}, HOJE, AGORA)
+    monkeypatch.setattr(app, "_SALA_AVISOS", av)
+    monkeypatch.setattr(app, "_sala_temp_visto", {"dia": None, "usinas": frozenset()})
+    monkeypatch.setattr(app, "_sala_temp_limpo", [False])
+    monkeypatch.setattr(app, "_sala_quentes", lambda agora=None: {})
+    monkeypatch.setattr(app, "_macro_cache", {"ts": 1.0, "data": {"usinas": [
+        {"usina": "Morada Nova", "fonte": "Alves Lima"}, {"usina": "PEII", "fonte": "GreenYellow"}]}})
+    app._sala_avisos_temperatura()
+    assert [a["usina"] for a in av.depois_de(None)["avisos"]] == ["Morada Nova"] and app._sala_temp_limpo == [True]
+
+
 def test_a_sala_mostra_a_temperatura_do_inversor_e_do_modulo():
-    assert "const TEMP_AVISO = 50, tempOk = t => typeof t === \"number\" && t > 0 && t <= 100;" in TPL
-    assert '<span>${tempCel(i.temp)}</span>' in TPL and ">Temp.</span>" in TPL
+    assert 'const TEMP_AVISO = 50, TEMP_ALARME_G = ["alveslima"], tempOk = t => typeof t === "number" && t > 0 && t <= 100;' in TPL
+    assert "t >= TEMP_AVISO && TEMP_ALARME_G.includes(g)" in TPL                   # o vermelho só onde sai o aviso
+    assert '<span>${tempCel(i.temp, u.g)}</span>' in TPL and ">Temp.</span>" in TPL
+    assert "<b>${tempCel(e.tm.agora, u.g)}</b>" in TPL
     assert "grid-template-columns:24px minmax(150px,1.3fr) 84px 96px 62px 104px" in TPL     # a coluna nova na grade
     assert "tm: r.temp_mod || null" in TPL and "Temperatura do módulo" in TPL
 

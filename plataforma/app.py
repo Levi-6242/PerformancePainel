@@ -1385,10 +1385,16 @@ def api_admin_bases():
                 "espelho": os.path.dirname(p) == _BASES_DIR,
                 "mb": round(st.st_size / 1024 / 1024, 1),
                 "modificada": datetime.fromtimestamp(st.st_mtime).strftime("%d/%m/%Y %H:%M")}
+    try:
+        _g_registry()               # da cópia em memória: abre a planilha só quando ela mudou
+    except Exception:                                            # noqa: BLE001 — o estado das bases não depende dele
+        pass
     return jsonify({"espelho_dir": _BASES_DIR,
                     "bd_performance": _info(_bd_perf_path()),
                     "bd_thopen": _info(_bd_thopen_path()),
-                    "tickets": _info(_tickets_path())})
+                    "tickets": _info(_tickets_path()),
+                    # a usina com duas abas no BD_Performance (17/12/2026, a Iramaia II com os dias em dobro na Análise)
+                    "abas_repetidas": dict(_g_reg_repetidas)})
 
 
 # ── Fontes do tempo real: a tela de administração (11/10/2026) ───────────────────────────────────────────────────────
@@ -2385,6 +2391,10 @@ COMM_ALERT_MINUTES = 30
 # Fora da faixa é leitura podre do sensor (0, 6553,5), não calor: não entra no máximo, não aparece e não alarma.
 TEMP_AVISO_C = 50.0
 TEMP_FAIXA_OK = (0.0, 100.0)
+# O aviso (sino e pop-up do Nexus) só das usinas destas fontes da Sala (17/12/2026, Levi, uma hora depois de subir: "esse
+# alarme de temperatura eu quero só para Alves Lima [...] Pode tirar de todas as outras usinas"; às 14:18 já eram 23
+# avisos de outras usinas). A coluna Temp. e a temperatura do módulo seguem em todas, sem o vermelho.
+TEMP_AVISO_FONTES = ("Alves Lima",)
 
 
 def _temp_ok(t) -> bool:
@@ -20774,6 +20784,7 @@ def api_etm_ticket():
 _G_META_SHEETS = {"info geral", "info mensal", "equipamentos"}
 _G_SKIP_SHEETS = {"falhas", "trackers", "pvsyst", "acumulado anual", "aux"}
 _g_reg_cache = {}
+_g_reg_repetidas = {}           # {usina: {"abas", "lida"}}: a usina com duas abas no BD_Performance (17/12/2026, a Iramaia II)
 _g_cache = {}
 
 
@@ -20817,7 +20828,7 @@ def _g_registry():
     sheets = wb.sheetnames
     wb.close()
     d2s = {_g_n2(dsp): sup for sup, dsp in USINA_DISPLAY.items()}
-    usinas, clientes = {}, {}
+    usinas, clientes, repetidas = {}, {}, {}
     for s in sheets:
         sl = s.strip().lower()
         if sl in _G_META_SHEETS or sl in _G_SKIP_SHEETS or "backup" in sl or sl.startswith("plan"):
@@ -20826,10 +20837,25 @@ def _g_registry():
         if not g or not g.get("cliente"):
             continue
         canon, cli = g["usina"], g["cliente"]
+        # UMA USINA, UMA ABA (17/12/2026, Levi: "na análise das usinas, os dias são duplicados [...] na IRAMAIA 2, tem 2 dias
+        # 1 para dezembro"): duas abas do BD_Performance casando com a mesma usina (o nome igual ou o começo dele) punham a
+        # usina DUAS vezes no cliente, e o `_g_build` lia a mesma aba duas vezes: cada dia vinha em dobro no diário, na
+        # Análise e nos inversores. Fica a aba com o nome exato do cadastro (empate: a última, a que já valia); a outra vai
+        # para `_g_reg_repetidas` (no log e no /api/admin/bases), para alguém tirar a aba sobrando da planilha.
+        if canon in usinas:
+            velha = usinas[canon]["sheet"]
+            fica = velha if (_g_n2(velha) == _g_n2(canon) and _g_n2(s) != _g_n2(canon)) else s
+            repetidas[canon] = sorted({velha, s, *repetidas.get(canon, ())})
+            usinas[canon]["sheet"] = fica
+            continue
         usinas[canon] = {"sheet": s, "sup": d2s.get(_g_n2(canon)) or canon, "cliente": cli}
         clientes.setdefault(cli, []).append(canon)
     for c in clientes:
         clientes[c].sort()
+    if repetidas:
+        print(f"[g_registry] usina com mais de uma aba no BD_Performance (lida só uma): {repetidas}")
+    _g_reg_repetidas.clear()
+    _g_reg_repetidas.update({u: {"abas": a, "lida": usinas[u]["sheet"]} for u, a in repetidas.items()})
     if usinas:                      # vazio NÃO entra no cache: seria prender a falha
         _g_reg_cache.clear()
         _g_reg_cache[ck] = (usinas, clientes)
@@ -34105,10 +34131,14 @@ def _au_diagnostico(usina, mes):
     pontos = diario.get("pontos") or []
     if cli in _g_th_carteiras():
         pontos = _au.pontos_com_a_geracao(pontos, _au_th_registros(nbd), a, m)
+    vistos = set()
     for p in sorted(pontos, key=lambda p: p.get("dia") or 0):
         k = f"{mes}-{int(p['dia']):02d}"
         if k >= agora.strftime("%Y-%m-%d") and not p.get("geracao") and not p.get("poa"):
             continue                    # o BD_Performance traz o mês inteiro: o dia que ainda não fechou sai do gráfico
+        if int(p["dia"]) in vistos:
+            continue                    # um dia, uma barra (17/12/2026: a Iramaia II vinha com cada dia em dobro)
+        vistos.add(int(p["dia"]))
         dd = (ddisp or {}).get(k) or {}
         poa = p.get("poa") if (p.get("poa") or 0) > 0 else None
         pr = p.get("realizado") if poa is not None and p.get("realizado") is not None and 0 <= p["realizado"] <= 1.5 else None
@@ -35265,12 +35295,12 @@ def _sala_avisos_da_fonte() -> None:
         print(f"[sala] {n} aviso(s) de usina que a fonte deixou de listar: {', '.join(sorted(v['usina'] for v in fora.values()))[:300]}")
 
 
-# O ALARME DE TEMPERATURA (17/12/2026, `sala_controle.Avisos.da_temperatura`): o inversor mais quente de cada usina
-# vem do rollup (`_macro_cache`, de 5 em 5 min) e a temperatura do módulo, das análises da estação que o worker mantém
-# (API PV, SEMP, Alves Lima, 2C, banco da Thopen e SCADA da Grid). Só lê memória: nenhuma fonte é chamada aqui.
-_SALA_TEMP_ETM = (("_etm_analise_cache",), ("_semp_etm_analise_cache",), ("_alveslima_etm_analise_cache",),
-                  ("_2capi_etm_analise_cache",), ("_pg_analise_cache",))
+# O ALARME DE TEMPERATURA (17/12/2026, `sala_controle.Avisos.da_temperatura`), SÓ das fontes de TEMP_AVISO_FONTES (a
+# Alves Lima): o inversor mais quente de cada usina vem do rollup (`_macro_cache`, de 5 em 5 min) e a temperatura do
+# módulo, da análise da estação da Alves Lima que o worker mantém. Só lê memória: nenhuma fonte é chamada aqui.
+_SALA_TEMP_ETM = (("_alveslima_etm_analise_cache",),)
 _sala_temp_visto = {"dia": None, "usinas": frozenset()}     # o que já foi entregue ao `da_temperatura` hoje
+_sala_temp_limpo = [False]      # os avisos de temperatura das outras fontes (17/12, das 14:03 às 14:18) já saíram do arquivo
 
 
 def _sala_quentes(agora=None) -> dict:
@@ -35282,13 +35312,13 @@ def _sala_quentes(agora=None) -> dict:
     quentes, por_nrm = {}, {}
     for u in ((_macro_cache.get("data") or {}).get("usinas") or []):
         nome, t = u.get("usina"), u.get("temp_max")
-        if not nome:
+        if not nome or u.get("fonte") not in TEMP_AVISO_FONTES:
             continue
         por_nrm[_nrm(_macro_usina_nome(nome))] = nome
         if (_temp_ok(t) and t >= TEMP_AVISO_C and u.get("status") != "sem_comm" and not u.get("fora_da_fonte")
                 and str(u.get("ultima_leitura") or "")[:10] == hoje):
             quentes[nome] = {"inv": u.get("temp_max_inv") or "", "c": t, "n": int(u.get("temp_n_aviso") or 1)}
-    caches = [globals().get(n[0]) for n in _SALA_TEMP_ETM] + list((globals().get("_SG_ETM_CACHE") or {}).values())
+    caches = [globals().get(n[0]) for n in _SALA_TEMP_ETM]
     for c in caches:
         for r in (((c or {}).get("payload") or {}).get("rows") or []):
             tm = r.get("temp_mod") or {}
@@ -35298,7 +35328,9 @@ def _sala_quentes(agora=None) -> dict:
                 fresca = False
             if not (r.get("usina") and fresca and _temp_ok(tm.get("agora")) and tm["agora"] >= TEMP_AVISO_C):
                 continue
-            nome = por_nrm.get(_nrm(_macro_usina_nome(r["usina"]))) or r["usina"]
+            nome = por_nrm.get(_nrm(_macro_usina_nome(r["usina"])))
+            if nome is None:
+                continue            # a estação cuja usina não está no rollup da fonte do alarme
             q = quentes.setdefault(nome, {})
             q["mod"] = max(tm["agora"], q.get("mod") or 0)
     return quentes
@@ -35309,6 +35341,12 @@ def _sala_avisos_temperatura() -> None:
     (logo depois de subir), espera: semear vazio faria a frota inteira avisar no ciclo seguinte."""
     if _macro_cache.get("data") is None:
         return
+    if not _sala_temp_limpo[0]:
+        manter = {u.get("usina") for u in (_macro_cache["data"].get("usinas") or []) if u.get("fonte") in TEMP_AVISO_FONTES}
+        n = _SALA_AVISOS.so_temperatura_de(manter)
+        _sala_temp_limpo[0] = True
+        if n:
+            print(f"[sala] {n} aviso(s) de temperatura de fora de {', '.join(TEMP_AVISO_FONTES)} tirados do arquivo")
     agora = datetime.now()
     hoje = agora.strftime("%Y-%m-%d")
     quentes = _sala_quentes(agora)
