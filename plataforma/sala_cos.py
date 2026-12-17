@@ -257,3 +257,33 @@ class Conferencias:
                     json.dump(d, f, ensure_ascii=False)
                 self._substituir(tmp, self.caminho)
         return n
+# ── As plantas de cada código do cadastro (17/12/2026) ─────────────────────────────────────────────────────────────────
+# Levi, 16/12/2026: "tem usinas que não estão ligadas por erros bobos de nome". O Monitoramento do COS manda o código do
+# cadastro de cada usina (THPN-GTA500) e a Sala só ligava pelo nome: em 17/12, 27 das 166 usinas do COS ficavam sem par
+# por escrita ("Guaratingueta 5" × "Guaratinguetá V", "Capitão Poço 100" × "CPP100"). O cadastro do Nexus já diz as
+# plantas de cada código: o Registro mestre dá a usina do código, e o de-para dela, no sistema "Plataforma · plant_id", o
+# plant_id de cada planta como a Sala o tem. A tela casa por aqui só quando o nome não casou (`porCodigo`).
+SISTEMA_PLANT_ID = "Plataforma · plant_id"
+
+
+def _id_usina(v) -> str:
+    return str(v if v is not None else "").strip().split(".")[0]
+
+
+def plantas_por_codigo(registro, de_para) -> dict:
+    """{código: [plant_id, ...]} a partir das linhas (dicts) do Registro mestre e do de-para do cadastro. Fora a usina
+    excluída e a sem código; o plant_id sai como texto, sem repetir, em ordem."""
+    cods = {}
+    for x in registro or ():
+        cod, uid = str(x.get("codigo") or "").strip(), _id_usina(x.get("usina_id"))
+        if cod and uid and str(x.get("excluido") or "").strip().lower() != "sim":
+            cods.setdefault(uid, set()).add(cod)
+    out = {}
+    for p in de_para or ():
+        if str(p.get("sistema") or "").strip() != SISTEMA_PLANT_ID:
+            continue
+        pid = _id_usina(p.get("chave_externa")) if isinstance(p.get("chave_externa"), float) else str(p.get("chave_externa") or "").strip()
+        for cod in cods.get(_id_usina(p.get("usina_id"))) or ():
+            if pid:
+                out.setdefault(cod, set()).add(pid)
+    return {c: sorted(ps) for c, ps in sorted(out.items())}

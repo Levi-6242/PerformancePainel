@@ -35,7 +35,8 @@ def _roda(js):
         pytest.skip("node não instalado")
     fonte = "\n".join([
         "const GR = %s; const todas = () => GR, natural = (a, b) => String(a).localeCompare(String(b), 'pt-BR', {numeric: true});" % json.dumps(TR),
-        _trecho(r"^const normN = .*?;\n"), _trecho(r"^const COS_APELIDO = .*?;\n"), _trecho(r"^const nomesDoCos = .*?; \};\n"),
+        _trecho(r"^const normN = .*?;\n"), _trecho(r"^const COS_APELIDO = .*?;\n"), _trecho(r"^let COS_PLANTAS = .*?;\n"), _trecho(r"^const numDe = .*?; \};\n"),
+        _trecho(r"^const porCodigo = .*?; \};\n"), _trecho(r"^const nomesDoCos = .*?; \};\n"),
         _trecho(r"^const trDoCos = .*?: \[\]; \};\n"), _trecho(r"^const cosDe = .*?;\n"), js])
     p = subprocess.run([NODE, "-e", fonte], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert p.returncode == 0, p.stderr

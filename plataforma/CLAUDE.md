@@ -3732,6 +3732,24 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     `casamento.variantes`). **Antes de dizer que a usina não tem logger, procurar no Monitoramento do COS pelos dois
     nomes**: a lista do scadaGridco (`/api/usinas`, 27 usinas) NÃO é a do Monitoramento do COS (a Ronda COS, que a Sala lê
     pelo Nexus). Prova: `tests/test_sala_cos_nome_entre_parenteses_16_12.py` (as funções reais no node).
+  - **PELO CÓDIGO DO CADASTRO quando o nome não casa (17/12/2026).** Levi: "tem usinas que não estão ligadas por erros bobos
+    de nome". O cruzamento de 17/12 (as 166 usinas do Monitoramento do COS × as 201 da Sala, com as funções reais da tela)
+    deixou 33 do COS sem par, TODAS por escrita ou cadastro ("Guaratingueta 5" × "Guaratinguetá V", "Assis Chateaubriand
+    3" × "Assis Chateaubriand Skid 3", "Senador Elói 1" × "Senador", "Capitão Poço 100" × "CPP100"). O COS manda o código
+    do cadastro (`codigo`), e a rota `/api/sala/cos/plantas` dá as plantas de cada código pelo Registro mestre e pelo
+    de-para do Nexus (sistema "Plataforma · plant_id"; `sala_cos.plantas_por_codigo`). O `trDoCos` usa o código DEPOIS
+    do nome e da física (`porCodigo`): o nome inteiro presente manda (a "Ipixuna 2" não vira a Ipixuna 1 porque o cadastro
+    guardou uma planta só para a "Ipixuna 1 e 2"); com várias plantas no código, o número da usina do COS (sub-usina ou o
+    do fim do nome; romano vale o mesmo, `numDe`) escolhe a planta de mesmo número; planta sem número serve a qualquer
+    uma; uma planta só e o COS sem sub-usina, vale o cadastro (a "Irecê 1" do COS é a "Irece 2"). Isso também CORRIGIU 6
+    ligações: o corte do número do fim ligava um logger a todas as plantas ("Céu Azul 1", 8 inversores, às Céu Azul I, II
+    e III, 24); agora cada logger pega a sua, e a Brodowski Skid 1 ficou sem logger (o COS só tem a Brodowski 2). Sem a
+    rota (cadastro fora), a Sala liga só pelo nome, como antes. O que o cadastro não cobre vai pela tabela fixa
+    `COS_APELIDO`, agora também pelo id do logger: Pacaembu 1.1 e 1.2 (o COS sem código; o cadastro sem plant_id), Pharmas
+    3 e 4 (o COS manda THPN-PHS100; no cadastro são PHS300 e PHS400) e Rio do Peixe I e II (APOL-RDP100 não está no
+    cadastro); corrigido o cadastro, a linha sai. Resultado: 166 de 166 ligadas. Relatório e planilha:
+    `docs/ligacao-cos-x-sala-17-12.xlsx` da cópia do OneDrive (fora do git). Prova: `tests/test_sala_cos_pelo_codigo_17_12.py` (as funções
+    reais no node e o puro) e `tests/test_sala_cos_plantas_rota_17_12.py` (a rota).
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
     "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **A PROVA É UMA VEZ SÓ (08/12/2026; Levi: "Precisa comparar de hora

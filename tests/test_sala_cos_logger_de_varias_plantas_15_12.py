@@ -38,7 +38,8 @@ def _roda(js):
     fonte = "\n".join([
         "let D = {grupos: [{id: 'thopen-pv', usinas: %s}]};" % json.dumps(TR),
         "const todas = () => D.grupos.flatMap(g => g.usinas.map(u => ({...u, g: g.id}))), doScadaGrid = u => false;",
-        _trecho(r"^const normN = .*?;\n"), _trecho(r"^const COS_APELIDO = .*?;\n"), _trecho(r"^const nomesDoCos = .*?; \};\n"),
+        _trecho(r"^const normN = .*?;\n"), _trecho(r"^const COS_APELIDO = .*?;\n"), _trecho(r"^let COS_PLANTAS = .*?;\n"), _trecho(r"^const numDe = .*?; \};\n"),
+        _trecho(r"^const porCodigo = .*?; \};\n"), _trecho(r"^const nomesDoCos = .*?; \};\n"),
         _trecho(r"^const trDoCos = .*?: \[\]; \};\n"), js])
     p = subprocess.run([NODE, "-e", fonte], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert p.returncode == 0, p.stderr

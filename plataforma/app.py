@@ -34843,6 +34843,24 @@ def _sala_cos_pid(body):
         return None
 
 
+@app.route("/api/sala/cos/plantas")
+def api_sala_cos_plantas():
+    """{código do cadastro: [plant_id]} para a Sala ligar o logger do COS à usina pelo código quando o nome não casa
+    (17/12/2026, `sala_cos.plantas_por_codigo`). Sai dos dois livros do cadastro que a plataforma já lê em fundo (o
+    Registro mestre e o de-para), só leitura. Sem eles ainda, {"ok": false}: a Sala fica com o nome, como antes."""
+    try:
+        reg, _c1, lido = _dpf_livro("usinas").linhas()
+        dp, _c2, _l2 = _dpf_livro("de_para").linhas()
+    except Exception as e:                                   # noqa: BLE001 — sem o cadastro, a Sala liga só pelo nome
+        print(f"[sala] plantas do cadastro: {type(e).__name__}: {e}")
+        return jsonify({"ok": False, "motivo": "o cadastro do Nexus não abriu agora", "por_codigo": {}})
+    if reg is None or dp is None:
+        return jsonify({"ok": False, "carregando": True, "por_codigo": {}})
+    por = _sala_cos.plantas_por_codigo([_dpf._como_dict(x, _dpf.CAB_USINAS) for x in reg],
+                                       [_dpf._como_dict(x, _dpf.CAB_DE_PARA) for x in dp])
+    return jsonify({"ok": True, "por_codigo": por, "lido_em": lido})
+
+
 @app.route("/api/sala/cos/conferencia", methods=["GET", "POST"])
 def api_sala_cos_conferencia():
     """GET ?plant_id=: {chave: {ok_em, zer_em, falhou_em, motivo}} da usina. POST {"plant_id", "pares": [{ch, ok, zer,
