@@ -92,7 +92,10 @@ def chamados_da_usina(linhas, *, sites=(), codes_tracker=None, codes_depara=None
         lig = ligacoes.get(so) or {}
         manual = [t for t in (lig.get("trackers") or ()) if t not in auto]
         out.append({
-            "os": n, "link": f"/os/os/folio/{so}" if so.isdigit() else None,
+            # o nº abre o Raio X da OS de Garantias (o chamado), não o card do OS Creator (Levi, 17/12/2026: "clicar na OS,
+            # vai abrir uma aba do raio-x da OS da parte de garantia de chamados [...] Não inicie o card da OS"); a mesma
+            # regra do Prontuário do Nexus, e o `?de=garantias` dá a volta para Garantias e os blocos do chamado
+            "os": n, "link": f"/t/engenharia/equipe/os/{so}?de=garantias" if so.isdigit() else None,
             "codigo": _texto(c.get("codigo_ativo")), "fabricante": _texto(c.get("fabricante")),
             "componente": _texto(c.get("componente")), "situacao": c.get("situacao"), "status": _texto(c.get("status")),
             "site": _texto(c.get("site_fracttal")),

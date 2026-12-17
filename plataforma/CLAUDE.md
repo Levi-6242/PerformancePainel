@@ -4307,6 +4307,10 @@ linha do tracker ficar em azul" ("é a linha no gráfico"). Regra pura em `sala_
 - **Ligação manual:** o resto (o ETKR1 da estrutura, RSU, NCU, código fora do de-para) se liga no campo digitável (nome
   ou só o número, vários por vírgula); grava em `sala_chamados_trk.json` (`_p_dado`) por `fonte|plant_id` e OS, com
   quem e quando. POST só com o `grava` do `gcEu` (gestor e chave de leitura só leem).
+- **O nº da OS abre o Raio X da OS de Garantias noutra aba (17/12/2026)**, não o card do OS Creator (Levi: "clicar na OS,
+  vai abrir uma aba do raio-x da OS da parte de garantia de chamados [...] Não inicie o card da OS"). O `link` do
+  `sala_chamados.py` é `/t/engenharia/equipe/os/<nº>?de=garantias`, a mesma regra do Prontuário do Nexus (a parada do COS
+  abre o card; o chamado, o Raio X); o `?de=garantias` dá a volta para Garantias e os blocos do chamado na página.
 - **Na tela:** a linha do tracker ligado fica AZUL (`COR_CH`), desenhada por cima das outras (fina como toda linha, a
   regra de 26/11; o mouse engrossa), a borda do cartão azul (a cor
   do texto segue a situação), a legenda "Com chamado" filtra, a contagem soma "N com chamado", a dica da linha diz a

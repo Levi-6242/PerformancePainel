@@ -44,7 +44,8 @@ def test_liga_sozinho_pelo_codigo_do_depara_e_tira_o_de_outra_usina_do_mesmo_sit
     assert set(por_os) == {1, 3}                         # o da Altair 2, o de inversor e o concluído ficam fora
     assert por_os[1]["auto"] == ["TRK5"] and por_os[1]["trackers"] == ["TRK5"]
     assert por_os[3]["trackers"] == [] and por_os[3]["depara"] is None      # o ETKR1 (a estrutura) liga à mão
-    assert por_os[1]["dias"] == 7 and por_os[1]["link"] == "/os/os/folio/1"
+    # o nº da OS abre o Raio X da OS de Garantias em outra aba, não o card do OS Creator (Levi, 17/12/2026)
+    assert por_os[1]["dias"] == 7 and por_os[1]["link"] == "/t/engenharia/equipe/os/1?de=garantias"
     assert sc.por_tracker(itens) == {"TRK5": [1]}
 
 
@@ -146,3 +147,14 @@ def test_rota_recusa_quem_so_le(rota, monkeypatch):
             s["auth"] = True
         r = c.post("/api/sala/chamados-trk", json={"fonte": "pv", "pid": "75", "os": 102, "trackers": ["TRK7"]})
         assert r.status_code == 403
+def test_a_os_do_chamado_abre_o_raio_x_de_garantias_e_nao_o_card():
+    """Levi, 17/12/2026: "quando abrir os trackers, abrir os chamados naqueles trackers e clicar na OS, vai abrir uma aba
+    do raio-x da OS da parte de garantia de chamados [...] Não inicie o card da OS". A mesma regra do Prontuário do Nexus
+    (a parada do COS abre o card da OS; o chamado, o Raio X noutra aba)."""
+    import os
+    html = open(os.path.join(os.path.dirname(__file__), "..", "plataforma", "templates", "sala_controle.html"),
+                encoding="utf-8").read()
+    i = html.index("function blocoChamadosTrk(")
+    bloco = html[i:html.index("\n}\n", i)]
+    assert 'href="${esc(c.link)}" target="_blank"' in bloco, "o nº da OS abre noutra aba"
+    assert "Raio X da OS" in bloco and "OS Creator" not in bloco

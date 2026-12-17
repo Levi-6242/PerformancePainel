@@ -71,7 +71,7 @@ def test_lote_marca_os_trackers_do_mes_de_todas_as_usinas(lote):
     assert j["ok"] and j["chamados_ok"]
     # o 101 é o TRK5 da Altair 3 (pelo de-para); o 103 é o TRK5 da Altair 2 e não entra; o 102 (estrutura) não tem tracker
     assert j["por_usina"] == {"pv|75": {"TRK5": [101]}}
-    assert set(j["chamados"]) == {"101"} and j["chamados"]["101"]["link"] == "/os/os/folio/101"
+    assert set(j["chamados"]) == {"101"} and j["chamados"]["101"]["link"] == "/t/engenharia/equipe/os/101?de=garantias"
 
 
 def test_lote_inclui_a_ligacao_manual_gravada_pela_chave_da_sala(lote):
