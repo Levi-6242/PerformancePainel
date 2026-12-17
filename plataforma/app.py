@@ -5450,11 +5450,11 @@ def build_summary(plant: dict, records: list) -> dict:
     _eq_n = EQUIP_NAMES.get(plant["nome"].strip()) or {}
     _tq = _temp_mais_quente(temps_inv)
     if _tq:
-        # o nome do inversor como o drill o escreve (o link do aviso abre a Sala nele); o plant_devices tem cache de 30 min
-        try:
-            _nq = _nomes_dispositivos().get(_tq["temp_max_inv"]) or ""
-        except Exception:                            # noqa: BLE001 — sem o nome, o id
-            _nq = ""
+        # o nome do inversor como o drill o escreve (o link do aviso abre a Sala nele), SÓ do que já está em memória: pedir
+        # o plant_devices aqui era uma chamada a mais à API PV por usina (a cota) e furava a dublagem dos testes (17/12/2026,
+        # 8 chamadas recusadas em test_tickets_str_pela_geracao e test_inversor_desligado_conta_strings). Sem o nome, o id.
+        _ids = _tq["temp_max_inv"]
+        _nq = _nomes_cad.get(_ids) or (((_pv_dev_names_cache.get(pid) or {}).get("names") or {}).get(_ids)) or ""
         _tq["temp_max_inv"] = _equip_lookup(_eq_n, _nq) or _nq or str(_tq["temp_max_inv"])
     desl_nomes = sorted(_equip_lookup(_eq_n, _dn_n.get(i)) or _dn_n.get(i) or str(i) for i in desl_ids)
     # Inversor do cadastro SEM LEITURA HOJE, com sol e os outros gerando (Levi, 25/09/2026: "o inversor 1.3 de Colorado 2

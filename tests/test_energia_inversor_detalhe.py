@@ -40,21 +40,29 @@ def test_pg_detalhe_traz_a_energia_do_dia(cliente, monkeypatch):
                  {"id": 175, "nome": "Inversor 1.5", "nome_api": "INV 5", "strings": [], "strings_ativas": 0,
                   "str_esp": 12, "produzindo": None, "eday": None}]}
     monkeypatch.setattr(app, "_pg_get_snapshot", lambda force=False: ([], copy.deepcopy(snap)))
+    # desde 17/12/2026 o detalhe lê a conta do dia pelo cache, sem esperar o banco (`_pg_pr_sem_esperar`): a dublagem
+    # do `_pg_pr_get` grava o cache como o de verdade (ver test_sala_pg_strings_sem_esperar_banco_17_12)
+    monkeypatch.setattr(app, "_pg_pr_cache", {})
+    monkeypatch.setattr(app, "_pg_pr_fundo", {"thread": None, "falhou_em": 0.0, "erro": ""})
     pedidos = []
 
     def _pr(dia, force=False):
         pedidos.append(dia)
-        return [], {20: [{"id": 171, "nome": "Inversor 1.1", "nome_api": "INV 1", "geracao_kwh": 631.4, "pr": None}]}
+        det = {20: [{"id": 171, "nome": "Inversor 1.1", "nome_api": "INV 1", "geracao_kwh": 631.4, "pr": None}]}
+        app._pg_pr_cache[dia] = {"ts": app.time.time(), "summary": [], "detail": det}
+        return [], det
     monkeypatch.setattr(app, "_pg_pr_get", _pr)
     d = cliente.get("/api/pg/plant/20?date=2026-01-01").get_json()
     assert pedidos == [app.datetime.now().date().isoformat()], "o detalhe é de agora: pede o PR de HOJE, não o ?date="
     assert {i["nome"]: i["eday"] for i in d["inversores"]} == {"Inversor 1.1": 631.4, "Inversor 1.5": None}
-    # banco fora do ar no PR: o detalhe continua respondendo, só sem energia
+    # banco fora do ar no PR, sem conta nenhuma do dia: o detalhe continua respondendo, só sem energia e dizendo por quê
     def _cai(dia, force=False):
         raise RuntimeError("sem banco")
     monkeypatch.setattr(app, "_pg_pr_get", _cai)
+    app._pg_pr_cache.clear()
     r = cliente.get("/api/pg/plant/20")
-    assert r.status_code == 200 and [i["eday"] for i in r.get_json()["inversores"]] == [None, None]
+    j = r.get_json()
+    assert r.status_code == 200 and [i["eday"] for i in j["inversores"]] == [None, None] and j["eday_ok"] is False
 
 
 def test_solaredge_detalhe_traz_a_energia_do_dia(cliente, monkeypatch):
