@@ -129,3 +129,7 @@ Este projeto trata **confiabilidade de dado como prioridade 1**. Antes de dar al
 Testes: `python -m pytest -q` a partir da raiz (o `conftest.py` põe `plataforma/` no path). O `conftest.py` também
 **recusa toda chamada à SunOp e à PV Operation** (fontes pagas) e quebra o teste que tentou; a rodada termina com
 `fonte paga (SunOp/PV Operation): 0 chamada(s)`. Teste que passa por elas dubla a função — ver `tests/README.md`.
+**"Paga" é o nome antigo da trava, não o custo** (Levi, 17/12/2026: "De onde que você tirou que a API-PV era uma fonte
+paga"): a API PV não cobra por pedido, ela tem **cota** de consultas históricas na conta (800 por dia e 200 por hora,
+lida nos cabeçalhos em 25/09/2026), e a SunOp tem cota mensal. Na interface, nunca escreva "fonte paga": diga a cota,
+ou só onde o dado existe.

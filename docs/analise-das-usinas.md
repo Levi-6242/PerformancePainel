@@ -63,15 +63,27 @@ menu passa a levar à Análise e as telas antigas viram redirecionamento.
    supressão e limpeza) vai sempre nas observações. Na tela real os ofensores de tracker e de string saem do **pacote
    da Falhas do mês** (a régua da plataforma), não do gêmeo; o inversor que zerou num dia **sem** ocorrência do COS
    entra descoberto.
-4. **Para onde foi a energia**: a cascata do mês (P50 → sol → queda de rede → equipamento → trackers → não explicado →
-   gerado), com expurgos × operação × não explicado ao lado e a conferência pelas ocorrências do COS; "Mês a mês" no
-   botão (as perdas empilhadas de jan a hoje, com os números).
-5. **Dia a dia**: um gráfico só (geração em barras, PR, POA; a legenda liga e desliga). Em cima da barra, **amarelo** =
-   o que o inversor parado tirou, **laranja** = o que as quedas tiraram (só nos dias com queda); a conta no topo
-   ("gerado X · sem as ocorrências geraria Y (+Z): inversor parado · quedas"). Faixa de disponibilidade (régua do COS) e
-   linha das ocorrências. Mouse: os números do dia, cada um explicado, e cada ocorrência com a bolinha da cor dela.
-   Clique abre a faixa do dia: os números numa linha, a curva do gêmeo + as sugestões do gêmeo do dia, e as **ocorrências
-   do COS do dia em tabela larga** (OS, tipo, equipamento, janela, horas, proteção, geraria, gerou, perda, como).
+4. **Para onde foi a energia** (redesenhado em 17/12/2026, Levi: "essa cascata tá muito confusa [...] Esperado, real,
+   expurgo. Aí pode ter essa operação e não explicado, ele separado" e, vendo a 1ª versão, "sobre o expurgo, deixa como
+   estava, um do lado do outro [...] um visual só de barras, aí embaixo as informações"): em cima, só barras, as colunas
+   lado a lado em escada (**Esperado**, cada expurgo na sua coluna, **Esperado final** e **Real**) e a barra "Se não
+   tivesse cada problema"; embaixo, os três cartões (Expurgo, Operação, Não explicado); os avisos (conta estourou, sol
+   acima do P50, PR da cascata) em selos ao lado do título. A conta é a da cascata do Gerencial, só agrupada. "Mês a mês"
+   no botão: de cada mês, o esperado, o sol abaixo, a queda de rede e o real (com o esperado final num traço) e,
+   embaixo, a operação e o não explicado, com os números. (Antes: a escada P50 → sol → queda de rede → equipamento →
+   trackers → não explicado → gerado, e as perdas empilhadas no mês a mês.)
+5. **Dia a dia** (redesenhado em 17/12/2026, Levi: "Parâmetro de cor com as linhas misturados. Bora hierarquizar"): os
+   **parâmetros**, um quadro cada (Geração em barras, PR em linha cheia, POA em linha tracejada), cada um com a referência
+   dele (P50 do dia, meta de PR, POA prevista); as **atenções** em faixas embaixo (Disponibilidade, Queda, Inversor
+   parado, Dia sem explicação), uma marca por dia; a legenda em dois grupos de botões que ligam e desligam cada um. Em
+   cima da barra, **amarelo cheio** = o que o inversor parado tirou, **contorno laranja** = o que as quedas tiraram; a
+   conta no topo ("gerado X · sem as ocorrências geraria Y (+Z): inversor parado · quedas"). Mouse: os números do dia,
+   cada um explicado, e cada ocorrência com a bolinha da cor dela.
+   **Nenhum dia vem aberto**: o clique abre a faixa do dia e o clique de novo fecha. A faixa: os números numa linha, a
+   curva do gêmeo + as sugestões do gêmeo do dia (quando a usina está no gêmeo), e as **ocorrências do COS do dia em
+   tabela larga** (OS, tipo, equipamento, janela, horas, proteção, geraria, gerou, perda, como), só quando o dia tem
+   ocorrência. A usina cuja curva só existe na API PV leva um selo ao lado do título, não uma frase (a API PV não é
+   fonte paga: tem cota de consultas históricas, 800 por dia e 200 por hora na conta).
    **Comparar inversores** (um botão): até 4 inversores e até 3 dias (calendário), sobrepostos, "Potência e POA" ou
    "Strings e POA", o mouse com os valores do instante.
    **Dias sem explicação** (Levi, 25/11/2026: "ser apontado os dias que não tem explicação [...] teve baixa performance,

@@ -25,7 +25,7 @@
      regras em docs/analise-das-usinas.md. O CSS veio do mockup na entrega 1; daqui em diante se edita aqui. Tema navy +
      verde Grid, um nível de superfície, a cor só no estado; o tema claro do Nexus logo abaixo. */  :root{--fundo:#090d18;--sup:#161d30;--sup2:#1b2338;--linha:#232d45;--linha2:#2e3a57;--tinta:#eef2f8;--mudo:#a9b5c7;--fraco:#7d8aa0;
         --verde:#a3d900;--ok:#4ade80;--alerta:#ffd83d;--severo:#ff8f3c;--critico:#ff5b6e;--info:#7cb7ff;--neutro:#8a96ab;
-        --c-ger:#5aa9f5;--c-poa:#f59a4a;--rolagem:#243154;--rolagem-hover:#34426b}
+        --c-ger:#5aa9f5;--c-ger-dia:#7b8ca8;--c-poa:#f59a4a;--rolagem:#243154;--rolagem-hover:#34426b}
   *{box-sizing:border-box}
   /* a rolagem do Nexus (nexus.css: fina, no tom da superfície, sem setas) em TODA rolagem da tela, a da página e as de
      dentro (a lista, os seletores, as tabelas do diagnóstico). Levi, 03/12/2026: "não aceito scroll despadronizado" */
@@ -169,7 +169,8 @@
   .parecer .selo{flex:none;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:6px;padding:2px 9px}
   .parecer p{margin:0;font-size:15px;line-height:1.55}
   .parecer strong{font-weight:600}
-  .ponte-g{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:center}
+  .ponte-g{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px 26px;align-items:center}
+  @media (max-width:1180px){.ponte-g{grid-template-columns:minmax(0,1fr)}}
   svg text{font-family:inherit}
   .resumo{display:flex;flex-direction:column;gap:12px}
   .resumo .it{border-left:3px solid var(--linha2);padding:2px 0 2px 12px}
@@ -197,6 +198,7 @@
   .ponto{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
   .tag{border:1px solid var(--linha2);border-radius:999px;padding:0 8px;font-size:11px;color:var(--mudo);white-space:nowrap}
   .tag.os{border-color:color-mix(in srgb,var(--info) 50%,transparent);color:var(--info)}
+  .tag.crit{border-color:color-mix(in srgb,var(--critico) 55%,transparent);color:var(--critico)}
   .exp{position:relative;align-self:flex-end}
   .exp .btn{display:inline-flex;gap:7px;align-items:center;height:36px}
   .exp svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -288,9 +290,24 @@
   .dd-pe{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--linha);margin-top:6px;padding:7px 4px 1px;font-size:12px;color:var(--mudo)}
   .filtros .dd-bt{background:var(--sup)}
   .fl-c .dd-bt{background:var(--fundo)}
-  .lg{all:unset;display:inline-flex;align-items:center;gap:0;cursor:pointer;border-radius:6px;padding:1px 6px;color:var(--tinta)}
-  .lg:hover{background:var(--linha)}
-  .lg.off{opacity:.4;text-decoration:line-through}
+  /* a legenda do dia a dia: dois grupos (parâmetros e atenções), cada item um botão que liga e desliga o dele */
+  .cab-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .lg-l{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;margin:0 0 10px}
+  .lg-g{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .lg-g em{font-style:normal;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mudo);font-weight:500;margin-right:2px}
+  .lg-d{color:var(--fraco);font-size:12px;margin-left:auto}
+  .lg{all:unset;display:inline-flex;align-items:center;cursor:pointer;border:1px solid var(--linha2);border-radius:999px;padding:3px 10px;color:var(--tinta);font-size:12.5px}
+  .lg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;box-sizing:border-box;flex:none}
+  .lg i.ln{height:0;border-radius:0}
+  .lg:hover{border-color:var(--verde)}
+  .lg.off{opacity:.45;text-decoration:line-through}
+  .lg b{font-weight:600;margin-left:6px;color:var(--mudo)}
+  .lg.nada{cursor:default;opacity:.45;border-style:dashed}
+  .lg.nada:hover{border-color:var(--linha2)}
+  #svg-dia .col{fill:transparent}
+  #svg-dia g:hover > .col{fill:rgba(255,255,255,.045)}
+  #svg-dia .col.sel{fill:rgba(163,217,0,.09);stroke:rgba(163,217,0,.4)}
+  .dia-x{margin-left:auto}
   .lg:focus-visible{outline:2px solid var(--verde)}
   .cmp-ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
   .dia-f{display:flex;flex-direction:column;gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--linha)}
@@ -385,7 +402,7 @@
   @media (max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-left:0!important;border-top:1px solid var(--linha)}}
 
   html[data-tema="claro"]{--fundo:#ffffff;--sup:#eef1f5;--sup2:#e6eaf0;--linha:rgba(15,23,42,.10);--linha2:rgba(15,23,42,.18);--tinta:#0f172a;--mudo:#475569;--fraco:#64748b;
-    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-poa:#c8640f;--rolagem:#c3c9d3;--rolagem-hover:#a3abb8}
+    --verde:#566610;--ok:#15803d;--alerta:#a16207;--severo:#c2410c;--critico:#be123c;--info:#1d4ed8;--neutro:#8a94a6;--c-ger:#1f6fd0;--c-ger-dia:#8a98b0;--c-poa:#c8640f;--rolagem:#c3c9d3;--rolagem-hover:#a3abb8}
   html[data-tema="claro"] .seg button[aria-pressed="true"],html[data-tema="claro"] .btn.prim,html[data-tema="claro"] .dd-i.on .cb{color:#fff}
   html[data-tema="claro"] .fl-painel,html[data-tema="claro"] .dd-p,html[data-tema="claro"] #menu{box-shadow:0 14px 34px rgba(15,23,42,.18)}
 </style>
@@ -846,7 +863,8 @@ let DIA = null, MODO_DIA = "mes", PONTE = "mes", PR_MM = false, INV_ABERTO = nul
 const OBS_EST = {};            // {inversor: {st: "gravando" | "erro", msg}}: o andamento da gravação, ao lado do campo
 let OF_ED = null, OF_EST = {}, OF_APAGA = null;    // o ofensor da equipe em edição ("novo" ou o id), o andamento e o "apagar?"
 let CMP = [], CMP_D = [], CMP_G = "pot", CMP_GEO = null;
-const SER = {ger: true, pr: true, poa: true};
+// o que o dia a dia mostra: os parâmetros (geração, PR, POA: um quadro cada) e as atenções (as faixas embaixo)
+const SER = {ger: true, pr: true, poa: true, disp: true, queda: true, inv: true, sem: true};
 const CURVAS = {}, GEMEO = {};            // {dia ISO: resposta} (ou {lendo: true}) das curvas e do gêmeo, lidos no clique
 
 const ano = () => +String(U ? U.mes : MES).slice(0, 4), mesN = () => +String(U ? U.mes : MES).slice(5, 7);
@@ -878,10 +896,12 @@ async function lerUsina(nome, mes, empurra = true) {
   try {
     U = await lerJson(`/api/analise/usina?usina=${encodeURIComponent(nome)}&mes=${encodeURIComponent(mes)}`);
     const comDado = U.dias.filter(d => d.ger != null);
-    DIA = U.sem_expl.length ? U.sem_expl[U.sem_expl.length - 1] : (comDado.length ? comDado[comDado.length - 1].d : null);
+    // nenhum dia vem aberto (17/12/2026, Levi: a faixa do dia "só deve aparecer quando a pessoa clicar no dia"); o Comparar
+    // inversores segue começando pelo último dia sem explicação ou, sem ele, pelo último dia com dado
+    const diaCmp = U.sem_expl.length ? U.sem_expl[U.sem_expl.length - 1] : (comDado.length ? comDado[comDado.length - 1].d : null);
     const piores = U.invs.filter(v => v.pr != null).sort((a, b) => a.pr - b.pr);
     CMP = piores.slice(0, 2).map(v => v.n).concat(piores.length > 2 ? [piores[piores.length - 1].n] : []);
-    CMP_D = DIA ? [DIA] : [];
+    CMP_D = diaCmp ? [diaCmp] : [];
   } catch (e) { UERR = String(e && e.message || e); }
   ULENDO = false; tudo();
   if (U) { lerEnergia(); lerGemeoMes(); lerComentarios(); }
@@ -1075,51 +1095,79 @@ function comentarios() {
 }
 
 /* ── para onde foi a energia: a cascata do mês (à parte) ou o mês a mês ───────────────────────────────────────────── */
+/* Para onde foi a energia (17/12/2026, Levi: "essa cascata tá muito confusa [...] eu quero que tenha o esperado. Esperado,
+   real, expurgo. Aí pode ter essa operação e não explicado, ele separado"). Eram sete colunas em escada (P50, sol abaixo,
+   queda de rede, equipamento, trackers, não explicado, gerado). A 1ª versão deste desenho juntou os expurgos numa barra
+   só e pôs a operação ao lado, e ele, vendo a bancada: "sobre o expurgo, deixa como estava, um do lado do outro [...]
+   seria interessante ver o esperado, real, os expurgos e como fica no final [...] você está tentando juntar os expurgos,
+   não precisa. E aí, esse à parte aqui, bota para baixo, para ficar [...] um visual só de barras, aí embaixo as
+   informações. E tem muito texto [...] coloca um card lá em cima". Ficou: em cima, SÓ BARRAS (as colunas lado a lado, em
+   escada como a cascata era: o esperado, cada expurgo na sua coluna, o esperado final e o real; ao lado, a barra "Se não
+   tivesse cada problema", pedido dele de 26/11); embaixo, os três cartões (expurgo, operação, não explicado); e o que
+   era frase virou selo ao lado do título. A conta é a mesma da cascata do Gerencial: nada muda de número. */
+const passoBom = (max, n = 5) => { const b = (max || 1) / n, p = Math.pow(10, Math.floor(Math.log10(b))), f = b / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
+const contaEnergia = c => { const sol = (c.possivel || 0) - (c.p50 || 0), solab = Math.max(0, -sol), rede = c.perda_rede || 0, exp = solab + rede;
+  return {sol, solab, rede, exp, sem: Math.max(0, (c.p50 || 0) - exp), eq: c.perda_equip || 0, trk: c.perda_trk || 0, op: (c.perda_equip || 0) + (c.perda_trk || 0), ne: c.nao_explicado || 0}; };
+const HACH = id => `<pattern id="hx${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,143,60,.22)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--severo)" stroke-width="2.4"/></pattern>
+    <pattern id="hi${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(124,183,255,.2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--info)" stroke-width="2.4"/></pattern>`;
 function ponte() {
-  const cab = `<div class="cab"><h2>Para onde foi a energia</h2><span class="seg" role="group" aria-label="Período">${[["mes", `${MN[mesN()]}/${String(ano()).slice(2)}`], ["mm", "Mês a mês"]].map(b => `<button data-ponte="${b[0]}" aria-pressed="${PONTE === b[0]}">${b[1]}</button>`).join("")}</span></div>`;
-  if (PONTE === "mm") return `<section class="bloco" id="ponte">${cab}${mesAMes()}</section>`;
-  if (!UE) return `<section class="bloco" id="ponte">${cab}<div class="toast">${UEERR ? `A conta de energia não veio: ${esc(UEERR)}.` : "Calculando a conta de energia do mês (a cascata leva alguns segundos)…"}</div></section>`;
+  const seg = `<span class="seg" role="group" aria-label="Período">${[["mes", `${MN[mesN()]}/${String(ano()).slice(2)}`], ["mm", "Mês a mês"]].map(b => `<button data-ponte="${b[0]}" aria-pressed="${PONTE === b[0]}">${b[1]}</button>`).join("")}</span>`;
+  const cab = selos => `<div class="cab"><h2>Para onde foi a energia</h2><div class="cab-d">${selos || ""}${seg}</div></div>`;
+  if (PONTE === "mm") return `<section class="bloco" id="ponte">${cab()}${mesAMes()}</section>`;
+  if (!UE) return `<section class="bloco" id="ponte">${cab()}<div class="toast">${UEERR ? `A conta de energia não veio: ${esc(UEERR)}.` : "Calculando a conta de energia do mês (a cascata leva alguns segundos)…"}</div></section>`;
   const c = UE.cascata || {};
-  if (!c.ok) return `<section class="bloco" id="ponte">${cab}<div class="toast">Sem a cascata deste mês${c.motivo ? ": " + esc(c.motivo) : ""}.</div></section>`;
-  const sol = c.possivel - c.p50;
-  const hach = `<defs><pattern id="hx" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,143,60,.22)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--severo)" stroke-width="2.4"/></pattern>
-    <pattern id="hi" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(124,183,255,.2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--info)" stroke-width="2.4"/></pattern></defs>`;
-  const P = [
-    {r: "P50", s: "meta do BD", v: c.p50, tipo: "total", cor: "var(--linha2)"},
-    {r: sol >= 0 ? "Sol acima" : "Sol abaixo", s: sol >= 0 ? "mais energia" : "expurgo", v: sol, tipo: "delta", cor: sol >= 0 ? "color-mix(in srgb,var(--info) 40%,transparent)" : "url(#hi)"},
-    {r: "Queda de rede", s: "expurgo", v: -(c.perda_rede || 0), tipo: "delta", cor: "url(#hx)"},
-    {r: "Equipamento", s: "operação", v: -(c.perda_equip || 0), tipo: "delta", cor: "var(--critico)"},
-    {r: "Trackers", s: "operação", v: -(c.perda_trk || 0), tipo: "delta", cor: "var(--alerta)"},
-    {r: "Não explicado", s: "o resto", v: -(c.nao_explicado || 0), tipo: "delta", cor: "var(--neutro)", brilho: true},
-    {r: "Gerado", s: "BD", v: c.geracao, tipo: "total", cor: "var(--c-ger)"},
-  ];
-  const topo = Math.max(c.p50, c.possivel, c.geracao, c.possivel - (c.perda_rede || 0) + Math.max(0, -(c.nao_explicado || 0)));
-  const passo = topo > 2000 ? 500 : topo > 800 ? 200 : topo > 400 ? 100 : topo > 100 ? 50 : 10;
-  const max = Math.ceil(topo * 1.12 / passo) * passo;
-  const W = 900, Hh = 250, top = 24, bot = 40, y = v => top + (Hh - top - bot) * (1 - v / max), bw = 84, gap = (W - 40 - bw * P.length) / (P.length - 1);
-  let acc = 0, s = hach;
-  for (let t = 0; t <= max; t += passo) s += `<line x1="40" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/><text x="34" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${t}</text>`;
+  if (!c.ok) return `<section class="bloco" id="ponte">${cab()}<div class="toast">Sem a cascata deste mês${c.motivo ? ": " + esc(c.motivo) : ""}.</div></section>`;
+  return `<section class="bloco" id="ponte">${cab(selosConta(c))}<div class="ponte-g">${barrasConta(c)}${barraSeNao(c)}</div>${cartoesConta(c)}${lenteGemeo()}</section>`;
+}
+// o que era frase embaixo do gráfico, em selos ao lado do título, como no dia a dia (o porquê de cada um fica no mouse)
+function selosConta(c) {
+  const k = contaEnergia(c), s = [];
+  if (k.sol >= .05) s.push(`<span class="tag" title="O sol veio acima do previsto: mais energia possível; não é perda nem expurgo.">Sol ${n1(k.sol)} MWh acima do P50</span>`);
+  if (k.ne < -.05) s.push(`<span class="tag crit" title="A cascata pôs mais perda do que a usina perdeu: ela conta cada hora de OS como a usina inteira parada, e o sol abaixo sai da POA medida. Corrigir antes de usar como nota.">Conta estourou</span>`);
+  s.push(`<span class="tag" title="A cascata tem a régua dela; os números do topo da tela são os do Gerencial.">PR da cascata ${pc(c.pr_real)}</span>`);
+  return s.join("");
+}
+// só barras, lado a lado, em escada como a cascata era: o esperado, cada expurgo na sua coluna, o esperado final (o que
+// sobra do esperado sem o expurgo) e o real, que se mede contra a reta tracejada do esperado final
+function barrasConta(c) {
+  const k = contaEnergia(c), g = c.geracao || 0, p50 = c.p50 || 0, tem = k.exp > .05;
+  const f = k.exp > p50 && k.exp > 0 ? p50 / k.exp : 1;       // o expurgo maior que o P50 (raro): os degraus param no zero, na proporção
+  const rz = tem ? (k.sem > 0 ? g / k.sem : null) : (p50 ? g / p50 : null), sg = sem3(rz);
+  const P = [{r: "Esperado", s: "P50 do BD", v: p50, cor: "var(--neutro)", op: .55, fim: !tem}];
+  if (k.solab > .05) P.push({r: "Sol abaixo", s: "expurgo", d: k.solab, h: k.solab * f, cor: "url(#hi)"});
+  if (k.rede > .05) P.push({r: "Queda de rede", s: "expurgo", d: k.rede, h: k.rede * f, cor: "url(#hx)"});
+  if (tem) P.push({r: "Esperado final", s: "sem o expurgo", v: k.sem, cor: "var(--neutro)", op: .85, fim: true});
+  P.push({r: "Real", s: rz == null ? "gerado no BD" : `${pc(rz, 0)} do esperado${tem ? " final" : ""}`, v: g, cor: "var(--c-ger)", corS: sg === "alerta" || sg === "critico" ? COR[sg] : ""});
+  const topo = Math.max(p50, g, 1), passo = passoBom(topo * 1.1), max = Math.ceil(topo * 1.1 / passo) * passo;
+  const W = 760, H = 280, t0 = 26, b0 = 46, x0 = 46, bw = 86, n = P.length, gap = Math.min(64, (W - x0 - 76 - bw * n) / Math.max(1, n - 1));
+  const xi = x0 + 16 + (W - x0 - 76 - (bw * n + gap * (n - 1))) / 2, xb = i => xi + i * (bw + gap), y = v => t0 + (H - t0 - b0) * (1 - Math.max(0, v) / max);
+  let s = `<defs>${HACH("")}</defs>`, ret = "", acc = 0;
+  for (let t = 0; t <= max + 1e-9; t += passo) s += `<line x1="${x0}" x2="${W - 6}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/><text x="${x0 - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, passo < 1 ? 1 : 0)}</text>`;
+  s += `<text x="${x0 - 6}" y="${t0 - 12}" text-anchor="end" font-size="10" fill="var(--fraco)">MWh</text>`;
   P.forEach((p, i) => {
-    const x = 40 + i * (bw + gap);
-    let a, b;
-    if (p.tipo === "total") { a = 0; b = p.v; acc = p.v; } else { a = acc; b = acc + p.v; acc = b; }
-    const ya = y(Math.max(a, b)), yb = y(Math.min(a, b));
-    if (p.brilho) s += `<rect x="${x - 4}" y="${ya - 4}" width="${bw + 8}" height="${Math.max(2, yb - ya) + 8}" rx="6" fill="var(--critico)" fill-opacity=".4"/>`;
-    s += `<rect x="${x}" y="${ya}" width="${bw}" height="${Math.max(2, yb - ya)}" rx="3" fill="${p.cor}"${p.brilho ? ` stroke="var(--critico)" stroke-width="2"` : ""}><title>${p.r}: ${n1(p.v)} MWh</title></rect>`;
-    s += `<text x="${x + bw / 2}" y="${ya - 7}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--tinta)">${p.tipo === "total" ? n1(p.v) : (p.v > 0 ? "+" : p.v < 0 ? "−" : "") + n1(Math.abs(p.v))}</text>`;
-    s += `<text x="${x + bw / 2}" y="${Hh - bot + 17}" text-anchor="middle" font-size="12" fill="var(--tinta)">${p.r}</text><text x="${x + bw / 2}" y="${Hh - bot + 32}" text-anchor="middle" font-size="10.5" fill="${p.s === "expurgo" ? "var(--severo)" : "var(--fraco)"}">${p.s}</text>`;
-    if (i < P.length - 1) s += `<line x1="${x + bw}" x2="${x + bw + gap}" y1="${y(acc)}" y2="${y(acc)}" stroke="var(--fraco)" stroke-dasharray="2 3"/>`;
+    const x = xb(i), deg = p.d != null;
+    let a = 0, b = p.v;                                        // de onde a onde a coluna vai: o degrau desce de onde a anterior parou
+    if (deg) { b = acc; a = Math.max(0, acc - p.h); }
+    acc = deg ? a : p.v;
+    const ya = y(b), yb = y(a), val = deg ? "−" + n1(p.d) : n1(p.v);
+    s += `<rect x="${x}" y="${ya}" width="${bw}" height="${Math.max(2, yb - ya)}" rx="3" fill="${p.cor}"${p.op ? ` opacity="${p.op}"` : ""}><title>${p.r}${deg ? " (expurgo)" : ""}: ${val} MWh</title></rect>`;
+    s += `<text x="${x + bw / 2}" y="${ya - 7}" text-anchor="middle" font-size="14" font-weight="600" fill="var(--tinta)">${val}</text>`;
+    s += `<text x="${x + bw / 2}" y="${H - b0 + 18}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--tinta)">${p.r}</text><text x="${x + bw / 2}" y="${H - b0 + 34}" text-anchor="middle" font-size="11" fill="${deg ? "var(--severo)" : p.corS || "var(--fraco)"}">${p.s}</text>`;
+    if (i === n - 1) return;
+    // a reta que leva um degrau ao seguinte; a do esperado final atravessa o real: é contra ela que o real se mede
+    if (p.fim) ret += `<line x1="${x + bw}" x2="${xb(i + 1) + bw + 8}" y1="${y(acc)}" y2="${y(acc)}" stroke="var(--tinta)" stroke-width="1.5" stroke-dasharray="5 4"><title>${tem ? "Esperado final" : "Esperado"}: ${n1(acc)} MWh</title></line>`;
+    else s += `<line x1="${x + bw}" x2="${xb(i + 1)}" y1="${y(acc)}" y2="${y(acc)}" stroke="var(--fraco)" stroke-dasharray="2 3"/>`;
   });
-  const pq = U.ocorr.filter(ehQueda).reduce((a, o) => a + (o.perda || 0), 0) / 1000, pi = U.ocorr.filter(o => !ehQueda(o)).reduce((a, o) => a + (o.perda || 0), 0) / 1000;
-  const exp = (c.perda_rede || 0) + Math.max(0, -sol), op = (c.perda_equip || 0) + (c.perda_trk || 0);
-  const lado = `<div class="resumo linha">
-      <div class="it" style="border-color:var(--severo)"><div class="r">Expurgos</div><div class="v num">${n1(exp)} MWh</div><div class="e">${sol < 0 ? `sol abaixo ${n1(-sol)} · ` : ""}queda de rede ${n1(c.perda_rede)} · pelas ocorrências do COS ${n1(pq)}</div></div>
-      <div class="it" style="border-color:var(--critico)"><div class="r">Operação</div><div class="v num">${n1(op)} MWh</div><div class="e">equipamento ${n1(c.perda_equip)} · trackers ${n1(c.perda_trk)} · inversor parado pelas ocorrências ${n1(pi)}</div></div>
-      <div class="it" style="border-color:var(--neutro)"><div class="r">Não explicado</div><div class="v num" style="${c.nao_explicado < 0 ? "color:var(--critico)" : ""}">${n1(c.nao_explicado)} MWh</div>
-        <div class="e">${c.nao_explicado < 0 ? "negativo: a conta estourou" : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
-  return `<section class="bloco" id="ponte">${cab}<div class="ponte-g"><div class="rola"><svg viewBox="0 0 ${W} ${Hh}" width="100%" style="min-width:640px" role="img" aria-label="Do P50 ao gerado">${s}</svg></div>${barraSeNao(c)}</div>${lado}${lenteGemeo()}
-     ${c.nao_explicado < 0 ? `<div class="alerta-l">Neste mês a conta estourou: a cascata pôs mais perda em equipamento do que a usina perdeu (conta cada hora de OS como a usina inteira parada). Corrigir antes de usar como nota.</div>` : ""}
-     <div class="sub" style="margin-top:6px;color:var(--mudo)">A cascata tem a régua dela (PR ${pc(c.pr_real)}); os números do topo são os do Gerencial.</div></section>`;
+  return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:520px;display:block" role="img" aria-label="O esperado, cada expurgo, o esperado final e o real do mês">${s}${ret}</svg></div>`;
+}
+// embaixo das barras, as informações: o expurgo, a operação e o não explicado, cada um com o seu número
+function cartoesConta(c) {
+  const k = contaEnergia(c), soma = t => U.ocorr.filter(t).reduce((a, o) => a + (o.perda || 0), 0) / 1000;
+  return `<div class="resumo linha">
+      <div class="it" style="border-color:var(--severo)"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">sol abaixo ${n1(k.solab)} · queda de rede ${n1(k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
+      <div class="it" style="border-color:var(--critico)"><div class="r">Operação</div><div class="v num">${n1(k.op)} MWh</div><div class="e">equipamento ${n1(k.eq)} · trackers ${n1(k.trk)} · inversor parado pelo COS ${n1(soma(o => !ehQueda(o)))}</div></div>
+      <div class="it" style="border-color:var(--neutro)"><div class="r">Não explicado</div><div class="v num" style="${k.ne < 0 ? "color:var(--critico)" : ""}">${n1(k.ne)} MWh</div>
+        <div class="e">${k.ne < 0 ? "negativo: a conta estourou" : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
 }
 /* Pelo gêmeo digital (30/11/2026, Levi: "o gêmeo digital, seria uma extensão da análise das usinas"; desenho aprovado
    na Santarém 2): o que faltou do que o sol pedia no mês, por causa, na régua do gêmeo (esperado − medido = parado +
@@ -1194,37 +1242,58 @@ function barraSeNao(c) {
     <text x="${xl}" y="${yg + 16}" font-size="11.5" fill="var(--mudo)">${c.p50 ? pc(g / c.p50, 0) + " do P50" : ""}</text>`;
   return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:300px;max-width:400px;display:block;margin:0 auto" role="img" aria-label="O que a usina teria gerado sem cada problema">${s}</svg></div>`;
 }
+/* O mês a mês com as mesmas diferenças (17/12/2026, Levi: "Mês a mês também. Tem que ter essas diferenças"): em cima, de
+   cada mês, o esperado, cada expurgo na sua barra (sol abaixo, queda de rede: "você está tentando juntar os expurgos, não
+   precisa") e o real, com o esperado final num traço em cima dele; embaixo, à parte, a operação (equipamento + trackers)
+   e o não explicado. Antes era uma pilha só das perdas, sem o esperado nem o real. */
 function mesAMes() {
   if (!UM) { lerMeses(); return `<div class="toast">Calculando a conta de energia de cada mês do ano…</div>`; }
   if (UM.erro) return `<div class="toast">O mês a mês não veio: ${esc(UM.erro)}.</div>`;
-  const Hs = (UM.meses || []).filter(h => h.ok).map(h => ({...h, solab: Math.max(0, h.p50 - h.possivel)}));
+  const Hs = (UM.meses || []).filter(h => h.ok).map(h => ({...h, ...contaEnergia(h)}));
   if (!Hs.length) return `<div class="toast">Sem a cascata de nenhum mês do ano.</div>`;
-  const W = 1200, top = 26, hB = 200, x0 = 44, cw = (W - x0 - 10) / Hs.length;
-  const CAT = [["perda_equip", "Equipamento", "var(--critico)"], ["perda_trk", "Trackers", "var(--alerta)"], ["perda_rede", "Queda de rede", "url(#hx2)"], ["nao_explicado", "Não explicado", "var(--neutro)"], ["solab", "Sol abaixo", "url(#hi2)"]];
-  const tot = h => CAT.reduce((a, [k]) => a + Math.max(0, h[k] || 0), 0);
-  const srt = Hs.map(tot).sort((a, b) => a - b), max = Math.max(10, Math.ceil((srt[Math.floor(srt.length * .8)] || srt[srt.length - 1]) * 1.25 / 10) * 10);
-  const y = v => top + hB * (1 - Math.min(v, max) / max);
-  let s = `<defs><pattern id="hx2" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,143,60,.22)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--severo)" stroke-width="2.4"/></pattern><pattern id="hi2" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(124,183,255,.2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--info)" stroke-width="2.4"/></pattern></defs>`;
-  [0, .25, .5, .75, 1].forEach(f => { const t = Math.round(max * f); s += `<line x1="${x0}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/><text x="${x0 - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${t}</text>`; });
+  const W = 1200, x0 = 48, cw = (W - x0 - 10) / Hs.length, t1 = 30, h1 = 170, t2 = t1 + h1 + 66, h2 = 86;
+  const top1 = Math.max(1, ...Hs.map(h => Math.max(h.p50 || 0, h.geracao || 0, h.exp))), p1 = passoBom(top1 * 1.06, 4), m1 = Math.ceil(top1 * 1.06 / p1) * p1;
+  // o quadro de baixo tem a escala dele (a operação é pequena perto do esperado); o não explicado negativo desce do zero
+  const top2 = Math.max(1, ...Hs.map(h => Math.max(h.op, h.ne))), bot2 = Math.min(0, ...Hs.map(h => h.ne)), p2 = passoBom((top2 - bot2) * 1.06, 3);
+  const m2 = Math.ceil(top2 * 1.06 / p2) * p2, n2 = Math.floor(bot2 * 1.06 / p2) * p2;
+  const y1 = v => t1 + h1 * (1 - Math.max(0, Math.min(v, m1)) / m1), y2 = v => t2 + h2 * (1 - (Math.max(n2, Math.min(v, m2)) - n2) / (m2 - n2));
+  let s = `<defs>${HACH("2")}</defs>`;
+  for (let t = 0; t <= m1 + 1e-9; t += p1) s += `<line x1="${x0}" x2="${W}" y1="${y1(t)}" y2="${y1(t)}" stroke="var(--linha)"/><text x="${x0 - 6}" y="${y1(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, 0)}</text>`;
+  for (let t = n2; t <= m2 + 1e-9; t += p2) s += `<line x1="${x0}" x2="${W}" y1="${y2(t)}" y2="${y2(t)}" stroke="${Math.abs(t) < 1e-9 ? "var(--linha2)" : "var(--linha)"}"/><text x="${x0 - 6}" y="${y2(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, 0)}</text>`;
+  s += `<text x="${x0}" y="${t1 - 12}" font-size="11.5" fill="var(--tinta)" font-weight="600">Esperado, expurgos e real <tspan fill="var(--mudo)" font-weight="400">MWh</tspan></text>
+    <text x="${x0}" y="${t2 - 12}" font-size="11.5" fill="var(--tinta)" font-weight="600">À parte: operação e não explicado <tspan fill="var(--mudo)" font-weight="400">MWh</tspan></text>`;
   Hs.forEach((h, i) => {
-    const x = x0 + i * cw, bw = cw * .5, xb = x + (cw - bw) / 2;
-    let acc = 0;
-    CAT.forEach(([k, r, cor]) => { const q = Math.max(0, h[k] || 0); if (!q) return; const ya = y(acc + q), yb = y(acc);
-      s += `<rect x="${xb}" y="${ya}" width="${bw}" height="${Math.max(0, yb - ya)}" fill="${cor}"><title>${MN[h.m]}: ${r} ${n1(h[k])} MWh</title></rect>`; acc += q; });
-    if (acc > max) s += `<text x="${x + cw / 2}" y="${top - 8}" text-anchor="middle" font-size="11" fill="var(--critico)" font-weight="600">${n1(acc, 0)} ↑</text>`;
-    s += `<text x="${x + cw / 2}" y="${top + hB + 16}" text-anchor="middle" font-size="12" fill="${h.m === mesN() ? "var(--verde)" : "var(--tinta)"}">${MN[h.m]}</text>`;
-    s += `<text x="${x + cw / 2}" y="${top + hB + 31}" text-anchor="middle" font-size="11" fill="${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</text>`;
+    const x = x0 + i * cw, bw = Math.min(18, cw * .17), g0 = x + (cw - 4 * bw - 9) / 2, xa = j => g0 + j * (bw + 3), m = MN[h.m];
+    s += `<rect x="${xa(0)}" y="${y1(h.p50)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.p50))}" rx="2" fill="var(--neutro)" opacity=".55"><title>${m}: esperado (P50) ${n1(h.p50)} MWh</title></rect>`;
+    if (h.solab > 0) s += `<rect x="${xa(1)}" y="${y1(h.solab)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.solab))}" fill="url(#hi2)"><title>${m}: expurgo, sol abaixo ${n1(h.solab)} MWh</title></rect>`;
+    if (h.rede > 0) s += `<rect x="${xa(2)}" y="${y1(h.rede)}" width="${bw}" height="${Math.max(1, y1(0) - y1(h.rede))}" fill="url(#hx2)"><title>${m}: expurgo, queda de rede ${n1(h.rede)} MWh</title></rect>`;
+    s += `<rect x="${xa(3)}" y="${y1(h.geracao)}" width="${bw}" height="${Math.max(0, y1(0) - y1(h.geracao))}" rx="2" fill="var(--c-ger)"><title>${m}: real ${n1(h.geracao)} MWh</title></rect>`;
+    if (h.exp > .05) s += `<line class="ef" x1="${xa(3) - 3}" x2="${xa(3) + bw + 3}" y1="${y1(h.sem)}" y2="${y1(h.sem)}" stroke="var(--tinta)" stroke-width="1.6" stroke-dasharray="3 2"><title>${m}: esperado final (sem o expurgo) ${n1(h.sem)} MWh</title></line>`;
+    s += `<text x="${x + cw / 2}" y="${t1 + h1 + 16}" text-anchor="middle" font-size="12" fill="${h.m === mesN() ? "var(--verde)" : "var(--tinta)"}"${h.m === mesN() ? ` font-weight="600"` : ""}>${m}</text>`;
+    s += `<text x="${x + cw / 2}" y="${t1 + h1 + 31}" text-anchor="middle" font-size="11" fill="${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</text>`;
+    // à parte: a operação (equipamento embaixo, trackers em cima) e o não explicado
+    const b2 = Math.min(26, cw * .22), xo = x + (cw - 2 * b2 - 6) / 2, xn = xo + b2 + 6;
+    if (h.eq > 0) s += `<rect x="${xo}" y="${y2(h.eq)}" width="${b2}" height="${Math.max(1, y2(0) - y2(h.eq))}" fill="var(--critico)"><title>${m}: equipamento ${n1(h.eq)} MWh</title></rect>`;
+    if (h.trk > 0) s += `<rect x="${xo}" y="${y2(h.eq + h.trk)}" width="${b2}" height="${Math.max(1, y2(h.eq) - y2(h.eq + h.trk))}" fill="var(--alerta)"><title>${m}: trackers ${n1(h.trk)} MWh</title></rect>`;
+    if (Math.abs(h.ne) > 0) s += `<rect x="${xn}" y="${Math.min(y2(0), y2(h.ne))}" width="${b2}" height="${Math.max(1, Math.abs(y2(h.ne) - y2(0)))}" fill="var(--neutro)"${h.ne < 0 ? ` stroke="var(--critico)" stroke-width="1.5"` : ""}><title>${m}: não explicado ${n1(h.ne)} MWh${h.ne < 0 ? " (a conta estourou)" : ""}</title></rect>`;
   });
-  s += `<text x="${x0 - 6}" y="${top + hB + 31}" text-anchor="end" font-size="10" fill="var(--fraco)">× P50</text>`;
-  const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.p50)}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</td><td>${n1(h.solab)}</td><td>${n1(h.perda_rede)}</td><td>${n1(h.perda_equip)}</td><td>${n1(h.perda_trk)}</td><td style="${h.nao_explicado < 0 ? "color:var(--critico)" : ""}">${n1(h.nao_explicado)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
-  return `<div class="rola"><svg viewBox="0 0 ${W} ${top + hB + 40}" width="100%" style="min-width:700px" role="img" aria-label="Perda por mês">${s}</svg></div>
-    <div class="legenda" style="margin-top:4px"><b style="color:var(--tinta);font-weight:600">Expurgos</b><span><i style="background:repeating-linear-gradient(45deg,var(--info) 0 2px,transparent 2px 5px)"></i>sol abaixo do previsto</span><span><i style="background:repeating-linear-gradient(45deg,var(--severo) 0 2px,transparent 2px 5px)"></i>queda de rede</span>
-      <b style="color:var(--tinta);font-weight:600;margin-left:10px">Operação</b><span><i style="background:var(--critico)"></i>equipamento</span><span><i style="background:var(--alerta)"></i>trackers</span><span style="margin-left:10px"><i style="background:var(--neutro)"></i>não explicado</span>${srt[srt.length - 1] > max ? `<span>a seta marca o mês que passa da escala</span>` : ""}</div>
-    <details class="fontes" style="margin-top:10px"><summary>Ver os números (MWh)</summary><div class="rola"><table class="th"><thead><tr><th>Mês</th><th>P50</th><th>Gerado</th><th>× P50</th><th>Sol abaixo</th><th>Rede</th><th>Equip.</th><th>Trackers</th><th>Não expl.</th><th>PR</th><th>Meta</th></tr></thead><tbody>${lin}</tbody></table></div></details>`;
+  s += `<text x="${x0 - 6}" y="${t1 + h1 + 31}" text-anchor="end" font-size="10" fill="var(--fraco)">× esp.</text>`;
+  const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.p50)}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.p50 ? h.geracao / h.p50 : null)]}">${h.p50 ? pc(h.geracao / h.p50, 0) : "—"}</td><td><b>${n1(h.exp)}</b></td><td>${n1(h.solab)}</td><td>${n1(h.rede)}</td><td><b>${n1(h.op)}</b></td><td>${n1(h.eq)}</td><td>${n1(h.trk)}</td><td style="${h.ne < 0 ? "color:var(--critico)" : ""}">${n1(h.ne)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
+  return `<div class="rola"><svg viewBox="0 0 ${W} ${t2 + h2 + 12}" width="100%" style="min-width:760px" role="img" aria-label="Esperado, expurgos e real por mês; à parte, operação e não explicado">${s}</svg></div>
+    <div class="legenda" style="margin-top:6px"><span><i style="background:var(--neutro);opacity:.55"></i>esperado (P50)</span>
+      <b style="color:var(--tinta);font-weight:600;margin-left:10px">Expurgo</b><span><i style="background:repeating-linear-gradient(45deg,var(--info) 0 2px,transparent 2px 5px)"></i>sol abaixo do previsto</span><span><i style="background:repeating-linear-gradient(45deg,var(--severo) 0 2px,transparent 2px 5px)"></i>queda de rede</span>
+      <span style="margin-left:10px"><i style="background:var(--c-ger)"></i>real</span><span><i style="border-top:1.6px dashed var(--tinta);height:0;border-radius:0"></i>esperado final</span>
+      <b style="color:var(--tinta);font-weight:600;margin-left:10px">À parte</b><span><i style="background:var(--critico)"></i>equipamento</span><span><i style="background:var(--alerta)"></i>trackers</span><span><i style="background:var(--neutro)"></i>não explicado</span></div>
+    <details class="fontes" style="margin-top:10px"><summary>Ver os números (MWh)</summary><div class="rola"><table class="th"><thead><tr><th>Mês</th><th>Esperado</th><th>Real</th><th>× esp.</th><th>Expurgo</th><th>Sol abaixo</th><th>Rede</th><th>Operação</th><th>Equip.</th><th>Trackers</th><th>Não expl.</th><th>PR</th><th>Meta</th></tr></thead><tbody>${lin}</tbody></table></div></details>`;
 }
-
-/* ── dia a dia: um gráfico só (geração, PR e POA; a legenda liga e desliga), o que as ocorrências tiraram em cima da
-   barra (amarelo = inversor parado, laranja = queda), os dias sem explicação marcados e o Comparar inversores ─────── */
+/* ── dia a dia (17/12/2026, Levi: "Parâmetro de cor com as linhas misturados. Bora hierarquizar [...] O gráfico parece uma
+   bagunça. Quem bate o olho assim não entende"). Era um gráfico só com três eixos (MWh, PR e POA) e uma legenda em que
+   o que é medida e o que é atenção vinham na mesma fila. Agora: os PARÂMETROS, cada um no seu quadro e na sua escala, com
+   a referência dele tracejada (geração × P50 do dia, PR × meta, POA × prevista; a POA é ela mesma tracejada, a pedido dele), e as ATENÇÕES em faixas embaixo, uma
+   marca por dia (disponibilidade, queda, inversor parado, dia sem explicação). As cores, a pedido dele vendo a bancada: a
+   geração num azul acinzentado (`--c-ger-dia`, só aqui: o azul vivo brigava com o laranja), a queda só com a borda laranja
+   (na faixa e em cima da barra), o inversor parado amarelo cheio; ele ficou de mandar uma paleta. Todo item da legenda liga e desliga o
+   dele. O dia abre no clique e fecha no clique de novo; nenhum vem aberto. ─────────────────────────────────────────── */
 // o dia sem irradiação no BD (15/12/2026): a barra da geração aparece e o PR do dia não (`sem_poa` do servidor)
 function notaPoa() {
   const n = (U.sem_poa || []).length;
@@ -1235,55 +1304,87 @@ function notaPrInv() {
   return (U.sem_poa || []).length && U.invs.every(v => v.pr == null)
     ? `<div style="color:var(--mudo);font-size:13px;margin:0 0 8px">Sem a irradiação (POA) no BD neste mês, não há o PR de cada inversor; a geração e o dia a dia × os outros seguem.</div>` : "";
 }
+/* O que a usina NÃO tem, num selo ao lado do título (17/12/2026, Levi: "tire essa observação feia aí, deixa só um
+   disclaimer [...] não precisa ficar uma frase inteira ocupando a linha inteira"). A frase que saía na faixa do dia e no
+   Comparar inversores ocupava a linha inteira e chamava a API PV de paga; ela não é paga (tem cota de consultas
+   históricas). `curva_so` é onde a curva existe, do servidor; sem ele, nada se afirma. */
+function selosDia() {
+  const s = [];
+  if (!U.curva) s.push(`<span class="tag" title="${esc(U.curva_so ? `A curva de potência e de string desta usina só existe na ${U.curva_so}. Esta tela lê a curva do banco da Thopen e do SCADA da Grid.` : "Esta tela lê a curva do banco da Thopen e do SCADA da Grid, e esta usina não está em nenhum dos dois.")}">${U.curva_so ? `Curva do dia: só na ${esc(U.curva_so)}` : "Sem curva do dia"}</span>`);
+  if (!U.gemeo) s.push(`<span class="tag" title="Esta usina não está no gêmeo digital: sem a curva do que o sol pedia e sem as sugestões do dia.">Fora do gêmeo digital</span>`);
+  return s.join("");
+}
 function diaADia() {
-  const bt = MODO_DIA === "mes" ? `<button class="btn" data-modo="cmp">Comparar inversores</button>` : `<button class="btn" data-modo="mes">← Voltar ao mês</button>`;
+  const bt = MODO_DIA !== "mes" ? `<button class="btn" data-modo="mes">← Voltar ao mês</button>` : U.curva ? `<button class="btn" data-modo="cmp">Comparar inversores</button>` : "";
   const gm = geradoMes(), pm = perdaMes(), pi = U.dias.reduce((a, d) => a + perdaTipo(d.d, "inv"), 0), pq = U.dias.reduce((a, d) => a + perdaTipo(d.d, "queda"), 0);
   const conta = MODO_DIA === "mes" ? `<span class="sub conta">gerado <b>${n1(gm)} MWh</b>${pm > 0 ? ` · sem as ocorrências do COS geraria <b>${n1(gm + pm)} MWh</b> <b style="color:var(--alerta)">(+${n1(pm)})</b>: inversor parado ${n1(pi)} · quedas <b style="color:var(--severo)">${n1(pq)}</b>` : ""}</span>` : "";
   if (!U.dias.length) return `<section class="bloco" id="dia"><div class="cab"><h2>Dia a dia</h2></div><div class="toast">Sem o dia a dia desta usina no BD neste mês.</div></section>`;
-  return `<section class="bloco" id="dia"><div class="cab"><div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline"><h2>${MODO_DIA === "mes" ? "Dia a dia" : "Comparar inversores"}</h2>${conta}</div>${bt}</div>${notaPoa()}${MODO_DIA === "cmp" ? compararInversores() : graficoDias() + faixaDia()}</section>`;
+  return `<section class="bloco" id="dia"><div class="cab"><div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline"><h2>${MODO_DIA === "mes" ? "Dia a dia" : "Comparar inversores"}</h2>${conta}</div><div class="cab-d">${selosDia()}${bt}</div></div>${notaPoa()}${MODO_DIA === "cmp" ? compararInversores() : graficoDias() + faixaDia()}</section>`;
 }
 function graficoDias() {
-  const mp = metaPr(), W = 1300, top = 30, hB = 210, n = U.dias.length, x0 = 44, xr = 92, cw = (W - x0 - xr) / Math.max(n, 1);
-  const gmax = Math.max(1, ...U.dias.map(d => (d.ger || 0) + perdaDia(d.d))), pg = gmax > 40 ? 10 : gmax > 15 ? 5 : gmax > 6 ? 2 : gmax > 2 ? .5 : .1, gtop = Math.ceil(gmax * 1.12 / pg) * pg;
-  const poamax = Math.max(1, ...U.dias.map(d => d.poa || 0)), ptop = Math.ceil(poamax * 1.15), prtop = Math.min(150, Math.max(100, Math.ceil(Math.max(...U.dias.map(d => (d.pr || 0) * 100)) / 25) * 25));   // o sensor de POA ruim (PR de 1.170% num dia) não achata o mês
-  const y = v => top + hB * (1 - v / gtop), yP = v => top + hB * (1 - Math.min(v, prtop) / prtop), yI = v => top + hB * (1 - v / ptop);
+  const mp = metaPr(), W = 1300, x0 = 74, xr = 112, n = U.dias.length, cw = (W - x0 - xr) / Math.max(n, 1);
+  const tem = (d, queda) => U.ocorr.some(o => o.d === d && ehQueda(o) === queda);
+  const pI = d => SER.inv ? perdaTipo(d, "inv") : 0, pQ = d => SER.queda ? perdaTipo(d, "queda") : 0;
+  // os quadros ligados, de cima para baixo (cada um com 20 de título em cima), e depois as faixas
+  const Q = [["ger", 150], ["pr", 84], ["poa", 70]].filter(q => SER[q[0]]);
+  // quantos dias cada atenção marca no mês: vai no item da legenda, e a faixa sem marca nenhuma não aparece (não ocupa a tela vazia)
+  const N = {disp: U.dias.filter(d => d.disp != null && d.disp < 98).length, queda: U.dias.filter(d => tem(d.d, true)).length,
+             inv: U.dias.filter(d => tem(d.d, false)).length, sem: U.dias.filter(d => d.sem_expl).length};
+  const F = [["disp", "Disponib."], ["queda", "Queda"], ["inv", "Inv. parado"], ["sem", "Sem explic."]].filter(f => SER[f[0]] && (f[0] === "disp" || N[f[0]]));
+  const T = {}; let yc = 6;
+  Q.forEach(([k, h]) => { T[k] = {t: yc + 22, h}; yc += 22 + h + 8; });
+  const yF = yc + 8; F.forEach(([k], i) => { T[k] = {c: yF + i * 20 + 9}; });
+  const yX = yF + F.length * 20 + 16, H = yX + 8;
+  // as escalas: a geração com o que as ocorrências tiraram e o P50 do dia dentro; o PR até 100% (150% no máximo: o sensor
+  // de POA ruim, PR de 1.170% num dia, não achata o mês); a POA com a prevista dentro
+  const gmax = Math.max(.2, U.p50_dia || 0, ...U.dias.map(d => (d.ger || 0) + pI(d.d) + pQ(d.d))), pg = passoBom(gmax * 1.08, 4), gtop = Math.ceil(gmax * 1.08 / pg) * pg;
+  const prtop = Math.min(150, Math.max(100, Math.ceil(Math.max(0, ...U.dias.map(d => (d.pr || 0) * 100)) / 25) * 25));
+  const pmax = Math.max(1, U.poa_meta || 0, ...U.dias.map(d => d.poa || 0)), ppo = passoBom(pmax * 1.1, 2), ptop = Math.ceil(pmax * 1.1 / ppo) * ppo;
+  const E = {ger: [gtop, pg, pg < 1 ? 1 : 0, ""], pr: [prtop, 50, 0, "%"], poa: [ptop, ppo, ppo < 1 ? 1 : 0, ""]};
+  const Y = k => v => T[k].t + T[k].h * (1 - Math.max(0, Math.min(v, E[k][0])) / E[k][0]);
+  const NOME = {ger: ["Geração", "MWh"], pr: ["PR", "%"], poa: ["POA", "kWh/m²"]};
   let s = "";
-  for (let t = 0; t <= gtop + 1e-9; t += pg) s += `<line x1="${x0}" x2="${W - xr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/>${SER.ger ? `<text x="${x0 - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--c-ger)">${n1(t, pg < 1 ? 1 : 0)}</text>` : ""}`;
-  if (SER.pr) for (let t = 0; t <= prtop; t += 25) s += `<text x="${W - xr + 6}" y="${yP(t) + 4}" font-size="11" fill="var(--tinta)">${t}%</text>`;
-  if (SER.poa) [0, .5, 1].forEach(f => { const t = ptop * f; s += `<text x="${W - 4}" y="${yI(t) + 4}" text-anchor="end" font-size="11" fill="var(--c-poa)">${n1(t, 0)}</text>`; });
-  s += `${SER.ger ? `<text x="${x0 - 6}" y="${top - 16}" text-anchor="end" font-size="10" fill="var(--c-ger)">MWh</text>` : ""}${SER.pr ? `<text x="${W - xr + 6}" y="${top - 16}" font-size="10" fill="var(--tinta)">PR</text>` : ""}${SER.poa ? `<text x="${W - 4}" y="${top - 16}" text-anchor="end" font-size="10" fill="var(--c-poa)">kWh/m²</text>` : ""}`;
-  const yD = top + hB + 20, yO = yD + 20, yX = yO + 22;
-  let lPR = "", lPOA = "", abPR = false, abPOA = false;
+  Q.forEach(([k]) => { const y = Y(k), [topo, passo, casas, un] = E[k];
+    for (let t = 0; t <= topo + 1e-9; t += passo) s += `<line x1="${x0}" x2="${W - xr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--linha)"/><text x="${x0 - 8}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--fraco)">${n1(t, casas)}${un}</text>`;
+    s += `<text x="${x0}" y="${T[k].t - 9}" font-size="12" font-weight="600" fill="var(--tinta)">${NOME[k][0]} <tspan font-weight="400" fill="var(--mudo)" font-size="11">${NOME[k][1]}</tspan></text>`; });
+  F.forEach(([k, r]) => { s += `<line x1="${x0}" x2="${W - xr}" y1="${T[k].c}" y2="${T[k].c}" stroke="var(--linha)" stroke-dasharray="1 5"/><text x="${x0 - 8}" y="${T[k].c + 4}" text-anchor="end" font-size="10.5" fill="var(--fraco)">${r}</text>`; });
+  let lPR = "", lPOA = "", abPR = false, abPOA = false, pts = "";
   U.dias.forEach((d, i) => {
-    const x = x0 + i * cw, bw = cw * .58, xb = x + (cw - bw) / 2, sel = d.d === DIA, cx = x + cw / 2, ger = d.ger || 0;
-    s += `<g data-dia="${d.d}" style="cursor:pointer"><rect x="${x}" y="${top - 8}" width="${cw}" height="${yX - top + 14}" fill="${sel ? "rgba(163,217,0,.08)" : "transparent"}"/>`;
-    if (SER.ger && d.ger != null) s += `<rect x="${xb}" y="${y(ger)}" width="${bw}" height="${y(0) - y(ger)}" rx="3" fill="var(--c-ger)" opacity="${sel ? .8 : .55}"/>`;
-    const pi = perdaTipo(d.d, "inv"), pq = perdaTipo(d.d, "queda");
-    if (SER.ger && pi > 0) s += `<rect x="${xb}" y="${y(ger + pi)}" width="${bw}" height="${Math.max(1.5, y(ger) - y(ger + pi))}" rx="2" fill="var(--alerta)" opacity="${sel ? 1 : .8}"/>`;
-    if (SER.ger && pq > 0) s += `<rect x="${xb - 1}" y="${y(ger + pi + pq)}" width="${bw + 2}" height="${Math.max(3, y(ger + pi) - y(ger + pi + pq))}" rx="2" fill="var(--severo)"/>`;
-    s += `<rect x="${x + 3}" y="${yD - 8}" width="${cw - 6}" height="12" rx="2" fill="${d.disp == null ? "var(--linha2)" : d.disp >= 98 ? "color-mix(in srgb,var(--ok) 45%,transparent)" : COR[semDisp(d.disp)]}"/>`;
-    const temQ = U.ocorr.some(o => o.d === d.d && ehQueda(o));
-    if (d.sem_expl) s += `<rect x="${cx - 6}" y="${yO - 8}" width="12" height="12" rx="2" fill="none" stroke="var(--critico)" stroke-width="2.2"/>`;
-    else if (temQ) s += `<circle cx="${cx}" cy="${yO - 2}" r="5" fill="var(--severo)"/>`;
+    const x = x0 + i * cw, bw = Math.min(46, cw * .58), xb = x + (cw - bw) / 2, sel = d.d === DIA, cx = x + cw / 2, ger = d.ger || 0;
+    s += `<g data-dia="${d.d}" style="cursor:pointer"><rect class="col${sel ? " sel" : ""}" x="${x + 1}" y="2" width="${cw - 2}" height="${H - 4}" rx="5"/>`;
+    if (T.ger) { const y = Y("ger"), pi = pI(d.d), pq = pQ(d.d);
+      if (d.ger != null) s += `<rect x="${xb}" y="${y(ger)}" width="${bw}" height="${Math.max(0, y(0) - y(ger))}" rx="3" fill="var(--c-ger-dia)" opacity="${sel ? 1 : .8}"/>`;
+      if (pi > 0) s += `<rect x="${xb}" y="${y(ger + pi)}" width="${bw}" height="${Math.max(2, y(ger) - y(ger + pi))}" rx="2" fill="var(--alerta)"/>`;
+      if (pq > 0) { const hq = Math.max(4, y(ger + pi) - y(ger + pi + pq));
+        s += `<rect class="pq" x="${xb + 1}" y="${y(ger + pi) - hq + 1}" width="${bw - 2}" height="${hq - 1}" rx="2" fill="none" stroke="var(--severo)" stroke-width="2"/>`; } }
+    if (T.disp) s += `<rect x="${x + 4}" y="${T.disp.c - 6}" width="${cw - 8}" height="12" rx="2" fill="${d.disp == null ? "var(--linha2)" : d.disp >= 98 ? "color-mix(in srgb,var(--ok) 45%,transparent)" : COR[semDisp(d.disp)]}"/>`;
+    if (T.queda && tem(d.d, true)) s += `<rect class="mq" x="${cx - 6}" y="${T.queda.c - 6}" width="12" height="12" rx="2" fill="none" stroke="var(--severo)" stroke-width="2.2"/>`;
+    if (T.inv && tem(d.d, false)) s += `<circle cx="${cx}" cy="${T.inv.c}" r="5" fill="var(--alerta)"/>`;
+    if (T.sem && d.sem_expl) s += `<rect x="${cx - 6}" y="${T.sem.c - 6}" width="12" height="12" rx="2" fill="none" stroke="var(--critico)" stroke-width="2.2"/>`;
     s += `<text x="${cx}" y="${yX}" text-anchor="middle" font-size="11" fill="${sel ? "var(--verde)" : "var(--mudo)"}" font-weight="${sel ? 600 : 400}">${d.d}</text></g>`;
-    if (d.pr != null) { lPR += `${abPR ? "L" : "M"}${cx} ${yP(d.pr * 100)} `; abPR = true; } else abPR = false;
-    if (d.poa != null) { lPOA += `${abPOA ? "L" : "M"}${cx} ${yI(d.poa)} `; abPOA = true; } else abPOA = false;
+    if (T.pr) { if (d.pr != null) { const yy = Y("pr")(d.pr * 100); lPR += `${abPR ? "L" : "M"}${cx} ${yy} `; abPR = true;
+        pts += `<circle cx="${cx}" cy="${yy}" r="3.5" fill="${COR[sem3(mp ? d.pr / mp : null)]}" stroke="var(--sup)" stroke-width="1.5" pointer-events="none"/>`; } else abPR = false; }
+    if (T.poa) { if (d.poa != null) { const yy = Y("poa")(d.poa); lPOA += `${abPOA ? "L" : "M"}${cx} ${yy} `; abPOA = true;
+        pts += `<circle cx="${cx}" cy="${yy}" r="2.6" fill="var(--c-poa)" pointer-events="none"/>`; } else abPOA = false; }
   });
-  if (SER.poa) s += `<path d="${lPOA}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>`;
-  if (SER.pr) {
-    s += `<path d="${lPR}" fill="none" stroke="var(--tinta)" stroke-width="2.2" pointer-events="none"/>`;
-    U.dias.forEach((d, i) => { if (d.pr != null) s += `<circle cx="${x0 + i * cw + cw / 2}" cy="${yP(d.pr * 100)}" r="3.5" fill="${COR[sem3(mp ? d.pr / mp : null)]}" stroke="var(--sup)" stroke-width="1.5" pointer-events="none"/>`; });
-    if (mp) s += `<line x1="${x0}" x2="${W - xr}" y1="${yP(mp * 100)}" y2="${yP(mp * 100)}" stroke="var(--tinta)" stroke-opacity=".45" stroke-dasharray="3 4" pointer-events="none"/><text x="${W - xr - 4}" y="${yP(mp * 100) - 6}" text-anchor="end" font-size="11" fill="var(--mudo)">meta de PR ${pc(mp)}</text>`;
-  }
-  [["Disp.", yD], ["Ocorr.", yO]].forEach(r => { s += `<text x="${x0 - 6}" y="${r[1] + 2}" text-anchor="end" font-size="10.5" fill="var(--fraco)">${r[0]}</text>`; });
-  const lg = (k, r, ic) => `<button class="lg ${SER[k] ? "" : "off"}" data-ser="${k}" aria-pressed="${SER[k]}" title="${SER[k] ? "Clique para esconder" : "Clique para mostrar"}">${ic}${r}</button>`;
-  return `<div class="rola"><svg id="svg-dia" viewBox="0 0 ${W} ${yX + 6}" width="100%" style="min-width:760px" role="img" aria-label="O mês dia a dia">${s}</svg></div>
-    <div class="legenda" style="margin-top:6px;align-items:center">${lg("ger", "Geração (MWh)", `<i style="background:var(--c-ger);opacity:.7"></i>`)}${SER.ger ? `<span><i style="background:var(--alerta)"></i>inversor parado (ocorrência do COS)</span><span><i style="background:var(--severo)"></i>queda (ocorrência do COS)</span>` : ""}${lg("pr", "PR (%)", `<i style="border-top:2.4px solid var(--tinta);height:0;border-radius:0"></i>`)}${lg("poa", "POA (kWh/m²)", `<i style="border-top:2px dashed var(--c-poa);height:0;border-radius:0"></i>`)}
-      <span><i style="background:var(--critico)"></i>disponibilidade &lt; 95%</span><span><i style="background:var(--severo);border-radius:50%"></i>dia com queda</span><span><i style="background:transparent;border:2px solid var(--critico)"></i>dia sem explicação (PR + ocorrências &lt; 85% da meta)</span><span>mouse no dia: os números; clique: abre o dia</span></div>`;
+  // a referência de cada quadro, tracejada, com o nome na ponta direita
+  const ref = (k, v, r, q, traco = "4 4") => v == null || v > E[k][0] ? "" : `<line x1="${x0}" x2="${W - xr + 6}" y1="${Y(k)(v)}" y2="${Y(k)(v)}" stroke="var(--tinta)" stroke-opacity=".5" stroke-dasharray="${traco}" pointer-events="none"/><text x="${W - xr + 10}" y="${Y(k)(v) - 2}" font-size="11" fill="var(--mudo)" pointer-events="none">${r}</text><text x="${W - xr + 10}" y="${Y(k)(v) + 12}" font-size="11.5" font-weight="600" fill="var(--tinta)" pointer-events="none">${q}</text>`;
+  if (T.ger && U.p50_dia) s += ref("ger", U.p50_dia, "P50 do dia", `${n1(U.p50_dia, 1)} MWh`);
+  if (T.pr) s += `<path d="${lPR}" fill="none" stroke="var(--tinta)" stroke-width="2.2" pointer-events="none"/>` + (mp ? ref("pr", mp * 100, "meta de PR", pc(mp)) : "");
+  if (T.poa) s += `<path d="${lPOA}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>` + (U.poa_meta ? ref("poa", U.poa_meta, "prevista", `${n1(U.poa_meta, 1)} kWh/m²`, "1 4") : "");
+  s += pts;
+  // o item com a contagem de dias (as atenções); o que não tem dia nenhum no mês fica apagado e não é botão
+  const chip = (k, r, ic, tt) => N[k] === 0 ? `<span class="lg nada" title="${esc(tt)}. Nenhum dia neste mês.">${ic}${r}<b class="num">0</b></span>`
+    : `<button class="lg ${SER[k] ? "" : "off"}" data-ser="${k}" aria-pressed="${SER[k]}" title="${esc(tt)}. Clique para ${SER[k] ? "esconder" : "mostrar"}.">${ic}${r}${N[k] ? `<b class="num">${N[k]}</b>` : ""}</button>`;
+  const leg = `<div class="lg-l">
+      <span class="lg-g"><em>Parâmetros</em>${chip("ger", "Geração", `<i style="background:var(--c-ger-dia)"></i>`, "A geração do dia no BD (MWh), com o que as ocorrências do COS tiraram em cima da barra; a linha tracejada é o P50 do dia")}${chip("pr", "PR", `<i class="ln" style="border-top:2.4px solid var(--tinta)"></i>`, "O PR do dia (%); o ponto leva a cor pela meta e a linha tracejada é a meta de PR")}${chip("poa", "POA", `<i class="ln" style="border-top:2.4px dashed var(--c-poa)"></i>`, "A irradiação no plano dos painéis (kWh/m²), em linha tracejada; a reta pontilhada é a prevista")}</span>
+      <span class="lg-g"><em>Atenções</em>${chip("disp", "Disponibilidade", `<i style="background:linear-gradient(90deg,color-mix(in srgb,var(--ok) 60%,transparent) 50%,var(--critico) 50%)"></i>`, "A disponibilidade do dia pela régua do COS: verde com 98% ou mais, amarelo de 95 a 98%, vermelho abaixo de 95%, cinza sem dado. O número é quantos dias ficaram abaixo de 98%")}${chip("queda", "Queda", `<i style="background:transparent;border:2px solid var(--severo)"></i>`, "O dia com queda da usina ou da cabine (ocorrência do COS); o contorno laranja em cima da barra é a energia que a queda tirou")}${chip("inv", "Inversor parado", `<i style="background:var(--alerta);border-radius:50%"></i>`, "O dia com inversor parado (ocorrência do COS); em amarelo, em cima da barra, a energia que ele tirou")}${chip("sem", "Dia sem explicação", `<i style="background:transparent;border:2px solid var(--critico)"></i>`, "O PR do dia fica abaixo de 85% da meta mesmo devolvendo as ocorrências")}</span>
+      <span class="lg-d">${DIA == null ? "clique num dia para abrir" : "clique no dia aberto para fechar"}</span></div>`;
+  return `${leg}<div class="rola"><svg id="svg-dia" viewBox="0 0 ${W} ${H}" width="100%" style="min-width:760px" role="img" aria-label="O mês dia a dia">${s}</svg></div>`;
 }
 function tipDia(d) {
   const mp = metaPr(), oc = U.ocorr.filter(o => o.d === d.d), pd = perdaDia(d.d);
-  return `<b>${nomeDia(d.d)}</b><div class="d">clique para abrir o dia</div>
+  return `<b>${nomeDia(d.d)}</b><div class="d">${d.d === DIA ? "clique para fechar o dia" : "clique para abrir o dia"}</div>
     ${d.sem_expl ? `<div class="d" style="color:var(--critico)">Dia sem explicação: o PR fica abaixo de 85% da meta mesmo devolvendo as ocorrências</div>` : ""}
     <div class="l"><span>Gerado (BD)</span><b class="num">${d.ger == null ? "—" : n1(d.ger, 1) + " MWh"}</b></div>
     ${U.p50_dia ? `<div class="l"><span>P50 do dia (meta)</span><span class="num">${n1(U.p50_dia, 1)} MWh</span></div>` : ""}
@@ -1294,26 +1395,29 @@ function tipDia(d) {
     <div class="l"><span>Disponibilidade (COS)</span><span class="num" style="color:${COR[semDisp(d.disp)]}">${d.disp == null ? "—" : n1(d.disp) + "%"}</span></div>
     <hr>${oc.map(o => `<div class="l"><span><i class="ponto" style="background:${ehQueda(o) ? "var(--severo)" : "var(--alerta)"};margin-right:6px;vertical-align:0"></i>${ehQueda(o) ? "Queda " + esc(o.trechos) : esc(o.escopo) + " parado"} · OS ${esc(o.os)}</span><b class="num" style="color:var(--critico)">${o.perda == null ? "—" : "−" + n1(o.perda / 1000, 2) + " MWh"}</b></div>`).join("") || `<div class="l"><span>Ocorrências do COS</span><span>nenhuma</span></div>`}`;
 }
-/* a faixa do dia: os números numa linha; a curva do gêmeo e as sugestões dele (ou, no dia sem explicação, a curva da
-   usina e a de cada inversor, Levi 25/11/2026: "no lugar da curva do gêmeo"); e as ocorrências do COS em tabela larga */
+/* a faixa do dia, só com um dia aberto (17/12/2026, Levi: as ocorrências do COS no dia "só deve aparecer quando a pessoa
+   clicar no dia. Porque fica aparecendo vazio sem necessidade nenhuma"): os números numa linha; a curva (no dia sem
+   explicação, a da usina e de cada inversor quando a tela tem a curva, Levi 25/11/2026; no resto, e no dia sem explicação
+   da usina sem curva, a do gêmeo com as sugestões dele); e as ocorrências do COS em tabela larga. O que a usina não tem
+   não vira bloco vazio: sem curva e sem gêmeo, só os números; sem ocorrência no dia, sem a tabela. */
 function faixaDia() {
   const d = U.dias.find(x => x.d === DIA);
   if (!d) return "";
   const mp = metaPr(), oc = U.ocorr.filter(o => o.d === d.d), MWh = v => v == null ? "—" : n1(v / 1000, 2);
   const mini = [["Gerado", d.ger == null ? "—" : `${n1(d.ger, 1)} MWh`, "var(--tinta)", U.p50_dia ? `P50 ${n1(U.p50_dia, 1)}` : ""],
                 ["PR", pc(d.pr, 0), COR[sem3(mp && d.pr != null ? d.pr / mp : null)], mp ? `meta ${pc(mp, 0)}` : ""], ["Disponib.", d.disp == null ? "—" : n1(d.disp, 1) + "%", COR[semDisp(d.disp)], "COS"],
-                ["Perda", `${n1(perdaDia(d.d), 2)} MWh`, "var(--critico)", "nas ocorrências"],
+                oc.length ? ["Perda", `${n1(perdaDia(d.d), 2)} MWh`, "var(--critico)", `em ${oc.length} ${oc.length === 1 ? "ocorrência" : "ocorrências"} do COS`] : ["Ocorrências", "nenhuma", "var(--mudo)", "no COS"],
                 ["POA", d.poa == null ? "—" : `${n1(d.poa, 2)} kWh/m²`, "var(--c-poa)", U.poa_meta ? `prevista ${n1(U.poa_meta, 1)}` : ""]];
   const osL = oc.map(o => `<tr><td class="num"><b>${esc(o.os)}</b></td><td>${esc(o.tipo)}</td><td>${esc(o.escopo)}</td>
       <td class="num">${esc(o.trechos)}</td><td class="num">${n1(o.h, 2)} h</td><td>${o.prot ? "proteção " + esc(o.prot) : "—"}</td>
       <td class="num">${MWh(o.geraria)}</td><td class="num">${MWh(o.gerou)}</td><td class="num" style="color:var(--critico)"><b>${o.perda == null ? "—" : "−" + MWh(o.perda)}</b></td>
       <td class="met" title="${esc((MET[o.metodo] || [])[1] || "")}${o.limitada ? " · limitada ao que faltou na geração do dia (o PR típico da usina no mês)" : ""}">${esc(COMO(o.metodo))}${o.limitada ? " · limitada" : ""}</td></tr>`).join("");
-  const meio = d.sem_expl ? `<div><div class="tit">Curva da usina e dos inversores · o dia sem explicação</div>${curvaInversores(d)}</div>`
-    : `<div class="dia-g2"><div><div class="tit">Curva do gêmeo, a cada 15 min</div>${curvaGemeo(d)}</div><div class="sug-dia" id="sug-dia"><div class="tit">O gêmeo sugere no dia</div>${sugGemeo(d)}</div></div>`;
+  const meio = d.sem_expl && U.curva ? `<div><div class="tit">Curva da usina e dos inversores · o dia sem explicação</div>${curvaInversores(d)}</div>`
+    : U.gemeo ? `<div class="dia-g2"><div><div class="tit">Curva do gêmeo, a cada 15 min</div>${curvaGemeo(d)}</div><div class="sug-dia" id="sug-dia"><div class="tit">O gêmeo sugere no dia</div>${sugGemeo(d)}</div></div>` : "";
   return `<div class="dia-f">
-    <div class="dia-cab"><h3>${nomeDia(d.d)}${d.sem_expl ? ` <span class="tag" style="border-color:var(--critico);color:var(--critico)">sem explicação</span>` : ""}</h3><div class="mini">${mini.map(m => `<span><em>${m[0]}</em><b class="num" style="color:${m[2]}">${m[1]}</b><i>${m[3]}</i></span>`).join("")}</div></div>
+    <div class="dia-cab"><h3>${nomeDia(d.d)}${d.sem_expl ? ` <span class="tag" style="border-color:var(--critico);color:var(--critico)">sem explicação</span>` : ""}</h3><div class="mini">${mini.map(m => `<span><em>${m[0]}</em><b class="num" style="color:${m[2]}">${m[1]}</b><i>${m[3]}</i></span>`).join("")}</div><button class="lnk dia-x" data-diafecha="1">Fechar o dia</button></div>
     ${meio}
-    <div><div class="tit">Ocorrências do COS no dia · o que a usina geraria sem elas (MWh)</div>${osL ? `<div class="rola"><table class="osd"><thead><tr><th>OS</th><th>Tipo</th><th>Equipamento</th><th>Janela</th><th>Horas equiv.</th><th>Proteção</th><th>Geraria</th><th>Gerou</th><th>Perda</th><th>Como</th></tr></thead><tbody>${osL}</tbody></table></div>` : `<div style="color:var(--mudo)">Nenhuma ocorrência neste dia.</div>`}</div></div>`;
+    ${osL ? `<div><div class="tit">Ocorrências do COS no dia · o que a usina geraria sem elas (MWh)</div><div class="rola"><table class="osd"><thead><tr><th>OS</th><th>Tipo</th><th>Equipamento</th><th>Janela</th><th>Horas equiv.</th><th>Proteção</th><th>Geraria</th><th>Gerou</th><th>Perda</th><th>Como</th></tr></thead><tbody>${osL}</tbody></table></div></div>` : ""}</div>`;
 }
 function curvaGemeo(d) {
   const g = GEMEO[diaIso(d.d)];
@@ -1541,7 +1645,7 @@ function fontes() {
     <li>Strings sem corrente, trackers parados e as OS de string: o pacote da Falhas do mês${f.falhas ? ` (montado em ${esc(String(f.falhas).slice(0, 16).replace("T", " "))})` : ""}; os chamados de tracker, os Tickets.</li>
     <li>Vegetação e sujidade: a última ronda na Zeladoria do Nexus (nexus_zeladoria).</li>
     <li>Para onde foi a energia: a cascata do Gerencial. Expurgos = sol abaixo do previsto e queda de rede; operação = equipamento e trackers.</li>
-    <li>As curvas do dia e o Comparar inversores: o banco da Thopen ou o scadaGridco, só no clique (nada de fonte paga). O gêmeo: o serviço do gêmeo digital.</li></ul>
+    <li>As curvas do dia e o Comparar inversores: o banco da Thopen ou o SCADA da Grid, só no clique; a usina que só tem a curva na API PV ou na SunOp fica sem (o selo ao lado do título diz). O gêmeo: o serviço do gêmeo digital.</li></ul>
     <div style="color:var(--fraco);font-size:12px;margin-top:6px">Montado em ${esc(U.montado_em || "")}${U.montado_s != null ? ` em ${n1(U.montado_s, 1)} s` : ""}; vale por 10 minutos.</div></details>`;
 }
 function diagnostico() {
@@ -1710,7 +1814,9 @@ document.addEventListener("click", e => {
   if ((x = q("[data-prmm]"))) { PR_MM = !PR_MM; tudo(); return; }
   if ((x = q("[data-achrec]"))) { ACH_REC = !ACH_REC; tudo(); return; }
   if ((x = q("[data-ach]"))) { const i = +x.getAttribute("data-ach"); ACH = ACH === i ? null : i; tudo(); return; }
-  if ((x = q("#svg-dia [data-dia]"))) { DIA = +x.getAttribute("data-dia"); tudo(); return; }
+  if ((x = q("[data-diafecha]"))) { DIA = null; tudo(); return; }
+  // o clique no dia aberto fecha (17/12/2026, Levi: "quando a pessoa clicar no dia e clicar no dia de novo, aí desmarca")
+  if ((x = q("#svg-dia [data-dia]"))) { const dd_ = +x.getAttribute("data-dia"); DIA = DIA === dd_ ? null : dd_; tudo(); return; }
   if ((x = q("[data-obsin]"))) return;
   if ((x = q("td[data-obs]"))) { if (!PODE || OBS_ED === x.getAttribute("data-obs")) return; OBS_ED = x.getAttribute("data-obs"); delete OBS_EST[OBS_ED]; delete RASC["obs:" + OBS_ED]; tudo(); foca(`[data-obsin="${OBS_ED}"]`); const f = $(`[data-obsin="${OBS_ED}"]`); if (f) f.select(); return; }
   if ((x = q("tr.l[data-inv]"))) { const n = x.getAttribute("data-inv"); INV_ABERTO = INV_ABERTO === n ? null : n; tudo(); return; }

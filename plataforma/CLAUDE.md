@@ -3058,8 +3058,8 @@ ocultar usina PARA A EQUIPE e o PDF (uma página por cliente).
   centro; toda rolagem da tela é a do Nexus (`*{scrollbar-width:thin;scrollbar-color:var(--rolagem) transparent}`, os
   tons do `nexus.css` nos dois temas). Teste: `tests/test_analise_filtro_mes_03_12.py`.
 
-**Entregas 2 e 3 (no código, 26/11/2026): o diagnóstico da usina.** Junta o que a plataforma já tem, sem fonte paga e sem
-Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py`, testadas em
+**Entregas 2 e 3 (no código, 26/11/2026): o diagnóstico da usina.** Junta o que a plataforma já tem, sem gastar cota de
+fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py`, testadas em
 `tests/test_analise_usina_diag.py`):
 - `GET /api/analise/usina?usina=&mes=` (10 min de cópia por usina e mês; `?force=1` refaz): os números do topo do
   **Gerencial** (a mesma linha da visão inicial); o dia a dia do `/api/g/diario` (BD) com a disponibilidade da régua do
@@ -3117,11 +3117,36 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   porque a do mês corrente leva uns 24 s na 1ª vez (medido no servidor em 26/11; os meses fechados, 0,3 s). O "Sol
   abaixo" dela é a POA meta menos a real em energia: (POA real × potência × PR meta) − P50 (MRO100 em novembro: 161,2
   kWh/m² contra 198,0 previstos = −184,6 MWh, expurgo).
-- **A barra "Se não tivesse cada problema"** (`barraSeNao`, ao lado da cascata; os três cartões descem para uma linha): o gerado na base e, em cima, o não explicado (positivo), trackers, equipamento, queda de rede e o sol abaixo do P50, cada degrau com o rótulo; o não explicado com a sombra vermelha a 60% de transparência, também na cascata (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido feito"). Não explicado negativo = a pilha passa do P50 (ou do possível, com o sol acima): o colchete vermelho tracejado.
+- **Para onde foi a energia: só barras em cima, as informações embaixo, os avisos em selo (17/12/2026).** Levi, olhando a
+  Alto Paraná 1: "essa cascata tá muito confusa [...] eu quero que tenha o esperado. Esperado, real, expurgo. Aí pode ter
+  essa operação e não explicado, ele separado [...] Mês a mês também". A escada de sete colunas (P50, sol abaixo, queda
+  de rede, equipamento, trackers, não explicado, gerado) saiu. A 1ª versão juntou os expurgos numa barra só e pôs a
+  operação ao lado; ele, vendo a bancada: "sobre o expurgo, deixa como estava, um do lado do outro [...] seria
+  interessante ver o esperado, real, os expurgos e como fica no final [...] você está tentando juntar os expurgos, não
+  precisa. E aí, esse à parte aqui, bota para baixo, para ficar [...] um visual só de barras, aí embaixo as informações.
+  E tem muito texto [...] coloca um card lá em cima". Ficou (`ponte`):
+  - **Em cima, só barras**: `barrasConta`, as colunas lado a lado em escada, como a cascata era: **Esperado** (o P50), cada
+    expurgo na SUA coluna (**Sol abaixo**, **Queda de rede**; a que é zero não aparece), o **Esperado final** (o que sobra
+    sem o expurgo) e o **Real**, com a reta tracejada do esperado final atravessando o real e, embaixo dele, "145% do
+    esperado final" (cor só em alerta ou crítico). A ordem é leitura minha do "como fica no final": o real ao lado do
+    esperado final, para a comparação ser direta. Ao lado, a barra "Se não tivesse cada problema", que ficou.
+  - **Embaixo, as informações**: `cartoesConta`, os três cartões (Expurgo, com o que as ocorrências do COS dão de queda;
+    Operação = equipamento + trackers; Não explicado).
+  - **Os avisos em selo ao lado do título** (`selosConta`, o porquê no mouse), no lugar das frases: "Conta estourou" (não
+    explicado negativo), "Sol X MWh acima do P50" (não é perda nem expurgo: a coluna do sol some) e "PR da cascata" (a
+    régua dela; os números do topo da tela são os do Gerencial).
+  - A conta é a mesma da cascata do Gerencial (`contaEnergia`: expurgo = sol abaixo + rede; operação = equipamento +
+    trackers; esperado − expurgo − operação − não explicado = real): nenhum número mudou.
+  - O **Mês a mês** (`mesAMes`): em cima, de cada mês, o esperado, o sol abaixo, a queda de rede e o real, cada um na sua
+    barra, com o esperado final num traço em cima do real; embaixo, com a escala dele, a operação e o não explicado (o
+    negativo desce do zero, com a borda vermelha); a tabela ganhou os totais do Expurgo e da Operação. Antes era uma
+    pilha só das perdas, sem o esperado nem o real.
+  - **O PDF da usina ainda leva a escada antiga** (`wfPdf`): não foi pedido e ficou como estava.
+- **A barra "Se não tivesse cada problema"** (`barraSeNao`, ao lado das colunas): o gerado na base e, em cima, o não explicado (positivo), trackers, equipamento, queda de rede e o sol abaixo do P50, cada degrau com o rótulo; o não explicado com a sombra vermelha a 60% de transparência, também na cascata (Levi, 26/11/2026: "uma barra do gerado e as barras em cima [...] do que poderia ter sido feito"). Não explicado negativo = a pilha passa do P50 (ou do possível, com o sol acima): o colchete vermelho tracejado.
 - **Velocidade (26/11/2026, Levi: "está demorando muito para calcular os expurgos").** A cascata é a do Gerencial
   (`_cascata_usina`) e faz coisas ao vivo dentro da página: o Fracttal da usina (10 min de cópia), o livro de paradas de
   tracker quando a cópia do web passa de 1 h e a lista de strings ainda abertas, que pode baixar a curva de string do
-  dia da SunOp (cota) ou da API PV (paga). A MRO100 fria levou **95,7 s**. A Análise pede a cascata com
+  dia da SunOp ou da API PV (as duas com cota). A MRO100 fria levou **95,7 s**. A Análise pede a cascata com
   `com_abertos=False` (a tela nunca usou a lista; o `/api/cascata` do Gerencial segue com ela). A cascata e o
   diagnóstico devolvem `tempos` (segundos de cada etapa): é por ele que se mede qual peça pesa, antes de mexer em outra.
   Medido no ar (c682c7f, 26/11 14:29, servidor recém-reiniciado): a lista de strings caiu a 0,0 s; o que sobra na 1ª
@@ -3168,13 +3193,55 @@ Fracttal na hora (`_au_diagnostico` no `app.py`; as contas em `analise_usinas.py
   e fora do PR com expurgos do cliente. Prova: `tests/test_analise_pr_anomalo_15_12.py` (os casos reais) e, em produção,
   `/api/analise/usinas` com a Aparecida 3, as Aparecida do Taboado e a Caxambu de `pr` None e `pr_anom` preenchido.
 - `GET /api/analise/curvas?usina=&dia=`: só no clique (o Comparar inversores e o dia sem explicação): a potência de cada
-  inversor e a POA, e as strings (banco da Thopen e scadaGridco). **Só fonte gratuita** (`_AU_FONTES_CURVA`: o banco e
+  inversor e a POA, e as strings (banco da Thopen e scadaGridco). **Só fonte sem cota** (`_AU_FONTES_CURVA`: o banco e
   o scadaGridco). **A Athon que já está no SCADA da Grid** (CPP100, SMP100, TIM200, MAB200 e, desde 07/12/2026, JCD100, `_athon_sg_cfg`, fonte
   `athonscada`) lê de lá (Levi, 26/11/2026: "fui nas da Athon e está dizendo que é uma fonte paga, sendo que é a própria
   [SCADA] da Grid"); a Athon que só está na SunOp (MRO100, TIM100, MAB100, MTS100, MTS200) diz que a SunOp tem cota
-  e a tela não a gasta; a da API PV diz que é paga. O scadaGridco não traz a POA: a tela diz. A queda pela curva só se
+  e a tela não a gasta; a que só tem curva na API PV diz isso, e só isso (ver "A curva que só existe na API PV" abaixo).
+  O scadaGridco não traz a POA: a tela diz. A queda pela curva só se
   calcula no banco (ela precisa da POA). A usina se acha pelo Tempo real da fonte e, sem ele, pelo catálogo do gêmeo
   (`fonte_ref` = o plant_id do banco).
+- **A curva que só existe na API PV: um selo, e a API PV não é "fonte paga" (17/12/2026).** A tela escrevia "a curva desta
+  usina só existe na API PV (fonte paga); a tela não a consulta" numa linha inteira, na faixa do dia e no Comparar
+  inversores, e o Levi: "De onde que você tirou que a API-PV era uma fonte paga [...] Essa API não é para ter limite. Se
+  tiver, me fale agora [...] tire essa observação feia aí, deixa só um disclaimer". De onde veio: a trava dos testes de
+  10/10/2026 (`conftest.py`) pôs a SunOp e a PV Operation no mesmo saco de "fontes pagas", e a Análise herdou a palavra em
+  25/11. **A API PV não é paga; ela tem COTA** de consultas históricas na conta: 800 por dia e 200 por hora (lida nos
+  cabeçalhos `X-RateLimit-*` em 25/09/2026, `_pv_cota`; em 07/12 às 10:23 respondeu `cota_api`), a mesma que a coleta das
+  22:30 e o fechamento usam. Por isso a tela segue sem pedir a curva dela (decisão em aberto com o Levi). O servidor diz
+  ONDE a curva existe: `_au_curva_so(usina)` = a família da fonte em que a usina aparece no Tempo real ('API PV', 'SunOp',
+  'SolarEdge'; a Athon fora do SCADA é da SunOp; sem achar, None e nada se afirma), em `curva_so` no diagnóstico e na
+  rota das curvas, cujo motivo virou "a curva desta usina só existe na API PV". A tela põe **um selo ao lado do título do
+  Dia a dia** ("Curva do dia: só na API PV"; sem o gêmeo, "Fora do gêmeo digital") e, sem a curva, o botão Comparar
+  inversores não aparece (só mostraria o recado). Medido nesse dia: o gêmeo tem 25 usinas (18 do banco, 4 da SunOp, 3 da
+  API PV) e, das 110 da Thopen, 93 estão fora dele; é por isso que "a curva do gêmeo não aparece" nelas.
+- **O dia a dia em quadros, com a legenda que liga e desliga (17/12/2026).** Levi: "eu quero que as opções que aparecem no
+  gráfico sejam clicáveis para ocultar o que eu desejo, como disponibilidade, queda, inversor parado [...] O que for
+  parâmetro, aí eu quero que fique separado [...] Parâmetro de cor com as linhas misturados. Bora hierarquizar [...] O
+  gráfico parece uma bagunça". Era um gráfico só com três eixos (MWh, PR, POA) e uma legenda em fila única.
+  - **Os parâmetros, um quadro cada, na sua escala** (`graficoDias`): Geração (barras; em cima, o que as ocorrências do
+    COS tiraram), PR (a linha branca cheia com o ponto na cor da meta) e POA (a linha laranja TRACEJADA: "Deixa o PR como
+    tá [...] Mesma cor, mas linha tracejada"). Cada quadro tem a referência dele, com o nome e o valor na margem direita:
+    P50 do dia, meta de PR, POA prevista (pontilhada, para não se confundir com a POA).
+  - **As atenções, em faixas embaixo, uma marca por dia**: Disponibilidade (verde 98% ou mais, amarelo, vermelho abaixo de
+    95%, cinza sem dado), Queda, Inversor parado, Dia sem explicação. A faixa sem marca nenhuma no mês NÃO aparece, e o
+    item dela na legenda fica apagado com "0" (não é botão).
+  - **A legenda são dois grupos de botões**, Parâmetros e Atenções (`SER`, sete chaves; `data-ser`): cada um liga e desliga
+    o quadro ou a faixa dele (a queda e o inversor parado levam junto o pedaço em cima da barra); a atenção mostra quantos
+    dias marca.
+  - **As cores que ele pediu vendo a bancada**: a geração num azul acinzentado (`--c-ger-dia`, só no dia a dia: "bota uma
+    cor mais neutra [...] O azul dá contraste com o laranja, que o laranja tem a mesma cor do Ipoa"); a queda SÓ COM A
+    BORDA laranja, na faixa e em cima da barra ("um quadrado laranja sem preenchimento [...] Que nem tá feito quando o
+    dia tá sem explicação"); o inversor parado amarelo cheio. Ele ficou de mandar uma paleta: quando vier, troca aqui.
+  - **O dia abre no clique e fecha no clique de novo; nenhum vem aberto** ("essa ocorrências do COS no dia, só deve
+    aparecer quando a pessoa clicar no dia. Porque fica aparecendo vazio sem necessidade nenhuma [...] clicar no dia de
+    novo, aí desmarca"). Antes a tela já abria o último dia sem explicação. Na faixa do dia (`faixaDia`), o que a usina não
+    tem não vira bloco vazio: sem ocorrência no dia, sem a tabela (o cartão diz "Ocorrências: nenhuma"); sem curva e sem
+    gêmeo, só os números. No dia sem explicação: a curva da usina e dos inversores quando a tela tem a curva; sem ela, a do
+    gêmeo (antes ficava só o recado da curva).
+  - Prova: `tests/test_analise_dia_a_dia_17_12.py` (roda as funções da tela no node com os números da Alto Paraná 1 de
+    dezembro, e as rotas) e a bancada do scratchpad (`bancada_dia.py`: a página deste código com as rotas da produção, só
+    leitura).
 - O dia a dia não inventa: POA zerada é falta de dado (a linha para, não despenca a zero; Levi, 26/11/2026), o PR de
   sensor ruim (fora de 0 a 150%) some, e os dias do fim do mês que o BD ainda não fechou (geração 0, sem POA) saem.
 - `GET /api/analise/gemeo?usina=&dia=`: a curva do gêmeo (medido × o que o sol pedia) e as sugestões do dia, pelo serviço

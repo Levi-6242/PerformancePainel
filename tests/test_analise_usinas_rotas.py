@@ -166,7 +166,11 @@ def test_a_athon_no_scada_da_grid_le_as_curvas_de_la_e_a_da_sunop_diz_a_cota(dia
     assert v["sem_curva"] and "a Athon entrou no SCADA" in v["motivo"]
     m = diag.get("/api/analise/curvas?usina=JCD100&dia=2026-11-06").get_json()
     assert m["sem_curva"] and "SCADA da Grid" in m["motivo"] and "SunOp" in m["motivo"]
-    assert "API PV" in diag.get("/api/analise/curvas?usina=Tucano 2&dia=2026-11-06").get_json()["motivo"]
+    # a usina que só aparece no Tempo real da API PV: a tela diz onde a curva está, sem chamar a API PV de "paga"
+    # (Levi, 17/12/2026: "De onde que você tirou que a API-PV era uma fonte paga")
+    monkeypatch.setattr(app, "_pa_usinas", lambda f: [{"id": "31", "nome": "Tucano 2"}] if f == "pv" else [])
+    t = diag.get("/api/analise/curvas?usina=Tucano 2&dia=2026-11-06").get_json()
+    assert t["curva_so"] == "API PV" and t["motivo"] == "a curva desta usina só existe na API PV" and "paga" not in t["motivo"]
 
 
 def test_a_poa_zerada_e_falta_de_dado_e_o_dia_vazio_do_fim_sai(diag, monkeypatch):

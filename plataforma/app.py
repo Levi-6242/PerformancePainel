@@ -33614,7 +33614,7 @@ def api_analise_ocultas():
 _AU_DIAG, _AU_ENERGIA, _AU_FALHAS = {}, {}, {}
 _AU_DIAG_TTL = 600
 _AU_LOCK = threading.Lock()
-_AU_FONTES_CURVA = ("pg", "greenyellow", "apolo")          # as curvas que não gastam fonte paga (banco e scadaGridco)
+_AU_FONTES_CURVA = ("pg", "greenyellow", "apolo")          # as curvas que não gastam cota de ninguém (banco e scadaGridco)
 _AU_ZEL = {}
 AU_ZEL_LIVRO, AU_ZEL_ABA = "nexus_zeladoria", "zeladoria_semana"
 AU_ZEL_CAB = ("semana", "data_id_semana", "usina_id", "vegetacao_nivel", "sujidade_nivel", "vala", "data_id_leitura", "os",
@@ -33722,8 +33722,8 @@ def _au_zeladoria():
 
 def _au_curva_fonte(usina):
     """(fonte, família, plant_id) da usina numa fonte de curva gratuita (o banco da Thopen e o scadaGridco), pelo nome do
-    Tempo real; sem ela, pelo catálogo do gêmeo (o plant_id do banco). None = a usina só tem curva em fonte paga ou com
-    cota. A Athon que já está no SCADA da Grid (CPP100, SMP100, TIM200 e MAB200, o de-para fechado pelo valor em
+    Tempo real; sem ela, pelo catálogo do gêmeo (o plant_id do banco). None = a usina só tem curva em fonte com cota de
+    consultas (a API PV, a SunOp), que esta tela não gasta: `_au_curva_so` diz qual. A Athon que já está no SCADA da Grid (CPP100, SMP100, TIM200 e MAB200, o de-para fechado pelo valor em
     25/11/2026) lê de lá (Levi, 26/11/2026: "é a própria [SCADA] da Grid"); as outras da Athon seguem só na SunOp."""
     try:
         cfg = _athon_sg_cfg(next((x.get("usina") for x in (INFO_GERAL or {}).values() if _au_mesma(x.get("usina"), usina)), usina))
@@ -33744,6 +33744,32 @@ def _au_curva_fonte(usina):
     if g and g.get("fonte") == "pg" and g.get("fonte_ref"):
         return "pg", "pg", str(g["fonte_ref"])
     return None
+
+
+# Onde a curva existe quando a tela não a tem (17/12/2026). A tela dizia "a curva desta usina só existe na API PV (fonte
+# paga); a tela não a consulta" numa linha inteira, na faixa do dia e no Comparar inversores (Alto Paraná 1, dezembro), e o
+# Levi: "De onde que você tirou que a API-PV era uma fonte paga [...] tire essa observação feia aí, deixa só um disclaimer".
+# A API PV não é paga: o que ela tem é COTA de consultas históricas na conta (800 por dia e 200 por hora, lida nos
+# cabeçalhos em 25/09/2026; em 07/12 às 10:23 ela respondeu `cota_api`), a mesma que a coleta das 22:30 usa. Por isso a
+# tela segue sem pedir a curva dela, e diz só ONDE a curva está, num selo: a família da fonte em que a usina aparece no
+# Tempo real. Usina que não aparece em fonte nenhuma: a Athon é da SunOp; do resto nada se afirma (None).
+_AU_CURVA_SO = {"apipv": "API PV", "sunop": "SunOp", "solaredge": "SolarEdge"}
+
+
+def _au_curva_so(usina):
+    """O nome da fonte em que a curva do dia desta usina existe ('API PV', 'SunOp', 'SolarEdge'), para a usina sem curva
+    no banco nem no SCADA da Grid; None quando não se sabe."""
+    for f in _pa.FONTES:
+        rot = _AU_CURVA_SO.get(f.get("familia"))
+        if not rot or f["fonte"] in _AU_FONTES_CURVA:
+            continue
+        try:
+            if any(_au_mesma(re.sub(r"^\s*\(\d+\)\s*", "", x["nome"]), usina) for x in _pa_usinas(f["fonte"])):
+                return rot
+        except Exception:                                    # noqa: BLE001 — fonte fria ou fora: segue para a próxima
+            continue
+    ig = next((x for x in (INFO_GERAL or {}).values() if _au_mesma(x.get("usina"), usina)), None) or {}
+    return "SunOp" if "athon" in _au.nrm(ig.get("cliente")) else None
 
 
 _AU_GEMEO_CAT = {"ts": 0.0, "l": None}
@@ -34040,7 +34066,8 @@ def _au_diagnostico(usina, mes):
                      "periodo": (disp or {}).get("periodo"), "cobre": cobre},
             "invs": invs, "alvo": pinv.get("alvo"), "mensal": mensal.get("pontos") or [],
             "ofensores": ofs, "observacoes": obsv, "vegetacao": veg, "sem_expl": sem_expl,
-            "curva": {"fonte": curva[0], "id": curva[2]} if curva else None, "gemeo": gid,
+            "curva": {"fonte": curva[0], "id": curva[2]} if curva else None, "curva_so": None if curva else _au_curva_so(nome),
+            "gemeo": gid,
             "trk_chamados": trk_ch, "n_trk_falhas": len({r.get("tracker") for r in trk}),
             "frescor": {"gerencial": g.get("cache_ts"), "disp": (disp or {}).get("periodo"),
                         "falhas": fal.get("gerado_em"), "bd_ult": max((d["d"] for d in dias if d.get("ger") is not None), default=None),
@@ -34142,19 +34169,20 @@ def api_analise_usina_energia():
 def api_analise_curvas():
     """As curvas de um dia para o Comparar inversores e o dia sem explicação (?usina=&dia=AAAA-MM-DD): a potência de
     cada inversor e a POA (banco ou scadaGridco) e, no banco da Thopen, a corrente de cada string. Só no clique; a usina
-    que só tem curva em fonte paga (API PV, SunOp) volta sem curva e com o motivo."""
+    que só tem curva em fonte com cota de consultas (API PV, SunOp) volta sem curva e com o motivo (onde ela existe)."""
     usina = " ".join(str(flask_request.args.get("usina") or "").split())
     dia = (flask_request.args.get("dia") or "").strip()
     if not usina or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
         return jsonify({"erro": "usina e dia (AAAA-MM-DD)"}), 400
     cf = _au_curva_fonte(usina)
     if not cf:
-        ig = next((x for x in (INFO_GERAL or {}).values() if _au_mesma(x.get("usina"), usina)), None) or {}
-        athon = "athon" in _au.nrm(ig.get("cliente"))
-        return jsonify({"dia": dia, "sem_curva": True,
+        so = _au_curva_so(usina)
+        return jsonify({"dia": dia, "sem_curva": True, "curva_so": so,
                         "motivo": ("esta usina da Athon ainda não está no SCADA da Grid: a curva só existe na SunOp, que "
-                                   "tem cota de pedidos, e a tela não a gasta" if athon else
-                                   "a curva desta usina só existe na API PV (fonte paga); a tela não a consulta")})
+                                   "tem cota de pedidos, e a tela não a gasta" if so == "SunOp" else
+                                   f"a curva desta usina só existe na {so}" if so else
+                                   "esta tela lê a curva do banco da Thopen e do SCADA da Grid, e esta usina não está em "
+                                   "nenhum dos dois")})
     fonte, fam, pid = cf
     c = _au_curva_dia(fam, fonte, pid, dia)
     janela = lambda m_: 330 <= m_ <= 1110
