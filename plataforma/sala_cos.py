@@ -27,6 +27,7 @@ import re
 import threading
 
 RX_CHAVE = re.compile(r"(\d+)\s*\.\s*(\d+)\s*$")
+RX_UG = re.compile(r"\bUG\s*0*(\d+)\D+?0*(\d+)\s*$", re.I)      # "UG1 INVERSOR01" (a União 1 e 2 da 2C, 17/12/2026): a UG é a cabine
 COMP_MIN = 4          # o mesmo piso do `confereCos` da tela: menos que isso não prova nem desprova nada
 DIF_MAX = 30          # strings que não batem guardadas por par (um inversor tem até 28 entradas)
 CAND_MAX = 6          # inversores do logger com a mesma string parada (a pista do de-para) guardados por par
@@ -34,8 +35,8 @@ NOMES_MAX = 80        # inversores sem par guardados por usina, de cada lado
 
 
 def chave_inv(nome) -> str | None:
-    """'Inversor 1.3' → '1.3'; '1.10' → '1.10'; sem 'N.M' no fim → None."""
-    m = RX_CHAVE.search(str(nome or ""))
+    """'Inversor 1.3' → '1.3'; '1.10' → '1.10'; 'UG2 INVERSOR06' → '2.6'; sem 'N.M' no fim nem a UG → None."""
+    m = RX_CHAVE.search(str(nome or "")) or RX_UG.search(str(nome or ""))
     return f"{int(m.group(1))}.{int(m.group(2))}" if m else None
 
 

@@ -3750,6 +3750,18 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     cadastro); corrigido o cadastro, a linha sai. Resultado: 166 de 166 ligadas. Relatório e planilha:
     `docs/ligacao-cos-x-sala-17-12.xlsx` da cópia do OneDrive (fora do git). Prova: `tests/test_sala_cos_pelo_codigo_17_12.py` (as funções
     reais no node e o puro) e `tests/test_sala_cos_plantas_rota_17_12.py` (a rota).
+  - **A SÉRIE DA 2C: o inversor do logger pela posição na série (17/12/2026).** Levi: "Muitas vezes o COS faz a
+    nomenclatura em série, né? E aí é só seguir a ordem". As usinas da 2C casavam com o logger e nenhum inversor ligava:
+    nos loggers da 2C a numeração começa no 11 (Tupi Paulista 1 e 2 e Sete Lagoas 2: INV11 a INV20; cada SKID da Ipixuna
+    2C e da União 1: INV11 a INV16/18), e o INV11 virava a chave 1.11. `serieCos` (dentro do `invsCos`): SÓ para logger da
+    2C (`cliente` "2C" ou código "2C-"), o número vira a posição na série, pela dezena em que cai o MENOR número do logger
+    ou do SKID (11 → 1; o INV13 fora do ar não empurra o INV14). Fora da 2C não vale: há loggers da Thopen que começam no
+    12 ou no 21 sem série (Canarana 1: INV11 a INV19 com 8, um buraco), e a regra de 17/11 (nunca pela ordem) segue. E a
+    União 1 e 2 chega da API PV como "UG1 INVERSOR01": `chaveInv` e `sala_cos.chave_inv` (os dois juntos, a conferência
+    guardada é por essa chave) leem "UGn ... m" como n.m. Com os dados reais (cartões dos loggers de 11/12 e a tabela da
+    Sala de 17/12): 0 → 56 dos 66 inversores da 2C ligados; a Araputanga fica sem par (o logger dela chega do COS sem
+    inversor). A ligação continua valendo só depois de conferida pelas strings (`confereCos`). Prova:
+    `tests/test_sala_cos_serie_2c_17_12.py`.
   - **A curva pelo logger do COS RELIGADA do jeito certo (17/11, 17h; `COS_CURVA_LIGADA = true`; "ponto 7, pode
     sim"):** o inversor liga pelo NOME (`chaveInv`/`chaveCos`: "SKID 1 - INV03" = "Inversor 1.3"; "INVERSOR03" do logger
     "Guatambú 2" = "Inversor 2.3"), nunca pela ordem. **A PROVA É UMA VEZ SÓ (08/12/2026; Levi: "Precisa comparar de hora

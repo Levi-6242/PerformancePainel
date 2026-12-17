@@ -2165,7 +2165,9 @@ const cosDe = u => COS && COS.usinas ? COS.usinas.filter(x => trDoCos(x).some(z 
 // ligado "pela ordem" ao SKID 1 · INV02: a curva de uma entrada saía no nome de outra. A chave é "cabine.número": do nosso
 // lado o fim do nome ("Inversor 1.3" → 1.3); do lado do logger, "SKID 1 - INV03" → 1.3, "Inversor 1.3" → 1.3, e "INVERSOR03"
 // → <nº do logger>.3 (a Guatambu são quatro loggers, um por cabine). Só liga quando UM inversor do logger tem a chave.
-const chaveInv = n => { const m = /(\d+)\s*\.\s*(\d+)\s*$/.exec(String(n || "")); return m ? (+m[1]) + "." + (+m[2]) : null; };
+// A CABINE "UGn" NO NOME (17/12/2026): a União 1 e 2 da 2C chega da API PV como "UG1 INVERSOR01" a "UG2 INVERSOR06", sem
+// o de-para no cadastro; a UG é a cabine, e "UG2 INVERSOR06" é o 2.6. O servidor faz a mesma conta (`sala_cos.chave_inv`).
+const chaveInv = n => { const t = String(n || ""), m = /(\d+)\s*\.\s*(\d+)\s*$/.exec(t) || /\bUG\s*0*(\d+)\D+?0*(\d+)\s*$/i.exec(t); return m ? (+m[1]) + "." + (+m[2]) : null; };
 const chaveCos = (nome, nLog, kLog) => { const t = String(nome || ""); let m = /SKID\D*?0*(\d+)\D+?INV\D*?0*(\d+)\s*$/i.exec(t) || /(\d+)\s*\.\s*(\d+)\s*$/.exec(t);
   if (m) return (+m[1]) + "." + (+m[2]); m = /INV\D*?0*(\d+)\s*$/i.exec(t); return m ? (nLog > 1 ? kLog : 1) + "." + (+m[1]) : null; };
 // E SÓ VALE DEPOIS DE CONFERIDA: as strings com e sem corrente têm de ser AS MESMAS nas duas leituras (a da fonte, pelo
@@ -2210,6 +2212,18 @@ function confereCos(p) {
 // nome) virava o 1.5, enquanto os inversores dela são os 2.x. Com um logger só e todos os nossos inversores na MESMA
 // cabine, o inversor sem a cabine no nome é dessa cabine. `numInv` vai ao servidor, que faz a mesma conta com os nomes da
 // API PV quando a tela ainda não tem a lista (a reserva do drill pelo logger, com a API PV fora).
+// A SÉRIE DA 2C (17/12/2026). Levi: "Muitas vezes o COS faz a nomenclatura em série, né? E aí é só seguir a ordem". Nos
+// loggers da 2C a numeração começa no 11: a Tupi Paulista 1 e 2 e a Sete Lagoas 2 vão de INV11 a INV20, e cada SKID da
+// Ipixuna 2C e da União 1, de INV11 a INV16 ou INV18; na fonte são o Inversor 1.1 a 1.10 (e o "UG1 INVERSOR01"). O INV11
+// virava a chave 1.11, que ninguém tem, e nenhum inversor da 2C ligava. O INV11 é o 1º da série: o número vira a posição
+// nela (11 → 1), e a série é a dezena em que cai o menor número do logger (ou do SKID), não a ordem de quem respondeu: o
+// INV13 fora do ar não empurra o INV14 para o lugar dele. SÓ NA 2C: na Thopen há loggers que começam no 12 ou no 21 sem
+// série (o Canarana 1 vai do INV11 ao INV19 com 8 inversores, um buraco), e seguir a ordem ali ligaria o inversor errado
+// (a Rodrigues 1 de 17/11, abaixo). A ligação continua valendo só depois de conferida pelas strings (`confereCos`).
+const serieCos = (m, invs) => { if (!(m.cliente === "2C" || /^2C-/.test(m.codigo || ""))) return t => t;
+  const rx = /^(.*?INV\D*?)0*(\d+)\s*$/i, sk = t => (/SKID\D*?0*(\d+)/i.exec(t) || [])[1] || "", menor = {};
+  (invs || []).forEach(s => { const t = String(s.nome || s.id || ""), n = rx.exec(t); if (n) menor[sk(t)] = Math.min(menor[sk(t)] ?? 1e9, +n[2]); });
+  return t => { const n = rx.exec(t), d = n && menor[sk(t)] > 10 ? Math.floor((menor[sk(t)] - 1) / 10) * 10 : 0; return d ? n[1] + (+n[2] - d) : t; }; };
 function invsCos(u, nomes) {
   if (!COS || COS.erro || !COSI || COSI.erro) return [];
   const logs = cosDe(u).filter(m => m.fonte === "SCADA Grid");
@@ -2219,10 +2233,11 @@ function invsCos(u, nomes) {
   // INV16 e serve duas plantas de 8. Não há como saber de qual planta é cada um, e pelo número o INV01 cairia no
   // "Inversor 1.1" das DUAS. Ligação errada é pior que faltando: esses ficam sem chave (`cego`), e a usina mostra o quadro
   // do logger, com os nomes dele. O que diz a cabine no nome (o "SKID 1 · INV01" da Tucano 1 e 2) segue ligando.
-  return logs.flatMap((m, k) => { const kL = +((/(\d+)\s*$/.exec(String(m.nome || "")) || [])[1] || k + 1), varias = m.nTr > 1;
-    return ((COSI.cartoes || []).find(c => c.pid === m.id) || {inversores: []}).inversores.slice().sort((a, b) => (a.modbus_id ?? 1e9) - (b.modbus_id ?? 1e9) || natural(a.nome || a.id, b.nome || b.id))
-      .map(s => { const t = String(s.nome || s.id || ""), comCab = /SKID/i.test(t) || /\d\s*\.\s*\d+\s*$/.test(t), so = logs.length > 1 || comCab ? null : /INV\D*?0*(\d+)\s*$/i.exec(t), cego = varias && !comCab;
-        return Object.assign({logger: m.nome, ch: cego ? null : so && cab ? cab + "." + (+so[1]) : chaveCos(s.nome || s.id, logs.length, kL), numInv: so && !cego ? +so[1] : null}, s); }); });
+  return logs.flatMap((m, k) => { const kL = +((/(\d+)\s*$/.exec(String(m.nome || "")) || [])[1] || k + 1), varias = m.nTr > 1,
+      invs = ((COSI.cartoes || []).find(c => c.pid === m.id) || {inversores: []}).inversores, ser = serieCos(m, invs);
+    return invs.slice().sort((a, b) => (a.modbus_id ?? 1e9) - (b.modbus_id ?? 1e9) || natural(a.nome || a.id, b.nome || b.id))
+      .map(s => { const t = ser(String(s.nome || s.id || "")), comCab = /SKID/i.test(t) || /\d\s*\.\s*\d+\s*$/.test(t), so = logs.length > 1 || comCab ? null : /INV\D*?0*(\d+)\s*$/i.exec(t), cego = varias && !comCab;
+        return Object.assign({logger: m.nome, ch: cego ? null : so && cab ? cab + "." + (+so[1]) : chaveCos(t, logs.length, kL), numInv: so && !cego ? +so[1] : null}, s); }); });
 }
 function paresCos(u, dr) {
   if (!dr) return null;

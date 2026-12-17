@@ -91,7 +91,7 @@ def test_o_logger_de_varias_plantas_sem_a_cabine_no_nome_nao_liga_inversor_por_p
     r = _roda("\n".join([
         "let COS = {usinas: %s}, COSI = {cartoes: %s}; D.drill = {};" % (json.dumps([p[0] for p in pares]), json.dumps([p[1] for p in pares])),
         _trecho(r"^const natural = .*?;\n"), _trecho(r"^const cosDe = .*?;\n"), _trecho(r"^const chaveInv = .*?; \};\n"),
-        _trecho(r"^const chaveCos = .*?: null; \};\n"), TPL[i:TPL.index("\n}", i) + 2],
+        _trecho(r"^const chaveCos = .*?: null; \};\n"), _trecho(r"^const serieCos = .*?\}; \};\n"), TPL[i:TPL.index("\n}", i) + 2],
         TPL[c:TPL.index("\n}", c) + 2], "calcDvg();",          # é o calcDvg que conta quantas plantas cada logger serve
         "const de = n => invsCos(todas().find(u => u.u === n)).map(s => [s.nome, s.ch, s.numInv]);",
         "console.log(JSON.stringify({seg: de('Segredo 1.1'), seg2: de('Segredo 1.2'), tcn: de('Tucano 1'), cgu: de('Cipó-Guaçu 2')}));"]))
