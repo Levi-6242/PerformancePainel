@@ -34360,7 +34360,10 @@ def _au_cascata(cli, nome, a, m):
     except Exception as e:                                       # noqa: BLE001
         return {"ok": False, "motivo": f"{type(e).__name__}: {str(e)[:120]}"}
     keys = ("ok", "motivo", "p50", "possivel", "geracao", "perda_rede", "perda_equip", "perda_trk", "perda_ipoa",
-            "nao_explicado", "poa", "poa_prev", "pr_real", "pr_meta", "dias", "trk", "tempos")
+            "nao_explicado", "poa", "poa_prev", "pr_real", "pr_meta", "dias", "trk", "tempos",
+            # o Fracttal ou o livro dos trackers sem resposta: o degrau sai 0 SEM leitura, e a tela tem de dizer (18/12/2026,
+            # logo depois do reinício a Iramaia II veio com o equipamento 0 em vez de 17,9, e o aviso ficava aqui)
+            "fracttal_ok", "fracttal_erro", "trk_ok", "trk_erro")
     out = {k: c.get(k) for k in keys if k in c}
     # a cascata parte do que o sol permitia: sem a POA no BD_Thopen o leitor não tem série, e a tela dizia "sem série
     # diária no período" com a geração do mês inteira no BD (15/12/2026, a Aparecida 3)
@@ -34401,10 +34404,13 @@ def api_analise_usina_energia():
         res = dict(zip(lista, ex.map(lambda mm: _au_cascata(cli, nbd, a, mm), lista)))
     out = {"usina": nome, "mes": mes, "cascata": res.get(m),
            "meses": [dict(res[mm], m=mm) for mm in lista] if meses else None}
-    with _AU_LOCK:
-        if len(_AU_ENERGIA) > 200:
-            _AU_ENERGIA.clear()
-        _AU_ENERGIA[k] = (time.time(), out)
+    # o mês sem a leitura do Fracttal ou dos trackers não se guarda: o 0 dele ficava 10 min na tela (18/12/2026, a Iramaia
+    # II logo depois do reinício), e a próxima abertura tem de ler de novo
+    if not any(r.get("fracttal_ok") is False or r.get("trk_ok") is False for r in res.values() if isinstance(r, dict)):
+        with _AU_LOCK:
+            if len(_AU_ENERGIA) > 200:
+                _AU_ENERGIA.clear()
+            _AU_ENERGIA[k] = (time.time(), out)
     return jsonify(out)
 
 

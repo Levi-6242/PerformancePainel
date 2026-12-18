@@ -458,6 +458,22 @@ console.log(JSON.stringify({k, p, k50, b50: barrasConta(p50), s50: selosConta(p5
 
 
 @sem_node
+def test_a_cascata_diz_sem_leitura_quando_o_fracttal_ou_os_trackers_nao_responderam(tmp_path):
+    """18/12/2026, logo depois do reinício: a Iramaia II veio com o equipamento 0 em vez de 17,9 (o Fracttal não respondeu),
+    e a tela mostrava o 0 como medida."""
+    r = _node(_js_tela() + f"U = {json.dumps(_U)}; UE = {{cascata: {json.dumps(_CASCATA)}}};\n" + """
+const fr = {...UE.cascata, perda_equip: 0, perda_rede: 0, fracttal_ok: false, fracttal_erro: "o Fracttal não respondeu (HTTP 429)"};
+const tk = {...UE.cascata, perda_trk: 0, trk_ok: false, trk_erro: "o livro de paradas não respondeu"};
+console.log(JSON.stringify({sFr: selosConta(fr), cFr: cartoesConta(fr), sTk: selosConta(tk), cTk: cartoesConta(tk), sOk: selosConta(UE.cascata)}));
+""", tmp_path)
+    assert ">Equipamento sem leitura</span>" in r["sFr"] and "HTTP 429" in r["sFr"] and "Trackers sem leitura" not in r["sFr"]
+    assert "queda de rede sem leitura" in r["cFr"] and "equipamento sem leitura · trackers 26,7" in r["cFr"]
+    assert ">Trackers sem leitura</span>" in r["sTk"] and "equipamento 3,6 · trackers sem leitura" in r["cTk"]
+    assert "sem leitura" not in r["sOk"]
+    assert "h.fracttal_ok === false" in TPL and "h.trk_ok === false" in TPL                         # e na tabela do mês a mês
+
+
+@sem_node
 def test_o_mes_a_mes_tem_o_esperado_pelo_pr_o_expurgo_e_o_real_e_o_resto_a_parte(tmp_path):
     meses = [dict(_CASCATA, m=11, p50=495.0, possivel=380.0, geracao=383.0, perda_rede=14.0, perda_equip=2.0, perda_trk=30.0, nao_explicado=-49.0, pr_anom=_ANOM),
              dict(_CASCATA, m=12), {"m": 10, "ok": False}]

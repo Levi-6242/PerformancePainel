@@ -1189,6 +1189,10 @@ function ponte() {
 function selosConta(c) {
   const k = contaEnergia(c), s = [];
   if (!k.pr) s.push(`<span class="tag al" title="${esc(c.pr_anom ? `O PR do mês não vale: ${c.pr_anom.txt}. A cascata parte do P50 do BD, sem o sol: a irradiação medida não serve para o esperado.` : "O BD não tem a irradiação (POA) deste mês: a cascata parte do P50 do BD.")}">${c.pr_anom ? `Pelo P50 · PR anômalo (${esc(c.pr_anom.curto)})` : "Pelo P50 · sem a POA"}</span>`);
+  // o Fracttal ou o livro dos trackers sem resposta: o degrau sai 0 e o não explicado fica com tudo; a tela diz, em vez de
+  // mostrar o 0 como medida (18/12/2026, a Iramaia II logo depois do reinício: equipamento 0 em vez de 17,9)
+  if (c.fracttal_ok === false) s.push(`<span class="tag crit" title="${esc((c.fracttal_erro || "o Fracttal não respondeu") + ". O equipamento parado e a queda de rede saíram 0 e o não explicado ficou com eles. A conta não fica guardada: abra de novo em alguns minutos.")}">Equipamento sem leitura</span>`);
+  if (c.trk_ok === false) s.push(`<span class="tag crit" title="${esc((c.trk_erro || "o livro dos trackers não respondeu") + ". Os trackers parados saíram 0 e o não explicado ficou com eles. A conta não fica guardada: abra de novo em alguns minutos.")}">Trackers sem leitura</span>`);
   if (k.ne < -.05) s.push(`<span class="tag crit" title="A conta não fecha: ${esc(fraseSobra(c))}. O real não passou do esperado: é a cascata que pôs mais perda do que a usina perdeu (cada hora de OS conta como a usina inteira parada). Corrigir antes de usar como nota.">Conta não fecha</span>`);
   if (k.pr) s.push(`<span class="tag" title="O esperado é o PR meta (${pc(c.pr_meta)}) × o sol que veio × a potência: o sol abaixo do previsto já está nele. A cascata tem a régua dela; os números do topo da tela são os do Gerencial.">PR da cascata ${pc(c.pr_real)}</span>`);
   return s.join("");
@@ -1237,10 +1241,10 @@ function barrasConta(c) {
 // fundo e o texto no centro (17/12/2026, Levi: "eu quero que ele fique separado em bloquinhos [...] Centralizado, até
 // para dividir a hierarquia visual, separar o que é sem fundo, o que é com fundo, para ficar melhor de ler")
 function cartoesConta(c) {
-  const k = contaEnergia(c), soma = t => U.ocorr.filter(t).reduce((a, o) => a + (o.perda || 0), 0) / 1000;
+  const k = contaEnergia(c), soma = t => U.ocorr.filter(t).reduce((a, o) => a + (o.perda || 0), 0) / 1000, sl = (ok, v) => ok === false ? "sem leitura" : n1(v);
   return `<div class="resumo linha">
-      <div class="it"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">queda de rede ${n1(k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
-      <div class="it"><div class="r">Operação</div><div class="v num">${n1(k.op)} MWh</div><div class="e">equipamento ${n1(k.eq)} · trackers ${n1(k.trk)} · inversor parado pelo COS ${n1(soma(o => !ehQueda(o)))}</div></div>
+      <div class="it"><div class="r">Expurgo</div><div class="v num">${n1(k.exp)} MWh</div><div class="e">queda de rede ${sl(c.fracttal_ok, k.rede)} (pelo COS ${n1(soma(ehQueda))})</div></div>
+      <div class="it"><div class="r">Operação</div><div class="v num">${n1(k.op)} MWh</div><div class="e">equipamento ${sl(c.fracttal_ok, k.eq)} · trackers ${sl(c.trk_ok, k.trk)} · inversor parado pelo COS ${n1(soma(o => !ehQueda(o)))}</div></div>
       <div class="it"><div class="r">Não explicado</div><div class="v num" style="${k.ne < -.05 ? "color:var(--critico)" : ""}">${n1(k.ne)} MWh</div>
         <div class="e">${k.ne < -.05 ? esc(fraseSobra(c)) : gemOk() ? "o gêmeo separa as causas logo abaixo" : "o que a conta não atribui"}</div></div></div>`;
 }
@@ -1350,7 +1354,7 @@ function mesAMes() {
     if (Math.abs(h.ne) > 0) s += `<rect x="${xn}" y="${Math.min(y2(0), y2(h.ne))}" width="${b2}" height="${Math.max(1, Math.abs(y2(h.ne) - y2(0)))}" fill="var(--neutro)"${h.ne < 0 ? ` stroke="var(--critico)" stroke-width="1.5"` : ""}><title>${m}: não explicado ${n1(h.ne)} MWh${h.ne < 0 ? " (a conta não fecha: as perdas estimadas somam mais do que faltou)" : ""}</title></rect>`;
   });
   s += `<text x="${x0 - 6}" y="${t1 + h1 + 31}" text-anchor="end" font-size="10" fill="var(--fraco)">× esp.</text>`;
-  const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.esp)}</td><td${h.pr ? "" : ` style="color:var(--alerta)" title="${esc(h.pr_anom ? "PR anômalo: " + h.pr_anom.txt : "sem a POA do mês")}"`}>${h.pr ? "PR" : "P50"}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.esp ? h.geracao / h.esp : null)]}">${h.esp ? pc(h.geracao / h.esp, 0) : "—"}</td><td><b>${n1(h.rede)}</b></td><td><b>${n1(h.op)}</b></td><td>${n1(h.eq)}</td><td>${n1(h.trk)}</td><td style="${h.ne < 0 ? "color:var(--critico)" : ""}">${n1(h.ne)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
+  const lin = Hs.map(h => `<tr><td>${MN[h.m]}</td><td>${n1(h.esp)}</td><td${h.pr ? "" : ` style="color:var(--alerta)" title="${esc(h.pr_anom ? "PR anômalo: " + h.pr_anom.txt : "sem a POA do mês")}"`}>${h.pr ? "PR" : "P50"}</td><td>${n1(h.geracao)}</td><td style="color:${COR[sem3(h.esp ? h.geracao / h.esp : null)]}">${h.esp ? pc(h.geracao / h.esp, 0) : "—"}</td><td><b>${n1(h.rede)}</b></td><td><b>${n1(h.op)}</b></td><td>${h.fracttal_ok === false ? `<span style="color:var(--critico)" title="${esc(h.fracttal_erro || "o Fracttal não respondeu")}">sem leitura</span>` : n1(h.eq)}</td><td>${h.trk_ok === false ? `<span style="color:var(--critico)" title="${esc(h.trk_erro || "o livro dos trackers não respondeu")}">sem leitura</span>` : n1(h.trk)}</td><td style="${h.ne < 0 ? "color:var(--critico)" : ""}">${n1(h.ne)}</td><td style="color:${COR[sem3(h.pr_meta ? h.pr_real / h.pr_meta : null)]}">${pc(h.pr_real)}</td><td>${pc(h.pr_meta)}</td></tr>`).join("");
   return `<div class="rola"><svg viewBox="0 0 ${W} ${t2 + h2 + 12}" width="100%" style="min-width:760px" role="img" aria-label="Esperado, expurgos e real por mês; à parte, operação e não explicado">${s}</svg></div>
     <div class="legenda" style="margin-top:6px"><span><i style="background:var(--c-esp)"></i>esperado pelo PR</span><span><i style="background:var(--c-esp);outline:1.5px dashed var(--alerta)"></i>pelo P50 (PR anômalo)</span>
       <b style="color:var(--tinta);font-weight:600;margin-left:10px">Expurgo</b><span><i style="background:repeating-linear-gradient(45deg,var(--severo) 0 2px,transparent 2px 5px)"></i>queda de rede</span>

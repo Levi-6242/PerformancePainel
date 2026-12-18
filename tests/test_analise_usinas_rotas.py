@@ -251,6 +251,33 @@ def test_a_cascata_da_analise_diz_o_pr_anomalo_para_a_tela_partir_do_p50(monkeyp
     assert "pr_anom" not in app._au_cascata("Thopen", "Alto Paraná 1", 2026, 12)
 
 
+def test_a_energia_diz_o_fracttal_fora_e_nao_guarda_o_mes_sem_leitura(cli, monkeypatch):
+    # 18/12/2026, logo depois do reinício: a Iramaia II veio com o equipamento 0 em vez de 17,9 e ficou guardada 10 min.
+    # A cascata marca fracttal_ok=False (o degrau sai 0, sem leitura), mas a Análise jogava o aviso fora e guardava o 0
+    import dashboard_thopen as dth
+    monkeypatch.setattr(dth, "_CARTEIRA_DE", {"Iramaia II": "Apolo"})
+    monkeypatch.setattr(app, "_gerencial_payload", lambda **k: {"usinas": [{"usina": "Iramaia II", "cliente": "Apolo"}]})
+    pedidos, fora = [], {"fr": True, "trk": False}
+    def casc(c, u, a, m, com_abertos=True):
+        pedidos.append(m)
+        return {"ok": True, "geracao": 318.2, "perda_equip": 0.0 if fora["fr"] else 17.9,
+                "fracttal_ok": not fora["fr"], "fracttal_erro": "o Fracttal não respondeu (HTTP 429)" if fora["fr"] else None,
+                "trk_ok": not fora["trk"], "trk_erro": "o livro de paradas não respondeu" if fora["trk"] else None}
+    monkeypatch.setattr(app, "_cascata_usina", casc)
+    app._AU_ENERGIA.clear()
+    url = "/api/analise/usina/energia?usina=Iramaia II&mes=2026-12"
+    j = cli.get(url).get_json()
+    assert j["cascata"]["fracttal_ok"] is False and "429" in j["cascata"]["fracttal_erro"] and j["cascata"]["trk_ok"] is True
+    fora["fr"] = False                                            # o Fracttal voltou: a próxima abertura relê, não o 0 guardado
+    j = cli.get(url).get_json()
+    assert pedidos == [12, 12] and j["cascata"]["perda_equip"] == 17.9 and j["cascata"]["fracttal_ok"] is True
+    cli.get(url)
+    assert pedidos == [12, 12]                                    # com tudo lido, a conta fica guardada como antes
+    fora["trk"] = True                                            # o mesmo para o livro dos trackers
+    app._AU_ENERGIA.clear()
+    assert cli.get(url).get_json()["cascata"]["trk_ok"] is False and (cli.get(url), pedidos)[1] == [12, 12, 12, 12]
+
+
 def test_a_energia_pega_o_cliente_do_gerencial_e_o_nome_da_aba_do_bd(cli, monkeypatch):
     import dashboard_thopen as dth
     monkeypatch.setattr(dth, "_CARTEIRA_DE", {"Piracicaba 1": "Thopen"})

@@ -3177,6 +3177,13 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   nos 31 dias (8,7 MWh; nos 15 dias, 18,0). Saem os dias do FIM do mês sem geração e sem POA (a regra do dia a dia); o
   dia do meio com a usina parada e a POA medida fica (é perda). Vale também para a cascata do Gerencial (`/api/cascata`).
   Teste: `test_a_cascata_nao_conta_os_dias_que_o_bd_ainda_nao_fechou`.
+- **Fracttal ou trackers sem resposta = "sem leitura", nunca 0 guardado** (18/12/2026): a cascata já marcava
+  `fracttal_ok`/`trk_ok` False com o degrau em 0, mas `_au_cascata` jogava o aviso fora e a energia guardava o 0 por 10
+  min. Logo depois do reinício das 08:23 a Iramaia II veio com o equipamento 0 (o mês sozinho, minutos depois, 17,9). Agora
+  os quatro campos vão à tela (selo vermelho "Equipamento sem leitura" / "Trackers sem leitura", "sem leitura" nos cartões
+  e na tabela do mês a mês) e a resposta com algum mês sem leitura não entra no `_AU_ENERGIA`. Testes:
+  `test_a_energia_diz_o_fracttal_fora_e_nao_guarda_o_mes_sem_leitura` e
+  `test_a_cascata_diz_sem_leitura_quando_o_fracttal_ou_os_trackers_nao_responderam`.
 - **Para onde foi a energia: só barras em cima, as informações embaixo, os avisos em selo (17/12/2026).** Levi, olhando a
   Alto Paraná 1: "essa cascata tá muito confusa [...] eu quero que tenha o esperado. Esperado, real, expurgo. Aí pode ter
   essa operação e não explicado, ele separado [...] Mês a mês também". A escada de sete colunas (P50, sol abaixo, queda
