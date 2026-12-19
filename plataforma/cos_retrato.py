@@ -82,6 +82,15 @@ def _hm(t) -> str:
     return t.strftime("%H:%M") if t else ""
 
 
+def _quando(t, agora) -> str:
+    """A hora de uma leitura velha: "HH:MM" se é de hoje, "dd/mm HH:MM" se não. Na 1ª hora no ar (19/12/2026, 12:48) a
+    Aparecida 3 dizia "o logger do COS sem leitura nova desde 14:15": era o logger calado havia quase 4 dias (5.669 min), e
+    a hora solta lia como hoje à tarde, no futuro."""
+    if not t:
+        return ""
+    return _hm(t) if agora is None or t.date() == agora.date() else t.strftime("%d/%m %H:%M")
+
+
 def _num(v):
     # o NaN e o infinito passam no json.loads do Python e não são número de leitura nenhuma
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
@@ -481,7 +490,8 @@ def da_planta(retrato, lig, agora: datetime) -> dict:
         if not ls:
             continue
         varias = any(lig["por_logger"][i].get("varias") for i in lids if i in lig["por_logger"])
-        out[str(pid)] = {"loggers": ls, "compartilhado": varias, "retrato_velho": velho_, "retrato_desde": _hm(desde)}
+        out[str(pid)] = {"loggers": ls, "compartilhado": varias, "retrato_velho": velho_,
+                         "retrato_desde": _quando(desde, agora)}
     return out
 
 
@@ -576,7 +586,8 @@ def sobre_sem_comm(item: dict, info, agora: datetime, fonte_txt: str = "API PV")
     velhos = [t for t in lidos if t is None or (agora - t) > timedelta(minutes=FRESCO_MIN)]
     if velhos:
         ts = [t for t in velhos if t is not None]
-        extra = (f"o logger do COS sem leitura nova desde {_hm(min(ts))}" if ts else "o logger do COS sem leitura agora")
+        extra = (f"o logger do COS sem leitura nova desde {_quando(min(ts), agora)}" if ts
+                 else "o logger do COS sem leitura agora")
         return dict(item, causa=_junta(causa, extra))
     lido = _hm(min(lidos))
     chaves = {x.get("situacao_chave") or "" for x in ls}

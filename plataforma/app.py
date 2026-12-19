@@ -20137,9 +20137,14 @@ def _portfolio_rollup() -> list:
         k = _nrm(nome)
         partes.setdefault(k, {}).setdefault(fonte, []).append(item)
         prev = por_usina.get(k)
+        # No empate, a fatia lida pela PRÓPRIA fonte vence a que o logger do COS pintou (19/12/2026, 1ª simulação com o
+        # COS ao vivo): o inversor parado com as strings em dia tem a severidade do "normal" (5, a `severidade` não olha o
+        # `inv_off`), a mesma do verde do COS; a Embu Guaçu 1 (COS: 5/5 gerando) chegou primeiro e escondia a Embu Guaçu 2
+        # "crítico · 1 inversor parado" lida às 10:44. Sem o COS, o empate segue como antes.
         if (prev is None or item["sev"] < prev["sev"]
                 or (item["sev"] == prev["sev"]
-                    and item.get("strings_faltando", 0) > prev.get("strings_faltando", 0))):
+                    and (item.get("strings_faltando", 0) > prev.get("strings_faltando", 0)
+                         or (prev.get("via_cos") and not item.get("via_cos"))))):
             por_usina[k] = item
 
     if _pg_erro is not None:                  # PG/Thopen (banco — fonte confiável)

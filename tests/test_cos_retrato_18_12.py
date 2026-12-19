@@ -361,6 +361,17 @@ def dia(freeze_now, monkeypatch):
     monkeypatch.setattr(app, "_calou_com_o_sol", lambda r, agora=None: False)
 
 
+def test_a_leitura_velha_de_outro_dia_diz_a_data():
+    """19/12/2026, 1ª hora no ar: a Aparecida 3 dizia "sem leitura nova desde 14:15" às 12:48, de um logger calado havia
+    quase 4 dias. A hora de outro dia leva a data."""
+    lig = C.ligacao([_lg("a", "Altair 1", "ALT")], {"ALT": ["1"]}, _sala("Altair 1"))
+    item = {"status": "sem_comm", "causa": "Sem comunicação"}
+    velho = C.da_planta(_ret([_lg("a", "Altair 1", "ALT", lido="2026-12-15T14:15:00")]), lig, AGORA)["1"]
+    assert C.sobre_sem_comm(item, velho, AGORA)["causa"].endswith("desde 15/12 14:15")
+    hoje = C.da_planta(_ret([_lg("a", "Altair 1", "ALT", lido="2026-12-18T09:38:00")]), lig, AGORA)["1"]
+    assert C.sobre_sem_comm(item, hoje, AGORA)["causa"].endswith("desde 09:38")
+
+
 def test_o_app_liga_tambem_pelo_nome_inteiro():
     """19/12/2026: só pela tabela e pelo código a régua alcança 56 das 98 usinas "sem comunicação" de 18/12; o cadastro não
     tem a ligação "Plataforma · plant_id" de 28 loggers (Iramaia II, Alvares Machado, Cipó Guaçu, Inhapi...). O nome
@@ -396,14 +407,14 @@ def test_o_macro_item_aplica_o_cos_so_de_dia_e_nunca_na_desligada(dia, monkeypat
     assert "via_cos" not in app._macro_item("API PV", dict(LINHA), cos=info)
 
 
-def _rollup(monkeypatch, rows, por_codigo, poa=None):
+def _rollup(monkeypatch, rows, por_codigo, poa=None, grupo=None):
     vazio = {"payload": {"rows": []}}
     for nome in ("_sunop_cache", "_axis_cache", "_axs_cache", "_se_cache", "_semp_cache", "_2capi_cache",
                  "_alveslima_cache", "_gy_cache", "_sal_cache", "_apo_cache"):
         monkeypatch.setattr(app, nome, dict(vazio))
     monkeypatch.setattr(app, "_cache", {"payload": {"rows": rows}})
     monkeypatch.setattr(app, "INV_PADRAO_PLANTAS", set())
-    monkeypatch.setattr(app, "USINA_GRUPO", {})
+    monkeypatch.setattr(app, "USINA_GRUPO", dict(grupo or {}))
     monkeypatch.setattr(app, "_pg_get_snapshot", lambda force=False: ([], None))
     monkeypatch.setattr(app, "_usinas_desligadas_marcas", lambda: {})
     monkeypatch.setattr(app, "_religamentos_abertos_usina", lambda: {})
@@ -447,6 +458,25 @@ def test_com_o_retrato_so_a_usina_que_o_logger_le_sai_do_lilas(dia, monkeypatch,
     C.gravar(app.COS_RETRATO_PATH, _ret([_lg("scada-alt1", "Altair 1", "THPN-ALT100", lido="2026-12-17T14:05:00")],
                                         gerado="2026-12-17T14:06:00"))
     assert app._cos_contexto() == {}
+
+
+def test_na_usina_agrupada_a_fatia_verde_do_cos_nao_esconde_a_critica(dia, monkeypatch):
+    """19/12/2026, a simulação da tabela de 18/12 com o COS ao vivo: a Embu Guaçu 1 (API PV calada, COS 5/5 gerando) ficou
+    verde e, no empate da severidade (o inversor parado com as strings em dia também é 5), escondia a Embu Guaçu 2
+    "crítico · 1 inversor parado" lida pela fonte. A usina tem de sair crítica."""
+    base = {"qtd_inversores": 5, "strings_ativas": 50, "str_esp": 50, "diferenca": 0, "sem_dados": False,
+            "falha_comunicacao": False, "inv_off": 0, "ultima_leitura": "2026-12-18 14:05:00"}
+    rows = [dict(base, usina="Embu Guaçu 1 (119)", plant_id=21511, falha_comunicacao=True, dado_historico=True,
+                 ultima_leitura="2026-12-18 09:15:00", fonte_sem_resposta=True),
+            dict(base, usina="Embu Guaçu 2 (120)", plant_id=21512, inv_off=1),
+            dict(base, usina="Embu Guaçu 3 (121)", plant_id=21513, qtd_inversores=3)]
+    grupo = {"Embu Guaçu 1 (119)": "Embu Guaçu", "Embu Guaçu 2 (120)": "Embu Guaçu", "Embu Guaçu 3 (121)": "Embu Guaçu"}
+    C.gravar(app.COS_RETRATO_PATH, _ret([_lg("scada-emgu", "Embu Guaçu 1", "EMG", on=5, tot=5)]))
+    u = _rollup(monkeypatch, rows, {"EMG": ["21511"]}, grupo=grupo)["Embu Guaçu"]
+    assert u["status"] == "critico" and u["inv_off"] == 1 and "logger do COS" not in u["causa"]
+    p = {x["plant_id"]: x for x in u["partes"]}
+    assert p[21511]["status"] == "ok" and p[21511]["via_cos"]["inv_on"] == 5
+    assert p[21512]["status"] == "critico"
 
 
 def test_parou_no_rollup_com_o_alarme_e_a_estacao_da_usina(dia, monkeypatch):

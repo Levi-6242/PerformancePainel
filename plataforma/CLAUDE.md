@@ -4773,7 +4773,14 @@ logger lido há até 15 min, com o retrato de até 10 min e a cópia do Andament
   nova; `info["pouca_luz"]`) → segue `sem_comm`, "pouca luz, nada se julga";
 - outra situação (o COS também sem comunicação, standby, sem inversor) → segue `sem_comm`, e a causa cita o COS;
 - logger velho: segue `sem_comm`, "· o logger do COS sem leitura nova desde HH:MM"; retrato ou cópia velha: "· COS sem
-  leitura nova desde HH:MM" (a hora da cópia: quem parou foi ela, não o logger);
+  leitura nova desde HH:MM" (a hora da cópia: quem parou foi ela, não o logger). A hora de OUTRO dia leva a data
+  ("desde 15/12 14:15", `_quando`): no 1º dia no ar a Aparecida 3 dizia "desde 14:15" às 12:48, de um logger calado
+  havia quase 4 dias;
+- na usina AGRUPADA (várias plantas, "pior vence" no `add()` do rollup), no empate de severidade a planta lida pela
+  própria fonte vence a que o COS pintou: o inversor parado com as strings em dia tem severidade 5, a mesma do verde do
+  COS, e na simulação de 19/12 (tabela de 18/12 10:56 + COS ao vivo) a Embu Guaçu 1 verde escondia a Embu Guaçu 2
+  "crítico · 1 inversor parado" (`test_na_usina_agrupada_a_fatia_verde_do_cos_nao_esconde_a_critica`). Nessa simulação
+  as usinas em "sem comunicação" foram de 52 para 18 (de 76), e as 18 são as sem logger no COS ou com o COS também mudo;
 - o logger de VÁRIAS plantas (mais de uma ligada, ou a lista no nome: "Segredo 1.1 e 1.2", "Tucano 1 e 2") só troca com
   tudo gerando, e a planta fica com a quantidade de inversores dela (o logger soma as outras);
 - conta de inversores que o COS não mandou (None) fica desconhecida: sem "0/0", sem "10/10 parados", `inv_off` None (quem
