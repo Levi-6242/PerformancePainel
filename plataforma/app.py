@@ -19979,12 +19979,17 @@ def _rollup_cob_fonte(rotulo, plant_id) -> str:
 import cos_retrato as _cos  # noqa: E402
 
 COS_RETRATO_PATH = _p_cache("cos_retrato.json")
-COS_RETRATO_TELA_MIN = 30         # a Sala lê o retrato daqui com até 30 min; mais velho, pede ao Nexus como antes
-# Ligar também pelo nome INTEIRO igual (sem acento e sem caixa) quando o cadastro não liga. DESLIGADO: o plano de
-# 18/12/2026 liga só pela tabela fixa e pelo código do cadastro. Medido com o COS de 15/12 e a Entrada de 18/12, o código
-# liga 107 dos 156 loggers e o nome inteiro somaria 40 (Inhapi, Itajá, Rodrigues 2.x, Cipó Guaçu, Caicó...: o cadastro sem
-# a ligação "Plataforma · plant_id" delas). Ligar é decisão do Levi; o caminho que não depende de nome é completar o cadastro.
-COS_LIGA_PELO_NOME = False
+# a Sala lê o retrato daqui enquanto o servidor o usa na cor (os mesmos 10 min do `cos_retrato.RETRATO_VELHO_MIN`, revisão
+# de 19/12/2026: eram 30, e a tela mostrava por 20 min um COS que a cor já não usava); mais velho, pede ao Nexus como antes
+COS_RETRATO_TELA_MIN = _cos.RETRATO_VELHO_MIN
+# Ligar também pelo nome INTEIRO igual (sem acento e sem caixa) quando o cadastro não liga, e só quando ele dá UMA planta.
+# LIGADO em 19/12/2026: medido com o COS de 15/12 e a Entrada de 18/12, a tabela e o código (com o prefixo do cliente
+# tirado, `cos_retrato.codigo_do_cadastro`) ligam 119 dos 156 loggers, e o nome inteiro soma 31 (Iramaia II, Alvares
+# Machado, Cipó Guaçu, Inhapi, Rodrigues 2.x, Ceilândia II...: o cadastro sem a ligação "Plataforma · plant_id" delas):
+# das 98 usinas "sem comunicação" de 18/12, a régua alcança 56 sem ele e 76 com ele. O
+# nome IGUAL não é o nome parecido que errou antes (Céu Azul 1 → I, II e III; Brodowski: variantes e número cortado, na
+# tela); a tela liga pelo nome desde 16/11. O caminho definitivo segue sendo completar o de-para do cadastro.
+COS_LIGA_PELO_NOME = True
 # o nome da fonte na causa ("API PV sem resposta agora..."); o que não está aqui (API PV, SEMP, Alves Lima, 2C) é a API PV
 _COS_FONTE_TXT = {"Thopen": "banco da Thopen", "Athon": "SunOp", "Axis": "SunOp", "RenoGrid": "SolarEdge"}
 _COS_PCOD = {"chave": None, "por": None}
@@ -20116,6 +20121,12 @@ def _portfolio_rollup() -> list:
         if _cos_de and not scada and not _cos_do_scada(r):   # do SCADA da Grid: é a mesma leitura do logger
             info = _cos_de.get(str(r.get("plant_id")))
             if info:
+                # a estação da usina, fresca e com pouca luz (o `_poa` que o rollup já leu, sem leitura nova): o PAROU do
+                # COS no dia escuro não vira "sem produção" (revisão de 19/12/2026)
+                _e = _poa.get(str(r.get("plant_id")))
+                _ie = _usina_idade_min(_e[1], _dl[3]) if _e else None
+                if _e and _ie is not None and _ie <= POUCA_LUZ_POA_IDADE_MAX_MIN and _e[0] < POUCA_LUZ_POA_WM2:
+                    info = dict(info, pouca_luz=f"a estação a {_num_br(_e[0])} W/m²")
                 _cos_ok[str(r.get("plant_id"))] = info
         item = _macro_item(fonte, r, cos=info)
         nome = _macro_usina_nome(item.get("usina"))
@@ -35369,7 +35380,9 @@ def api_cos_retrato():
     except _cos.Recusa as e:
         return jsonify({"ok": False, "motivo": e.motivo}), e.status
     _cos.gravar(COS_RETRATO_PATH, limpo, _replace_atomico, datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
-    return jsonify({"ok": True, "usinas": len(limpo["usinas"])})
+    # a linha ruim foi descartada e a de hora no futuro ficou sem a hora (19/12/2026): o Nexus lê os cinco campos sempre
+    return jsonify({"ok": True, "usinas": len(limpo["usinas"]), "descartadas": limpo["descartadas"],
+                    "descartada_motivo": limpo["descartada_motivo"], "sem_hora": limpo["sem_hora"]})
 
 
 @app.route("/api/sala/cos/retrato")
@@ -35389,7 +35402,7 @@ def api_sala_cos_retrato():
                         "motivo": "sem retrato do COS de agora na plataforma" if not ret else
                         f"o retrato do COS é de {str(ret.get('gerado_em'))[11:16]}"})
     return jsonify({"ok": True, "usinas": [_cos.linha_da_tela(x, agora, idade) for x in ret["usinas"]],
-                    "velha": bool(ret.get("velha")) or idade > _cos.RETRATO_VELHO_MIN, "erro_da_ultima": ret.get("erro"),
+                    "velha": bool(ret.get("velha")) or _cos.velho(ret, agora), "erro_da_ultima": ret.get("erro"),
                     "gerado_em": ret.get("gerado_em"), "copia_lida_em": ret.get("copia_lida_em"),
                     "recebido_em": ret.get("recebido_em"),
                     "ligadas": {k: v["pids"] for k, v in lig["por_logger"].items()}, "sem_par": lig["sem_par"]})

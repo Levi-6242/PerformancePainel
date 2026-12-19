@@ -12,8 +12,8 @@ comunicação".
 Como: o Nexus empurra o retrato das usinas do Monitoramento do COS para `POST /api/cos/retrato` (o contrato abaixo, o
 MESMO do lado do Nexus); a plataforma guarda em disco e o rollup do macro (`app._macro_item`) consulta. Aqui, só o puro:
 - `chave`, `validar`, `gravar`, `ler`: o contrato e o arquivo;
-- `ligacao`: o logger do COS → a planta da Sala, determinística (a tabela fixa, o código do cadastro e o número; sem
-  casar nome por regex: ligação errada é pior que faltando);
+- `ligacao`: o logger do COS → a planta da Sala, determinística (a tabela fixa, o código do cadastro e o número, e o
+  nome INTEIRO igual que dá uma planta só; nada de nome parecido: ligação errada é pior que faltando);
 - `da_planta` e `sobre_sem_comm`: a regra, num ponto só.
 
 O CONTRATO (idêntico no Nexus; mudou lá, muda aqui no mesmo trabalho):
@@ -22,12 +22,15 @@ O CONTRATO (idêntico no Nexus; mudou lá, muda aqui no mesmo trabalho):
   POST /api/cos/retrato, cabeçalho X-Cos-Chave, JSON {versao, gerado_em, copia_lida_em, velha, erro, usinas: [linha]},
   horários de Brasília sem fuso; linha = {id, fonte, codigo, nome, sub_usina, cliente, kw, inversores_online,
   inversores_total, situacao, situacao_chave, grupo, tom, fresca, lido_em, minutos_atras, alarme}.
-  200 {"ok": true, "usinas": n}; 401 chave; 400 forma ou `lido_em` no futuro (> 5 min); 413 corpo > 1 MB ou > 600
-  usinas; sem a NEXUS_SSO_CHAVE na plataforma, 404 (inerte).
+  200 {"ok": true, "usinas": n (as aceitas), "descartadas": d, "descartada_motivo": o da primeira ou null, "sem_hora":
+  as de `lido_em` no futuro}; erro {"ok": false, "motivo"}; 401 chave; 400 só o que é do retrato inteiro (forma, versão, `gerado_em` mais de 5
+  min no futuro); a LINHA ruim é descartada e a de `lido_em` mais de 5 min no futuro fica sem a hora (19/12/2026); 413
+  corpo > 1 MB ou > 600 usinas; sem a NEXUS_SSO_CHAVE na plataforma, 404 (inerte).
 """
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import threading
@@ -80,7 +83,8 @@ def _hm(t) -> str:
 
 
 def _num(v):
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    # o NaN e o infinito passam no json.loads do Python e não são número de leitura nenhuma
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def _inteiro(v):
@@ -128,12 +132,14 @@ def _linha(x, i, limite_futuro):
     if sub is not None and not isinstance(sub, (str, int, float)) or isinstance(sub, bool):
         raise Recusa(400, f"usinas[{i}].sub_usina: um número, um texto ou null")
     lido = x.get("lido_em")
+    futuro = False
     if lido is not None:
         t = instante(lido)
         if t is None:
             raise Recusa(400, f"usinas[{i}].lido_em: AAAA-MM-DDTHH:MM:SS (Brasília) ou null")
-        if t > limite_futuro:
-            raise Recusa(400, f"usinas[{i}].lido_em no futuro ({lido}): o relógio de um dos lados está errado")
+        # no futuro: o relógio de um dos lados está errado, e a leitura pareceria fresca para sempre. A linha fica, SEM a
+        # hora (não conta como fresca; o logger dela segue "sem leitura agora")
+        futuro = t > limite_futuro
     if not isinstance(x.get("fresca"), bool):
         raise Recusa(400, f"usinas[{i}].fresca: true ou false")
     return {"id": lid.strip()[:80], "fonte": x["fonte"], "codigo": _texto_ou_vazio(x.get("codigo"), f"usinas[{i}].codigo", 40),
@@ -144,15 +150,21 @@ def _linha(x, i, limite_futuro):
             "inversores_total": _inteiro(x.get("inversores_total")),
             "situacao": _texto_ou_vazio(x.get("situacao"), f"usinas[{i}].situacao", 80), "situacao_chave": sit,
             "grupo": _texto_ou_vazio(x.get("grupo"), f"usinas[{i}].grupo", 40),
-            "tom": _texto_ou_vazio(x.get("tom"), f"usinas[{i}].tom", 20), "fresca": x["fresca"],
-            "lido_em": lido.strip()[:19] if lido is not None else None, "minutos_atras": _num(x.get("minutos_atras")),
-            "alarme": _alarme(x.get("alarme"), i)}
+            "tom": _texto_ou_vazio(x.get("tom"), f"usinas[{i}].tom", 20), "fresca": x["fresca"] and not futuro,
+            "lido_em": None if lido is None or futuro else lido.strip()[:19],
+            "minutos_atras": None if futuro else _num(x.get("minutos_atras")),
+            "alarme": _alarme(x.get("alarme"), i), **({"lido_em_no_futuro": lido.strip()[:19]} if futuro else {})}
 
 
 def validar(corpo, agora: datetime) -> dict:
     """O retrato limpo (só os campos do contrato) ou `Recusa` (400; 413 com mais de MAX_USINAS usinas). `agora` é a hora
-    de Brasília do servidor; `lido_em` e `gerado_em` mais de FUTURO_TOL_MIN à frente dela são recusados (um relógio
-    errado faria toda leitura parecer fresca para sempre)."""
+    de Brasília do servidor.
+
+    Recusa só o que é do retrato INTEIRO: a forma, a versão e o `gerado_em` (mais de FUTURO_TOL_MIN no futuro: o relógio
+    errado). Uma linha ruim não derruba as outras 165 (revisão de 19/12/2026: um `kw` em texto numa usina deixava a Sala
+    inteira sem o COS): a linha com campo inválido, ou com o id repetido, é DESCARTADA (`descartadas` e o motivo da
+    primeira, `descartada_motivo`, voltam ao Nexus), e a com `lido_em` mais de FUTURO_TOL_MIN no futuro fica sem a hora
+    (`lido_em` None, `fresca` falsa: não conta como leitura de agora)."""
     if not isinstance(corpo, dict):
         raise Recusa(400, "o corpo: um objeto JSON")
     v = corpo.get("versao")
@@ -177,9 +189,23 @@ def validar(corpo, agora: datetime) -> dict:
         raise Recusa(400, "usinas: uma lista")
     if len(us) > MAX_USINAS:
         raise Recusa(413, f"usinas: no máximo {MAX_USINAS}")
+    linhas, ids, fora = [], set(), []
+    for i, x in enumerate(us):
+        try:
+            ln = _linha(x, i, limite)
+        except Recusa as e:
+            fora.append(e.motivo)
+            continue
+        if ln["id"] in ids:                   # o id é a chave da ligação: o segundo apagaria o primeiro
+            fora.append(f"usinas[{i}].id repetido ({ln['id']})")
+            continue
+        ids.add(ln["id"])
+        linhas.append(ln)
     return {"versao": VERSAO, "gerado_em": corpo["gerado_em"].strip()[:19],
             "copia_lida_em": copia.strip()[:19] if copia is not None else None, "velha": corpo["velha"],
-            "erro": erro[:300] if erro else None, "usinas": [_linha(x, i, limite) for i, x in enumerate(us)]}
+            "erro": erro[:300] if erro else None, "usinas": linhas, "descartadas": len(fora),
+            "descartada_motivo": fora[0] if fora else None,
+            "sem_hora": sum(1 for x in linhas if x.get("lido_em_no_futuro"))}
 
 
 def gravar(caminho: str, retrato: dict, substituir=os.replace, recebido_em: str | None = None) -> None:
@@ -304,10 +330,34 @@ def _uniq(xs):
     return out
 
 
+_RX_PREFIXO = re.compile(r"^[A-Za-z0-9]{2,6}-(.+)$")
+
+
+def _sem_prefixo(cod: str) -> str:
+    m = _RX_PREFIXO.match(cod or "")
+    return m.group(1) if m else cod
+
+
+def codigo_do_cadastro(cod, por_codigo):
+    """O código do COS como o cadastro o tem: o exato; sem ele, o código sem o prefixo do cliente, SÓ se ele existir no
+    cadastro e for o único com esse final. Revisão de 19/12/2026: o COS manda "THPN-SGD100", "THPN-ARA100", "THOPEN-ITA100"
+    e o cadastro tem "SGD100", "ARA100", "ITA100" (as Segredo, a Aruanã 1, as Itajá, as Caicó, as Diamantino ficavam sem
+    par). Dois códigos do cadastro com o mesmo final ("SGD100" e "ATHN-SGD100") = sem escolha certa: None."""
+    if not cod or cod in por_codigo:
+        return cod if cod in por_codigo else None
+    suf = _sem_prefixo(cod)
+    if suf == cod or suf not in por_codigo:
+        return None
+    return suf if sum(1 for k in por_codigo if k == suf or _sem_prefixo(k) == suf) == 1 else None
+
+
 def _pelo_codigo(x, cod, por_codigo, por_pid):
-    """(plant_ids, como, motivo) pelo código do cadastro; com várias plantas no código, o número escolhe."""
-    if cod not in por_codigo:
+    """(plant_ids, como, motivo) pelo código do cadastro (o exato, ou o sem o prefixo do cliente: `codigo_do_cadastro`);
+    com várias plantas no código, o número escolhe."""
+    achado = codigo_do_cadastro(cod, por_codigo)
+    if achado is None:
         return [], "", f"o código {cod} não tem planta no cadastro (Registro mestre + de-para \"Plataforma · plant_id\")"
+    cod = achado
     cs = [p for p in _uniq(str(p) for p in por_codigo[cod]) if p in por_pid]
     if not cs:
         return [], "", f"as plantas do código {cod} no cadastro ({', '.join(map(str, por_codigo[cod]))}) não estão na Sala agora"
@@ -354,9 +404,11 @@ def _liga_um(x, por_codigo, por_pid, por_nome, por_fis, pelo_nome):
         pids, como, motivo = [], "", "o COS manda esta usina sem o código do cadastro" + (
             f" e a tabela fixa ({apelidos[0]}) não achou a planta na Sala" if apelidos else "")
     if not pids and pelo_nome:
-        ps = por_nome.get(norm_n(x.get("nome")))
-        if ps:
-            return _uniq(ps), "nome", ""
+        ps = _uniq(por_nome.get(norm_n(x.get("nome"))) or [])
+        if len(ps) == 1:
+            return ps, "nome", ""
+        if ps:                                # o mesmo nome em duas plantas (fontes diferentes): sem escolha certa
+            return [], "", motivo + f"; e o nome \"{x.get('nome')}\" é de {len(ps)} plantas na Sala ({', '.join(ps)})"
     return pids, como, motivo
 
 
@@ -368,9 +420,9 @@ def ligacao(usinas_cos, por_codigo, sala, pelo_nome=False) -> dict:
     física)}]. → {"por_logger": {id: {"pids", "como", "varias"}}, "por_planta": {plant_id: [ids]}, "sem_par": [{id, nome,
     codigo, motivo}]}. `varias` = o logger serve mais de uma planta (mais de uma ligada, ou a lista no nome dele).
 
-    A Sala na tela casa também pelo NOME (`trDoCos`: variantes, o número do fim cortado); aqui não, de propósito: a cor da
-    usina não pode depender de nome parecido. O nome inteiro igual existe só com `pelo_nome` (o plano de 18/12/2026 liga
-    pelo cadastro; ligar pelo nome é decisão do Levi)."""
+    A Sala na tela casa também pelo nome PARECIDO (`trDoCos`: variantes, o número do fim cortado); aqui não, de propósito:
+    a cor da usina não pode depender de nome parecido. Com `pelo_nome` (o app liga desde 19/12/2026, `COS_LIGA_PELO_NOME`),
+    depois do código vale o nome INTEIRO igual (sem acento e sem caixa), e só quando ele dá UMA planta."""
     por_pid, por_nome, por_fis = {}, {}, {}
     for s in sala or ():
         pid = str(s.get("plant_id") if s.get("plant_id") is not None else "")
@@ -403,22 +455,33 @@ def idade_min(retrato, agora: datetime):
     return None if g is None else max(0.0, (agora - g).total_seconds() / 60.0)
 
 
+def velho(retrato, agora: datetime) -> bool:
+    """O retrato não serve para a cor de agora: o Nexus parou de mandar (`gerado_em` com mais de RETRATO_VELHO_MIN) ou a
+    CÓPIA do Andamento do COS que ele leu está velha (`copia_lida_em` com mais de FRESCO_MIN: nenhum logger dela pode
+    estar fresco). Revisão de 19/12/2026: com a cópia velha a causa culpava o logger ("o logger do COS sem leitura nova"),
+    e quem parou foi a cópia; agora diz "COS sem leitura nova desde HH:MM", a hora da cópia."""
+    gerado = instante((retrato or {}).get("gerado_em"))
+    if gerado is None or (agora - gerado) > timedelta(minutes=RETRATO_VELHO_MIN):
+        return True
+    copia = instante((retrato or {}).get("copia_lida_em"))
+    return copia is not None and (agora - copia) > timedelta(minutes=FRESCO_MIN)
+
+
 def da_planta(retrato, lig, agora: datetime) -> dict:
     """{plant_id (texto): {"loggers": [linhas do retrato], "compartilhado": o logger serve mais de uma planta,
     "retrato_velho", "retrato_desde": "HH:MM"}} das plantas ligadas a algum logger."""
     if not retrato or not lig:
         return {}
     por_id = {x.get("id"): x for x in retrato.get("usinas") or [] if isinstance(x, dict) and x.get("fonte") == FONTE_LOGGER}
-    gerado = instante(retrato.get("gerado_em"))
-    desde = instante(retrato.get("copia_lida_em")) or gerado
-    velho = gerado is None or (agora - gerado) > timedelta(minutes=RETRATO_VELHO_MIN)
+    desde = instante(retrato.get("copia_lida_em")) or instante(retrato.get("gerado_em"))
+    velho_ = velho(retrato, agora)
     out = {}
     for pid, lids in (lig.get("por_planta") or {}).items():
         ls = [por_id[i] for i in lids if i in por_id]
         if not ls:
             continue
         varias = any(lig["por_logger"][i].get("varias") for i in lids if i in lig["por_logger"])
-        out[str(pid)] = {"loggers": ls, "compartilhado": varias, "retrato_velho": velho, "retrato_desde": _hm(desde)}
+        out[str(pid)] = {"loggers": ls, "compartilhado": varias, "retrato_velho": velho_, "retrato_desde": _hm(desde)}
     return out
 
 
@@ -458,8 +521,8 @@ def resumo(retrato, lig, agora: datetime) -> dict:
             "recebido_em": (retrato or {}).get("recebido_em"), "usinas": len(us),
             "loggers": sum(1 for x in us if x.get("fonte") == FONTE_LOGGER),
             "ligadas": len((lig or {}).get("por_logger") or {}), "sem_par": len((lig or {}).get("sem_par") or []),
-            "idade_min": None if idade is None else round(idade, 1),
-            "velho": idade is None or idade > RETRATO_VELHO_MIN}
+            "idade_min": None if idade is None else round(idade, 1), "velho": velho(retrato, agora),
+            "descartadas": (retrato or {}).get("descartadas") or 0}
 
 
 def _quando(ts, agora: datetime) -> str:
@@ -492,10 +555,13 @@ def sobre_sem_comm(item: dict, info, agora: datetime, fonte_txt: str = "API PV")
     """A usina que saiu "sem comunicação" pela fonte dela, à luz do logger do COS. Quem chama (`app._macro_item`) já
     tirou o que a regra não toca: a usina do SCADA da Grid (é a mesma leitura do logger), a noite e a desligada.
 
-    Com o logger lido há até FRESCO_MIN (e o retrato com até RETRATO_VELHO_MIN):
-      GERANDO sem alarme de parada → ok; GERANDO com alarme PAROU → crítico, com os inversores fora do alarme;
-      PAROU → sem produção; outra situação (sem comunicação também no COS, standby...) → segue sem comunicação, e a causa
-      cita o COS.
+    Com o logger lido há até FRESCO_MIN (e o retrato, e a cópia do COS, novos: `velho`):
+      GERANDO sem alarme de parada → ok (inversor fora sem alarme não é parado, mas também não é zero: `inv_off` None);
+      GERANDO com alarme PAROU → crítico, com os inversores fora do alarme;
+      PAROU COM o alarme PAROU da Ronda COS → sem produção (Levi, 19/12/2026); PAROU SEM o alarme, ou com a estação da
+      usina em pouca luz (`info["pouca_luz"]`, do app) → segue sem comunicação, e a causa cita o COS;
+      outra situação (sem comunicação também no COS, standby...) → segue sem comunicação, e a causa cita o COS.
+    A conta de inversores desconhecida (None) fica desconhecida: sem "0/0" e sem "10/10 parados" inventados.
     Na troca, as strings saem da conta (a corrente por string não se soma pelo logger, decisão de 15/12/2026), a
     quantidade de inversores é a do COS e a temperatura (da última leitura da fonte, horas atrás) não acende alarme; o
     `via_cos` diz o que se leu e o que era antes. O logger de VÁRIAS plantas só troca com tudo gerando: não diz de qual
@@ -514,13 +580,14 @@ def sobre_sem_comm(item: dict, info, agora: datetime, fonte_txt: str = "API PV")
         return dict(item, causa=_junta(causa, extra))
     lido = _hm(min(lidos))
     chaves = {x.get("situacao_chave") or "" for x in ls}
-    on = sum(int(x.get("inversores_online") or 0) for x in ls)
-    tot_l = [x.get("inversores_total") for x in ls]
-    tot = sum(int(t) for t in tot_l if isinstance(t, int)) if all(isinstance(t, int) for t in tot_l) else None
+    # a conta de inversores só existe com a de TODOS os loggers: None é desconhecido, nunca zero (revisão de 19/12/2026:
+    # o None virava 0 e a frase dizia "0/0" ou "10/10 parados" sem o COS ter dito)
+    ons, tots = [x.get("inversores_online") for x in ls], [x.get("inversores_total") for x in ls]
+    on = sum(ons) if all(isinstance(v, int) for v in ons) else None
+    tot = sum(tots) if all(isinstance(v, int) for v in tots) else None
     kws = [x.get("kw") for x in ls if isinstance(x.get("kw"), (int, float))]
     kw = round(sum(kws), 1) if kws else None
-    parou_al = [x["alarme"] for x in ls if isinstance(x.get("alarme"), dict) and x["alarme"].get("motivo") == "PAROU"]
-    fora_al = sum(int(a.get("inversores_fora") or 0) for a in parou_al)
+    parou_al = [_alarme_parou(x) for x in ls if _alarme_parou(x)]
     if not chaves <= {"GERANDO", "PAROU"}:
         sit = next((x for x in ls if (x.get("situacao_chave") or "") not in ("GERANDO", "PAROU")), ls[0])
         txt = ("o COS também está sem comunicação com o logger" if sit.get("situacao_chave") == "SEM_COMUNICACAO"
@@ -528,30 +595,47 @@ def sobre_sem_comm(item: dict, info, agora: datetime, fonte_txt: str = "API PV")
         return dict(item, causa=_junta(causa, f"{txt} ({_hm(instante(sit.get('lido_em')))})"))
     if info.get("compartilhado") and (chaves != {"GERANDO"} or parou_al or tot is None or on != tot):
         return dict(item, causa=_junta(causa, f"o logger do COS serve mais de uma planta e não está com todos os inversores "
-                                              f"gerando ({on}/{tot if tot is not None else '?'} às {lido}): não diz qual planta"))
+                                              f"gerando ({_conta(on, tot) or '?'} às {lido}): não diz qual planta"))
+    parados = [x for x in ls if x.get("situacao_chave") == "PAROU"]
+    # PAROU sem o alarme de parada da Ronda COS segue sem comunicação (revisão de 19/12/2026): o dia escuro às 10h, com
+    # 0 kW, é PAROU no Monitoramento, e viraria "sem produção" (o topo da Sala, "Usina desligada" na Entrada e no modo
+    # cliente). O alarme PAROU é o que tem a persistência e a guarda da noite; sem ele, a causa só cita o COS
+    sem_al = [x for x in parados if not _alarme_parou(x)]
+    if sem_al:
+        x = sem_al[0]
+        quem = "a usina" if len(ls) == 1 else f"o logger {x.get('nome') or x.get('id')}"
+        return dict(item, causa=_junta(causa, f"o COS diz que {quem} não está gerando ({kw_txt(x.get('kw'))} às "
+                                              f"{_hm(instante(x.get('lido_em')))}), sem alarme de parada"))
+    if chaves == {"PAROU"} and info.get("pouca_luz"):       # a estação da usina, fresca, com pouca luz: não é parada
+        return dict(item, causa=_junta(causa, f"o COS diz que a usina não está gerando às {lido}, com {info['pouca_luz']}: "
+                                              "pouca luz, nada se julga"))
     via = {"lido": lido, "kw": kw, "inv_on": on, "inv_tot": tot, "antes": "sem_comm",
            "loggers": [{"id": x.get("id"), "nome": x.get("nome"), "situacao": x.get("situacao") or x.get("situacao_chave"),
                         "lido": _hm(instante(x.get("lido_em"))), "kw": x.get("kw"), "inv_on": x.get("inversores_online"),
                         "inv_tot": x.get("inversores_total")} for x in ls]}
     base = _da_fonte(item, agora, fonte_txt)
     base = base[:1].upper() + base[1:]
-    conta = f"{on}/{tot}" if tot is not None else f"{on}"
+    conta = _conta(on, tot)
+    lendo = f"o COS lê {conta} inversores, {kw_txt(kw)} às {lido}" if conta else f"o COS lê a usina gerando, {kw_txt(kw)} às {lido}"
     if chaves == {"PAROU"}:
-        # quantos pararam: o do alarme do COS; sem ele, os que não estão online. Sem conta, a frase não inventa uma
-        off = fora_al or ((tot - on) if tot is not None else 0)
+        # todos parados, com o alarme: quantos, pelo alarme; sem a conta dele, os que não estão online; sem nenhuma, None
+        off = _soma_ou_none(_fora(x) for x in ls)
         st, sev = "sem_producao", 0
-        causa = (f"{base} · o COS lê a usina parada: {off}/{tot} inversores parados às {lido}" if off and tot
+        causa = (f"{base} · o COS lê a usina parada: {off}/{tot} inversores parados às {lido}" if off and tot is not None
                  else f"{base} · o COS lê a usina parada ({kw_txt(kw)}) às {lido}")
-    elif "PAROU" in chaves or parou_al:
-        # um logger parado e outro gerando (a planta de dois loggers), ou o logger gerando com inversor parado de verdade
-        off = fora_al + sum((int(x.get("inversores_total") or 0) - int(x.get("inversores_online") or 0))
-                            for x in ls if x.get("situacao_chave") == "PAROU")
+    elif parados or parou_al:
+        # um logger parado (com alarme) e outro gerando (a planta de dois loggers), ou o logger gerando com o alarme de
+        # inversor parado: os parados são os do alarme (o GERANDO sem alarme não conta parado: decisão de 15/12/2026)
+        off = _soma_ou_none(_fora(x) for x in ls if x.get("situacao_chave") == "PAROU" or _alarme_parou(x))
         st, sev = "critico", 1
-        causa = f"{base} · o COS lê {conta} inversores, {kw_txt(kw)} às {lido} · {off} inversor(es) parado(s)"
+        textos = "; ".join(a.get("texto") for a in parou_al if a.get("texto")) or "inversor parado"
+        causa = f"{base} · {lendo} · " + (f"{off} inversor(es) parado(s)" if off else f"alarme de parada no COS: {textos}")
     else:
-        off = 0
+        # todos gerando: o inversor que não está online sem alarme de parada NÃO conta como parado (o Nexus só sobe
+        # "inversor desligado" pelo alarme PAROU, decisão de 15/12/2026), mas também não é zero: é desconhecido
+        off = 0 if conta and on == tot else None
         st, sev = "ok", 5
-        causa = f"{base} · o COS lê {conta} inversores, {kw_txt(kw)} às {lido}"
+        causa = f"{base} · {lendo}"
         com_sc = [x["alarme"] for x in ls if isinstance(x.get("alarme"), dict) and x["alarme"].get("motivo") == "SEM_COMUNICACAO"]
         if com_sc:                            # inversor sem comunicação com o logger: ninguém o vê, a frase diz
             causa += " · no COS: " + "; ".join(a.get("texto") or "inversor sem comunicação" for a in com_sc)
@@ -560,3 +644,30 @@ def sobre_sem_comm(item: dict, info, agora: datetime, fonte_txt: str = "API PV")
     if tot is not None and not info.get("compartilhado"):
         novo["qtd_inversores"] = tot          # o logger de várias plantas soma as outras: fica a conta da fonte
     return novo
+
+
+def _alarme_parou(x):
+    a = x.get("alarme")
+    return a if isinstance(a, dict) and a.get("motivo") == "PAROU" else None
+
+
+def _conta(on, tot) -> str:
+    """'8/10' com as duas contas; '' sem alguma delas (a frase não inventa)."""
+    return f"{on}/{tot}" if isinstance(on, int) and isinstance(tot, int) else ""
+
+
+def _fora(x):
+    """Os inversores parados de um logger: os do alarme PAROU; sem a conta dele, o total menos os online (o logger
+    PAROU); sem as duas, None (desconhecido)."""
+    a = _alarme_parou(x)
+    if a and isinstance(a.get("inversores_fora"), int):
+        return a["inversores_fora"]
+    on, tot = x.get("inversores_online"), x.get("inversores_total")
+    if x.get("situacao_chave") == "PAROU" and isinstance(on, int) and isinstance(tot, int):
+        return max(0, tot - on)
+    return None
+
+
+def _soma_ou_none(vs):
+    vs = list(vs)
+    return sum(vs) if vs and all(isinstance(v, int) for v in vs) else None

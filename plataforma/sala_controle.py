@@ -921,9 +921,10 @@ def _cor_pelo_cos(cor, st, u, vc) -> str:
     fonte = ("a API PV não respondeu agora" if u.get("fonte_sem_resposta") else
              "a fonte não manda leitura nova desta usina") + (f" (a última chegou em {q})" if q else "")
     on, tot, lido = vc.get("inv_on"), vc.get("inv_tot"), vc.get("lido") or "—"
-    conta = f"{on} de {tot}" if isinstance(tot, int) else f"{on}"
+    # a conta desconhecida (None) não vira "None de 10" nem zero (revisão de 19/12/2026): a frase fica sem ela
+    conta = f"{on} de {tot} inversores, " if isinstance(on, int) and isinstance(tot, int) else ""
     if st == "ok":
-        return (f"{cor}: {fonte}, mas o logger do COS lê a usina gerando: {conta} inversores, {_kw_txt(vc.get('kw'))} às "
+        return (f"{cor}: {fonte}, mas o logger do COS lê a usina gerando: {conta}{_kw_txt(vc.get('kw'))} às "
                 f"{lido}. As strings não se julgam pelo logger.")
     off = u.get("inv_off")
     if st == "critico":

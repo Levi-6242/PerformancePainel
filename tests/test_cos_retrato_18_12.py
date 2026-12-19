@@ -64,15 +64,32 @@ def test_validar_aceita_o_contrato_e_recusa_o_resto():
             C.validar(corpo, AGORA)
         return e.value.status
 
+    # o retrato INTEIRO: a forma, a versão, o `gerado_em`
     assert recusa(dict(_ret([]), versao=2)) == 400
     assert recusa(dict(_ret([]), usinas={"a": 1})) == 400
     assert recusa(dict(_ret([]), gerado_em="ontem")) == 400
-    assert recusa(_ret([dict(_lg("x", "X"), situacao_chave="ANDANDO")])) == 400
-    assert recusa(_ret([dict(_lg("x", "X"), fonte="Outra")])) == 400
-    assert recusa(_ret([_lg("x", "X", lido="2026-12-18T14:14:00")])) == 400          # 6 min no futuro: relógio errado
-    assert C.validar(_ret([_lg("x", "X", lido="2026-12-18T14:12:00")]), AGORA)       # 4 min: desvio de relógio, passa
+    assert recusa(dict(_ret([]), gerado_em="2026-12-18T14:14:00")) == 400                # 6 min no futuro: relógio errado
     assert recusa(_ret([_lg(f"x{i}", "X") for i in range(C.MAX_USINAS + 1)])) == 413
     assert recusa([1, 2]) == 400
+    assert ok["descartadas"] == 0 and ok["descartada_motivo"] is None and ok["sem_hora"] == 0
+
+
+def test_uma_linha_ruim_nao_recusa_o_retrato_inteiro():
+    """Revisão de 19/12/2026: um `kw` em texto numa usina deixava a Sala inteira sem o COS (400 no retrato todo)."""
+    v = C.validar(_ret([_lg("a", "A"), dict(_lg("b", "B"), kw="850"), dict(_lg("c", "C"), id=" "),
+                        dict(_lg("d", "D"), situacao_chave="ANDANDO"), dict(_lg("e", "E"), fonte="Outra"), "lixo",
+                        dict(_lg("f", "F"), alarme={"motivo": "OUTRO"}), _lg("a", "A de novo"), _lg("g", "G")]), AGORA)
+    assert [x["id"] for x in v["usinas"]] == ["a", "g"]
+    assert v["descartadas"] == 7 and v["descartada_motivo"] == "usinas[1].kw: um número ou null"
+    assert C.validar(_ret([dict(_lg("n", "N"), kw=float("nan"))]), AGORA)["descartadas"] == 1   # NaN não é leitura
+    # a hora no futuro (mais de 5 min): a linha fica, sem a hora, e não conta como fresca
+    v = C.validar(_ret([_lg("x", "X", lido="2026-12-18T14:14:00"), _lg("y", "Y", lido="2026-12-18T14:12:00")]), AGORA)
+    x, y = v["usinas"]
+    assert (x["lido_em"], x["fresca"], x["minutos_atras"], x["lido_em_no_futuro"]) == (None, False, None, "2026-12-18T14:14:00")
+    assert y["lido_em"] == "2026-12-18T14:12:00" and y["fresca"] is True               # 4 min: desvio de relógio, passa
+    assert v["sem_hora"] == 1 and v["descartadas"] == 0
+    it = C.sobre_sem_comm(dict(SC), _info(x), AGORA)
+    assert it["status"] == "sem_comm" and it["causa"].endswith("· o logger do COS sem leitura agora")
 
 
 def test_gravar_e_inteiro_ou_nada(tmp_path):
@@ -125,7 +142,7 @@ def test_sem_escolha_certa_nao_liga_e_diz_por_que():
     assert set(mot) == {"ipx2", "cei", "sem", "nada"}
     assert "não liga" in mot["ipx2"] and "não diz o número" in mot["cei"] and "não tem planta" in mot["sem"]
     assert "sem o código" in mot["nada"]
-    # o nome INTEIRO igual só com a opção (desligada no app: decisão do Levi)
+    # o nome INTEIRO igual só com a opção (ligada no app desde 19/12/2026: `test_o_app_liga_tambem_pelo_nome_inteiro`)
     assert "nada" in C.ligacao(cos, por, _sala("Ipixuna 1", "Nova Iguaçu 2.1"), pelo_nome=True)["por_logger"]
 
 
@@ -136,16 +153,50 @@ def test_o_logger_de_varias_plantas_liga_a_todas_e_fica_marcado():
     assert C.da_planta(_ret([_lg("seg", "Segredo 1.1 e 1.2", "SGD")]), lig, AGORA)["1"]["compartilhado"] is True
 
 
+SEM_PAR_SO_CODIGO = {
+    "scada-alp01", "scada-alp02", "scada-apt01", "scada-apt02", "scada-beja", "scada-ca2", "scada-cei01", "scada-cei02",
+    "scada-cei03", "scada-cei04", "scada-cigu", "scada-cigub", "scada-ciguc", "scada-co1", "scada-co2", "scada-coo",
+    "scada-gvt", "scada-inh01", "scada-inh02", "scada-inh03", "scada-ipx02", "scada-irc", "scada-irm", "scada-lvma",
+    "scada-noig", "scada-noigb", "scada-nolo", "scada-nolob", "scada-para", "scada-rd201", "scada-rd202", "scada-rd203",
+    "scada-saan", "scada-sap01", "scada-soro", "scada-tpz100", "scada-vert"}
+
+
+def _pid(nome):
+    return next(s["plant_id"] for s in FIX["sala"] if s["nome"] == nome)
+
+
 def test_a_cobertura_no_cos_de_15_12_com_o_cadastro_e_a_sala_de_18_12():
-    """A medida que vai no CLAUDE.md: dos 156 loggers do COS, a tabela fixa e o código ligam 107; os 49 que sobram, quase
-    todos por falta da ligação "Plataforma · plant_id" no cadastro. O nome inteiro igual ligaria 147."""
+    """A medida que vai no CLAUDE.md: dos 156 loggers do COS, a tabela fixa e o código (o exato ou sem o prefixo do
+    cliente) ligam 119; os 37 que sobram, quase todos por falta da ligação "Plataforma · plant_id" no cadastro. Com o nome
+    inteiro igual (ligado no app), 150."""
     lig = C.ligacao(FIX["cos"], FIX["por_codigo"], FIX["sala"])
     assert sum(1 for x in FIX["cos"] if x["fonte"] == "SCADA Grid") == 156
-    assert len(lig["por_logger"]) == 107 and len(lig["sem_par"]) == 49
-    assert {s["id"] for s in lig["sem_par"]} >= {"scada-inh01", "scada-itj01", "scada-rd201", "scada-cigu", "scada-ipx02",
-                                                 "scada-irc", "scada-tpz100", "scada-seg01", "scada-noig"}
-    assert lig["por_logger"]["scada-ju2"]["pids"] == [next(s["plant_id"] for s in FIX["sala"] if s["nome"] == "Junco 2.1")]
-    assert len(C.ligacao(FIX["cos"], FIX["por_codigo"], FIX["sala"], pelo_nome=True)["por_logger"]) == 147
+    assert len(lig["por_logger"]) == 119 and {s["id"] for s in lig["sem_par"]} == SEM_PAR_SO_CODIGO
+    assert lig["por_logger"]["scada-ju2"]["pids"] == [_pid("Junco 2.1")]
+    com_nome = C.ligacao(FIX["cos"], FIX["por_codigo"], FIX["sala"], pelo_nome=True)
+    assert len(com_nome["por_logger"]) == 150
+    assert {s["id"] for s in com_nome["sem_par"]} == {"scada-tpz100", "scada-soro", "scada-vert", "scada-beja",
+                                                      "scada-para", "scada-irc"}
+
+
+def test_o_codigo_com_o_prefixo_do_cliente_liga_pelo_do_cadastro():
+    """Revisão de 19/12/2026: o COS manda "THPN-SGD100" e "THPN-ARA100"; o cadastro tem "SGD100" e "ARA100"."""
+    lig = C.ligacao(FIX["cos"], FIX["por_codigo"], FIX["sala"])["por_logger"]
+    assert lig["scada-seg01"] == {"pids": [_pid("Segredo 1.1"), _pid("Segredo 1.2")], "como": "codigo+numero", "varias": True}
+    assert lig["scada-seg02"]["pids"] == [_pid("Segredo 1.3"), _pid("Segredo 1.4"), _pid("Segredo 1.5")]
+    assert lig["scada-arua"]["pids"] == [_pid("Aruanã")] and lig["scada-itj01"]["pids"] == [_pid("Itaja 1")]
+    # só se o código sem o prefixo existir e for o único com esse final
+    assert C.codigo_do_cadastro("THPN-SGD100", {"SGD100": ["1"]}) == "SGD100"
+    assert C.codigo_do_cadastro("THPN-SGD100", {"SGD100": ["1"], "ATHN-SGD100": ["2"]}) is None
+    assert C.codigo_do_cadastro("THPN-SGD100", {"SGD200": ["1"]}) is None
+    assert C.codigo_do_cadastro("SGD100", {"SGD100": ["1"]}) == "SGD100" and C.codigo_do_cadastro("", {}) is None
+
+
+def test_o_nome_inteiro_so_liga_quando_da_uma_planta():
+    sala = _sala("Altair 1", "Altair 1", "Boa Vista")      # o mesmo nome em duas plantas (duas fontes)
+    lig = C.ligacao([_lg("a", "Altair 1"), _lg("b", "Boa Vista")], {}, sala, pelo_nome=True)
+    assert {k: v["pids"] for k, v in lig["por_logger"].items()} == {"b": ["3"]}
+    assert "é de 2 plantas na Sala (1, 2)" in lig["sem_par"][0]["motivo"]
 
 
 # ── a régua ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -171,13 +222,68 @@ def test_logger_ou_retrato_velho_segue_lilas_e_diz_desde_quando():
     assert "sem logger" not in it["causa"]
 
 
-def test_parou_no_cos_e_sem_producao_e_inversor_parado_e_critico():
-    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", sit="PAROU", on=0, kw=0.0)), AGORA)
+AL_PAROU = {"motivo": "PAROU", "texto": "Usina parada", "desde_min": 25, "inversores_fora": 10, "total_inversores": 10}
+
+
+def test_parou_com_o_alarme_e_sem_producao_e_inversor_parado_e_critico():
+    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", sit="PAROU", on=0, kw=0.0, alarme=AL_PAROU)), AGORA)
     assert (it["status"], it["sev"], it["inv_off"]) == ("sem_producao", 0, 10)
     assert "o COS lê a usina parada: 10/10 inversores parados às 14:05" in it["causa"]
     al = {"motivo": "PAROU", "texto": "2 inversores parados", "desde_min": 25, "inversores_fora": 2, "total_inversores": 10}
     it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", on=8, alarme=al)), AGORA)
     assert (it["status"], it["sev"], it["inv_off"]) == ("critico", 1, 2) and it["via_cos"]
+    assert it["causa"].endswith("· o COS lê 8/10 inversores, 850 kW às 14:05 · 2 inversor(es) parado(s)")
+
+
+def test_parou_sem_o_alarme_segue_lilas():
+    """Revisão de 19/12/2026: o dia escuro às 10h, com 0 kW, é PAROU no Monitoramento; sem a guarda do alarme da Ronda COS
+    viraria "sem produção" (o topo da Sala, "Usina desligada" na Entrada e no modo cliente)."""
+    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", sit="PAROU", on=0, kw=0.0)), AGORA)
+    assert it["status"] == "sem_comm" and "via_cos" not in it and it["inv_off"] == 0
+    assert it["causa"].endswith("· o COS diz que a usina não está gerando (0 kW às 14:05), sem alarme de parada")
+    # dois loggers, um parado sem alarme: também não vira crítico
+    info = _info(_lg("a", "A 1"), _lg("b", "A 2", sit="PAROU", on=0, kw=0.0))
+    it = C.sobre_sem_comm(dict(SC), info, AGORA)
+    assert it["status"] == "sem_comm" and "o logger A 2 não está gerando" in it["causa"]
+    # com o alarme, mas a estação da usina em pouca luz (o app põe a `pouca_luz` no info): não é parada
+    info = dict(_info(_lg("a", "A", sit="PAROU", on=0, kw=0.0, alarme=AL_PAROU)), pouca_luz="a estação a 42,0 W/m²")
+    it = C.sobre_sem_comm(dict(SC), info, AGORA)
+    assert it["status"] == "sem_comm" and it["causa"].endswith("com a estação a 42,0 W/m²: pouca luz, nada se julga")
+
+
+def test_gerando_com_inversor_fora_sem_alarme_e_verde_com_a_conta_desconhecida():
+    """O Nexus só sobe "inversor desligado" pelo alarme PAROU (decisão de 15/12/2026): 8 de 10 online sem alarme fica
+    verde, mas os 2 que faltam não são zero parados: `inv_off` None (desconhecido)."""
+    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", on=8)), AGORA)
+    assert (it["status"], it["inv_off"], it["qtd_inversores"]) == ("ok", None, 10)
+    assert it["causa"].endswith("· o COS lê 8/10 inversores, 850 kW às 14:05")
+    assert "8 de 10 inversores, 850 kW às 14:05" in S.cor_porque(dict(it, status="ok"))
+
+
+def test_a_conta_de_inversores_desconhecida_nao_vira_zero():
+    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", on=None, tot=None)), AGORA)
+    assert (it["status"], it["inv_off"], it["qtd_inversores"]) == ("ok", None, 8)    # fica a conta da fonte
+    assert it["causa"].endswith("· o COS lê a usina gerando, 850 kW às 14:05") and it["via_cos"]["inv_on"] is None
+    assert S.cor_porque(it) == ("Verde: a API PV não respondeu agora (a última chegou em 18/12 às 13:40), mas o logger do "
+                                "COS lê a usina gerando: 850 kW às 14:05. As strings não se julgam pelo logger.")
+    al = dict(AL_PAROU, inversores_fora=None, total_inversores=None)
+    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", sit="PAROU", on=None, tot=None, kw=0.0, alarme=al)), AGORA)
+    assert (it["status"], it["inv_off"]) == ("sem_producao", None)
+    assert it["causa"].endswith("· o COS lê a usina parada (0 kW) às 14:05") and "/" not in it["causa"].split(" · ")[-1]
+    assert S.cor_porque(it).endswith("e o logger do COS lê a usina parada às 14:05.")
+    al = {"motivo": "PAROU", "texto": "INV 3 parado", "desde_min": 25, "inversores_fora": None, "total_inversores": None}
+    it = C.sobre_sem_comm(dict(SC), _info(_lg("a", "A", on=None, tot=None, alarme=al)), AGORA)
+    assert (it["status"], it["inv_off"]) == ("critico", None) and it["causa"].endswith("· alarme de parada no COS: INV 3 parado")
+
+
+def test_a_copia_velha_do_cos_nao_culpa_o_logger():
+    """Revisão de 19/12/2026: com a cópia do Andamento parada, a causa dizia "o logger do COS sem leitura nova"."""
+    ret = dict(_ret([_lg("a", "A", lido="2026-12-18T13:40:00")]), copia_lida_em="2026-12-18T13:41:00")
+    lig = {"por_logger": {"a": {"pids": ["11"], "como": "codigo", "varias": False}}, "por_planta": {"11": ["a"]}, "sem_par": []}
+    info = C.da_planta(ret, lig, AGORA)["11"]
+    assert info["retrato_velho"] is True and C.velho(ret, AGORA) and C.resumo(ret, lig, AGORA)["velho"] is True
+    assert C.sobre_sem_comm(dict(SC), info, AGORA)["causa"].endswith("· COS sem leitura nova desde 13:41")
+    assert not C.velho(dict(ret, copia_lida_em="2026-12-18T14:00:00"), AGORA)        # 8 min: a cópia de agora
 
 
 def test_outra_situacao_no_cos_segue_lilas_com_o_cos_na_causa():
@@ -255,6 +361,19 @@ def dia(freeze_now, monkeypatch):
     monkeypatch.setattr(app, "_calou_com_o_sol", lambda r, agora=None: False)
 
 
+def test_o_app_liga_tambem_pelo_nome_inteiro():
+    """19/12/2026: só pela tabela e pelo código a régua alcança 56 das 98 usinas "sem comunicação" de 18/12; o cadastro não
+    tem a ligação "Plataforma · plant_id" de 28 loggers (Iramaia II, Alvares Machado, Cipó Guaçu, Inhapi...). O nome
+    INTEIRO igual liga 31 (76 das 98); o nome PARECIDO (variante, número cortado) segue de fora."""
+    assert app.COS_LIGA_PELO_NOME is True
+    lig = C.ligacao(FIX["cos"], FIX["por_codigo"], FIX["sala"], pelo_nome=app.COS_LIGA_PELO_NOME)
+    assert len(lig["por_logger"]) == 150
+    como = {v["como"] for v in lig["por_logger"].values()}
+    assert como <= {"tabela", "codigo", "codigo+numero", "nome"}
+    # o parecido não liga: "Altair" não é "Altair 1"
+    assert "a" not in C.ligacao([_lg("a", "Altair")], {}, _sala("Altair 1"), pelo_nome=True)["por_logger"]
+
+
 def test_a_causa_da_api_pv_sem_resposta(dia):
     it = app._macro_item("API PV", dict(LINHA))
     assert it["status"] == "sem_comm" and it["fonte_sem_resposta"] is True
@@ -277,7 +396,7 @@ def test_o_macro_item_aplica_o_cos_so_de_dia_e_nunca_na_desligada(dia, monkeypat
     assert "via_cos" not in app._macro_item("API PV", dict(LINHA), cos=info)
 
 
-def _rollup(monkeypatch, rows, por_codigo):
+def _rollup(monkeypatch, rows, por_codigo, poa=None):
     vazio = {"payload": {"rows": []}}
     for nome in ("_sunop_cache", "_axis_cache", "_axs_cache", "_se_cache", "_semp_cache", "_2capi_cache",
                  "_alveslima_cache", "_gy_cache", "_sal_cache", "_apo_cache"):
@@ -289,7 +408,7 @@ def _rollup(monkeypatch, rows, por_codigo):
     monkeypatch.setattr(app, "_usinas_desligadas_marcas", lambda: {})
     monkeypatch.setattr(app, "_religamentos_abertos_usina", lambda: {})
     monkeypatch.setattr(app, "_etm_leitura_por_pid", lambda: {})
-    monkeypatch.setattr(app, "_poa_atual_por_pid", lambda: {})
+    monkeypatch.setattr(app, "_poa_atual_por_pid", lambda: dict(poa or {}))
     monkeypatch.setattr(app, "_cos_por_codigo", lambda: por_codigo)
     return {u["usina"]: u for u in app._portfolio_rollup()}
 
@@ -328,6 +447,18 @@ def test_com_o_retrato_so_a_usina_que_o_logger_le_sai_do_lilas(dia, monkeypatch,
     C.gravar(app.COS_RETRATO_PATH, _ret([_lg("scada-alt1", "Altair 1", "THPN-ALT100", lido="2026-12-17T14:05:00")],
                                         gerado="2026-12-17T14:06:00"))
     assert app._cos_contexto() == {}
+
+
+def test_parou_no_rollup_com_o_alarme_e_a_estacao_da_usina(dia, monkeypatch):
+    """O PAROU com o alarme é sem produção; com a estação da usina fresca em pouca luz (o `_poa` que o rollup já leu), não."""
+    C.gravar(app.COS_RETRATO_PATH, _ret([_lg("scada-alt1", "Altair 1", "THPN-ALT100", sit="PAROU", on=0, kw=0.0,
+                                             alarme=AL_PAROU)]))
+    assert _rollup(monkeypatch, [dict(LINHA)], POR)["Altair 1"]["status"] == "sem_producao"
+    a = _rollup(monkeypatch, [dict(LINHA)], POR, poa={"11": (42.0, "2026-12-18 14:00:00")})["Altair 1"]
+    assert a["status"] == "sem_comm" and a["causa"].endswith("com a estação a 42,0 W/m²: pouca luz, nada se julga")
+    # a estação velha (mais de 90 min) não serve: vale o alarme
+    a = _rollup(monkeypatch, [dict(LINHA)], POR, poa={"11": (42.0, "2026-12-18 12:00:00")})["Altair 1"]
+    assert a["status"] == "sem_producao"
 
 
 def test_o_guarda_de_telemetria_nao_desfaz_e_usa_o_cos(dia):
@@ -445,19 +576,39 @@ def test_o_post_do_retrato(cli, dia, monkeypatch):
     corpo = _ret([_lg("scada-alt1", "Altair 1", "THPN-ALT100")])
     assert _post(cli, corpo, chave=None).status_code == 401
     assert _post(cli, corpo, chave="0" * 64).status_code == 401
-    assert _post(cli, dict(corpo, versao=2)).status_code == 400
+    r = _post(cli, dict(corpo, versao=2))
+    assert r.status_code == 400 and r.get_json() == {"ok": False, "motivo": "versao: 1"}   # o erro: {ok: false, motivo}
     assert _post(cli, b"{nao e json").status_code == 400
-    assert _post(cli, _ret([_lg("x", "X", lido="2026-12-18T14:20:00")])).status_code == 400
+    assert _post(cli, dict(corpo, gerado_em="2026-12-18T14:20:00")).status_code == 400
     assert _post(cli, _ret([_lg(f"x{i}", "X") for i in range(601)])).status_code == 413
     assert _post(cli, b"[" + b" " * (C.MAX_BYTES + 10) + b"]").status_code == 413
     assert not os.path.exists(app.COS_RETRATO_PATH)                                    # nada recusado foi gravado
     r = _post(cli, corpo)
-    assert r.status_code == 200 and r.get_json() == {"ok": True, "usinas": 1}
+    # o 200 traz sempre os cinco campos que o Nexus lê
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "usinas": 1, "descartadas": 0, "descartada_motivo": None,
+                                                     "sem_hora": 0}
     assert C.ler(app.COS_RETRATO_PATH)["usinas"][0]["id"] == "scada-alt1"
     assert C.ler(app.COS_RETRATO_PATH)["recebido_em"] == "2026-12-18T14:08:00"
+    # a linha ruim sai e a de hora no futuro fica sem a hora; o retrato passa e o Nexus fica sabendo
+    r = _post(cli, _ret([_lg("a", "A"), dict(_lg("b", "B"), kw="850"), _lg("c", "C", lido="2026-12-18T14:20:00")]))
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "usinas": 2, "descartadas": 1, "sem_hora": 1,
+                                                     "descartada_motivo": "usinas[1].kw: um número ou null"}
+    assert [x["lido_em"] for x in C.ler(app.COS_RETRATO_PATH)["usinas"]] == ["2026-12-18T14:05:00", None]
     monkeypatch.setattr(app, "NEXUS_SSO_CHAVE", "")                                    # sem a chave: a rota não existe
     assert _post(cli, corpo).status_code == 404
     assert app._rota_publica("/api/cos/retrato") and not app._rota_publica("/api/cos/retrato/x")
+
+
+def test_a_sala_le_o_retrato_so_enquanto_a_cor_o_usa(dia, monkeypatch):
+    """Revisão de 19/12/2026: a tela lia o retrato por 30 min e a cor deixava de usá-lo aos 10."""
+    monkeypatch.setattr(app, "DASH_PASSWORD", "")
+    monkeypatch.setattr(app, "_cos_por_codigo", lambda: POR)
+    monkeypatch.setattr(app, "_cos_sala_lista", lambda pg_rows=None: [])
+    assert app.COS_RETRATO_TELA_MIN == C.RETRATO_VELHO_MIN == 10
+    C.gravar(app.COS_RETRATO_PATH, _ret([_lg("scada-alt1", "Altair 1")], gerado="2026-12-18T13:57:00"))   # 11 min
+    assert app.app.test_client().get("/api/sala/cos/retrato").get_json()["sem_retrato"] is True
+    C.gravar(app.COS_RETRATO_PATH, dict(_ret([_lg("scada-alt1", "Altair 1")]), copia_lida_em="2026-12-18T13:50:00"))
+    assert app.app.test_client().get("/api/sala/cos/retrato").get_json()["velha"] is True    # a cópia de 18 min
 
 
 def test_a_sala_le_o_retrato_ligado_e_a_largada_resume(dia, monkeypatch):
