@@ -902,6 +902,39 @@ def _padrao_frase(cor, st, causa) -> str:
             + ("; " + "; ".join(extra) if extra else "") + ".")
 
 
+def _kw_txt(kw) -> str:
+    """'850 kW', '1,2 MW' (o `kw_txt` do Monitoramento do COS); sem número, '—'."""
+    if not isinstance(kw, (int, float)) or isinstance(kw, bool):
+        return "—"
+    return f"{kw / 1000:.1f}".replace(".", ",") + " MW" if abs(kw) >= 1000 else f"{kw:.0f} kW"
+
+
+def _do_cos(causa) -> str:
+    """Os pedaços da causa que falam do COS ("o logger do COS sem leitura nova desde 13:50"), para a frase da cor."""
+    return "; ".join(p for p in str(causa or "").split(" · ") if "COS" in p)
+
+
+def _cor_pelo_cos(cor, st, u, vc) -> str:
+    """A cor que o logger do COS decidiu (`via_cos`, 18/12/2026): a fonte da usina sem leitura nova e o logger lendo ao
+    vivo. A frase diz as duas coisas, para ninguém achar que a API PV voltou."""
+    q = _quando(u.get("ultima_leitura"))
+    fonte = ("a API PV não respondeu agora" if u.get("fonte_sem_resposta") else
+             "a fonte não manda leitura nova desta usina") + (f" (a última chegou em {q})" if q else "")
+    on, tot, lido = vc.get("inv_on"), vc.get("inv_tot"), vc.get("lido") or "—"
+    conta = f"{on} de {tot}" if isinstance(tot, int) else f"{on}"
+    if st == "ok":
+        return (f"{cor}: {fonte}, mas o logger do COS lê a usina gerando: {conta} inversores, {_kw_txt(vc.get('kw'))} às "
+                f"{lido}. As strings não se julgam pelo logger.")
+    off = u.get("inv_off")
+    if st == "critico":
+        quantos = (f"{off} de {tot} inversores parados" if isinstance(off, int) and off and isinstance(tot, int) else
+                   _pl(off, "inversor parado", "inversores parados") if isinstance(off, int) and off else "inversor parado")
+        return f"{cor}: {fonte}, e o logger do COS lê {quantos} às {lido}, com a usina gerando."
+    return (f"{cor}: {fonte}, e o logger do COS lê a usina parada"
+            + (f", {off} de {tot} inversores sem gerar" if isinstance(off, int) and off and isinstance(tot, int) else "")
+            + f" às {lido}.")
+
+
 def cor_porque(u, str_critico=5) -> str:
     """A frase do passar o mouse na bolinha da usina (ou da planta da usina agrupada): a cor e o que a decidiu."""
     u = u or {}
@@ -909,6 +942,9 @@ def cor_porque(u, str_critico=5) -> str:
     cor = COR_DA_SITUACAO.get(st)
     if not cor:
         return causa
+    vc = u.get("via_cos")
+    if isinstance(vc, dict) and st in ("ok", "critico", "sem_producao"):
+        return _cor_pelo_cos(cor, st, u, vc)
     off, n, sf = u.get("inv_off"), u.get("qtd_inversores"), int(u.get("strings_faltando") or 0)
     strs = lambda k: _pl(k, "string abaixo do esperado", "strings abaixo do esperado")
     if st == "ok":
@@ -933,10 +969,15 @@ def cor_porque(u, str_critico=5) -> str:
         if u.get("fora_da_fonte"):
             return f"{cor}: {causa}."
         q = _quando(u.get("ultima_leitura"))
+        # o que o logger do COS disse dela (18/12/2026): sem leitura nova também, ou sem par certo; vai no fim da frase
+        cos = _do_cos(causa)
+        cos = f" No COS: {cos}." if cos else ""
         if causa.startswith("Telemetria parada"):
             return (f"{cor}: a última leitura chegou {'em ' + q if q else 'há mais de 2 h'}, e passou de 2 h sem leitura nova"
-                    " enquanto as outras usinas seguem mandando.")
-        return f"{cor}: a fonte não está mandando leitura desta usina" + (f"; a última chegou em {q}." if q else ".")
+                    " enquanto as outras usinas seguem mandando." + cos)
+        if u.get("fonte_sem_resposta"):           # a API PV deu erro nesta volta: não é o link da usina (18/12/2026)
+            return f"{cor}: a API PV não respondeu agora" + (f"; a última leitura chegou em {q}." if q else ".") + cos
+        return f"{cor}: a fonte não está mandando leitura desta usina" + (f"; a última chegou em {q}." if q else ".") + cos
     if st == "desligada":
         return f"{cor}: {causa or 'usina desligada'}."
     if "% do padrão de" in causa:               # a régua do padrão por inversor (o último dia julgado)

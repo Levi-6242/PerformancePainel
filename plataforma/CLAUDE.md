@@ -4312,8 +4312,10 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     (igual ou não é: sem limiar). O clique abre o lado a lado (o conteúdo da aba antiga). Só para a usina lida de outra
     API (a regra do COS). Não compara potência nem inversores ligados: as duas fontes não dizem isso do mesmo jeito.
     **A fonte sem comunicação com o logger do COS lendo não ganha o !** (10/12/2026, as Guatambu da API PV: "já está
-    pintado em lilás; seria uma redundância"): a bolinha lilás já diz. O ! fica para a quantidade e para a fonte lendo com
-    o logger mudo; o "COS está lendo" vai para o lado a lado (`DVGI`, faixa lilás "Comunicação:"). No mesmo dia o selo
+    pintado em lilás; seria uma redundância"). Desde 18/12/2026 essa usina nem fica lilás: a cor é a do logger (`via_cos`,
+    ver "O COS pelo servidor"), e o lilás sobra para quando o logger também não lê. O ! fica para a quantidade e para a
+    fonte lendo com o logger mudo; o "a fonte está sem comunicação e o logger do COS está lendo" vai para o lado a lado
+    (`DVGI`, faixa "Comunicação:"), também na usina pintada pelo COS (`euSem` conta o `u.vc`). No mesmo dia o selo
     "COS" ao lado do nome virou um **traço fino** azul (`.cosm`, 2 px, a dica e o `aria-label` seguem): "esse selo causa
     muita poluição visual". Prova: `tests/test_sala_sem_redundancia_cos_10_12.py` (roda o `calcDvg` no node).
   - **De-para real** (`/api/sala/depara?usina=`, da mesma carga do `/api/admin/de-para/cadastro`, só leitura): a tabela
@@ -4743,6 +4745,86 @@ strings sem acompanhamento de 223 e 608 trackers sem OS de 779, e uma usina de c
 (banco 0,2 s; Axis 0,5 s; SolarEdge 16,7 s; GreenYellow, Sal e Apolo em até 1,6 s). As cinco usinas da 2C estavam sem
 comunicação e as rotas `/api/owen/*` delas passaram de 60 s (504): a tela diz "Não consegui ler esta usina", como manda a
 armadilha (1). API PV e SunOp não foram abertas na conferência (fonte paga).
+
+## O COS pelo servidor: a usina que o logger lê não fica "sem comunicação" (18/12/2026)
+
+**O caso.** Levi, 18/12/2026: "Por que tantas usinas estão como sem comunicação, sendo que a gente tem elas na porra do
+COS também?". Naquela tarde 94 das 142 usinas da Thopen · API PV estavam lilás e 89 delas tinham leitura da API PV no
+dia: a API PV ficou lenta desde ~09:30 (o disjuntor abrindo), o `process_plant` engolia o erro, a linha virava a última
+leitura guardada (`falha_comunicacao`) e o macro dava `sem_comm`. O Monitoramento do COS lia as mesmas usinas ao vivo pelo
+logger, mas só a TELA da Sala lia o COS (pelo Nexus); o servidor, que decide a cor, nunca.
+
+**A regra (um ponto só: `cos_retrato.sobre_sem_comm`, chamada pelo `_macro_item`).** Só a usina que saiu `sem_comm` pela
+fonte dela, de dia (`_macro_sol_baixo` falso; a que calou com o sol e a desligada vencem), fora do SCADA da Grid (`via` ou
+`fonte_strings` "scadaGridco", GreenYellow, Sal Energia, Apolo e a Marialva: é a mesma leitura do logger), ligada a um
+logger lido há até 15 min, com o retrato de até 10 min:
+- GERANDO sem alarme de parada → **ok** (sev 5); GERANDO com alarme PAROU → **crítico** (sev 1, `inv_off` = os
+  `inversores_fora` do alarme); PAROU → **sem produção** (sev 0) — aprovado pelo Levi em 19/12/2026;
+- outra situação (o COS também sem comunicação, standby, sem inversor) → segue `sem_comm`, e a causa cita o COS;
+- logger velho: segue `sem_comm`, "· o logger do COS sem leitura nova desde HH:MM"; retrato velho: "· COS sem leitura nova
+  desde HH:MM" (nunca "sem logger");
+- o logger de VÁRIAS plantas (mais de uma ligada, ou a lista no nome: "Segredo 1.1 e 1.2", "Tucano 1 e 2") só troca com
+  tudo gerando, e a planta fica com a quantidade de inversores dela (o logger soma as outras);
+- na troca: `strings_faltando` 0, `strings_ativas` e `diferenca` vazias (a corrente por string não se soma pelo logger,
+  decisão de 15/12/2026), `qtd_inversores` = a do COS, a temperatura vazia (a da última leitura da fonte, horas atrás,
+  acendia o alarme de 50 °C) e `via_cos` = {lido, kw, inv_on, inv_tot, loggers, antes: "sem_comm"}. A causa diz as duas
+  coisas: "API PV sem resposta agora (última leitura 13:40) · o COS lê 10/10 inversores, 850 kW às 14:05".
+O `via_cos` vai às plantas (`_somar_partes_da_usina`), à Entrada (`_entrada_tempo_real_build`, `_entrada_partes`), ao
+ao vivo (`_entrada_tr_strings_de` / `_entrada_tr_strings_ao_vivo`, que tira o do build quando o de agora não tem) e à frase
+da cor (`sala_controle.cor_porque`). O guarda de telemetria não desfaz a usina pintada pelo COS e passa pela mesma régua a
+que ele põe em `sem_comm` (só a não agrupada; a agrupada vai planta a planta). A `/api/data` segue dizendo a verdade da
+API PV: o COS não entra na tabela.
+
+**O erro da API PV (`fonte_sem_resposta`).** O `process_plant` marca a linha quando a API PV dá ERRO (exceção, tempo
+esgotado, o disjuntor aberto); a resposta vazia não marca. As passadas 2 e 3 trocam a linha marcada pela vazia (a marca é
+a da última tentativa, `_pv_so_a_marca_mudou`); a linha histórica leva a marca só desta volta (como o `fora_da_fonte`). A
+causa vira "A API PV não respondeu agora · última leitura HH:MM", e a frase da cor, "a API PV não respondeu agora".
+
+**De onde vem o retrato (o contrato, idêntico no Nexus).** `POST /api/cos/retrato`, servidor a servidor: fora do portão da
+sessão (`_rota_publica`, só o caminho exato), chave `X-Cos-Chave` = HMAC-SHA256 da `NEXUS_SSO_CHAVE` com o rótulo
+`nexus/cos/retrato/v1` (sem a chave, ou com menos de 32 caracteres, 404). Corpo `{versao: 1, gerado_em, copia_lida_em,
+velha, erro, usinas: [linha]}`, horários de Brasília sem fuso. 401 chave; 400 forma, versão ou `lido_em`/`gerado_em` mais
+de 5 min no futuro; 413 corpo > 1 MB ou > 600 usinas. Grava `cos_retrato.json` no `_CACHE_DIR` (temporário + troca
+atômica; o worker e o web leem o mesmo arquivo, `cos_retrato.ler` relê só quando muda). Retrato de outro dia não vale.
+Sem retrato, a saída é a de antes, e o rollup nem abre o cadastro.
+
+**A ligação (`cos_retrato.ligacao`), só os loggers (`fonte` SCADA Grid; o SunOP do COS é a mesma API da Athon).** Em
+ordem: a tabela fixa `APELIDO` (a mesma `COS_APELIDO` da Sala, pelo id do logger ou pelo código; o teste confere as
+duas), o código do cadastro (`_cos_por_codigo` = o `sala_cos.plantas_por_codigo` da `/api/sala/cos/plantas`) e, com várias
+plantas no código, o número (`numeros_do_cos`: o do fim do nome, inteiro, com o ponto e o romano: "Junco 2.1" é a Junco
+2.1, não a sub-usina 2 do COS; sem número no nome, a sub-usina). Sem escolha certa, NÃO liga: vai para `sem_par` com o
+motivo. Diferente da tela: o servidor não casa por nome (a cor não pode depender de nome parecido) e não liga uma planta
+só do código a uma usina do COS de OUTRO número (a tela liga a "Irecê 1" à Irece 2; o servidor não). O nome INTEIRO igual
+existe atrás de `COS_LIGA_PELO_NOME` (desligado: decisão do Levi).
+
+**A cobertura (COS de 15/12, cadastro e Entrada de 18/12; `tests/fixtures/cos_ligacao_18_12.json`).** Das 166 usinas do
+COS, 156 são loggers; ligam **107** (tabela 8, código 41, código + número 58). Não ligam **49**:
+- 40 porque o código não tem planta no cadastro (falta a ligação "Plataforma · plant_id" no de-para): Aparecida do Taboado
+  1 e 2, Inhapi 1 a 3, Bernardino de Campos, Itajá 1 e 2, Topázio (Matão 2), Sapopema, Rodrigues 2.1 a 2.3, Alto Paraná 1
+  e 2, Segredo 1.1-1.2 e 1.3-1.5, Canarana 1 e 2, Santo Anastácio, Sorocaba 1, Vertentes 2, Nova Londrina 1 e 2, Aruanã 1,
+  Alvares Machado, Belo Jardim 1, Paranavaí 1, Diamantino 1 e 2, Colorado 1 e 2, Cipó Guaçu 1 a 3, Caicó 1.1 e 1.2,
+  Iramaia II, Gravatá II, Ribeirão Cascalheiras;
+- 4 da Ceilândia II (Atena, Cedro Rosa, Pinheiro, Pitangueira): o código tem as 4 plantas sem número no nome;
+- 3 com outro número que a única planta do código: Ipixuna 2 (o cadastro só tem a Ipixuna 1), Coração 1 (só a Coração 2),
+  Irecê 1 (só a Irece 2);
+- 2 que o COS manda sem código: Nova Iguaçu 2.1 e 2.2.
+Com o nome inteiro igual seriam 147 (sobram Topázio, os dois Segredo, Sorocaba, Vertentes, Aruanã, Belo Jardim, Paranavaí
+e Irecê 1). O caminho que não depende de nome é completar o de-para do cadastro. Na conta do caso: das 98 linhas sem
+dado ou sem comunicação da `/api/data` de 18/12 às 11:12, **43** têm logger ligado (70 com o nome inteiro); o resto é o
+cadastro sem a ligação ou a usina sem logger no COS (Sol Maior, Sarandi, Santo Antônio da Platina, Fernandópolis...).
+
+**A tela e o diário.** A Sala lê `GET /api/sala/cos/retrato` primeiro (`pegaCos`: o formato da `/cos/usinas` do Nexus,
+com `ligadas` e `sem_par`; sem retrato de até 30 min, `{"ok": false, "sem_retrato": true}` e ela pede ao Nexus como antes);
+a linha leva `vc` (o `via_cos`), o lado a lado conta a usina pintada pelo COS como a fonte sem comunicação, e a aba Strings
+diz "A cor é a do logger do COS" (as strings são as da última leitura da fonte e não entram na conta). A rota está na
+ponte (`leitura_nexus._GET`). O diário (`/api/sala/largada`) ganha, por volta, `sem_resposta` e `lidas_pelo_cos` (este só
+com retrato) e, com retrato, o bloco `cos` (`cos_retrato.resumo`).
+
+**Prova.** `tests/test_cos_retrato_18_12.py` (o vetor da chave, 401/400/413/404, a gravação atômica, a ligação e a
+cobertura acima, a régua, a frase da cor, o rollup com e sem retrato, o guarda, a Entrada e o ao vivo, a marca e o
+diário, e o `pegaCos` no node). A saída sem retrato foi comparada valor a valor com a de 02d6f6e (rollup, plantas da
+Entrada, strings e ao vivo) com a `/api/data` real de 18/12 às 11:12, 14:08 e 19:30. No ar: `/api/sala/largada` → `cos`
+(quantos loggers ligaram, de quando é o retrato) e a `/api/sala/cos/retrato`.
 
 ## Banco da Thopen: o kWh do dia conta do começo da produção (16/11/2026)
 

@@ -109,6 +109,15 @@ navegador, o nº de cada OS que saiu (`POST /api/state/comment/os`, `{chave, usi
 grava o comentário automático na conversa da usina, um por nº. Mudou o corpo num lado, muda no outro no mesmo trabalho.
 Regras: `plataforma/CLAUDE.md`, seção "Comentários das usinas"; no Nexus, `nexus/torres/oscreator/README.md`.
 
+## Acoplamento conhecido: Nexus → plataforma (retrato do COS, 18/12/2026)
+
+O Nexus empurra o retrato do Monitoramento do COS para `POST /api/cos/retrato` (servidor a servidor, chave `X-Cos-Chave` =
+HMAC da `NEXUS_SSO_CHAVE` com o rótulo `nexus/cos/retrato/v1`), e a plataforma usa o logger para que a usina que ele lê ao
+vivo não fique "sem comunicação" quando a fonte dela cai (o caso: a API PV lenta de 18/12, 94 de 142 usinas lilás). O
+contrato mora em `plataforma/cos_retrato.py` e é o MESMO do lado do Nexus: mudou o formato, o rótulo ou as respostas num
+lado, muda no outro no mesmo trabalho. Sem a chave a rota é 404, e sem retrato tudo sai como antes. Regra, ligação e
+prova: `plataforma/CLAUDE.md`, seção "O COS pelo servidor".
+
 ## Convenções (valem para os quatro)
 
 - **Sempre pt-BR**, inclusive comentários de código.

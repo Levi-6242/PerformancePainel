@@ -825,7 +825,7 @@ def test_as_fontes_que_nao_batem_viram_aviso_ao_lado_da_usina():
     assert 'aba("cf", "Conferir fontes")' not in html
     dv = html[html.index("function calcDvg() {"):html.index("const divergeCos = u =>")]
     assert 'if (x.fonte !== "SCADA Grid") return;' in dv and "if (doScadaGrid(u)) return;" in dv                    # a regra do COS
-    assert "if (exato && tot && u.inv && tot !== u.inv)" in dv and 'const semC = ms.every(m => m.grupo === "sem_comunicacao"), euSem = u.st === "sem_comm";' in dv
+    assert "if (exato && tot && u.inv && tot !== u.inv)" in dv and 'const semC = ms.every(m => m.grupo === "sem_comunicacao"), euSem = u.st === "sem_comm" || !!u.vc;' in dv
     assert '<span class="dvg" data-dvg="1"' in html and 'ABA = "cf"; desenhar(); scrollTo(0, 0); return; }' in html   # o clique abre o lado a lado
     assert "atualizaCos(true);" in html and "calcDvg();" in html
 
@@ -1450,6 +1450,7 @@ let COS = null, respostas = [], prazos = [], conta = {dvg: 0, arvore: 0, redesen
 const calcDvg = () => conta.dvg++, arvore = () => conta.arvore++, redesenhar = () => conta.redesenhar++, cabecalho = () => {}, conferirPendentes = () => {};
 globalThis.setTimeout = (f, ms) => { prazos.push(ms); return prazos.length; }; globalThis.clearTimeout = () => {};
 async function nexusPega() { const r = respostas.shift(); if (r instanceof Error) throw r; return r; }
+async function pegaCos() { return nexusPega(); }   // sem o retrato do COS na plataforma, a Sala vai ao Nexus (18/12/2026)
 """
     depois = """
 (async () => {
@@ -1670,7 +1671,7 @@ def test_a_fonte_calada_nao_diz_todas_gerando():
     gerando". Agora a aba Strings avisa que a fonte não manda leitura nova e a linha diz o que é."""
     html = _html()
     assert 'if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>' in html
-    assert 'i.at == null && i.s.length ? (u.st === "sem_comm" ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando"' in html
+    assert 'i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando"' in html
 
 
 

@@ -570,6 +570,10 @@ def _rota_publica(p: str) -> bool:
     # chave `X-Recoleta-Chave` (recoleta_apipv.py). Só lê a API PV e devolve o dado cru; nada é gravado.
     if p.startswith("/api/recoleta/"):
         return True
+    # O retrato do Monitoramento do COS que o Nexus empurra (18/12/2026, servidor a servidor, sem sessão humana): gate
+    # próprio no handler pela chave `X-Cos-Chave` (cos_retrato.chave); sem a NEXUS_SSO_CHAVE, 404. Só o caminho exato.
+    if p == "/api/cos/retrato":
+        return True
     # Relay de escrita dos tickets (OS Creator, app de desktop, sem sessão humana daqui): gate
     # próprio no handler pelo JWT do login do Fracttal — ver tickets_relay.py.
     if p.startswith("/api/tickets/"):
@@ -5997,6 +6001,10 @@ def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
     try:
         records, via = _pv_dia_do_inversor(pid, _pv_token_for(pid), timeout)
     except Exception:
+        # A API PV deu ERRO (rede, tempo esgotado, o disjuntor aberto, resposta que não é JSON): a marca diz isso à Sala
+        # (18/12/2026: lenta desde ~09:30, 94 de 142 usinas "sem comunicação" e 89 delas com leitura no dia). A resposta
+        # vazia não marca: a API respondeu, a usina é que não mandou nada.
+        base["fonte_sem_resposta"] = True
         return base
     if not records:
         return base
@@ -6031,6 +6039,12 @@ def severidade(r) -> int:
 # passada desistia em 45 s — quase toda usina caía na 3ª, SEQUENCIAL (até 60 s cada): 115 usinas ≈ 2 h de ciclo, e a aba
 # Thopen API PV ficou com o dado das 09:08 até depois do meio-dia. A concorrência continua 8; só se espera mais.
 PV_TIMEOUT_1A_PASSADA = 90
+
+
+def _pv_so_a_marca_mudou(antes, agora) -> bool:
+    """A nova tentativa de uma usina sem dado troca a linha só quando a API PV RESPONDEU (vazio) depois de ter dado erro:
+    a marca `fonte_sem_resposta` diz a última tentativa (18/12/2026). Fora isso, a linha sem dado fica como estava."""
+    return bool(antes) and bool(antes.get("fonte_sem_resposta")) and not agora.get("fonte_sem_resposta")
 
 
 def fetch_all(fonte: str = None) -> list:
@@ -6101,7 +6115,7 @@ def fetch_all(fonte: str = None) -> list:
                 except Exception as e:
                     print(f"[fetch_all/retry] {futures[f].get('nome')}: {type(e).__name__}: {e}")
                     continue
-                if not r.get("sem_dados"):
+                if not r.get("sem_dados") or _pv_so_a_marca_mudou(rows_by_id.get(r["plant_id"]), r):
                     rows_by_id[r["plant_id"]] = r
         _passada(len(retry_plants), _t_passada)
 
@@ -6119,7 +6133,7 @@ def fetch_all(fonte: str = None) -> list:
             except Exception as e:
                 print(f"[fetch_all/seq] {plant_map[pid].get('nome')}: {type(e).__name__}: {e}")
                 continue
-            if not r.get("sem_dados"):
+            if not r.get("sem_dados") or _pv_so_a_marca_mudou(rows_by_id.get(pid), r):
                 rows_by_id[pid] = r
         _passada(len(ainda_sem), _t_passada)
 
@@ -6822,8 +6836,15 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
         out.append({"plant_id": p.get("plant_id"), "nome": n["nome"], "status": p.get("status"), "causa": p.get("causa") or "",
                     "qtd_inversores": p.get("qtd_inversores"), "inv_off": p.get("inv_off"), "strings_faltando": falt,
                     "strings_acomp": ac, "strings_nao_rec": max(0, falt - ac), "ultima_leitura": p.get("ultima_leitura"),
-                    "fora_da_fonte": bool(p.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0})
+                    "fora_da_fonte": bool(p.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0,
+                    **_entrada_do_cos(p)})
     return out
+
+
+def _entrada_do_cos(x) -> dict:
+    """O logger do COS (`via_cos`) e o erro da API PV (`fonte_sem_resposta`) da linha do rollup, para a Sala (18/12/2026):
+    só quando há, e a Entrada de antes não muda."""
+    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta") if x.get(k)}
 
 
 def _entrada_tempo_real_build() -> dict:
@@ -6875,7 +6896,8 @@ def _entrada_tempo_real_build() -> dict:
                              "strings_ativas": u.get("strings_ativas"), "qtd_inversores": u.get("qtd_inversores"),
                              "inv_off": u.get("inv_off"), "estado": u.get("estado"), "regiao": u.get("regiao"),
                              "ultima_leitura": u.get("ultima_leitura"), "etm": [], "etm_os": False,
-                             "fora_da_fonte": bool(u.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0}
+                             "fora_da_fonte": bool(u.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0,
+                             **_entrada_do_cos(u)}
         _partes = _entrada_partes(u, x["fonte_id"], acomp_de, _todos_nomes - {nome})
         if _partes:
             x["usinas"][nome]["partes"] = _partes
@@ -7161,8 +7183,11 @@ def _entrada_tr_strings_de(r: dict) -> dict:
     ult = int(r.get("strings_faltando") or 0)
     st = r.get("status")
     falt = 0 if (st in ("sem_producao", "sem_comm", "desligada") or r.get("sem_visao")) else ult
-    return {"status": st, "causa": r.get("causa"), "strings_faltando": falt,
-            "str_esp": r.get("str_esp"), "strings_ativas": r.get("strings_ativas"), "ultima_leitura": r.get("ultima_leitura")}
+    out = {"status": st, "causa": r.get("causa"), "strings_faltando": falt,
+           "str_esp": r.get("str_esp"), "strings_ativas": r.get("strings_ativas"), "ultima_leitura": r.get("ultima_leitura")}
+    if r.get("via_cos"):                      # a cor é a do logger do COS (18/12/2026): a conta de inversores também
+        out.update(qtd_inversores=r.get("qtd_inversores"), inv_off=r.get("inv_off"))
+    return dict(out, **_entrada_do_cos(r))
 
 
 def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
@@ -7203,6 +7228,9 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
             r = vivo.get((chave[0], chave[1], str(u.get("plant_id"))))
             if r is not None:
                 vistos.add(str(u.get("plant_id")))
+                if u.pop("via_cos", None):          # a do build era do COS e a de agora pode não ser (18/12/2026)
+                    u.update(qtd_inversores=r.get("qtd_inversores"), inv_off=r.get("inv_off"))
+                u.pop("fonte_sem_resposta", None)
                 u.update(_entrada_tr_strings_de(r))
             u["strings_acomp"] = _ac(pref, u.get("plant_id"))
             u["strings_nao_rec"] = max(0, int(u.get("strings_faltando") or 0) - u["strings_acomp"])
@@ -7216,6 +7244,9 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                         p.update(status=f.get("status"), causa=f.get("causa") or "", qtd_inversores=f.get("qtd_inversores"),
                                  inv_off=f.get("inv_off"), strings_faltando=int(f.get("strings_faltando") or 0),
                                  ultima_leitura=f.get("ultima_leitura"))
+                        p.pop("via_cos", None)
+                        p.pop("fonte_sem_resposta", None)
+                        p.update(_entrada_do_cos(f))
                     p["strings_acomp"] = _ac(pref, p.get("plant_id"))
                     p["strings_nao_rec"] = max(0, int(p.get("strings_faltando") or 0) - p["strings_acomp"])
                     novas.append(p)
@@ -7820,6 +7851,9 @@ def _build_data_payload(fonte: str = None):
                 hist["usina"] = r["usina"]
             if r.get("fora_da_fonte"):
                 hist["fora_da_fonte"] = True              # a marca é desta volta, não da leitura guardada
+            hist.pop("fonte_sem_resposta", None)          # idem a do erro da API PV (18/12/2026): só a desta volta
+            if r.get("fonte_sem_resposta"):
+                hist["fonte_sem_resposta"] = True
             rows_final.append(hist)
         else:
             rows_final.append(r)
@@ -7875,6 +7909,8 @@ def _refresh_data_cache():
         _largada_volta({"dur_s": round(time.time() - _t0, 1), "usinas": len(_rows),
                         "sem_dados": sum(1 for r in _rows if r.get("sem_dados")),
                         "sem_comunicacao": sum(1 for r in _rows if r.get("falha_comunicacao")),
+                        # a API PV com ERRO nesta volta, e quantas das sem comunicação o logger do COS lê (18/12/2026)
+                        "sem_resposta": sum(1 for r in _rows if r.get("fonte_sem_resposta")), **_cos_na_volta(_rows),
                         "detalhe": dict(_pv_det_volta, gasto=round(_pv_det_volta["gasto"], 1), na_fila=len(_pv_det_faltam)),
                         **({"medida": dict(_pv_volta_medida)} if _pv_volta_medida else {}), **_pulso_memoria()})
         _persist_mark()
@@ -19658,7 +19694,15 @@ def _macro_causa(r, status: str) -> str:
         return "Usina desligada" + (f" · {d['texto']}" if d.get("texto") else "")
     if status == "sem_comm":
         # a fonte deixou de listar a usina (15/12/2026): não é o link da usina que caiu, e quem lê precisa saber
-        return _fora_da_fonte_causa(r) if r.get("fora_da_fonte") else "Sem comunicação"
+        if r.get("fora_da_fonte"):
+            return _fora_da_fonte_causa(r)
+        # a API PV deu erro nesta volta (18/12/2026, lenta desde ~09:30 com o disjuntor abrindo): também não é o link da
+        # usina, e a Sala dizia "Sem comunicação" em 94 das 142 usinas da Thopen · API PV
+        if r.get("fonte_sem_resposta"):
+            ult = _macro_leitura_local(r.get("ultima_leitura"))
+            q = "" if ult is None else (f"{ult:%H:%M}" if ult.date() == datetime.now().date() else f"{ult:%d/%m %H:%M}")
+            return "A API PV não respondeu agora" + (f" · última leitura {q}" if q else "")
+        return "Sem comunicação"
     if _macro_sol_baixo(r):                            # sem sol só o D-1 do padrão fala; inversor parado é a noite
         return _inv_padrao_causa(r) if _inv_padrao_status_de(r) else \
             "Sem sol na usina (fora da janela solar) — nada a julgar ao vivo"
@@ -19682,7 +19726,10 @@ def _macro_causa(r, status: str) -> str:
     return " · ".join(partes) if partes else "Normal"
 
 
-def _macro_item(fonte: str, r: dict) -> dict:
+def _macro_item(fonte: str, r: dict, cos=None) -> dict:
+    """A linha da usina no macro: status, severidade, causa e os números. `cos` = o que o logger do COS diz dela agora
+    (`_cos_contexto`; None para a usina sem logger e para a do SCADA da Grid): a usina "sem comunicação" pela fonte que o
+    logger lê ao vivo sai pela régua do `cos_retrato.sobre_sem_comm` (18/12/2026)."""
     if (r.get("sem_dados") or r.get("falha_comunicacao")) and _calou_com_o_sol(r):
         r = dict(r, sem_dados=False, falha_comunicacao=False)   # calou com o sol: a comunicação não se julga à noite
     status = _macro_status(r)
@@ -19701,7 +19748,7 @@ def _macro_item(fonte: str, r: dict) -> dict:
     if (status in ("sem_producao", "sem_comm", "desligada") or r.get("sem_visao") or r.get("rampa")
             or _macro_sol_baixo(r)):
         faltando = 0                                   # sai do ranking de "strings abaixo" (sem sol ou pouca luz, zero é o normal)
-    return {
+    item = {
         "fonte": fonte, "usina": r.get("usina"), "plant_id": r.get("plant_id"),
         "status": status, "sev": sev, "causa": _macro_causa(r, status),
         "stringbox": bool(r.get("stringbox")),
@@ -19719,9 +19766,15 @@ def _macro_item(fonte: str, r: dict) -> dict:
         "temp_media": r.get("temp_media"), "temp_max": r.get("temp_max"), "temp_max_inv": r.get("temp_max_inv"),
         "temp_n_aviso": r.get("temp_n_aviso"),
     }
+    if r.get("fonte_sem_resposta"):
+        item["fonte_sem_resposta"] = True     # a API PV deu erro nesta volta (18/12/2026); só quando há: a saída de antes não muda
+    # o logger do COS lendo ao vivo (18/12/2026): só a "sem comunicação" de dia; a noite (sol baixo) e a desligada vencem
+    if cos and status == "sem_comm" and not _macro_sol_baixo(r):
+        item = _cos.sobre_sem_comm(item, cos, datetime.now(), _COS_FONTE_TXT.get(fonte, "API PV"))
+    return item
 
 
-def _guarda_telemetria_parada(usinas):
+def _guarda_telemetria_parada(usinas, cos=None):
     """Se a frota está lendo fresco (dia/sistema no ar) mas uma usina está com a última leitura velha (>2h), é problema
     de comunicação — não "sem geração". À noite/sistema fora, a frota inteira fica velha → não reclassifica nada; e,
     desde 05/11/2026, a usina que calou com o sol (`_calou_com_o_sol`) também não: às 20:15 a que parou às 17:40 já passa
@@ -19733,20 +19786,40 @@ def _guarda_telemetria_parada(usinas):
     for u, a in zip(usinas, idades):
         # usina PARADA (potência ~0) fica como 'sem produção' mesmo com leitura velha — ela parou de
         # enviar PORQUE está desligada; só reclassifica p/ comm quem NÃO é sem_producao.
+        # A usina que o logger do COS já leu (`via_cos`, 18/12/2026) tem a leitura velha da FONTE por definição: o guarda
+        # não a desfaz. A que este guarda põe em "sem comunicação" passa pela mesma régua do COS (`cos`: as plantas que
+        # o rollup ligou a um logger, fora as do SCADA da Grid).
         if (a is not None and a > 2 and u["status"] not in ("sem_comm", "sem_producao", "desligada")
-                and not _calou_com_o_sol(u)):
+                and not _calou_com_o_sol(u) and not u.get("via_cos")):
             u["status"] = "sem_comm"
             u["sev"] = 3
             u["causa"] = f"Telemetria parada (última leitura {u.get('ultima_leitura')})"
             u["strings_faltando"] = 0
+            if not u.get("partes"):            # a agrupada vai planta a planta, abaixo: o logger é de uma planta só
+                _cos_no_guarda(u, (cos or {}).get(str(u.get("plant_id"))))
         # as fatias da usina agrupada, cada uma pela leitura DELA (23/11/2026): a Sala de controle mostra cada planta, e o
         # retrato delas é tirado antes deste guarda. A Cipó-Guaçu calou às 11:01 e as três plantas seguiam "ok" na Sala.
         for p in u.get("partes") or []:
             ap = _macro_idade_h(p.get("ultima_leitura"))
             if (ap is not None and ap > 2 and p.get("status") not in ("sem_comm", "sem_producao", "desligada")
-                    and not _calou_com_o_sol(p)):
+                    and not _calou_com_o_sol(p) and not p.get("via_cos")):
                 p.update(status="sem_comm", causa=f"Telemetria parada (última leitura {p.get('ultima_leitura')})",
                          strings_faltando=0)
+                _cos_no_guarda(p, (cos or {}).get(str(p.get("plant_id"))), u.get("fonte"))
+
+
+def _cos_no_guarda(x, info, fonte=None) -> None:
+    """A usina (ou a planta) que o guarda de telemetria acabou de pôr em "sem comunicação", à luz do logger do COS: a
+    mesma régua do `_macro_item` (`cos_retrato.sobre_sem_comm`), de dia. Muda `x` no lugar; sem logger, nada."""
+    if not info or _macro_sol_baixo(x):
+        return
+    novo = _cos.sobre_sem_comm(dict(x), info, datetime.now(), _COS_FONTE_TXT.get(fonte or x.get("fonte"), "API PV"))
+    if "sev" in x:                             # a usina: a linha inteira
+        x.update(novo)
+        return
+    # a planta (o retrato do `_somar_partes_da_usina`): só os campos dela
+    x.update({k: novo[k] for k in ("status", "causa", "inv_off", "qtd_inversores", "strings_faltando", "via_cos")
+              if k in novo})
 
 
 def _macro_idade_h(s):
@@ -19844,7 +19917,9 @@ def _somar_partes_da_usina(item, irmas):
                        "status": x.get("status"), "qtd_inversores": x.get("qtd_inversores"),
                        "strings_faltando": x.get("strings_faltando"), "inv_off": x.get("inv_off"),
                        "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
-                       "fora_da_fonte": bool(x.get("fora_da_fonte"))} for x in irmas]
+                       "fora_da_fonte": bool(x.get("fora_da_fonte")),
+                       # o logger do COS e o erro da API PV de cada planta (18/12/2026), só quando há
+                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta") if x.get(k)}} for x in irmas]
     item["qtd_inversores"] = _soma("qtd_inversores")
     item["inv_off"] = _soma("inv_off")
     item["strings_ativas"] = _soma("strings_ativas")
@@ -19875,6 +19950,8 @@ def _somar_partes_da_usina(item, irmas):
                                       "diferenca": item["diferenca"], "sem_visao": item.get("sem_visao"),
                                       "inv_padrao": item.get("inv_padrao")},
                                      item["status"])
+        if item.get("via_cos"):               # a cor da fatia vencedora é a do logger do COS (18/12/2026): a soma diz
+            item["causa"] += f" · a fonte sem leitura nova; a cor é a do logger do COS ({item['via_cos'].get('lido')})"
 
 
 _ROLLUP_COB_FONTE = {"Thopen": "pg", "Athon": "sunop", "Axis": "axis", "2C": "2capi", "RenoGrid": "solaredge",
@@ -19890,6 +19967,117 @@ def _rollup_cob_fonte(rotulo, plant_id) -> str:
     return _ROLLUP_COB_FONTE.get(rotulo, rotulo)
 
 
+# ── O COS PELO SERVIDOR (18/12/2026) ──────────────────────────────────────────────────────────────────────────────────
+# Levi, 18/12/2026: "Por que tantas usinas estão como sem comunicação, sendo que a gente tem elas na porra do COS
+# também?". Naquela tarde 94 das 142 usinas da Thopen · API PV estavam lilás e 89 delas tinham leitura da API PV no dia: a
+# API PV ficou lenta desde ~09:30 (o disjuntor abrindo), o `process_plant` engolia o erro e a linha virava a última
+# leitura guardada, "sem comunicação". O Monitoramento do COS lia as mesmas usinas ao vivo pelo logger, mas só a TELA da
+# Sala lia o COS (pelo Nexus); o servidor, que decide a cor, nunca. Agora o Nexus empurra o retrato do Monitoramento do
+# COS (`POST /api/cos/retrato`, o contrato em cos_retrato.py) e o `_macro_item` consulta: a usina que o logger lê ao vivo
+# não fica "sem comunicação". A régua mora em `cos_retrato.sobre_sem_comm`; aqui, a ligação com o que o rollup tem.
+# Sem retrato (o Nexus sem mandar, ou a plataforma sem a NEXUS_SSO_CHAVE), tudo sai como antes.
+import cos_retrato as _cos  # noqa: E402
+
+COS_RETRATO_PATH = _p_cache("cos_retrato.json")
+COS_RETRATO_TELA_MIN = 30         # a Sala lê o retrato daqui com até 30 min; mais velho, pede ao Nexus como antes
+# Ligar também pelo nome INTEIRO igual (sem acento e sem caixa) quando o cadastro não liga. DESLIGADO: o plano de
+# 18/12/2026 liga só pela tabela fixa e pelo código do cadastro. Medido com o COS de 15/12 e a Entrada de 18/12, o código
+# liga 107 dos 156 loggers e o nome inteiro somaria 40 (Inhapi, Itajá, Rodrigues 2.x, Cipó Guaçu, Caicó...: o cadastro sem
+# a ligação "Plataforma · plant_id" delas). Ligar é decisão do Levi; o caminho que não depende de nome é completar o cadastro.
+COS_LIGA_PELO_NOME = False
+# o nome da fonte na causa ("API PV sem resposta agora..."); o que não está aqui (API PV, SEMP, Alves Lima, 2C) é a API PV
+_COS_FONTE_TXT = {"Thopen": "banco da Thopen", "Athon": "SunOp", "Axis": "SunOp", "RenoGrid": "SolarEdge"}
+_COS_PCOD = {"chave": None, "por": None}
+
+
+def _cos_do_scada(r) -> bool:
+    """A linha que a plataforma leu do SCADA da Grid (a 2C pelo `_pv_dia_do_inversor`, a Athon pelas strings): é a mesma
+    leitura do logger do COS, que não acrescenta nada (Levi, 16/11/2026: "a API do COS só substitui o que não temos ou o
+    que é por uma API diferente da API do SCADA Grid"). GreenYellow, Sal Energia, Apolo e a Marialva entram pelo `add`."""
+    return r.get("via") == "scadaGridco" or r.get("fonte_strings") == "scadaGridco"
+
+
+def _cos_por_codigo():
+    """{código do cadastro: [plant_id]} (o mesmo da `/api/sala/cos/plantas`), ou None com o cadastro ainda carregando ou
+    fora do ar. Montado de novo só quando um dos dois livros muda."""
+    try:
+        reg, _c1, lido = _dpf_livro("usinas").linhas()
+        dp, _c2, lido2 = _dpf_livro("de_para").linhas()
+    except Exception as e:                                   # noqa: BLE001 — sem o cadastro, liga só a tabela fixa
+        print(f"[cos] plantas do cadastro: {type(e).__name__}: {e}")
+        return None
+    if reg is None or dp is None:
+        return None
+    chave = (lido, lido2, id(reg), id(dp), len(reg), len(dp))
+    if _COS_PCOD["chave"] != chave:
+        _COS_PCOD.update(chave=chave, por=_sala_cos.plantas_por_codigo(
+            [_dpf._como_dict(x, _dpf.CAB_USINAS) for x in reg], [_dpf._como_dict(x, _dpf.CAB_DE_PARA) for x in dp]))
+    return _COS_PCOD["por"]
+
+
+def _cos_sala_lista(pg_rows=None) -> list:
+    """As plantas do tempo real para a ligação com o logger: [{plant_id, nome (o da planta, sem o "(id)"), fis (o da usina
+    física, o do rollup), fonte}], das mesmas fontes e com o mesmo filtro das Fontes do tempo real do rollup. Só os caches:
+    nada de leitura nova (sem `pg_rows`, o que o banco da Thopen já tem na memória)."""
+    out = []
+
+    def poe(rotulo, rows):
+        for r in rows or []:
+            pid = r.get("plant_id")
+            if pid in (None, "") or not _cob_entra(_rollup_cob_fonte(rotulo, pid), pid):
+                continue
+            out.append({"plant_id": str(pid), "nome": _sala.nome_da_planta(r.get("usina")),
+                        "fis": _macro_usina_nome(r.get("usina") or ""), "fonte": rotulo})
+
+    poe("Thopen", pg_rows if pg_rows is not None else _pg_cache.get("summary"))
+    for rot, c in (("API PV", _cache), ("Athon", _sunop_cache), ("Axis", _axis_cache), ("Axis", _axs_cache),
+                   ("RenoGrid", _se_cache), ("SEMP", _semp_cache), ("Alves Lima", _alveslima_cache),
+                   ("GreenYellow", _gy_cache), ("Sal Energia", _sal_cache), ("Apolo", _apo_cache)):
+        poe(rot, (c.get("payload") or {}).get("rows"))
+    poe("2C", _2c_linhas_api((_2capi_cache.get("payload") or {}).get("rows")))
+    return out
+
+
+def _cos_ligacao(pg_rows=None, agora=None):
+    """(retrato, ligação) do retrato de HOJE, ou (None, None). O de outro dia não vale nada: era o COS de ontem."""
+    ret = _cos.ler(COS_RETRATO_PATH)
+    agora = agora or datetime.now()
+    if not ret or not str(ret.get("gerado_em") or "").startswith(agora.strftime("%Y-%m-%d")):
+        return None, None
+    lig = _cos.ligacao(ret.get("usinas"), _cos_por_codigo() or {}, _cos_sala_lista(pg_rows), pelo_nome=COS_LIGA_PELO_NOME)
+    return ret, lig
+
+
+def _cos_contexto(pg_rows=None) -> dict:
+    """{plant_id: o que o logger do COS diz dela} para o `_macro_item`; {} sem retrato de hoje (sem tocar no cadastro nem
+    nos caches: a saída de antes). Nunca derruba o rollup: falhou, {} e o aviso no registro."""
+    try:
+        agora = datetime.now()
+        ret, lig = _cos_ligacao(pg_rows, agora)
+        return _cos.da_planta(ret, lig, agora) if ret else {}
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[cos] retrato: {type(e).__name__}: {e}")
+        return {}
+
+
+def _cos_na_volta(rows) -> dict:
+    """{"lidas_pelo_cos": n} para o diário da volta da tabela: das linhas sem comunicação, quantas o logger do COS lê ao
+    vivo agora (pela mesma régua do macro). Sem retrato, {}: o diário fica como antes."""
+    try:
+        cos = _cos_contexto()
+        if not cos:
+            return {}
+        n = 0
+        for r in rows or []:
+            info = cos.get(str(r.get("plant_id")))
+            if info and (r.get("sem_dados") or r.get("falha_comunicacao")) and not _cos_do_scada(r):
+                n += bool(_macro_item("API PV", r, cos=info).get("via_cos"))
+        return {"lidas_pelo_cos": n}
+    except Exception as e:                                   # noqa: BLE001 — o diário nunca derruba a volta
+        print(f"[cos] diário: {type(e).__name__}: {e}")
+        return {}
+
+
 def _portfolio_rollup() -> list:
     """Lista única de usinas do portfólio, pior→melhor. Reusa os caches das fontes.
     Nome pela coluna 'Usina' (Equipamentos); sub-usinas que caem na mesma 'Usina' física são
@@ -19901,8 +20089,17 @@ def _portfolio_rollup() -> list:
     # voltou a gerar é a saída da tabela (_com_usina_desligada)
     _dl = (_usinas_desligadas_marcas(), _religamentos_abertos_usina(), _etm_leitura_por_pid(), datetime.now())
     _poa = _poa_atual_por_pid()                # pouca luz não é usina parada, como na tabela (29/09/2026)
+    # O banco da Thopen lido ANTES do COS (18/12/2026): a ligação do logger precisa das plantas dele, e lê-lo de novo era
+    # a consulta pesada duas vezes. O erro sai no mesmo ponto e com a mesma frase de antes.
+    _pg_rows, _pg_erro = None, None
+    try:
+        _pg_rows, _ = _pg_get_snapshot(False)
+    except Exception as e:
+        _pg_erro = e
+    _cos_de = _cos_contexto(_pg_rows)          # {} sem retrato do COS de hoje: tudo como antes
+    _cos_ok = {}                               # as plantas ligadas a um logger que a régua pode tocar (o guarda usa)
 
-    def add(fonte, r):
+    def add(fonte, r, scada=False):
         # Fontes do tempo real (11/10/2026): a reserva da exibição. A coleta já não traz a usina tirada, mas um cache de
         # antes da decisão (ou o retido da SunOp) ainda pode trazê-la; o filtro fica ANTES da disputa "pior vence" e da
         # soma das fatias, senão uma fatia tirada venceria e esconderia a que ficou.
@@ -19915,7 +20112,12 @@ def _portfolio_rollup() -> list:
             _p = _pouca_luz_de(r, _poa, _dl[3])
             if _p:
                 r = dict(r, rampa=True, pouca_luz=_p)
-        item = _macro_item(fonte, r)
+        info = None
+        if _cos_de and not scada and not _cos_do_scada(r):   # do SCADA da Grid: é a mesma leitura do logger
+            info = _cos_de.get(str(r.get("plant_id")))
+            if info:
+                _cos_ok[str(r.get("plant_id"))] = info
+        item = _macro_item(fonte, r, cos=info)
         nome = _macro_usina_nome(item.get("usina"))
         if not nome:
             return
@@ -19929,12 +20131,14 @@ def _portfolio_rollup() -> list:
                     and item.get("strings_faltando", 0) > prev.get("strings_faltando", 0))):
             por_usina[k] = item
 
-    try:                                      # PG/Thopen (banco — fonte confiável)
-        rows, _ = _pg_get_snapshot(False)
-        for r in rows:
-            add("Thopen", r)
-    except Exception as e:
-        print(f"[macro] PG/Thopen indisponível: {e}")
+    if _pg_erro is not None:                  # PG/Thopen (banco — fonte confiável)
+        print(f"[macro] PG/Thopen indisponível: {_pg_erro}")
+    else:
+        try:
+            for r in _pg_rows:
+                add("Thopen", r)
+        except Exception as e:
+            print(f"[macro] PG/Thopen indisponível: {e}")
     try:                                      # API PV (cache prewarmed) — completa o que faltar
         for r in (_cache.get("payload") or {}).get("rows", []):
             if r.get("plant_id") in INV_PADRAO_PLANTAS:   # usina sem visão por string: entra a régua de padrão
@@ -19951,7 +20155,7 @@ def _portfolio_rollup() -> list:
         for r in (_axis_cache.get("payload") or {}).get("rows", []):
             add("Axis", r)
         for r in (_axs_cache.get("payload") or {}).get("rows", []):   # a Marialva pelo scadaGridco (11/11/2026)
-            add("Axis", r)
+            add("Axis", r, scada=True)
     except Exception as e:
         print(f"[macro] Axis indisponível: {e}")
     # UM card "2C" com a MESMA linha por usina da tabela 2C: desde 29/09/2026, só a da API PV (`_2c_linhas_api`; Levi:
@@ -19986,14 +20190,14 @@ def _portfolio_rollup() -> list:
                      ("Apolo", _apo_cache)):
         try:
             for r in (_c.get("payload") or {}).get("rows", []):
-                add(_rot, r)
+                add(_rot, r, scada=True)
         except Exception as e:
             print(f"[macro] {_rot} indisponível: {e}")
 
     for _k, _it in por_usina.items():         # soma as fatias da MESMA fonte do vencedor (antes do guard
         _somar_partes_da_usina(_it, (partes.get(_k) or {}).get(_it["fonte"]) or [])   # de telemetria, que zera)
     usinas = list(por_usina.values())
-    _guarda_telemetria_parada(usinas)
+    _guarda_telemetria_parada(usinas, _cos_ok)
 
     for u in usinas:                          # estado/região (Info Geral) por usina → agrupamento e rondas
         ig = INFO_GERAL.get(_nrm(u.get("usina") or "")) or {}
@@ -35138,6 +35342,59 @@ def api_sala_cos_plantas():
     return jsonify({"ok": True, "por_codigo": por, "lido_em": lido})
 
 
+@app.route("/api/cos/retrato", methods=["POST"])
+def api_cos_retrato():
+    """O retrato do Monitoramento do COS que o Nexus empurra (18/12/2026; o contrato em cos_retrato.py, o MESMO do lado do
+    Nexus). Servidor a servidor: fora do portão da sessão (`_rota_publica`, só este caminho), com a chave `X-Cos-Chave`
+    (HMAC da NEXUS_SSO_CHAVE). Sem a NEXUS_SSO_CHAVE aqui, 404: a rota não existe. Grava inteiro ou nada; quem lê é o
+    rollup do macro (`_cos_contexto`) e a Sala (`/api/sala/cos/retrato`)."""
+    esperada = _cos.chave(NEXUS_SSO_CHAVE)
+    if not esperada:
+        return jsonify({"ok": False, "motivo": "não encontrado"}), 404
+    import recoleta_apipv as _rc
+    if not _rc.confere(flask_request.headers.get("X-Cos-Chave"), esperada):
+        return jsonify({"ok": False, "motivo": "a chave do retrato do COS não confere"}), 401
+    n = flask_request.content_length
+    if n is not None and n > _cos.MAX_BYTES:
+        return jsonify({"ok": False, "motivo": f"o corpo passa de {_cos.MAX_BYTES} bytes"}), 413
+    bruto = flask_request.get_data(cache=False)
+    if len(bruto) > _cos.MAX_BYTES:
+        return jsonify({"ok": False, "motivo": f"o corpo passa de {_cos.MAX_BYTES} bytes"}), 413
+    try:
+        corpo = json.loads(bruto.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return jsonify({"ok": False, "motivo": "o corpo não é JSON"}), 400
+    try:
+        limpo = _cos.validar(corpo, datetime.now())
+    except _cos.Recusa as e:
+        return jsonify({"ok": False, "motivo": e.motivo}), e.status
+    _cos.gravar(COS_RETRATO_PATH, limpo, _replace_atomico, datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+    return jsonify({"ok": True, "usinas": len(limpo["usinas"])})
+
+
+@app.route("/api/sala/cos/retrato")
+def api_sala_cos_retrato():
+    """O retrato do COS que o Nexus mandou, no formato da `/cos/usinas` dele (a Sala lê isto primeiro, 18/12/2026), com a
+    ligação que o servidor fez: `ligadas` {id do logger: [plant_id]} e `sem_par` (o logger sem planta, com o motivo). Sem
+    retrato de hoje, ou com mais de COS_RETRATO_TELA_MIN, {"ok": false, "sem_retrato": true}: a tela pede ao Nexus."""
+    agora = datetime.now()
+    try:
+        ret, lig = _cos_ligacao(None, agora)
+    except Exception as e:                                   # noqa: BLE001 — sem o retrato, a tela vai ao Nexus
+        print(f"[cos] retrato na Sala: {type(e).__name__}: {e}")
+        ret, lig = None, None
+    idade = _cos.idade_min(ret, agora)
+    if not ret or idade is None or idade > COS_RETRATO_TELA_MIN:
+        return jsonify({"ok": False, "sem_retrato": True,
+                        "motivo": "sem retrato do COS de agora na plataforma" if not ret else
+                        f"o retrato do COS é de {str(ret.get('gerado_em'))[11:16]}"})
+    return jsonify({"ok": True, "usinas": [_cos.linha_da_tela(x, agora, idade) for x in ret["usinas"]],
+                    "velha": bool(ret.get("velha")) or idade > _cos.RETRATO_VELHO_MIN, "erro_da_ultima": ret.get("erro"),
+                    "gerado_em": ret.get("gerado_em"), "copia_lida_em": ret.get("copia_lida_em"),
+                    "recebido_em": ret.get("recebido_em"),
+                    "ligadas": {k: v["pids"] for k, v in lig["por_logger"].items()}, "sem_par": lig["sem_par"]})
+
+
 @app.route("/api/sala/cos/conferencia", methods=["GET", "POST"])
 def api_sala_cos_conferencia():
     """GET ?plant_id=: {chave: {ok_em, zer_em, falhou_em, motivo}} da usina. POST {"plant_id", "pares": [{ch, ok, zer,
@@ -35475,8 +35732,17 @@ def api_sala_exportar():
 
 @app.route("/api/sala/largada")
 def api_sala_largada():
-    """O diário da largada do worker e as últimas voltas da tabela da API PV (ver `_largada_marca`). Só leitura."""
-    return jsonify({"ok": True, "largada": _largada_cache.get("payload")})
+    """O diário da largada do worker e as últimas voltas da tabela da API PV (ver `_largada_marca`). Só leitura. Com o
+    retrato do COS de hoje (18/12/2026), o bloco `cos`: de quando é e quantos loggers ligaram (`cos_retrato.resumo`)."""
+    out = {"ok": True, "largada": _largada_cache.get("payload")}
+    try:
+        agora = datetime.now()
+        ret, lig = _cos_ligacao(None, agora)
+        if ret:
+            out["cos"] = _cos.resumo(ret, lig, agora)
+    except Exception as e:                                   # noqa: BLE001 — o diário sai sem o bloco
+        print(f"[cos] diário: {type(e).__name__}: {e}")
+    return jsonify(out)
 
 
 @app.route("/api/sala/idade")

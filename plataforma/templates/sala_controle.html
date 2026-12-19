@@ -1670,7 +1670,7 @@ function montar(ent, fal, idr, vis, arr) {
   const SUBP = {};
   const umaU = (g, u, p) => { const comEtm = !p || String(p.plant_id) === String(u.plant_id), x = p || u, pid = p ? p.plant_id : u.plant_id, nome = p ? p.nome : u.usina;
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
-    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
+    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
@@ -2102,9 +2102,15 @@ async function nexusPega(url) {
   if (!r.ok || j.erro) throw new Error(j.erro || (r.status === 403 ? "sem acesso a esta leitura no Nexus" : "o Nexus respondeu " + r.status));
   return j;
 }
+// O RETRATO DO COS PELA PLATAFORMA (18/12/2026). O Nexus manda à plataforma, a cada minuto, a mesma lista do
+// Monitoramento do COS que esta tela pedia a ele, e o servidor passou a usá-la na cor da usina (a "sem comunicação" pela
+// fonte que o logger lê ao vivo deixa de ser lilás). A tela lê a MESMA cópia que decidiu a cor; sem ela (a plataforma sem
+// retrato de agora), pede ao Nexus como antes.
+async function pegaCos() { try { const r = await pega("/api/sala/cos/retrato", 15000); if (r && r.ok && Array.isArray(r.usinas)) return r; } catch (e) { /* sem retrato: o Nexus */ }
+  return nexusPega("/t/performance/sala-de-controle/cos/usinas"); }
 // as plantas de cada código do cadastro (`porCodigo`) vêm junto, da plataforma; sem elas a Sala liga só pelo nome
 function lerCos() { if (COS) return Promise.resolve();
-  return lerCos.p || (lerCos.p = (async () => { try { const [c, p] = await Promise.all([nexusPega("/t/performance/sala-de-controle/cos/usinas"), pega("/api/sala/cos/plantas", 30000).catch(() => null)]);
+  return lerCos.p || (lerCos.p = (async () => { try { const [c, p] = await Promise.all([pegaCos(), pega("/api/sala/cos/plantas", 30000).catch(() => null)]);
     if (p && p.por_codigo) COS_PLANTAS = p.por_codigo; COS = c; } catch (e) { COS = {erro: String(e && e.message || e)}; } finally { lerCos.p = null; redesenhar(); } })()); }
 function lerCosInv() { if (COSI && !COSI.erro && Date.now() - COSI_EM < 30000) return Promise.resolve();
   return lerCosInv.p || (lerCosInv.p = (async () => { try { COSI = await nexusPega("/t/performance/sala-de-controle/cos/inversores"); } catch (e) { COSI = {erro: String(e && e.message || e)}; }
@@ -2596,7 +2602,7 @@ function calcDvg() {
     // o logger é DESTA planta, e só dela (15/12/2026: o "Segredo 1.1 e 1.2", de 16 inversores, serve duas plantas de 8)
     const exato = (!u.fis || u.fis === u.u || ms.every(m => nomesDoCos(m).includes(normN(u.u)))) && ms.every(m => m.nTr === 1);
     if (exato && tot && u.inv && tot !== u.inv) d.push(`a fonte tem ${u.inv} inversores e o logger do COS, ${tot}`);
-    const semC = ms.every(m => m.grupo === "sem_comunicacao"), euSem = u.st === "sem_comm";
+    const semC = ms.every(m => m.grupo === "sem_comunicacao"), euSem = u.st === "sem_comm" || !!u.vc;   // `vc`: a cor já é a do logger (18/12/2026)
     if (semC !== euSem && ms.every(m => m.minutos_atras != null && m.minutos_atras <= 15)) { if (euSem) DVGI[k] = "a fonte está sem comunicação e o logger do COS está lendo"; else d.push("a fonte está lendo e o logger do COS está sem comunicação"); }
     if (d.length) DVG[k] = d.join("; "); });
 }
@@ -2614,7 +2620,7 @@ function cosAviso() { const a = $("cosfora"); if (!a) return; a.hidden = !COS_FA
 async function atualizaCos(daVolta) {
   if (daVolta) COS_TENT = 0;
   clearTimeout(atualizaCos.t);
-  try { const c = await nexusPega("/t/performance/sala-de-controle/cos/usinas"); if (!c || !c.usinas) throw new Error("o Nexus respondeu sem a lista do COS");
+  try { const c = await pegaCos(); if (!c || !c.usinas) throw new Error("o Nexus respondeu sem a lista do COS");
     const voltou = !COS || !!COS.erro || !!COS_FALHA; COS = c; COS_FALHA = ""; COS_TENT = 0; calcDvg(); cosAviso(); conferirPendentes();
     if (voltou) redesenhar(); else { arvore(); if (SEL.u) { const r = $("recorte"); if (r) cabecalho(); } } }
   catch (e) { COS_FALHA = String(e && e.message || e); if (!COS) COS = {erro: COS_FALHA};
@@ -3850,6 +3856,9 @@ function detalhe(u, bx) {
     // e a tela diz por quê em vez de dar a usina por boa
     { const sv = dr.inv.filter(i => i.sv && !i.s.length && !i.desl && !i.fc);
       if (sv.length) h += `<div class="aviso" style="border-left:3px solid var(--alerta)"><b>Sem corrente por string na fonte</b> em ${sv.length === dr.inv.length ? "todos os " + sv.length + " inversores" : sv.length + " de " + dr.inv.length + " inversores"}: ${esc(sv.slice(0, 6).map(i => i.n).join(", "))}${sv.length > 6 ? " e mais " + (sv.length - 6) : ""}. Eles geram, mas a fonte não manda a corrente de cada string (nesta usina ela vem das caixas de junção), então as esperadas deles ficam fora da conta de strings fora. Confira a comunicação das caixas de junção com a fonte.</div>`; }
+    // a cor que o logger do COS decidiu (18/12/2026): a fonte segue sem leitura nova, e as strings abaixo são as da última
+    // leitura dela; o logger não soma strings (decisão de 15/12/2026), então elas ficam fora da conta
+    if (u.vc && u.st !== "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--info)"><b>A cor é a do logger do COS</b>${u.causa ? " · " + esc(u.causa) : ""}.${dr.cos ? "" : " As strings abaixo são as da última leitura da fonte e não entram na conta enquanto ela não voltar."}</div>`;
     if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${dr.cos ? (u.fora ? " O logger lê menos entradas que a API PV em parte das usinas: a diferença abaixo não soma na lista enquanto a fonte não voltar." : "") : " As strings abaixo são as da última leitura que chegou e não entram na conta enquanto a fonte não voltar."}</div>`;
     h += `<div class="diasel barrafix" style="gap:8px"><span>Dia</span><button class="btnl" data-navdia="sdia" data-passo="-1" title="Dia anterior" aria-label="Dia anterior">‹</button><input type="date" class="campo" style="background:var(--sup);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${hoje}" aria-label="Dia da curva das strings"><button class="btnl" data-navdia="sdia" data-passo="1" title="Próximo dia" aria-label="Próximo dia" ${dia >= hoje ? "disabled" : ""}>›</button><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
       <span style="color:var(--mudo);font-size:12.5px;margin-left:8px" title="Clique no inversor para abrir a curva dele embaixo da linha; dá para abrir vários">OS de performance <b style="color:var(--tinta)">${osAgrupadas(oss).length}</b> ${oss.length ? esc(osAgrupadas(oss).join(" · ")) : D.estado.osErro[u.u] ? "· não consegui ler agora" : !(u.u in D.estado.os) ? "· lendo…" : "· nenhuma em aberto"}</span>
@@ -3871,7 +3880,7 @@ function detalhe(u, bx) {
           const k = u.u + "|" + i.n, cri = CRIADAS[k], o = osRecentes(u.u, i.n)[0], qv = quemViu(u.u, i.n), extra = [];
           if (tr1) extra.push(tr1 + " trancada" + (tr1 > 1 ? "s" : "")); const fu1 = i.s.filter(s => FURTO[furtoChave(u.pid, i.id, s[0])]).length; if (fu1) extra.push('<b style="color:var(--severo)">' + fu1 + " em furto</b>"); const sl1 = i.s.filter(s => est(i, s) === "sem_leitura").length; if (sl1) extra.push(sl1 + " sem leitura"); if (qv) extra.push(qv); if (cri) extra.push("<b>OS criada por você</b> às " + cri); else if (o) extra.push("<b>OS " + esc(o.os) + "</b> há " + diasAte(o.criada) + " dias · " + esc(o.status));
           if (dr.cos && i.cos && i.cos !== "numeracao") extra.push(`<span title="A corrente vai na string de mesmo número do logger; a numeração deste inversor ainda não foi provada (${i.cos === "inversor" ? "as duas leituras já bateram, mas sem string parada igual nas duas" : "a API PV e o logger ainda não foram comparados com sol"})">numeração do logger</span>`);
-          const sit = (i.semCos ? "Sem leitura do logger agora" : i.desl ? "Desligado" : i.fc ? "Sem comunicação" : i.sv && !i.s.length ? "Sem corrente por string na fonte" : r ? r + " string" + (r > 1 ? "s" : "") + " fora" : i.at === 0 ? "Sem geração agora" : i.at == null && i.s.length ? (u.st === "sem_comm" ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando") + (bx1 && !i.desl && !i.fc ? " · " + bx1 + " com corrente baixa" : "");
+          const sit = (i.semCos ? "Sem leitura do logger agora" : i.desl ? "Desligado" : i.fc ? "Sem comunicação" : i.sv && !i.s.length ? "Sem corrente por string na fonte" : r ? r + " string" + (r > 1 ? "s" : "") + " fora" : i.at === 0 ? "Sem geração agora" : i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando") + (bx1 && !i.desl && !i.fc ? " · " + bx1 + " com corrente baixa" : "");
           return `<div class="il ${cls} ${gr ? "on" : ""} ${nv.length || (FOCO.u === u.u && FOCO.inv.has(i.n)) ? "pulsa" : ""} ${MARC.has(i.n) ? "marc" : ""}" role="button" tabindex="0" data-inv="${esc(i.n)}" aria-expanded="${gr}" title="${gr ? "Clique para fechar a curva deste inversor" : "Clique para abrir a curva das strings deste inversor aqui embaixo (dá para abrir vários)"}">
             <span><input type="checkbox" class="selinv" data-sel="${esc(i.n)}" ${MARC.has(i.n) ? "checked" : ""} title="Escolher para criar OS" aria-label="Escolher ${esc(i.n)} para criar OS"></span>
             <span class="n">${esc(i.n)}${nv.length ? '<span class="nv">nova</span>' : ""}${osDe(i.n).length || osRecentes(u.u, i.n).length || cri ? `<button class="ferr" data-os="${esc(i.n)}" title="OS de performance deste inversor" aria-label="OS de performance deste inversor"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></button>` : ""}</span>

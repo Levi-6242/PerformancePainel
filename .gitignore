@@ -46,6 +46,8 @@ analise_zeladoria.json
 # a última lista boa de usinas da recoleta da API PV (app._recoleta_plantas, 18/11/2026)
 recoleta_plantas.json
 recoleta_plantas.json.tmp
+cos_retrato.json
+cos_retrato.json.*.tmp
 trk_eventos.json
 trk_eventos.json.tmp
 trk_eventos.json.bak*
