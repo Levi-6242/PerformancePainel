@@ -4776,10 +4776,14 @@ logger lido há até 15 min, com o retrato de até 10 min e a cópia do Andament
   leitura nova desde HH:MM" (a hora da cópia: quem parou foi ela, não o logger). A hora de OUTRO dia leva a data
   ("desde 15/12 14:15", `_quando`): no 1º dia no ar a Aparecida 3 dizia "desde 14:15" às 12:48, de um logger calado
   havia quase 4 dias;
-- na usina AGRUPADA (várias plantas, "pior vence" no `add()` do rollup), no empate de severidade a planta lida pela
-  própria fonte vence a que o COS pintou: o inversor parado com as strings em dia tem severidade 5, a mesma do verde do
-  COS, e na simulação de 19/12 (tabela de 18/12 10:56 + COS ao vivo) a Embu Guaçu 1 verde escondia a Embu Guaçu 2
-  "crítico · 1 inversor parado" (`test_na_usina_agrupada_a_fatia_verde_do_cos_nao_esconde_a_critica`). Nessa simulação
+- na usina AGRUPADA (várias plantas, "pior vence" no `add()` do rollup): o crítico e o atenção nunca ficam mais leves que
+  o degrau deles (crítico 1, atenção 2: o da falha de string), no `_macro_item`. Até 19/12/2026 o "crítico · inversor
+  parado" com as strings em dia tinha a severidade 5 do normal (a `severidade` não olha o `inv_off`): na simulação de
+  19/12 (tabela de 18/12 10:56 + COS ao vivo) a Embu Guaçu 1 verde escondia a Embu Guaçu 2 "crítico · 1 inversor parado",
+  e em produção, sem COS nenhum, às 15:53 a Embu Guaçu saía "ok" com a 2 crítica e 5 usinas críticas (Ibaté 2, MAB200,
+  Nova Londrina 2, Santarém 2, Vertentes) iam para o fim da lista do `/api/macro`, junto das normais, sem peso na
+  tendência (`test_sem_o_cos_a_fatia_com_inversor_parado_vence_a_normal`). No empate que sobra, a planta lida pela própria
+  fonte vence a que o COS pintou (`test_na_usina_agrupada_a_fatia_verde_do_cos_nao_esconde_a_critica`). Nessa simulação
   as usinas em "sem comunicação" foram de 52 para 18 (de 76), e as 18 são as sem logger no COS ou com o COS também mudo;
 - o logger de VÁRIAS plantas (mais de uma ligada, ou a lista no nome: "Segredo 1.1 e 1.2", "Tucano 1 e 2") só troca com
   tudo gerando, e a planta fica com a quantidade de inversores dela (o logger soma as outras);

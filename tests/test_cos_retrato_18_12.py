@@ -479,6 +479,22 @@ def test_na_usina_agrupada_a_fatia_verde_do_cos_nao_esconde_a_critica(dia, monke
     assert p[21512]["status"] == "critico"
 
 
+def test_sem_o_cos_a_fatia_com_inversor_parado_vence_a_normal(dia, monkeypatch):
+    """O empate antigo (achado em 19/12/2026, na simulação do COS): o "crítico · inversor parado" com as strings em dia
+    tinha a severidade do normal (5: a `severidade` não olha o `inv_off`). Na usina agrupada, a fatia normal que chegasse
+    antes escondia a crítica, sem COS nenhum; na lista, a usina crítica ia para o fim, junto das normais."""
+    base = {"qtd_inversores": 5, "strings_ativas": 50, "str_esp": 50, "diferenca": 0, "sem_dados": False,
+            "falha_comunicacao": False, "inv_off": 0, "ultima_leitura": "2026-12-18 14:05:00"}
+    rows = [dict(base, usina="Embu Guaçu 1 (119)", plant_id=21511),
+            dict(base, usina="Embu Guaçu 2 (120)", plant_id=21512, inv_off=1),
+            dict(base, usina="Altair 1 (8)", plant_id=11)]
+    grupo = {"Embu Guaçu 1 (119)": "Embu Guaçu", "Embu Guaçu 2 (120)": "Embu Guaçu"}
+    lista = list(_rollup(monkeypatch, rows, {}, grupo=grupo).values())
+    u = {x["usina"]: x for x in lista}["Embu Guaçu"]
+    assert u["status"] == "critico" and u["inv_off"] == 1 and u["sev"] == 1
+    assert [x["usina"] for x in app._portfolio_rollup()][0] == "Embu Guaçu"   # a crítica antes da normal na lista
+
+
 def test_parou_no_rollup_com_o_alarme_e_a_estacao_da_usina(dia, monkeypatch):
     """O PAROU com o alarme é sem produção; com a estação da usina fresca em pouca luz (o `_poa` que o rollup já leu), não."""
     C.gravar(app.COS_RETRATO_PATH, _ret([_lg("scada-alt1", "Altair 1", "THPN-ALT100", sit="PAROU", on=0, kw=0.0,

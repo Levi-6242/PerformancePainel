@@ -19743,6 +19743,13 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
         sev = {"critico": 1, "atencao": 2}.get(status) or severidade(dict(r, strings_ativas=None, diferenca=None))
     if status == _inv_padrao_status_de(r):
         sev = 1 if status == "critico" else 2                # inversor fora do padrão = degrau da falha de string
+    if status in ("critico", "atencao"):
+        # O status nunca fica mais leve que o degrau dele (o da falha de string). O "crítico · inversor parado" com as
+        # strings em dia saía com a severidade do normal (5: a `severidade` não olha o `inv_off`, nem a falta contada por
+        # ativas − esperadas da linha sem `diferenca`). Achado em 19/12/2026 na simulação do COS: na usina agrupada, a
+        # fatia normal que chegasse antes escondia a crítica (Embu Guaçu 2 "1 inversor parado" atrás da Embu Guaçu 1); a
+        # lista a punha no fim, junto das normais, e a tendência não a pesava.
+        sev = min(sev, 1 if status == "critico" else 2)
     dif = _macro_dif(r)
     faltando = max(0, -dif) if isinstance(dif, (int, float)) else 0
     if (status in ("sem_producao", "sem_comm", "desligada") or r.get("sem_visao") or r.get("rampa")
@@ -20138,9 +20145,8 @@ def _portfolio_rollup() -> list:
         partes.setdefault(k, {}).setdefault(fonte, []).append(item)
         prev = por_usina.get(k)
         # No empate, a fatia lida pela PRÓPRIA fonte vence a que o logger do COS pintou (19/12/2026, 1ª simulação com o
-        # COS ao vivo): o inversor parado com as strings em dia tem a severidade do "normal" (5, a `severidade` não olha o
-        # `inv_off`), a mesma do verde do COS; a Embu Guaçu 1 (COS: 5/5 gerando) chegou primeiro e escondia a Embu Guaçu 2
-        # "crítico · 1 inversor parado" lida às 10:44. Sem o COS, o empate segue como antes.
+        # COS ao vivo): o verde do COS é leitura de segunda mão, e a usina mostra a fatia que a fonte leu. O "crítico ·
+        # inversor parado" que a Embu Guaçu 1 (COS: 5/5 gerando) escondia já não empata: tem o degrau dele no `_macro_item`.
         if (prev is None or item["sev"] < prev["sev"]
                 or (item["sev"] == prev["sev"]
                     and (item.get("strings_faltando", 0) > prev.get("strings_faltando", 0)
