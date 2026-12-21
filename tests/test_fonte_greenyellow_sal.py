@@ -240,6 +240,47 @@ def test_aba_de_falhas_recebe_a_curva_do_dia(api, monkeypatch):
     assert app._falhas_sg_varre(datetime(2026, 10, 6, 5, 0)) == 0            # de madrugada não pergunta
 
 
+def test_a_varredura_tem_prazo_e_quem_ficou_vai_na_frente(api, monkeypatch):
+    """21/12/2026: depois do reinício das 18:55 a varredura baixou o dia inteiro de uns 100 inversores, um por vez, e o
+    pacote de ocorrências de todas as usinas esperou por ela por mais de 25 min."""
+    from datetime import datetime
+    api.get("/api/greenyellow/data")
+    api.get("/api/salenergia/data")
+    reg, relogio = [], [1000.0]
+
+    def registra(fonte, dia, pid, *a, **k):
+        reg.append(pid)
+        relogio[0] += app.FALHAS_SG_PRAZO_S + 1            # cada usina gasta o prazo inteiro
+    monkeypatch.setattr(app, "_falhas_registra", registra)
+    monkeypatch.setattr(app, "_falhas_sg_ult", {"final": None})
+    monkeypatch.setattr(app.time, "monotonic", lambda: relogio[0])
+    noite = datetime(2026, 10, 6, 19, 11)
+    assert app._falhas_sg_varre(noite) == 1 and reg == ["dermeval_lobao"]
+    assert app._falhas_sg_ult["sem_vez"] == {"irece_2", "macaiba"}
+    assert app._falhas_sg_ult["final"] is None, "o dia não fecha sem as que ficaram"
+    app._falhas_sg_varre(noite)
+    assert reg[1] == "irece_2", "quem ficou sem a vez vai na frente"
+    monkeypatch.setattr(app, "_falhas_registra", lambda fonte, dia, pid, *a, **k: reg.append(pid))
+    assert app._falhas_sg_varre(noite) == 3 and app._falhas_sg_ult["sem_vez"] == set()
+    assert app._falhas_sg_ult["final"] is not None
+    n = len(reg)
+    assert app._falhas_sg_varre(noite) == 0 and len(reg) == n                # o dia fechado não é lido de novo
+
+
+def test_o_ciclo_das_ocorrencias_diz_quanto_levou_cada_passo(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "_FALHAS_CICLO_PATH", str(tmp_path / "ciclo.json"))
+    t = [1000.0]
+    monkeypatch.setattr(app.time, "time", lambda: t[0])
+    for volta in (1, 2):                                                     # a 2ª volta recomeça a lista
+        app._falhas_ciclo_marca(inicio="x", fim=None, passo="começando")
+        for passo, s in (("varredura do Banco", 1), ("varredura do scadaGridco", 480), (None, 1500)):
+            t[0] += s
+            app._falhas_ciclo_marca(passo=passo)
+        d = app._falhas_ler(app._FALHAS_CICLO_PATH)
+        assert d["passos"] == [{"passo": "começando", "s": 1}, {"passo": "varredura do Banco", "s": 480},
+                               {"passo": "varredura do scadaGridco", "s": 1500}] and d["passo"] is None
+
+
 def test_drill_de_noite_nao_pinta_falta(api, monkeypatch):
     """Às 22h o inversor manda pacote com tudo em zero: no drill é "desligado" sem diferença, como na RenoGrid e na
     Athon (a 1ª bancada pintava os 10 da Irecê 2 de vermelho com −14)."""

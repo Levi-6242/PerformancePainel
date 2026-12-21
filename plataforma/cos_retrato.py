@@ -536,7 +536,7 @@ def resumo(retrato, lig, agora: datetime) -> dict:
             "descartadas": (retrato or {}).get("descartadas") or 0}
 
 
-def _quando(ts, agora: datetime) -> str:
+def _quando_txt(ts, agora: datetime) -> str:
     """'2026-12-18 13:40:00' → '13:40' (hoje) ou '17/12 13:40'. Com o 'Z' do fim (a SolarEdge manda em UTC), em Brasília:
     a mesma conta do `app._macro_idade_h`."""
     t = str(ts or "").strip()
@@ -551,7 +551,7 @@ def _quando(ts, agora: datetime) -> str:
 
 def _da_fonte(item, agora, fonte_txt) -> str:
     """O que a fonte da usina diz, para abrir a causa: "API PV sem resposta agora (última leitura 13:40)"."""
-    ult = _quando(item.get("ultima_leitura"), agora)
+    ult = _quando_txt(item.get("ultima_leitura"), agora)
     if item.get("fora_da_fonte"):
         return f"{fonte_txt} deixou de listar esta usina"
     s = f"{fonte_txt} sem resposta agora" if item.get("fonte_sem_resposta") else f"{fonte_txt} sem leitura nova"

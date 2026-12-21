@@ -98,6 +98,19 @@ módulo da plataforma. No mesmo dia, o `_valor_no_tempo` da régua dos trackers 
 binária, com o mesmo valor ponto a ponto. Worker lento: ler `/api/sala/largada` e contar a FOLHA das `pilhas` antes de
 culpar a fonte ou a memória.
 
+**A tabela da API PV sai na 1ª passada, e as novas tentativas têm prazo (21/12/2026).** O `fetch_all` lê as usinas em três
+passadas (8 juntas, 4 juntas, uma de cada vez) e só publicava no fim da 3ª: a API PV que demora numa usina segurava as
+outras (24/09: ~2 h; 15/12: 534 s, 196 s e 6.745 s; 21/12, já sem a trava: 1ª passada pronta antes das 19:12 e nada no ar
+às 19:22). Agora a 1ª passada publica na hora (`parcial`, `_publica_a_1a`); a usina que ainda vai ser tentada fica com a
+linha que já estava no ar (`_linhas_em_espera`), sem virar "sem comunicação" antes da hora nem entrar no `_last_known`. A
+marca `em_espera` é a hora em que essa linha foi lida: a tabela sai com a hora nova, e sem ela a leitura antiga virava
+"Telemetria parada" ou "desligada" (a Sala mede a idade pela hora da leitura, `_atraso_e_da_tabela`, `_usina_desligada_de`). A 2ª e a 3ª param no tempo que a 1ª levou (ou no `CACHE_TTL`, o maior); quem fica sem a vez
+(`_pv_ficaram_sem_vez`) vai na frente na volta seguinte. No diário (`voltas`): `parcial_s` = quando a 1ª saiu, `sem_vez` =
+quantas ficaram. Prova: `tests/test_tabela_sai_na_1a_passada_21_12.py`. A `medida` separa agora `rede_s` (até o
+cabeçalho), `corpo_s` e `mb` (o corpo da resposta, que não era contado: Belo Jardim, 690 s com 13 s de "rede") e `cpu_s`:
+`corpo_s` alto com `mb` baixo é a API PV mandando devagar, ou o processo sem a vez de ler: `cpu_proc_s` do pulso perto do
+`s` da volta diz que é o processo. O ciclo das ocorrências diz quanto levou cada passo (`passos`, `/api/painel/falhas/ciclo`).
+
 **TTL por cache.** O padrão é `CACHE_TTL` (300s). Um cache pode ter validade própria pela chave
 `"_ttl"` — é o caso do SunOp/Axis, em `SUNOP_TTL` (600s, pedido do Levi: status de trackers e
 inversores a cada 10 min). O `_` no nome mantém a chave **fora do snapshot**: é configuração, não
@@ -2050,6 +2063,10 @@ cada inversor gera em relação à mediana da usina e alerta a −10 pp (atenç�
 (crítico). O dado é o `custom_query energy` da API PV (kWh por inversor de qualquer dia), guardado em
 `inv_padrao.json`; o worker (`_inv_padrao_loop`, 1×/h) julga o D-1, faz a prévia de hoje após as 14h e
 publica via snapshot. Só as plantas de `INV_PADRAO_PLANTAS` — para incluir outra, basta o `plant_id`.
+**O veredito vale por 2 dias (21/12/2026):** de 12 a 21/12 o ciclo falhou em todas, calado, e Barretos e Céu Azul ficaram
+"críticas" pelo dia 11/12: o Início tinha importado outro módulo com o apelido da régua (`_ip`), 16 mil linhas abaixo.
+Agora o veredito mais velho que o D-2 não pinta a usina, o erro do ciclo sai em `erro` de `/api/pv/inv-padrao`, e o
+`tests/test_nome_de_modulo_pisado_21_12.py` recusa apelido, função ou classe com duas origens no mesmo arquivo.
 Armadilhas: o dia julgado **não** ensina o próprio baseline; dia com a usina a <25 % do típico não conta
 (chuva forte vira ruído); Barretos lista 31/40 "INVERTER" para 20 reais no `plant_devices` — a régua
 trabalha por id que reportou energia e traduz pelo cadastro.
@@ -2291,7 +2308,10 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
   usinas), busca incremental, `communication_fault` 192 = leitura boa (lacuna é sem comunicação, nulo não é zero).
   `data_hora` é hora local (UTC−3), `ts` é epoch. O contador `total_daily_energy` pode amanhecer com o valor da véspera.
 - **Aba de Falhas**: `_falhas_sg_varre` (dentro do `_falhas_loop`, de 07h a 18:30 e uma depois) registra a régua nova
-  sobre a curva de hoje de cada inversor; usina sem leitura não é perguntada.
+  sobre a curva de hoje de cada inversor; usina sem leitura não é perguntada. Tem prazo (`FALHAS_SG_PRAZO_S`, 5 min,
+  21/12/2026): a 1ª busca do dia baixa o dia inteiro de uns 100 inversores, um por vez, volta a ser a 1ª a cada reinício, e
+  o pacote de todas as usinas esperava por ela (mais de 25 min depois do reinício das 18:55). A usina que ficou sem a vez
+  segue com o último registro e vai na frente na volta seguinte; o dia só fecha quando todas passaram.
 - Inversor lendo e sem string ativa (noite) é "desligado" no drill, sem diferença — como na RenoGrid e na Athon.
 - **Apolo = 3ª fonte (`apolo`, card "Apolo", 29/10/2026)**. Levi: "As API que tem as mesmas UFVs da GreenYellow também
   soltou Rio do Peixe 1 e 2 que é da Apolo, traga para o tempo real". O mesmo gateway MQTT da GreenYellow; igual a ela em
@@ -2800,7 +2820,9 @@ sol baixar no estado dela (`_sol_baixou_em`: quando a régua do `_macro_sol_baix
 telemetria parada (`_guarda_telemetria_parada`, que à noite pegaria a que parou às 17:40 assim que passasse de 2 h; e
 desde 21/12/2026 não culpa a usina pela tabela atrasada: com a tabela da fonte montada há mais de 1 h,
 `_macro_atraso_tabelas`, a idade da leitura é a de quando a tabela saiu, e a linha leva `tabela_de` com a hora, que a
-frase da cor diz. Naquele dia 64 usinas da API PV ficaram "Telemetria parada" com leitura fresca às 13:15). A
+frase da cor diz. Naquele dia 64 usinas da API PV ficaram "Telemetria parada" com leitura fresca às 13:15. A regra da
+"Usina desligada · a estação comunica e os inversores não" segue o mesmo princípio, `_tabela_lida_em`: às 19:21 a tabela
+da estação renovou antes da de inversores e 55 usinas viraram "desligada"). A
 que calou de dia, a sem leitura há dias e a que não manda nada seguem "Sem comunicação" (às 19:05: uma da GreenYellow
 calada desde 11:05, uma da API PV sem leitura há 17 dias, as 5 da Sal Energia sem nenhuma). Vale para o macro (a
 Entrada e o `/api/entrada/tempo-real`, que o Nexus lê) e, no mesmo dia (o Levi: "quando ficar pronto sobe"), para as

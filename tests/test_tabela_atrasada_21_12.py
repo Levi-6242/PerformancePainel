@@ -62,3 +62,86 @@ def test_a_frase_da_cor_diz_de_quando_e_a_leitura():
 def test_a_marca_chega_a_sala():
     assert app._entrada_do_cos({"tabela_de": "13:15", "status": "ok"}) == {"tabela_de": "13:15"}
     assert app._entrada_do_cos({"status": "ok"}) == {}
+
+
+# ── "a estação comunica e os inversores não" com a tabela dos inversores atrasada ────────────────────────────────
+def _desl(monkeypatch, cache_ts, leitura, estacao, agora):
+    class _Relogio(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat(agora)
+    monkeypatch.setattr(app, "datetime", _Relogio)
+    monkeypatch.setattr(app, "_usinas_desligadas_marcas", lambda: {})
+    monkeypatch.setattr(app, "_religamentos_abertos_usina", lambda: {})
+    monkeypatch.setattr(app, "_etm_leitura_por_pid", lambda: {"7": estacao})
+    p = {"cache_ts": cache_ts, "rows": [{"plant_id": 7, "usina": "Altair 1", "ultima_leitura": leitura, "strings_ativas": 9}]}
+    return app._com_usina_desligada(p)["rows"][0].get("desligada")
+
+
+def test_tabela_atrasada_nao_desliga_a_usina(monkeypatch):
+    """21/12, 19:21: a estação lida às 19:15 e a tabela dos inversores das 13:15, com a leitura das 13:11."""
+    assert _desl(monkeypatch, "13:15:55", "2026-12-21 13:11:00", "2026-12-21 19:15:00", "2026-12-21 19:21:45") is None
+
+
+def test_inversor_calado_com_a_tabela_em_dia_segue_desligada(monkeypatch):
+    d = _desl(monkeypatch, "19:20:00", "2026-12-21 13:11:00", "2026-12-21 19:15:00", "2026-12-21 19:21:45")
+    assert d["por"] == "etm"
+    # já calada havia 3 h quando a tabela saiu: a tabela atrasada não a absolve
+    d = _desl(monkeypatch, "13:15:55", "2026-12-21 10:00:00", "2026-12-21 19:15:00", "2026-12-21 19:21:45")
+    assert d["por"] == "etm"
+
+
+@pytest.mark.parametrize("ts,sai", [("23:50:00", "2026-12-20 23:50:00"), ("00:05:00", "2026-12-21 00:05:00"),
+                                    (None, "2026-12-21 00:10:00"), ("ontem", "2026-12-21 00:10:00"), ("99:99:99", "2026-12-21 00:10:00")])
+def test_a_hora_da_tabela(ts, sai):
+    assert app._tabela_lida_em({"cache_ts": ts}, datetime.fromisoformat("2026-12-21 00:10:00")) == datetime.fromisoformat(sai)
+
+
+@pytest.mark.parametrize("atraso_h,desligada", [(6.1, False), (0.05, True)])
+def test_a_sala_julga_a_usina_na_hora_em_que_a_tabela_foi_lida(freeze_now, monkeypatch, atraso_h, desligada):
+    """O caminho da Sala (`_portfolio_rollup`), que não passa pelo `_com_usina_desligada`: às 19:21 de 21/12 a estação da
+    Altair 1 era das 19:15 e a tabela dos inversores das 13:15, com a leitura das 13:11."""
+    from test_cos_retrato_18_12 import _rollup
+    freeze_now("2026-12-21 19:21:45")
+    monkeypatch.setattr(app, "_macro_sol_baixo", lambda r, agora=None: False)
+    monkeypatch.setattr(app, "_calou_com_o_sol", lambda r, agora=None: False)
+    r = {"usina": "Altair 1 (73)", "plant_id": 11, "qtd_inversores": 8, "strings_ativas": 100, "str_esp": 100, "diferenca": 0,
+         "temp_media": 55.0, "temp_max": 61.0, "ultima_leitura": "2026-12-21 13:11:00", "sem_dados": False,
+         "falha_comunicacao": False}
+    _rollup(monkeypatch, [dict(r)], {})
+    monkeypatch.setattr(app, "_cache", {"payload": {"rows": [dict(r)]}, "ts": time.time() - atraso_h * 3600})
+    monkeypatch.setattr(app, "_etm_leitura_por_pid", lambda: {"11": "2026-12-21 19:15:00"})
+    u = next(x for x in app._portfolio_rollup() if x["usina"].startswith("Altair 1"))
+    assert (u["status"] == "desligada") is desligada
+
+
+@pytest.mark.parametrize("espera,status", [(True, "ok"), (False, "desligada")])
+def test_a_usina_em_espera_e_julgada_pela_hora_da_linha_dela(freeze_now, monkeypatch, espera, status):
+    """A 1ª passada publica a tabela com a hora nova, e a usina ainda a tentar fica com a linha da tabela das 13:15."""
+    from test_cos_retrato_18_12 import _rollup
+    freeze_now("2026-12-21 19:21:45")
+    base = datetime(2026, 12, 21, 19, 21, 45).timestamp()
+    monkeypatch.setattr(app.time, "time", lambda: base)
+    monkeypatch.setattr(app, "_macro_sol_baixo", lambda r, agora=None: False)
+    monkeypatch.setattr(app, "_calou_com_o_sol", lambda r, agora=None: False)
+    r = {"usina": "Altair 1 (73)", "plant_id": 11, "qtd_inversores": 8, "strings_ativas": 100, "str_esp": 100, "diferenca": 0,
+         "temp_media": 55.0, "temp_max": 61.0, "ultima_leitura": "2026-12-21 13:11:00", "sem_dados": False,
+         "falha_comunicacao": False}
+    viva = dict(r, usina="Inhapi 1 (4)", plant_id=14, ultima_leitura="2026-12-21 19:20:00")
+    if espera:
+        monkeypatch.setattr(app, "_cache", {"payload": {"rows": [dict(r)]}, "ts": base - 6.1 * 3600})
+        r = app._linhas_em_espera([{"usina": "Altair 1 (73)", "plant_id": 11, "sem_dados": True}])[0]
+        assert r["em_espera"] == base - 6.1 * 3600
+        # tentada de novo na volta seguinte, guarda a hora da leitura de verdade, e não a da publicação
+        monkeypatch.setattr(app, "_cache", {"payload": {"rows": [dict(r)]}, "ts": base})
+        r = app._linhas_em_espera([{"usina": "Altair 1 (73)", "plant_id": 11, "sem_dados": True}])[0]
+        assert r["em_espera"] == base - 6.1 * 3600
+    _rollup(monkeypatch, [dict(r), viva], {})
+    monkeypatch.setattr(app, "_cache", {"payload": {"rows": [dict(r), viva]}, "ts": base})
+    monkeypatch.setattr(app, "_etm_leitura_por_pid", lambda: {"11": "2026-12-21 19:15:00"})
+    u = next(x for x in app._portfolio_rollup() if x["usina"].startswith("Altair 1"))
+    assert u["status"] == status, u["causa"]
+    if espera:                                             # sem a estação, o guarda da telemetria também não a derruba
+        monkeypatch.setattr(app, "_etm_leitura_por_pid", lambda: {})
+        u = next(x for x in app._portfolio_rollup() if x["usina"].startswith("Altair 1"))
+        assert u["status"] == "ok" and u["tabela_de"] == "13:15"

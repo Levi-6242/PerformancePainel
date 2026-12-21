@@ -177,7 +177,7 @@ def test_ligado_por_padrao_e_o_ambiente_desliga():
     fonte = open(app.__file__, encoding="utf-8-sig").read()
     assert 'PV_DET_CICLO = os.environ.get("PV_DET_CICLO", "1") == "1"' in fonte
     # a volta da tabela zera a conta do detalhe e não espera mais 10 min depois da subida (os dispositivos voltam do disco)
-    assert "_pv_det_nova_volta()" in fonte[fonte.index("def fetch_all(fonte: str = None) -> list:"):fonte.index("# ── Drill-down: detalhe de uma usina")]
+    assert "_pv_det_nova_volta()" in fonte[fonte.index("def fetch_all(fonte: str = None, parcial=None) -> list:"):fonte.index("# ── Drill-down: detalhe de uma usina")]
     assert "PV_DET_ESPERA_BOOT_S" not in fonte
 
 
@@ -278,7 +278,7 @@ def test_a_volta_da_tabela_anota_o_comeco_dela_e_o_que_custou(monkeypatch):
     monkeypatch.setattr(app, "_persist_mark", lambda: None)
     monkeypatch.setattr(app, "_cache", {"payload": None, "ts": 0.0})
     monkeypatch.setattr(app, "_data_refreshing", {"on": False})
-    monkeypatch.setattr(app, "_build_data_payload", lambda: {"rows": [{"plant_id": 1}, {"plant_id": 2, "sem_dados": True}, {"plant_id": 3, "falha_comunicacao": True}]})
+    monkeypatch.setattr(app, "_build_data_payload", lambda parcial=None: {"rows": [{"plant_id": 1}, {"plant_id": 2, "sem_dados": True}, {"plant_id": 3, "falha_comunicacao": True}]})
     t0 = time.time()
     app._refresh_data_cache()
     assert t0 <= app._cache["volta_ini"] <= app._cache["ts"] <= time.time()

@@ -205,3 +205,27 @@ def test_a_memoria_sai_do_status_do_linux(monkeypatch):
     assert app._pulso_memoria() == {"rss_mb": 6500, "swap_mb": 1024}
     monkeypatch.setattr(app, "_ler_status_proprio", lambda: "")
     assert app._pulso_memoria() == {}
+
+
+def test_o_corpo_da_resposta_entra_na_medida(monkeypatch):
+    """21/12/2026: Belo Jardim levou 690 s com 13 s de "rede": o tempo do corpo não era de ninguém."""
+    class _R(requests.Response):
+        @property
+        def content(self):
+            time.sleep(0.05)
+            return b"x" * 2_000_000
+
+    def _send(self, request, **kw):
+        r = _R()
+        r.status_code, r.request = 200, request
+        return r
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", _send)
+    app._pv_rede_local.s = app._pv_rede_local.corpo = app._pv_rede_local.mb = 0.0
+    try:
+        app._PvDisjuntor().send(requests.Request("POST", f"{app.BASE_URL}/day_inverter").prepare(), stream=False)
+        assert app._pv_rede_local.corpo >= 0.04 and app._pv_rede_local.mb == pytest.approx(2.0)
+        assert app._pv_rede_local.s < 0.04
+        app._PvDisjuntor().send(requests.Request("POST", f"{app.BASE_URL}/day_inverter").prepare(), stream=True)
+        assert app._pv_rede_local.mb == pytest.approx(2.0), "quem lê em pedaços lê por conta própria"
+    finally:
+        app._pv_rede_local.s = None

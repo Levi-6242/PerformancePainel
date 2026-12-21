@@ -2570,6 +2570,15 @@ class _PvDisjuntor(requests.adapters.HTTPAdapter):
                 if _pv_disj["desde"]:
                     print(f"[api-pv] voltou: disjuntor fechado depois de {(time.time() - _pv_disj['desde']) / 60:.0f} min")
                 _pv_disj.update(falhas=0, ate=0.0, desde=0.0)
+        if getattr(_pv_rede_local, "s", None) is not None and not kw.get("stream"):
+            # o corpo desce depois do cabeçalho, e o tempo dele ficava fora da conta: em 21/12/2026 a volta somou 7.770 s de
+            # usina com 3.300 de rede e 149 de processador (Belo Jardim, 690 s com 13), e as pilhas estavam todas aqui.
+            # Quem chama lê o corpo inteiro de qualquer jeito (`stream=False`): aqui só se mede, com o tamanho.
+            _t_corpo = time.monotonic()
+            try:
+                _pv_rede_local.mb = getattr(_pv_rede_local, "mb", 0.0) + len(r.content or b"") / 1e6
+            finally:
+                _pv_rede_local.corpo = getattr(_pv_rede_local, "corpo", 0.0) + time.monotonic() - _t_corpo
         return r
 
 
@@ -2752,15 +2761,6 @@ def _se_credentials():
         return lines[0], lines[1]
     except Exception:
         return "", ""
-
-
-def _jwt_exp(token: str) -> float:
-    import base64
-    try:
-        p = token.split(".")[1]; p += "=" * (-len(p) % 4)
-        return float(json.loads(base64.urlsafe_b64decode(p)).get("exp", 0))
-    except Exception:
-        return 0.0
 
 
 def _se_login() -> str:
@@ -6048,7 +6048,16 @@ def _pv_so_a_marca_mudou(antes, agora) -> bool:
     return bool(antes) and bool(antes.get("fonte_sem_resposta")) and not agora.get("fonte_sem_resposta")
 
 
-def fetch_all(fonte: str = None) -> list:
+# as usinas que a volta anterior deixou sem a 3ª tentativa, por falta de tempo: vão na frente na próxima
+_pv_ficaram_sem_vez: set = set()
+
+
+def fetch_all(fonte: str = None, parcial=None) -> list:
+    """As linhas da tabela da API PV, em três passadas. `parcial(linhas)` (21/12/2026) recebe a 1ª passada assim que ela
+    acaba, se alguma usina ficou sem resposta: as que responderam não esperam as novas tentativas. As novas tentativas (2ª e
+    3ª passadas) têm prazo: o tempo que a 1ª levou, ou a validade da tabela se for maior. A 3ª vai de uma em uma: em
+    24/09/2026 (~2 h) e em 15/12/2026 (6.745 s, contra 534 s da 1ª) ela segurou a tabela inteira; em 21/12 a 1ª passada
+    acabou antes das 19:12 e nada tinha saído às 19:22. Quem fica sem a vez vai na frente na volta seguinte."""
     _pv_det_nova_volta()                # a conta (e o orçamento) do detalhe por inversor desta volta
     token     = get_token()
     all_plants = get_plants(token)
@@ -6063,17 +6072,16 @@ def fetch_all(fonte: str = None) -> list:
 
     def _pp(tok, p, timeout=45):
         t0, c0 = time.monotonic(), time.thread_time()
-        _pv_rede_local.s = 0.0
+        _pv_rede_local.s = _pv_rede_local.corpo = _pv_rede_local.mb = 0.0
         try:
             return process_plant(tok, p, timeout)
         finally:
             dur, cpu, rede = time.monotonic() - t0, time.thread_time() - c0, _pv_rede_local.s
             _pv_rede_local.s = None
             with med_lock:
-                m = med.setdefault(p["id"], [0.0, 0.0, 0.0])
-                m[0] += dur
-                m[1] += rede
-                m[2] += cpu
+                m = med.setdefault(p["id"], [0.0, 0.0, 0.0, 0.0, 0.0])
+                for i, v in enumerate((dur, rede, cpu, _pv_rede_local.corpo, _pv_rede_local.mb)):
+                    m[i] += v
 
     def _passada(n, t0):
         passadas.append({"n": n, "s": round(time.monotonic() - t0, 1)})
@@ -6101,6 +6109,12 @@ def fetch_all(fonte: str = None) -> list:
 
     rows_by_id = {r["plant_id"]: r for r in rows}
     _passada(len(plants), _t_passada)
+    prazo = time.monotonic() + max(CACHE_TTL, passadas[0]["s"])
+    if parcial is not None and any(r.get("sem_dados") for r in rows):
+        try:
+            parcial([dict(r) for r in rows])
+        except Exception as e:                             # noqa: BLE001 — a volta segue e publica no fim, como sempre
+            print(f"[fetch_all] publicação da 1ª passada falhou: {type(e).__name__}: {e}")
 
     # Passada 2 — retry paralelo leve (token renovado) para as que falharam
     sem_dados_ids = [pid for pid, r in rows_by_id.items() if r.get("sem_dados")]
@@ -6109,12 +6123,15 @@ def fetch_all(fonte: str = None) -> list:
         token2 = get_token()
         retry_plants = [plant_map[pid] for pid in sem_dados_ids if pid in plant_map]
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix=_TABELA_PV_THREADS) as ex:
-            futures = {ex.submit(_pp, token2, p): p for p in retry_plants}
+            futures = {ex.submit(lambda p: _pp(token2, p) if time.monotonic() < prazo else None, p): p
+                       for p in retry_plants}
             for f in as_completed(futures):
                 try:
                     r = f.result()
                 except Exception as e:
                     print(f"[fetch_all/retry] {futures[f].get('nome')}: {type(e).__name__}: {e}")
+                    continue
+                if r is None:                              # o prazo acabou antes da vez dela
                     continue
                 if not r.get("sem_dados") or _pv_so_a_marca_mudou(rows_by_id.get(r["plant_id"]), r):
                     rows_by_id[r["plant_id"]] = r
@@ -6126,8 +6143,12 @@ def fetch_all(fonte: str = None) -> list:
     if ainda_sem:
         _t_passada = time.monotonic()
         token3 = get_token()
-        for pid in ainda_sem:
+        sem_vez = set()
+        for pid in sorted(ainda_sem, key=lambda i: i not in _pv_ficaram_sem_vez):
             if pid not in plant_map:
+                continue
+            if time.monotonic() >= prazo:
+                sem_vez.add(pid)
                 continue
             try:
                 r = _pp(token3, plant_map[pid], timeout=60)
@@ -6136,7 +6157,11 @@ def fetch_all(fonte: str = None) -> list:
                 continue
             if not r.get("sem_dados") or _pv_so_a_marca_mudou(rows_by_id.get(pid), r):
                 rows_by_id[pid] = r
-        _passada(len(ainda_sem), _t_passada)
+        _pv_ficaram_sem_vez.difference_update(plant_map)
+        _pv_ficaram_sem_vez.update(sem_vez)
+        _passada(len(ainda_sem) - len(sem_vez), _t_passada)
+        if sem_vez:
+            passadas[-1]["sem_vez"] = len(sem_vez)
 
     if fonte is None:                   # a tabela principal: a medida vai para o diário com a volta (_refresh_data_cache)
         lentas = sorted(med.items(), key=lambda x: -x[1][0])[:5]
@@ -6144,10 +6169,13 @@ def fetch_all(fonte: str = None) -> list:
         _pv_volta_medida.update({
             "passadas": passadas,
             "rede_s": round(sum(m[1] for m in med.values()), 1),
+            "corpo_s": round(sum(m[3] for m in med.values()), 1),        # o corpo das respostas, depois do cabeçalho
+            "mb": round(sum(m[4] for m in med.values()), 1),
             "cpu_s": round(sum(m[2] for m in med.values()), 1),
             "usinas_s": round(sum(m[0] for m in med.values()), 1),
             "lentas": [{"usina": nome_usina(pid, plant_map[pid]["nome"]) if pid in plant_map else str(pid),
-                        "s": round(m[0], 1), "rede_s": round(m[1], 1), "cpu_s": round(m[2], 1)} for pid, m in lentas]})
+                        "s": round(m[0], 1), "rede_s": round(m[1], 1), "corpo_s": round(m[3], 1), "mb": round(m[4], 1),
+                        "cpu_s": round(m[2], 1)} for pid, m in lentas]})
     rows = list(rows_by_id.values())
     return sorted(rows, key=lambda x: (severidade(x), x["usina"]))
 
@@ -7811,11 +7839,42 @@ _data_refreshing   = {"on": False}
 _data_refresh_lock = threading.Lock()
 
 
-def _build_data_payload(fonte: str = None):
+def _build_data_payload(fonte: str = None, parcial=None):
     """Busca TUDO e monta o payload da aba Strings (parte cara: ~71 usinas da API PV).
     `fonte` recorta as usinas por ABA/cliente (ver PV_FONTES): None = a principal (Thopen),
-    "semp" = a Tucano, "alveslima" = a Morada Nova. Mesmo motor, só o recorte muda."""
-    rows = fetch_all(fonte)
+    "semp" = a Tucano, "alveslima" = a Morada Nova. Mesmo motor, só o recorte muda.
+    `parcial(payload)`: publica a 1ª passada enquanto as que não responderam são tentadas de novo (ver `fetch_all`)."""
+    if parcial is None:
+        return _data_payload_das(fetch_all(fonte), fonte)
+    return _data_payload_das(fetch_all(fonte, parcial=lambda linhas: parcial(
+        _data_payload_das(_linhas_em_espera(linhas), fonte))), fonte)
+
+
+def _linhas_em_espera(linhas) -> list:
+    """As linhas da 1ª passada para a publicação parcial (21/12/2026): a usina que ainda vai ser tentada de novo fica com a
+    linha que a tabela no ar já tem (com o nome de agora e a marca do erro desta volta), em vez de virar "sem comunicação"
+    antes da última tentativa. Sem linha no ar, segue sem dado e o `_data_payload_das` põe a última leitura guardada.
+    `em_espera` = quando essa linha foi lida (epoch): a tabela sai com a hora de agora, e a leitura antiga da linha em espera
+    viraria "Telemetria parada" ou "desligada" na Sala. A que espera de novo guarda a hora da leitura de verdade."""
+    lida = float(_cache.get("ts") or 0)
+    no_ar = {r.get("plant_id"): r for r in (_cache.get("payload") or {}).get("rows") or []}
+    out = []
+    for r in linhas:
+        a = no_ar.get(r["plant_id"]) if r.get("sem_dados") else None
+        if a and not a.get("sem_dados"):
+            a = dict({k: v for k, v in a.items() if k != "fonte_sem_resposta"},
+                     em_espera=a.get("em_espera") or lida or time.time())
+            if r.get("usina"):
+                a["usina"] = r["usina"]
+            if r.get("fonte_sem_resposta"):
+                a["fonte_sem_resposta"] = True
+            r = a
+        out.append(r)
+    return out
+
+
+def _data_payload_das(rows, fonte: str = None):
+    """O payload da aba Strings a partir das linhas lidas (`fetch_all`)."""
     if not rows and fonte in PV_FONTES:
         # nenhuma usina da fonte na lista de agora (a da conta OEM não veio): ficam as da última leitura, como sem dado,
         # e o laço abaixo as troca pela linha histórica (com o "sem comunicação"), em vez de a fonte sumir (26/11/2026)
@@ -7829,7 +7888,7 @@ def _build_data_payload(fonte: str = None):
                    for pid, nome in _pv_fora_da_lista(fonte) if pid not in _ja]
     # Salva último dado conhecido para cada usina com dados reais
     for r in rows:
-        if not r.get("sem_dados"):
+        if not r.get("sem_dados") and not r.get("em_espera"):     # a em espera é a linha do ar, não uma leitura nova
             _last_known[r["plant_id"]] = r.copy()
 
     # Substitui sem_dados pelo último dado conhecido (marcado como histórico)
@@ -7902,14 +7961,20 @@ def _refresh_data_cache():
         _data_refreshing["on"] = True
         _data_refreshing["desde"], _data_refreshing["ident"] = time.time(), threading.get_ident()   # o pulso do laço
     _t0 = time.time()
+    _1a = {}
+
+    def _publica_a_1a(parcial):
+        _cache["payload"], _cache["volta_ini"], _cache["ts"] = parcial, _t0, time.time()
+        _1a["parcial_s"] = round(time.time() - _t0, 1)
+        _persist_mark()
     try:
         _pv_volta_medida.clear()
-        _novo = _build_data_payload()
+        _novo = _build_data_payload(parcial=_publica_a_1a)
         _cache["payload"] = _novo
         _cache["volta_ini"] = _t0           # o detalhe por inversor vale enquanto for desta volta (_pv_det_da_tabela)
         _cache["ts"] = time.time()
         _rows = (_novo or {}).get("rows") or []
-        _largada_volta({"dur_s": round(time.time() - _t0, 1), "usinas": len(_rows),
+        _largada_volta({"dur_s": round(time.time() - _t0, 1), **_1a, "usinas": len(_rows),
                         "sem_dados": sum(1 for r in _rows if r.get("sem_dados")),
                         "sem_comunicacao": sum(1 for r in _rows if r.get("falha_comunicacao")),
                         # a API PV com ERRO nesta volta, e quantas das sem comunicação o logger do COS lê (18/12/2026)
@@ -13675,21 +13740,37 @@ def _usina_gerando(r, agora=None) -> bool:
     return (r.get("strings_ativas") or 0) > 0 or (isinstance(pot, (int, float)) and pot >= MACRO_POT_INV_MIN)
 
 
-def _usina_desligada_de(r, marcas, rel, etm, agora=None):
-    """Por que esta usina está DESLIGADA — {por, texto, desde, ...} — ou None (ver o bloco acima)."""
+def _tabela_lida_em(payload, agora):
+    """A hora em que a tabela foi montada (o `cache_ts` "HH:MM:SS" dela), para medir a idade da leitura: `agora` quando ela
+    não diz. Hora à frente do relógio é a de ontem (a tabela que atravessou a meia-noite)."""
+    m = re.fullmatch(r"(\d{2}):(\d{2}):(\d{2})", str(payload.get("cache_ts") or ""))
+    if not m:
+        return agora
+    try:
+        t = agora.replace(hour=int(m[1]), minute=int(m[2]), second=int(m[3]), microsecond=0)
+    except ValueError:
+        return agora
+    return t if t <= agora else t - timedelta(days=1)
+
+
+def _usina_desligada_de(r, marcas, rel, etm, agora=None, lida=None):
+    """Por que esta usina está DESLIGADA — {por, texto, desde, ...} — ou None (ver o bloco acima).
+    `lida` = quando a tabela dos inversores foi montada (21/12/2026): calada é a usina que já não mandava leitura NAQUELA
+    hora. Com a tabela da API PV das 13:15 e a da estação das 19:21, a regra 3 deu 55 usinas como desligadas."""
+    lida = datetime.fromtimestamp(r["em_espera"]) if r.get("em_espera") else (lida or agora)
     pid = str(r.get("plant_id"))
     m = marcas.get(pid)
     if m and not _usina_gerando(r, agora):
         return {"por": "manual", "texto": m.get("texto") or "", "desde": m.get("desde"), "nick": m.get("nick"),
                 "ts": m.get("ts")}
-    if not _usina_calada(r, agora):
+    if not _usina_calada(r, lida):
         return None
     o = rel.get(_nrm(_macro_usina_nome(r.get("usina") or "") or ""))
     if o:
         return {"por": "os", "folio": o.get("folio"), "desde": o.get("ini"), "desc": o.get("desc"),
                 "texto": f"OS {o.get('folio')} de religamento aberta"}
     e = etm.get(pid)
-    idade_inv = _usina_idade_min(r.get("ultima_leitura"), agora)
+    idade_inv = _usina_idade_min(r.get("ultima_leitura"), lida)
     if e and (r.get("sem_dados") or (idade_inv is not None and idade_inv >= USINA_DESL_ETM_CALADA_MIN)):
         ie = _usina_idade_min(e, agora)                    # já no horário de Brasília: _analisa_etm_plant corrige a série
         if ie is not None and ie <= USINA_DESL_ETM_VIVA_MIN:
@@ -13703,11 +13784,12 @@ def _com_usina_desligada(payload):
     if not isinstance(payload, dict) or not payload.get("rows"):
         return payload
     marcas, rel, etm, agora = _usinas_desligadas_marcas(), _religamentos_abertos_usina(), _etm_leitura_por_pid(), datetime.now()
+    lida = _tabela_lida_em(payload, agora)
     rows = []
     for r in payload["rows"]:
         if str(r.get("plant_id")) in marcas and _usina_gerando(r, agora):
             _usina_desligada_liberar(r.get("plant_id"), r.get("usina"))
-        d = _usina_desligada_de(r, marcas, rel, etm, agora)
+        d = _usina_desligada_de(r, marcas, rel, etm, agora, lida)
         rows.append(dict(r, desligada=d) if d else r)
     return dict(payload, rows=rows)
 
@@ -19279,6 +19361,10 @@ def _inv_padrao_resumo(pid):
     if not ent or not ent.get("d1"):
         return None
     d1 = ent["d1"]
+    # o veredito é do D-1 (de madrugada, até a 1ª volta do dia, do D-2). Mais velho = a régua parou, e não a usina: de 12 a
+    # 21/12/2026 Barretos e Céu Azul ficaram "críticas" pelo dia 11/12, com o ciclo falhando de hora em hora
+    if str(d1.get("dia") or "") < (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d"):
+        return None
     devs = _inv_padrao_store.devs(pid)
     if not devs:                              # o web carregou o store antes do worker gravar os devices
         _inv_padrao_store.recarregar()
@@ -19352,9 +19438,8 @@ def _inv_padrao_ciclo():
                               "d1": aval, "previa": previa}
         except Exception as e:                                        # noqa: BLE001 — uma usina não derruba as 13
             print(f"[inv_padrao] {pid}: {e}")
-            ant = (_inv_padrao_cache.get("data") or {}).get(str(pid))
-            if ant:
-                novo[str(pid)] = ant
+            ant = (_inv_padrao_cache.get("data") or {}).get(str(pid)) or {"nome": nomes.get(pid), "d1": None, "previa": None}
+            novo[str(pid)] = dict(ant, erro=f"{type(e).__name__}: {e}"[:200])      # à vista em /api/pv/inv-padrao
     _inv_padrao_store.salvar()
     with _inv_padrao_lock:
         _inv_padrao_cache["data"], _inv_padrao_cache["ts"] = novo, time.time()
@@ -19387,7 +19472,7 @@ def api_inv_padrao():
     for pid in sorted(INV_PADRAO_PLANTAS):
         ent = (_inv_padrao_cache.get("data") or {}).get(str(pid)) or {}
         out[str(pid)] = dict(_inv_padrao_resumo(pid) or {"status": None},
-                             usina=nome_usina(pid, ent.get("nome") or ""), nome_api=ent.get("nome"))
+                             usina=nome_usina(pid, ent.get("nome") or ""), nome_api=ent.get("nome"), erro=ent.get("erro"))
     return jsonify({"usinas": out, "ts": _inv_padrao_cache.get("ts"),
                     "regua": {"janela_dias": _ip.INV_PADRAO_JANELA, "min_dias": _ip.INV_PADRAO_MIN_DIAS,
                               "queda_atencao_pp": _ip.INV_PADRAO_QUEDA_ATENCAO, "queda_critico_pp": _ip.INV_PADRAO_QUEDA_CRITICO,
@@ -19778,6 +19863,8 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
     }
     if r.get("fonte_sem_resposta"):
         item["fonte_sem_resposta"] = True     # a API PV deu erro nesta volta (18/12/2026); só quando há: a saída de antes não muda
+    if r.get("em_espera"):
+        item["em_espera"] = r["em_espera"]    # a linha da volta anterior, enquanto a usina é tentada de novo (21/12/2026)
     # o logger do COS lendo ao vivo (18/12/2026): só a "sem comunicação" de dia; a noite (sol baixo) e a desligada vencem
     if cos and status == "sem_comm" and not _macro_sol_baixo(r):
         item = _cos.sobre_sem_comm(item, cos, datetime.now(), _COS_FONTE_TXT.get(fonte, "API PV"))
@@ -19804,7 +19891,10 @@ def _macro_atraso_tabelas(agora=None) -> dict:
 
 def _atraso_e_da_tabela(x, idade, atraso) -> bool:
     """A leitura é velha porque a TABELA da fonte é velha, e não porque a usina calou: quando a tabela foi montada, a
-    leitura dela tinha até 2 h. Marca `tabela_de` (a hora da tabela) para a tela dizer de quando é."""
+    leitura dela tinha até 2 h. Marca `tabela_de` (a hora da tabela) para a tela dizer de quando é. A linha `em_espera` é da
+    tabela anterior, mesmo com a de agora no ar."""
+    if x.get("em_espera"):
+        atraso = ((time.time() - x["em_espera"]) / 3600.0, datetime.fromtimestamp(x["em_espera"]).strftime("%H:%M"))
     if not atraso or idade - atraso[0] > 2:
         return False
     x["tabela_de"] = atraso[1]
@@ -19962,7 +20052,7 @@ def _somar_partes_da_usina(item, irmas):
                        "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
                        "fora_da_fonte": bool(x.get("fora_da_fonte")),
                        # o logger do COS e o erro da API PV de cada planta (18/12/2026), só quando há
-                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta") if x.get(k)}} for x in irmas]
+                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera") if x.get(k)}} for x in irmas]
     item["qtd_inversores"] = _soma("qtd_inversores")
     item["inv_off"] = _soma("inv_off")
     item["strings_ativas"] = _soma("strings_ativas")
@@ -20136,6 +20226,7 @@ def _portfolio_rollup() -> list:
     # usina calada com motivo é DESLIGADA, como na tabela (28/09/2026) — só leitura aqui: quem tira a marca de quem
     # voltou a gerar é a saída da tabela (_com_usina_desligada)
     _dl = (_usinas_desligadas_marcas(), _religamentos_abertos_usina(), _etm_leitura_por_pid(), datetime.now())
+    _atraso = _macro_atraso_tabelas()          # a fonte de tabela atrasada: a usina é julgada na hora em que foi lida
     _poa = _poa_atual_por_pid()                # pouca luz não é usina parada, como na tabela (29/09/2026)
     # O banco da Thopen lido ANTES do COS (18/12/2026): a ligação do logger precisa das plantas dele, e lê-lo de novo era
     # a consulta pesada duas vezes. O erro sai no mesmo ponto e com a mesma frase de antes.
@@ -20153,7 +20244,7 @@ def _portfolio_rollup() -> list:
         # soma das fatias, senão uma fatia tirada venceria e esconderia a que ficou.
         if not _cob_entra(_rollup_cob_fonte(fonte, r.get("plant_id")), r.get("plant_id")):
             return
-        _d = _usina_desligada_de(r, *_dl)
+        _d = _usina_desligada_de(r, *_dl, _dl[3] - timedelta(hours=_atraso[fonte][0]) if fonte in _atraso else None)
         if _d:
             r = dict(r, desligada=_d)
         elif not r.get("rampa"):
@@ -20255,7 +20346,7 @@ def _portfolio_rollup() -> list:
     for _k, _it in por_usina.items():         # soma as fatias da MESMA fonte do vencedor (antes do guard
         _somar_partes_da_usina(_it, (partes.get(_k) or {}).get(_it["fonte"]) or [])   # de telemetria, que zera)
     usinas = list(por_usina.values())
-    _guarda_telemetria_parada(usinas, _cos_ok, _macro_atraso_tabelas())
+    _guarda_telemetria_parada(usinas, _cos_ok, _atraso)
 
     for u in usinas:                          # estado/região (Info Geral) por usina → agrupamento e rondas
         ig = INFO_GERAL.get(_nrm(u.get("usina") or "")) or {}
@@ -28395,6 +28486,7 @@ def _prewarm_loop():
         ]))
         if ciclo == 1:
             _largada_marca("etapa 1 (disponibilidade de hoje) terminou")
+        _cpu0 = time.process_time()           # o processador do PROCESSO: perto do tempo de parede = as threads disputam a vez
         _pulso = {"ciclo": ciclo, "comecou": time.strftime("%H:%M:%S", time.localtime(t0)),
                   "etapa1_s": int(_t.time() - _t_etapa)}
         outros = [
@@ -28515,7 +28607,7 @@ def _prewarm_loop():
         print(f"[prewarm] ciclo completo em {gasto:.0f}s")
         if ciclo <= 3:
             _largada_marca(f"volta {ciclo} completa", s=int(gasto))
-        _largada_pulso(dict(_pulso, s=int(gasto)))    # o pulso desta volta (10/12/2026, ver "O PULSO DO LAÇO")
+        _largada_pulso(dict(_pulso, s=int(gasto), cpu_proc_s=int(time.process_time() - _cpu0)))    # o pulso desta volta (10/12/2026, ver "O PULSO DO LAÇO")
         _prewarm_periodo["s"] = gasto + max(30, CACHE_TTL - 30 - gasto)   # período real desta volta
         # Dorme só o que SOBRA da validade: assim o período do ciclo cabe no TTL e o dado não
         # vence antes de ser reaquecido. Piso de 30 s para não virar laço apertado se o ciclo
@@ -31588,41 +31680,54 @@ def _falhas_sg_varre(agora=None):
     """WORKER: régua nova nas usinas do scadaGridco (GreenYellow e Sal Energia, 06/10/2026), a cada volta do
     `_falhas_loop` (30 min) entre 07h e 18:30 e uma depois, que fecha o dia. A curva de hoje de cada inversor vem aos
     pedaços (`_sg_curvas`, apos_ts): só a 1ª busca do dia traz o dia inteiro. Usina sem leitura na tabela não é
-    perguntada, e usina que não trouxe curva não registra (fecharia os episódios abertos dela como se tivessem voltado)."""
+    perguntada, e usina que não trouxe curva não registra (fecharia os episódios abertos dela como se tivessem voltado).
+    Com prazo (`FALHAS_SG_PRAZO_S`, 21/12/2026): a 1ª busca do dia são uns 100 inversores de 2,5 MB, um por vez, e volta a
+    ser a 1ª a cada reinício; naquela noite ela segurou o pacote de TODAS as usinas por mais de 25 min. A usina que ficou
+    sem a vez segue com o último registro dela e vai na frente na volta seguinte; o dia só fecha quando todas passaram."""
     agora = agora or datetime.now()
     h, dia = agora.hour + agora.minute / 60.0, _sg.hoje()
     final = h >= 18.5 and _falhas_sg_ult.get("final") != dia
     if not (7 <= h < 18.5 or final):
         return 0
-    if final:
-        _falhas_sg_ult["final"] = dia
-    n = 0
+    prazo, sem_vez = time.monotonic() + FALHAS_SG_PRAZO_S, set()
+    n, fila = 0, []
     for fonte, cache in _SG_CACHE.items():
         linhas = {str(r.get("plant_id")): r for r in ((cache.get("payload") or {}).get("rows") or [])}
         for cfg in _sg.usinas(fonte):
             r = linhas.get(cfg["id"])
-            if not r or r.get("sem_dados"):
+            if r and not r.get("sem_dados"):
+                fila.append((fonte, cfg))
+    fila.sort(key=lambda x: x[1]["id"] not in _falhas_sg_ult.get("sem_vez", ()))
+    for fonte, cfg in fila:
+        if time.monotonic() >= prazo:                    # entre uma usina e outra: usina pela metade não registra
+            sem_vez.add(cfg["id"])
+            continue
+        curvas, ids, gem = {}, {}, {}
+        for equip in _sg_equips(fonte, cfg):
+            try:
+                iv = _sg_curva_inversor(fonte, cfg, equip, dia)
+            except Exception as e:                       # noqa: BLE001 — um inversor não derruba a varredura
+                print(f"[falhas] scadaGridco {cfg['id']}/{equip}: {e}")
                 continue
-            curvas, ids, gem = {}, {}, {}
-            for equip in _sg_equips(fonte, cfg):
-                try:
-                    iv = _sg_curva_inversor(fonte, cfg, equip, dia)
-                except Exception as e:                   # noqa: BLE001 — um inversor não derruba a varredura
-                    print(f"[falhas] scadaGridco {cfg['id']}/{equip}: {e}")
-                    continue
-                if iv["curva"]:
-                    curvas[iv["nome"]] = {k: list(zip(c["x"], c["y"])) for k, c in iv["curva"].items()}
-                    ids[iv["nome"]] = str(equip)
-                if cfg["id"] in GEMEO_SG:                # o gêmeo pelo SCADA da Grid (30/11/2026): a potência já lida
-                    x = _gemeo_sg_inversor(fonte, cfg, equip, iv["nome"], dia)
-                    if x:
-                        gem[iv["nome"]] = x
-            if gem:
-                _gemeo_sg_grava(cfg["id"], dia, fonte, cfg["usina"], inversores=gem)
-            if curvas:
-                n += 1
-                _falhas_registra(fonte, dia, cfg["id"], _macro_usina_nome(cfg["usina"]) or cfg["usina"], curvas,
-                                 ids=ids)
+            if iv["curva"]:
+                curvas[iv["nome"]] = {k: list(zip(c["x"], c["y"])) for k, c in iv["curva"].items()}
+                ids[iv["nome"]] = str(equip)
+            if cfg["id"] in GEMEO_SG:                    # o gêmeo pelo SCADA da Grid (30/11/2026): a potência já lida
+                x = _gemeo_sg_inversor(fonte, cfg, equip, iv["nome"], dia)
+                if x:
+                    gem[iv["nome"]] = x
+        if gem:
+            _gemeo_sg_grava(cfg["id"], dia, fonte, cfg["usina"], inversores=gem)
+        if curvas:
+            n += 1
+            _falhas_registra(fonte, dia, cfg["id"], _macro_usina_nome(cfg["usina"]) or cfg["usina"], curvas,
+                             ids=ids)
+    _falhas_sg_ult["sem_vez"] = sem_vez
+    if sem_vez:
+        print(f"[falhas] scadaGridco: {len(sem_vez)} usina(s) para a próxima volta (prazo de {FALHAS_SG_PRAZO_S}s)")
+        return n
+    if final:
+        _falhas_sg_ult["final"] = dia
     try:
         _gemeo_sg_athon(dia)                             # a CPP100 (Athon) do gêmeo: não está em _SG_CACHE
     except Exception as e:                               # noqa: BLE001 — o gêmeo não derruba a varredura das falhas
@@ -31631,6 +31736,7 @@ def _falhas_sg_varre(agora=None):
 
 
 _falhas_sg_ult = {"final": None}
+FALHAS_SG_PRAZO_S = 300                # a varredura dentro da volta das ocorrências: o pacote das outras não espera mais
 
 
 # Histórico de strings do PC para o servidor (27/09/2026, passo 6). O servidor só gravou strings desde 22/09 (Athon) e
@@ -33105,8 +33211,17 @@ _FALHAS_CICLO_PATH = _p_cache("falhas_ciclo.json")
 
 
 def _falhas_ciclo_marca(**campos):
+    """Grava o estado do ciclo. A cada `passo` novo, o que acabou entra em `passos` com quanto levou (21/12/2026: o ciclo
+    levava de 27 min a mais de 40 e só se sabia o passo de agora)."""
     try:
         d = _falhas_ler(_FALHAS_CICLO_PATH) or {}
+        if "passo" in campos:
+            ts = time.time()
+            if campos["passo"] == "começando":
+                d["passos"] = []
+            elif d.get("passo") and d.get("passo_ts"):
+                d.setdefault("passos", []).append({"passo": d["passo"], "s": round(ts - d["passo_ts"])})
+            campos = dict(campos, passo_ts=ts)
         d.update(campos)
         _falhas_gravar(_FALHAS_CICLO_PATH, d)
     except Exception as e:                              # noqa: BLE001 — a marca é um extra: o ciclo segue
@@ -35369,7 +35484,7 @@ def api_sala_chamados_trk_todas():
 #   cada cliente para baixo, pelo maior ofensor), guardado por 3 h na memória e no disco (o reinício de um deploy não
 #   refaz a conta), e só quando alguém abre o Início. Enquanto calcula, a usina sai "pendente" (o Nexus diz quantas
 #   faltam); a usina sem queda no COS tem o PR com expurgos igual ao PR, pela mesma conta, sem diagnóstico.
-import inicio_performance as _ip  # noqa: E402
+import inicio_performance as _iniperf  # noqa: E402 (era `_ip`, o apelido da régua de padrão: ver o CLAUDE.md)
 _INI_PERF = {"mes": None, "t": 0.0, "exp": {}, "montando": False, "feitas": 0, "de": 0, "erros": 0, "disco": False, "volta": 0}
 _INI_PERF_RESP = {"t": 0.0, "out": None, "volta": -1}
 _INI_PERF_TTL = 3 * 3600
@@ -35414,8 +35529,8 @@ def _ini_perf_montar(mes, nomes):
                     # a chave do expurgo é a do `inicio_performance.nrm` (a que a conta de lá procura), não a do
                     # `analise_usinas.nrm` de cima (a do diagnóstico guardado, que mantém o espaço): com as duas
                     # trocadas a usina de nome composto saía sem expurgo nenhum, calada (o teste pegou, 12/12/2026)
-                    _INI_PERF["exp"][_ip.nrm(nome)] = {"mwh": pe.get("mwh") or 0.0, "quedas": pe.get("quedas") or 0,
-                                           "of": _ip.maior_ofensor(d.get("ofensores"))}
+                    _INI_PERF["exp"][_iniperf.nrm(nome)] = {"mwh": pe.get("mwh") or 0.0, "quedas": pe.get("quedas") or 0,
+                                           "of": _iniperf.maior_ofensor(d.get("ofensores"))}
                 else:
                     _INI_PERF["erros"] += 1
                 _INI_PERF["feitas"] += 1
@@ -35450,7 +35565,7 @@ def _ini_perf_precisa(linhas, disp) -> list:
         if falta and falta > 0:
             por_cli.setdefault(u.get("c") or "", []).append((falta, u["u"]))
     for lst in por_cli.values():
-        nomes.update(n for _, n in sorted(lst, reverse=True)[:_ip.IMPACTO])
+        nomes.update(n for _, n in sorted(lst, reverse=True)[:_iniperf.IMPACTO])
     return sorted(nomes)
 
 
@@ -35465,14 +35580,14 @@ def _ini_perf_expurgos(mes, linhas, disp) -> dict:
             _INI_PERF.update(mes=mes, t=0.0, exp={}, erros=0)
         exp = _INI_PERF["exp"]
         vencido = agora - _INI_PERF["t"] > _INI_PERF_TTL
-        faltam = [n for n in precisa if _ip.nrm(n) not in exp]
+        faltam = [n for n in precisa if _iniperf.nrm(n) not in exp]
         fila = precisa if vencido else faltam
         # a que falhou não é tentada a cada leitura: só quando a conta inteira vence (ou no próximo reinício)
         if fila and not _INI_PERF["montando"] and (vencido or not _INI_PERF["t"] or len(faltam) > _INI_PERF["erros"]):
             _INI_PERF.update(montando=True, feitas=0, de=len(fila), erros=0)
             threading.Thread(target=_ln._marcado(_ini_perf_montar), args=(mes, fila), name="inicio-performance",
                              daemon=True).start()
-        return {_ip.nrm(n): exp.get(_ip.nrm(n)) for n in precisa}
+        return {_iniperf.nrm(n): exp.get(_iniperf.nrm(n)) for n in precisa}
 
 
 @app.route("/api/inicio/performance")
@@ -35498,7 +35613,7 @@ def api_inicio_performance():
         disp = _falhas_disp_mes(mes)
         linhas = _au.visao(g, disp, ocultas, {})["usinas"]
         # a geração que casa com a POA do PR, pela MESMA função do diagnóstico da usina (`_ger_prod_pr`)
-        prod_pr = {_ip.nrm(x.get("usina")): _ger_prod_pr(x) for x in g.get("usinas") or []}
+        prod_pr = {_iniperf.nrm(x.get("usina")): _ger_prod_pr(x) for x in g.get("usinas") or []}
         frescor["analise"] = g.get("cache_ts")
         exp = _ini_perf_expurgos(mes, linhas, disp)
     except Exception as e:                                   # noqa: BLE001 — o Gerencial fora não derruba o resto
@@ -35519,7 +35634,7 @@ def api_inicio_performance():
     except Exception as e:                                   # noqa: BLE001
         print(f"[inicio-performance] o tempo real não respondeu: {type(e).__name__}: {e}")
         tr = None
-    out = _ip.resumo(linhas, exp, fal, ch, tr, prod_pr)
+    out = _iniperf.resumo(linhas, exp, fal, ch, tr, prod_pr)
     frescor.update(falhas=(fal or {}).get("gerado_em"), periodo=(fal or {}).get("periodo"),
                    tempo_real=(tr or {}).get("cache_ts"), tempo_real_idade_s=(tr or {}).get("idade_s"),
                    chamados=(ch or {}).get("lido_em"))

@@ -596,7 +596,7 @@ def test_o_diario_conta_as_sem_resposta_e_as_lidas_pelo_cos(dia, monkeypatch):
     monkeypatch.setattr(app, "_persist_mark", lambda: None)
     monkeypatch.setattr(app, "_cache", {"payload": None, "ts": 0.0})
     monkeypatch.setattr(app, "_data_refreshing", {"on": False})
-    monkeypatch.setattr(app, "_build_data_payload", lambda fonte=None: {"rows": [dict(LINHA), dict(LINHA, plant_id=12)]})
+    monkeypatch.setattr(app, "_build_data_payload", lambda fonte=None, parcial=None: {"rows": [dict(LINHA), dict(LINHA, plant_id=12)]})
     app._refresh_data_cache()
     v = app._largada_cache["payload"]["voltas"][-1]
     assert v["sem_resposta"] == 2 and "lidas_pelo_cos" not in v                        # sem retrato: nada do COS
