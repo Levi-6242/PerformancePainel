@@ -94,6 +94,9 @@ def _node(js):
             + _bloco("const isoDe = ", "\n") + _bloco("const CLI = ", "\n") + _bloco("const natural = ", "\n")
             + _bloco("const FORA_DA_SALA = ", "!FORA_DA_SALA.has(id);") + "\n"
             + _bloco("function ultimoFechado(", "\n}\n")
+            # o estado da queda é o que o worker publica (19/12/2026): `montar` o lê pelo `estStr` (o `trkAb`, do
+            # tracker, mora logo depois do OC_TOL_MIN e vem no bloco de baixo)
+            + _bloco("const estStr = ", "\n")
             + _bloco("const cadFalta = ", "\n") + _bloco("function separaCadastro(", "\n}\n")
             + _bloco("function montar(", "\n  return d;\n}\n")
             # do OC_TOL_MIN ao fim de `ocorrenciasDe` (desde 14/12/2026 ela fecha com a linha dos sem comunicação,

@@ -39,7 +39,10 @@ FATOR_TRK_PADRAO = 0.25       # perda de tracker sem ângulo conhecido
 # parado, com ocorrência (congelou e retomou), é desvio — "ele parou por 1-2 horas e voltou. Já se classifica como desvio,
 # e aí a gente só vai para desvio severo". Uma linha por ocorrência do dia, em lista (são milhares no mês):
 DESVIOS_COLS = ("fonte", "plant_id", "usina", "tracker", "inversor", "dia", "ini", "fim", "horas", "kwh", "desvio", "grau",
-                "pulos", "classe_dia")
+                "pulos", "classe_dia",
+                # a classe ÚNICA do tracker-dia (CLASSE_ORDEM, 19/12/2026): o desvio de um dia que é "parado" (a parada
+                # que vinha, ou outra ocorrência do mesmo dia) é sub-evento da parada e não conta no atraso severo
+                "classe")
 # a "volta" seguida de nova parada em até isto é o tracker parado que PULOU DE ÂNGULO, não curso (Levi, 09/12/2026:
 # "ele inverte o ângulo e continua parado. E aí você diz que ele voltou e depois que ele parou de novo"). Na curva do
 # banco próprio, de 01 a 08/12/2026: 283 de 291 dessas voltas eram o tracker parado em outro ângulo.
@@ -118,6 +121,107 @@ FONTE_SISTEMA = {"pvsb": "pv"}
 # GreenYellow e a Apolo (scadaGridco) desde 14/12/2026 (`app._sg_trk_registra`): sem elas aqui a fonte gravada era
 # ignorada e o id em texto ("macaiba") caía na regra do formato e saía "Athon"
 FONTES_TRK = ("pv", "pg", "sunop", "axis", "owen", "greenyellow", "apolo")
+
+
+# ── A RÉGUA DAS OCORRÊNCIAS (auditoria de 18-19/12/2026, Levi: "garantir que a gente tenha ocorrências confiáveis e que
+# possam ser validadas"). Uma decisão por ocorrência, tomada aqui e publicada no pacote; tela, sino e relatório só leem.
+# A régua de antes fica atrás de REGUA_OCORR_ANTIGA: o worker roda as duas sobre o mesmo registro e publica o diff (modo
+# sombra, `sombra()`), e a variável de ambiente FALHAS_REGUA_OCORR=antiga volta atrás sem deploy.
+REGUA_OCORR = "2026-12-19"
+REGUA_OCORR_ANTIGA = "antiga"
+# o ESTADO de cada queda de string (`estado`, no episódio):
+# - em_aberto: terminou o último dia lido sem corrente, e não há leitura do inversor depois que diga outra coisa;
+# - voltou: com prova. `voltou_tipo` diz qual: leitura (a hora em que a régua a leu viva de novo), sem_hora (amanheceu
+#   viva no dia seguinte: voltou antes do sol desse dia, hora não lida) ou entre_leituras (o inversor ficou dias fora
+#   do registro e reapareceu com ela viva: `voltou_entre` = [último dia sem corrente, 1º dia viva]);
+# - a_confirmar: a volta sem hora cairia no dia de HOJE, que ainda não fechou;
+# - sem_noticia: o inversor não aparece no registro desde `sem_noticia_desde`, com dia fechado no meio.
+# Caso que a criou: em 19/12/2026 a Sala mostrava "em aberto" 284 quedas que já tinham fim e "encerrada" 148 sem
+# notícia; 813 das 1.752 voltas de dezembro levavam o nascer do sol como hora, em negrito.
+FOLGA_LEITURA_MIN = 60     # depois das 2 h de sol, o tempo de a volta do worker (30 min) ler e publicar o inversor
+EST_ABERTO, EST_VOLTOU, EST_CONFIRMAR, EST_SEM_NOTICIA = "em_aberto", "voltou", "a_confirmar", "sem_noticia"
+EST_SEM_COM = "sem_comunicacao"   # só tracker: a parada em aberto que ficou muda (ver `sem_com_desde`)
+# A CLASSE DO TRACKER-DIA É UMA SÓ (Levi, 18/12/2026: "tracker parado e atraso severo são dois KPIs, um não entra no
+# outro"). Em 18/12 eram 720 tracker-dias nas duas colunas dos cards: a linha da parada fechada no dia virava "atraso
+# severo" na tela (que reclassificava por conta própria) enquanto a Lista e o sino diziam "parou"; e o dia em que a parada
+# terminava aparecia como parado (a linha) e como severo (o desvio do mesmo dia). Precedência: sem comunicação (o dia
+# mudo não entra em mais nada), parado, severo, médio, sem referência. O worker publica `trackers.dia_classe`.
+CLASSE_ORDEM = {"sem_comunicacao": 0, "parado": 1, "severo": 2, "medio": 3, "sem_ref": 4}
+VOLTA_DE_MANHA_ATE = 9 * 60      # a parada lida até as 09:00 é a que vinha da véspera (a regra de sempre da continuação)
+VOLTA_LIDA_ATE = 17 * 60         # o retorno lido depois das 17:00 não prova volta: o sol já não move o tracker
+VOLTA_LIDA, VOLTA_SEM_HORA, VOLTA_ENTRE = "leitura", "sem_hora", "entre_leituras"
+
+
+def regua_ocorr_em_vigor():
+    return REGUA_OCORR_ANTIGA if os.environ.get("FALHAS_REGUA_OCORR", "").strip().lower() == "antiga" else REGUA_OCORR
+
+
+def sombra(novo, antigo, exemplos=25):
+    """MODO SOMBRA: as duas réguas das ocorrências sobre o MESMO registro, na mesma volta → o que mudou, por motivo, com
+    exemplos. É a prova de cada mudança de régua com o dado de produção (o precedente é o `/api/trk/regua/diff`): quem
+    lê confere se as 191 "voltou de madrugada" de hoje viraram a_confirmar, se nenhum tracker-dia ficou em duas classes
+    e quanto mudou a perda, antes de confiar no número novo. `novo` e `antigo` = dois pacotes do `montar`."""
+    def ks(e):
+        return (e["fonte"], str(e["plant_id"]), e["inversor"], str(e["string"]), e["d0"])
+
+    def kt(r):
+        return (str(r["plant_id"]), str(r["tracker"]), r["inicio"])
+
+    def soma(xs, campo):
+        return round(sum(x.get(campo) or 0 for x in xs), 1)
+
+    ns, as_ = novo["strings"]["episodios"], antigo["strings"]["episodios"]
+    ia = {ks(e): e for e in as_}
+    trans, ex = Counter(), defaultdict(list)
+    for e in ns:
+        a = ia.get(ks(e))
+        if a is None:
+            m = "queda só na régua nova (a antiga juntava ou partia diferente)"
+        else:
+            de = "voltou" if a.get("fim") else "em aberto"
+            hora = " (hora inventada: o nascer do sol)" if a.get("fim") and a.get("fim_motivo") != "voltou" else ""
+            m = f"{de}{hora} → {e['estado']}" + (f" ({e['voltou_tipo']})" if e.get("voltou_tipo") else "")
+        trans[m] += 1
+        if len(ex[m]) < exemplos:
+            ex[m].append({"usina": e["usina"], "inversor": e["inversor"], "string": e["string"], "inicio": e["inicio"],
+                          "fim_antes": (a or {}).get("fim"), "fim_agora": e.get("fim"), "plant_id": str(e["plant_id"])})
+    so_antiga = [e for e in as_ if ks(e) not in {ks(x) for x in ns}]
+    nt, at = novo["trackers"]["rows"], antigo["trackers"]["rows"]
+    cols = list(DESVIOS_COLS)
+    i_g, i_c = cols.index("grau"), cols.index("classe")
+
+    def dias_parado(rows):
+        return {(str(r["plant_id"]), str(r["tracker"]), d[0]) for r in rows for d in r.get("dias") or []}
+
+    def dias_fim(rows):          # o dia do fim sem hora também aparecia como parado na linha (ia "até" ele)
+        return {(str(r["plant_id"]), str(r["tracker"]), r["fim"][:10]) for r in rows if r.get("fim")}
+
+    def dias_severo(p, so_classe):
+        return {(d[1], d[3], d[5]) for d in p["trackers"].get("desvios") or []
+                if d[i_g] == "severo" and (not so_classe or d[i_c] == "severo")}
+
+    pn, pa = dias_parado(nt), dias_parado(at)
+    sn, sa = dias_severo(novo, True), dias_severo(antigo, False)
+    partidas = Counter(f for r in at for f in r.get("flags") or [] if "parou de novo" in f or f.startswith("saiu:"))
+    return {"gerado_em": novo.get("gerado_em"), "periodo": novo.get("periodo"),
+            "regua_nova": novo.get("regua_ocorr"), "regua_antiga": antigo.get("regua_ocorr"),
+            "strings": {"quedas": {"nova": len(ns), "antiga": len(as_)},
+                        "estados_nova": novo["strings"].get("estados"),
+                        "perda_kwh": {"nova": soma(ns, "perda_kwh"), "antiga": soma(as_, "perda_kwh")},
+                        "mudancas": dict(trans.most_common()), "exemplos": dict(ex),
+                        "so_na_antiga": len(so_antiga)},
+            "trackers": {"linhas": {"nova": len(nt), "antiga": len(at)},
+                         "estados_nova": novo["trackers"].get("estados"),
+                         "perda_kwh": {"nova": soma(nt, "perda_kwh"), "antiga": soma(at, "perda_kwh")},
+                         "horas": {"nova": soma(nt, "h_sol"), "antiga": soma(at, "h_sol")},
+                         "tracker_dias_parado": {"nova": len(pn), "antiga": len(pa), "so_na_nova": len(pn - pa),
+                                                 "so_na_antiga": len(pa - pn)},
+                         "tracker_dias_severo": {"nova": len(sn), "antiga": len(sa)},
+                         # o que a exclusividade resolve: o mesmo tracker-dia como parado e como atraso severo
+                         "nas_duas_classes": {"nova": len(pn & sn), "antiga": len((pa | dias_fim(at)) & sa)},
+                         "linhas_partidas_na_antiga": sum(v for k, v in partidas.items() if "parou de novo" in k),
+                         "fechadas_por_saiu_na_antiga": sum(v for k, v in partidas.items() if k.startswith("saiu:")),
+                         "classes_dia_nova": novo["trackers"].get("classes_dia")}}
 
 
 def _fim_do_dia(dia):
@@ -282,7 +386,7 @@ def cadastro_da_aba(df, nrm):
 
 def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_store=None, trk_store=None,
            book=None, hist_2c=None, agora=None, abertos_antes=None, desconsideradas=None, trk_semcom=None, log=print,
-           os_string=None):
+           os_string=None, regua_ocorr=None):
     """Pacote {periodo, gerado_em, strings, trackers, regua} de [ini, fim] (AAAA-MM-DD, fim incluso).
     hist_2c(dia) → {"strings": {cod: {inv: {string: serie}}}} (padrão: app._2c_hist_api, a API PV com as chaves do
     antigo acervo do e-mail — o e-mail da 2C saiu do código em 03/10/2026).
@@ -292,7 +396,11 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     trk_semcom = {dia: {chave_semcom(usina, tracker)}}: tracker sem comunicação pela ronda, para o dia cujo registro
     ainda não traz a marca `sem_comunicacao` (antes de 01/10/2026).
     os_string = [OS de recomposição de string] do índice da Disponibilidade (app._falhas_os_string), para a aba
-    `strings_os` do Dashboard Thopen; None = índice ainda não publicado, e o pacote sai sem a chave (não é "0 OS")."""
+    `strings_os` do Dashboard Thopen; None = índice ainda não publicado, e o pacote sai sem a chave (não é "0 OS").
+    regua_ocorr = REGUA_OCORR (padrão) ou REGUA_OCORR_ANTIGA: a régua das ocorrências de antes de 19/12/2026, que fica
+    à mão para o modo sombra (as duas sobre o mesmo registro, com o diff) e para voltar atrás sem deploy."""
+    regua_ocorr = regua_ocorr or regua_ocorr_em_vigor()
+    NOVA = regua_ocorr != REGUA_OCORR_ANTIGA
     desc = desconsideradas or {}
     desc_str, desc_trk = set(desc.get("strings") or ()), set(desc.get("trackers") or ())
     str_desc, trk_desc = [], []
@@ -522,6 +630,17 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         str_q["API PV: queda gravada depois do dia (potência da PV Plataforma): fora"] = pot_fora["quedas"]
     parcial, massa = set(), {}
     registro = defaultdict(set)          # (fonte, pid) → dias com a usina no store (varrida e com queda)
+    # O REGISTRO É POR INVERSOR (19/12/2026). A volta sem hora sai da AUSÊNCIA da string entre as mortas do dia seguinte,
+    # e a pergunta "a usina foi lida nesse dia?" não basta: Caroá 1.2, 18/12/2026 — os INVERSOR01, 04, 07, 10, 11 e 12
+    # inteiros faltavam no registro do dia e as 123 strings deles "voltaram de madrugada"; em 19/12 os seis apareceram
+    # mortos das 06:00 às 18:00. Em dias fechados de dezembro, 55 de 65 episódios partidos (voltou em D, morta de novo ao
+    # amanhecer de D+1) tinham o inversor ausente em D. A régua só lista em `vivas` o inversor que GEROU 2 h no dia
+    # (falhas.avaliar_dia): é a prova de que ele foi avaliado. `registro_inv` = os dias de cada inversor assim;
+    # `registro_sem_inv` = os dias em que a usina está no registro sem a conta por inversor (queda gravada, ou curva de
+    # antes de 27/09/2026, sem as vivas), que seguem valendo para todos os inversores dela, como era.
+    registro_inv = defaultdict(set)      # (fonte, pid, inversor normalizado) → dias em que a régua avaliou o inversor
+    registro_sem_inv = defaultdict(set)  # (fonte, pid) → dias com a usina no registro sem a conta por inversor
+    reg_inv_pend = []                    # (fonte, pid, usina, inversor cru, dia): resolvido depois do de-para (inv_canon)
     dias_fonte = defaultdict(set)        # fonte → dias em que ela gravou
     wake_depois = set()                  # (chave da string, dia > fim) em que ela ainda amanheceu zerada
     for dia in [x for x in sorted(str_store) if x >= ini]:
@@ -531,6 +650,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             dias_fonte[fonte].add(dia)
             for pid, ent in usinas.items():
                 registro[(fonte, pid)].add(dia)
+                if "vivas" not in (((mortas_curva.get(dia) or {}).get(fonte) or {}).get(pid) or {}):
+                    registro_sem_inv[(fonte, str(pid))].add(dia)     # sem a curva do dia: vale a usina, como era
                 if dia > fim:
                     for e in ent.get("eventos") or []:
                         a = _hm(e.get("caiu"))
@@ -548,6 +669,10 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                         continue
                     dias_fonte[fonte].add(dia)
                     registro[(fonte, pid)].add(dia)
+                    if "vivas" not in ent_r:
+                        registro_sem_inv[(fonte, str(pid))].add(dia)
+                    for inv_r in set(ent_r.get("vivas") or ()) | {m_.get("inversor") for m_ in ent_r.get("mortas") or ()}:
+                        reg_inv_pend.append((fonte, str(pid), ent_r.get("usina") or pid, inv_r, dia))
     for dia in dias:
         for fonte, usinas in str_store[dia].items():
             ult, n, volt = 0, 0, Counter()
@@ -732,6 +857,16 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
 
     def chave_ch(fonte, pid, inv, string):
         return (fonte, str(pid), nrm(inv), nrm(string))
+
+    def inv_do_episodio(fonte, pid, inv_raw, usina):
+        """O nome que o `add_seg` dá ao inversor do episódio. Ele só troca o id pelo nome do de-para na fonte "pv"; o
+        `inv_canon` troca também na String Box ("pvsb"). O registro por inversor tem de ter a chave DO EPISÓDIO: com o
+        nome do de-para, a queda do inversor gravado pelo id na String Box nunca acharia os dias dele e ficaria "sem
+        notícia" para sempre (revisão de 19/12/2026)."""
+        return inv_canon(fonte if fonte == "pv" else "", pid, inv_raw, usina)
+
+    for f_r, p_r, u_r, i_r, d_r in reg_inv_pend:          # o registro por inversor, com o nome do cadastro (o do episódio)
+        registro_inv[(f_r, p_r, nrm(inv_do_episodio(f_r, p_r, i_r, u_r)))].add(d_r)
 
     # ENTRADA QUE O INVERSOR NÃO MANDA (01/10/2026, Levi: "pra mim fazenda limão não aparece essas strings 29 a 32").
     # Em 30/09 o INVERSOR06 da Fazenda Limão mandou Ipv1 a Ipv28 em 1.436 registros e Ipv29 a Ipv32 = 0 num registro
@@ -948,6 +1083,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         for u, usina, res in lst:
             dias_fonte["owen"].add(dia)
             registro[("owen", u)].add(dia)
+            for inv_r in set(res.get("vivas") or ()) | {m_.get("inversor") for m_ in res.get("mortas") or ()}:
+                registro_inv[("owen", str(u), nrm(inv_canon("owen", u, inv_r, usina)))].add(dia)
             for r in res["mortas"]:
                 for sa, sv in r["trechos"]:
                     str_q["trechos da régua nova (curva)"] += 1
@@ -959,8 +1096,22 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     #    dias fora do store = voltou entre as varreduras. Sem nenhuma notícia depois = EM ABERTO (pedido de 24/09: o dia
     #    acabou com a string nula, então continua aberta até vir informação). Dias sem varredura com a string zerada
     #    dos dois lados entram como zerados, estimados e avisados.
-    def prox_registro(fonte, pid, d_ant):
-        return min((x for x in registro[(fonte, pid)] if x > d_ant), default=None)
+    def prox_registro(fonte, pid, d_ant, inv=None):
+        """O próximo dia, depois de d_ant, em que há notícia da string: o inversor dela avaliado pela régua (ou a usina
+        no registro sem a conta por inversor). Na régua antiga, e sem o inversor, o próximo dia da usina."""
+        if not NOVA or inv is None:
+            return min((x for x in registro[(fonte, pid)] if x > d_ant), default=None)
+        dias_ = set(registro_inv.get((fonte, str(pid), nrm(inv)), ())) | registro_sem_inv.get((fonte, str(pid)), set())
+        return min((x for x in dias_ if x > d_ant), default=None)
+
+    def ja_devia_ter_lido(usina, d_ant):
+        """Já passou tempo bastante depois de d_ant para a régua ter avaliado o inversor de novo? Um dia fechado inteiro
+        no meio, ou hoje já com 2 h de sol (o mínimo que a régua pede ao inversor) mais a folga de uma volta do worker."""
+        prox = _prox(d_ant)
+        if prox != hoje:
+            return prox < hoje
+        si, _sf, _est = janela_sol(usina, hoje)
+        return agora_min >= max(JAN_INI, si or JAN_INI) + STR_MIN_MIN + FOLGA_LEITURA_MIN
 
     def seg_inferido(key, g):
         fonte, pid, usina, inv, string = key
@@ -972,7 +1123,9 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
 
     str_ep, aceitos = [], []
 
-    def fecha_str(ep, fim_txt, motivo, extra=None):
+    def fecha_str(ep, fim_txt, motivo, extra=None, estado=None, voltou_tipo=None, **mais):
+        """`estado` e `voltou_tipo`: ver EST_* e VOLTA_*; sem eles saem do fim (com fim = voltou com a hora lida; sem
+        fim = em aberto), que é a régua antiga. `mais` = campos do estado (voltou_entre, sem_noticia_desde)."""
         fonte, pid, usina, inv, string = ep["key"]
         mins = sum(s_["mins"] for s_ in ep["segs"])
         if mins <= 0:
@@ -1000,7 +1153,12 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                        "perda_nominal_kwh": round(sum(s_["perda_nom"] for s_ in ep["segs"]), 1),
                        "kwp_string": round(next((s_["kwp_str"] for s_ in ep["segs"] if s_["kwp_str"]), 0) or 0, 2),
                        "metodo": "curva" if metodos == {"curva"} else ("quedas gravadas" if metodos == {"store"} else "misto"),
-                       "flags": sorted(flags)})
+                       "flags": sorted(flags),
+                       # o estado só sai na régua nova: os leitores confiam nele, e com a antiga (a volta atrás) têm de
+                       # cair na regra de antes, não num terceiro comportamento
+                       **({"estado": estado or (EST_VOLTOU if fim_txt else EST_ABERTO),
+                           "voltou_tipo": voltou_tipo or ((VOLTA_LIDA if motivo == "voltou" else VOLTA_SEM_HORA)
+                                                          if fim_txt else None), **mais} if NOVA else {})})
         if destino is str_desc:
             str_q["desconsiderada pelo analista"] += 1
             return                                   # fora da visão por inversor × dia e dos totais
@@ -1011,12 +1169,37 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         fonte, pid, usina, inv, string = ep["key"]
         d_ant = ep["segs"][-1]["dia"]
         prox = _prox(d_ant)
-        pr = prox_registro(fonte, pid, d_ant)            # pode ser dia depois do período: só diz se voltou
+        pr = prox_registro(fonte, pid, d_ant, inv)       # pode ser dia depois do período: só diz se voltou
         if pr is None:
-            fecha_str(ep, None, "em aberto", None if d_ant >= ult_str else f"sem registro desde {d_ant[8:10]}/{d_ant[5:7]}")
+            sem_reg = None if d_ant >= ult_str else f"sem registro desde {d_ant[8:10]}/{d_ant[5:7]}"
+            # SEM NOTÍCIA (19/12/2026): o registro seguiu depois de d_ant (outras usinas foram lidas) e o inversor desta
+            # string não apareceu mais. Ninguém sabe se ela segue parada: sai do "em aberto" e fica à vista, contada à
+            # parte, com o dia da última leitura. Em 19/12 10:14 eram 67 (Guatambu 25, Aparecida 3 13, Colorado 2 11,
+            # Tanabi 7...): 47 apareciam "em aberto" e 20 "encerrada" na Sala. O `fim_motivo` segue "em aberto" (é o que
+            # a planilha e o Dashboard Thopen leem). De manhã o inversor ainda não gerou as 2 h que a régua pede para
+            # avaliá-lo: até lá a parada de ontem é em aberto mesmo ("teremos mais informações no outro dia", Levi, 24/09).
+            buraco = bool(NOVA and sem_reg and ja_devia_ter_lido(usina, d_ant))
+            fecha_str(ep, None, "em aberto", sem_reg, estado=EST_SEM_NOTICIA if buraco else EST_ABERTO,
+                      **({"sem_noticia_desde": d_ant} if buraco else {}))
             return
         if pr > fim and (ep["key"], pr) in wake_depois:
             fecha_str(ep, None, "em aberto")             # seguia zerada na varredura seguinte, já fora do período
+            return
+        if NOVA:
+            # A VOLTA SEM HORA (19/12/2026). O inversor foi avaliado em `pr` e a string não amanheceu morta: ela voltou
+            # antes do sol desse dia, em hora que ninguém leu. Não se grava o nascer do sol como hora (eram 813 das
+            # 1.752 voltas de dezembro, em negrito na Sala): o `fim` leva só o DIA, como a volta do tracker sem hora.
+            # Com `pr` = hoje o dia ainda não fechou: fica "a confirmar", fora do em aberto e fora do voltou.
+            if pr >= hoje:
+                fecha_str(ep, None, "a confirmar", f"volta a confirmar (o dia {pr[8:10]}/{pr[5:7]} ainda não fechou)",
+                          estado=EST_CONFIRMAR)
+            elif pr == prox:
+                fecha_str(ep, pr, "voltou de madrugada", estado=EST_VOLTOU, voltou_tipo=VOLTA_SEM_HORA)
+            else:
+                fecha_str(ep, pr, "voltou entre varreduras",
+                          f"inversor fora do registro de {prox[8:10]}/{prox[5:7]} a {_prox(pr, -1)[8:10]}/{_prox(pr, -1)[5:7]}: "
+                          "voltou em algum momento nesse meio",
+                          estado=EST_VOLTOU, voltou_tipo=VOLTA_ENTRE, voltou_entre=[d_ant, pr])
             return
 
         def nascer(dia):
@@ -1070,13 +1253,25 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             nx = lst[i + 1] if i + 1 < len(lst) else None
             if aberto is not None:
                 d_ant = aberto["segs"][-1]["dia"]
-                pr = prox_registro(fonte, pid, d_ant)
+                pr = prox_registro(fonte, pid, d_ant, key[3])
                 amanheceu = dia != d_ant and continua_morta(aberto, s_, pr)
                 curta = dia != d_ant and not amanheceu and manha_curta(aberto, s_, pr)
                 if dia == d_ant or amanheceu or curta:
                     if dia != d_ant and dia != _prox(d_ant):
                         for g in _dias_entre(_prox(d_ant), _prox(dia, -1)):   # dias sem varredura no meio
-                            aberto["segs"].append(seg_inferido(key, g))
+                            sg = seg_inferido(key, g)
+                            if NOVA and g in registro[(fonte, pid)]:
+                                # A USINA FOI VARRIDA NESTE DIA E O INVERSOR NÃO FOI AVALIADO (não gerou 2 h, ou não veio
+                                # na leitura). A régua nova não fecha a queda por isso (o inversor ausente não prova a
+                                # volta), mas também não prova string sem corrente: inversor desligado é perda do
+                                # inversor (Disponibilidade), não da string. Sem isto a perda do dia saía pelo rendimento
+                                # da USINA: em novembro, 8.808 dias e 316 MWh a mais que na régua de antes, que fechava a
+                                # queda ali (Guaratinguetá V, Inversor 1.4: 18 dos 26 dias de cada string). O dia segue
+                                # no episódio, sem horas e sem perda, com a marca.
+                                sg.update(mins=0, perda=0.0, perda_nom=0.0,
+                                          flags={"inversor fora do registro no dia: perda não estimada"})
+                                str_q["dia do meio com o inversor fora do registro: perda não estimada"] += 1
+                            aberto["segs"].append(sg)
                     if curta:
                         s_["flags"].add(FLAG_MANHA)
                     aberto["segs"].append(s_)                  # amanheceu zerada: mesmo episódio
@@ -1378,6 +1573,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     # volta — atravessa, como a usina que não leu. A marca vem do registro (`sem_comunicacao`, de 01/10 em diante) ou,
     # antes disso, das fotos da ronda (trk_semcom; ver app._falhas_trk_semcom_hist).
     SC, sc_fora = {}, {}
+    sc_dias = set()                  # (plant_id, tracker, dia) que a régua dava parado e estava sem comunicação
 
     def sem_com(dia, pid, ent):
         if ent.get("sem_comunicacao") is not None:
@@ -1486,18 +1682,25 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
 
     trk_desv = []
 
-    def desvios_do_dia(pid, trk, usina_c, fonte, dia, evs, cls, col):
-        """As ocorrências da régua num dia que o gráfico não deu como parado → `trk_desv` (ver DESVIOS_COLS). O pulo de
-        ângulo (voltou e parou de novo em até PULO_MAX_MIN) junta; a perda é a conta das paradas, sem os contadores da
-        qualidade delas (o kWp acima do teto e a frota vista no store valem o típico, como lá)."""
+    def trechos_do_dia(evs, col):
+        """Os eventos do dia, em ordem, juntos pelo pulo de ângulo (voltou e parou de novo em até PULO_MAX_MIN) →
+        [[parada, retorno | None, desvio | None, [minutos dos pulos]]]. Em dia de frota parada (`col`) o desvio não vale."""
         tre = []
-        for e in evs:
+        for e in sorted(evs, key=lambda e_: _hm(e_.get("parada")) or 0):
             a = _hm(e.get("parada"))
             if a is None:
                 continue
             b = _hm(e.get("retorno")) if e.get("retorno") else None
             dv = None if col else e.get("desvio")
-            if tre and tre[-1][1] is not None and 0 <= a - tre[-1][1] <= PULO_MAX_MIN:
+            if tre and tre[-1][1] is None:
+                # o anterior não tinha retorno e o registro traz outro evento no mesmo dia: é o MESMO congelamento, lido
+                # de novo (revisão de 19/12/2026: os dois entravam na parada como dois pedaços do dia, e as horas e a
+                # perda do segundo até o fim do sol contavam em dobro). Vale o retorno do último.
+                t_ = tre[-1]
+                t_[1] = b
+                if dv is not None:
+                    t_[2] = max(t_[2] or 0.0, dv)
+            elif tre and 0 <= a - tre[-1][1] <= PULO_MAX_MIN:
                 t_ = tre[-1]
                 t_[3].append(t_[1])
                 t_[1] = b
@@ -1505,6 +1708,15 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                     t_[2] = max(t_[2] or 0.0, dv)
             else:
                 tre.append([a, b, dv, []])
+        return tre
+
+    def desvios_do_dia(pid, trk, usina_c, fonte, dia, evs, cls, col, tre=None):
+        """As ocorrências da régua num dia que o gráfico não deu como parado → `trk_desv` (ver DESVIOS_COLS). O pulo de
+        ângulo (voltou e parou de novo em até PULO_MAX_MIN) junta; a perda é a conta das paradas, sem os contadores da
+        qualidade delas (o kWp acima do teto e a frota vista no store valem o típico, como lá). `tre` = os trechos já
+        juntos (os que sobraram do dia depois da parada que vinha de antes); sem ele, saem de `evs`."""
+        if tre is None:
+            tre = trechos_do_dia(evs, col)
         if not tre:
             return
         inversor = inversor_de(pid, trk)
@@ -1594,6 +1806,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             flags = {motivo} if motivo else set()
             if extra:
                 flags.add(extra)
+            flags |= ep.get("extras") or set()
             if kwp_t is None:
                 flags.add("sem kWp")
             elif orig != "inversor ÷ trackers do inversor":
@@ -1607,6 +1820,16 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             if ep.get("sc_meio") or ep.get("sc_desde"):
                 flags.add("sem comunicação em parte do episódio")       # esses dias não contam perda
             por_dia = []                         # (dia, de, até, horas, kWh) de cada dia: o drill diário da tela
+            # O FATOR É O DO DIA (régua das ocorrências, 19/12/2026). O fator saía do maior desvio do EPISÓDIO e valia
+            # para todos os dias dele. Com a parada que não se parte mais sem a volta lida, o episódio ficou longo, e um
+            # dia de desvio alto multiplicava a perda do mês inteiro: CPP100, Tracker 41, novembro, 10,9 h por dia, de
+            # 100 para 401 kWh em cada um dos dias (+21% na perda de trackers do mês, com 3% a mais de horas). Cada dia
+            # perde pelo desvio que teve; o dia sem ângulo lido (frota parada junto) fica com o do episódio.
+            dv_dia = {}
+            if NOVA:
+                for (dd, _x, _y), dv_ in zip(ep["dias"], ep["desvios"]):
+                    if dv_ is not None and dv_ > dv_dia.get(dd, -1.0):
+                        dv_dia[dd] = dv_
             for dd, x, y in ep["dias"]:
                 mins = max(0, y - x)
                 hs += mins / 60
@@ -1616,7 +1839,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                     if y_ is None:
                         y_ = YIELD_PADRAO
                         flags.add("sem geração no dia (4,5 kWh/kWp)")
-                    p_dia = kwp_t * y_ * (mins / 60) / (h_sol_dia(usina_c, dd) or 12.0) * fator
+                    f_dia = (1 - math.cos(math.radians(min(dv_dia[dd], 90)))) if dd in dv_dia else fator
+                    p_dia = kwp_t * y_ * (mins / 60) / (h_sol_dia(usina_c, dd) or 12.0) * f_dia
                     perda += p_dia
                 por_dia.append((dd, x, y, mins / 60, p_dia))
             if hs * 60 < 30:
@@ -1658,6 +1882,13 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                              "kwp_tracker": round(kwp_t or 0, 2), "perda_kwh": round(perda, 1),
                              "cronico": (usina_c, trk) in antes and ep["ini_dia"] <= ini,
                              "visto_ate": ep["dias"][-1][0], "sem_com_desde": ep.get("sc_fim"),
+                             # O ESTADO, decidido aqui (19/12/2026; ver EST_*): tela e sino só leem. A parada que ficou
+                             # muda (sem_comunicacao) e a da usina que não foi mais lida (sem_noticia) não são "parado em
+                             # aberto": em 18/12 11:12 eram 51 trackers com a parada E o sem comunicação abertos
+                             **({"estado": (EST_VOLTOU if (fim_txt or fim_min is not None) else EST_SEM_COM
+                                            if ep.get("sc_fim") else EST_SEM_NOTICIA if ep.get("sem_noticia") else EST_ABERTO),
+                                 # a perda de cada dia sai do desvio DAQUELE dia; o `fator` da linha é o do pico
+                                 "fator_por_dia": True} if NOVA else {}),
                              "dias_comunicou": dias_com, "dias_sem_prova": dias_sp,
                              "flags": sorted(flags), "dias": dias_ep})
 
@@ -1673,6 +1904,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             info = por_dia.get(dia)
             if trk in SC.get((pid, dia), ()):
                 if info is not None and info["cls"] == "parado":
+                    sc_dias.add((str(pid), str(trk), dia))
                     trk_q["sem comunicação no dia: fora"] += 1
                     a_ = sc_fora.setdefault((fonte, pid, trk), {"fonte": fonte, "plant_id": pid, "usina": usina_c,
                                                                  "tracker": trk, "dias": 0, "de": dia, "ate": dia})
@@ -1694,6 +1926,78 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 continue
             if info["cob"] == 0:
                 continue                                  # a usina não leu nada no dia: atravessa (regra da base)
+            if NOVA:
+                # ── A RÉGUA DAS OCORRÊNCIAS (19/12/2026): a parada só fecha com volta LIDA ─────────────────────────────
+                # O que saía: (1) "voltou em DD e parou de novo às HH:MM" quando a parada do dia era lida depois das
+                # 09:00 (2.466 linhas de dezembro partidas assim): o registro acha o congelamento quando a frota se
+                # afasta do ângulo travado, e isso pode ser às 10:30 sem o tracker ter se mexido; sem prova de volta é a
+                # MESMA parada, com a marca "volta não comprovada". (2) "saiu: severo" no dia em que a régua do gráfico
+                # não deu parado: em 648 das 1.818 paradas fechadas assim o trecho desse dia começava até as 09:00
+                # (mediana 08:10), a manhã da mesma parada; esse dia aparecia como parado (a linha ia até ele) e como
+                # atraso severo (o desvio). Agora o trecho que começa até as 09:00 é da parada: com retorno lido antes
+                # das 17:00 ela fecha nessa hora; sem retorno, segue. (3) o pulo de ângulo (nova parada até 20 min
+                # depois da volta) partia a linha aqui e a tela juntava só nos cards: Tupi Paulista, Tracker 3.40, 18/12,
+                # eram 4 linhas na Lista, 2 nos cards e 1 no sino.
+                parado = info["cls"] == "parado"
+                tre = trechos_do_dia(info["evs"], col)
+                if parado:
+                    if not tre:
+                        _ir = _hm(((trk_store.get(dia) or {}).get(pid) or {}).get("inicio_rastreio") or "")
+                        tre = [[max(JAN_INI, _ir) if _ir is not None else JAN_INI, None, None, []]]
+                    if tre[-1][1] is not None:
+                        # a classe do DIA é "parado": a "volta" do último trecho não é volta (Barretos 2, 28/09)
+                        trk_q["volta do último evento ignorada: a classe do dia é parado"] += 1
+                        tre[-1][1] = None
+                    for a, b, dv, pls in tre:
+                        x, y, _m, _ = intersec(a, b if b is not None else fim_janela(dia), usina_c, dia)
+                        if aberto is not None:
+                            if a > VOLTA_DE_MANHA_ATE:
+                                trk_q["mesma parada: volta não comprovada (parada lida depois das 09:00)"] += 1
+                                aberto.setdefault("extras", set()).add("volta não comprovada")
+                            aberto["dias"].append((dia, x, y))
+                            aberto["desvios"].append(dv)
+                            aberto["coletiva"] = aberto.get("coletiva") or col
+                            if aberto.pop("sc_desde", None):     # voltou a comunicar parado: o meio não conta
+                                aberto["sc_meio"] = True
+                            if b is not None:
+                                trk_q["fechado: voltou a girar"] += 1
+                                fecha(aberto, dia, y, None)
+                                aberto = None
+                            continue
+                        ep = {"ini_dia": dia, "ini_min": x, "dias": [(dia, x, y)], "desvios": [dv], "coletiva": col}
+                        if b is None:
+                            aberto = ep
+                        else:
+                            trk_q["fechado: voltou a girar"] += 1
+                            fecha(ep, dia, y, None)
+                    continue
+                cls_dia = str(info["cls"] or "normal")
+                if aberto is not None:
+                    tr0 = tre[0] if tre else None
+                    if tr0 is not None and tr0[0] <= VOLTA_DE_MANHA_ATE:
+                        a, b, dv, _pls = tr0
+                        tre = tre[1:]
+                        segue = b is None or b >= VOLTA_LIDA_ATE
+                        x, y, _m, _ = intersec(a, fim_janela(dia) if segue else b, usina_c, dia)
+                        aberto["dias"].append((dia, x, y))
+                        aberto["desvios"].append(dv)
+                        aberto["coletiva"] = aberto.get("coletiva") or col
+                        if aberto.pop("sc_desde", None):
+                            aberto["sc_meio"] = True
+                        if segue:
+                            trk_q["segue parado: dia de outra classe com a parada desde cedo até o fim"] += 1
+                        else:
+                            trk_q["fechado: voltou a girar (no dia em que a classe mudou)"] += 1
+                            fecha(aberto, dia, y, None, extra=f"a classe do dia {ddmm(dia)} foi {cls_dia}")
+                            aberto = None
+                    else:
+                        # andou de manhã, em hora que o registro não guarda: a parada acaba neste dia, sem hora
+                        trk_q["fechado: virou " + cls_dia] += 1
+                        fecha(aberto, None, None, "saiu: " + cls_dia, fim_txt=dia)
+                        aberto = None
+                if tre:
+                    desvios_do_dia(pid, trk, usina_c, fonte, dia, (), info["cls"], col, tre=tre)
+                continue
             parado = info["cls"] == "parado"
             evs = sorted(info["evs"], key=lambda e: _hm(e.get("parada")) or 0)
             if not parado and evs:
@@ -1766,6 +2070,30 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 trk_q["em aberto: sem comunicação do tracker depois"] += 1
                 aberto["sc_fim"] = sc_d
                 fecha(aberto, None, None, "em aberto", extra=f"sem comunicação do tracker desde {ddmm(sc_d)}")
+            elif NOVA:
+                # SEM NOTÍCIA pela leitura da PRÓPRIA planta (19/12/2026). O "último dia classificado" era um só para as
+                # quatro fontes: às 11:12 de 18/12, com a API PV já classificada no dia, a Salto Pirapora 3 (20 trackers),
+                # a Ipixuna 1 (15) e as Araçoiaba 1 e 2 (10), que estavam lendo, levaram "sem dado da usina desde 17/12".
+                # Agora: a planta com leitura depois do último dia parado e ainda sem classe só é "leitura incompleta" se
+                # o dia sem classe já fechou; hoje sem classe ainda é a manhã normal. Sem leitura nenhuma depois, com o
+                # registro seguindo para as outras, é "sem dado da usina". Os dois saem do "parado em aberto".
+                d_ult = aberto["dias"][-1][0]
+                leu = [d for d in dias_t if d > d_ult and (((trk_store.get(d) or {}).get(pid) or {}).get("cobertura") or 0) > 0]
+                if d_ult >= ult_trk:
+                    txt = None                 # ninguém foi classificado depois: é o registro que está atrás, sem aviso
+                elif any(d < hoje for d in leu):
+                    txt = "leitura incompleta da usina"
+                elif not leu and _prox(d_ult) < hoje:
+                    txt = "sem dado da usina"
+                else:
+                    txt = None
+                if txt:
+                    trk_q[f"em aberto: {txt} depois"] += 1
+                    aberto["sem_noticia"] = d_ult
+                    fecha(aberto, None, None, "em aberto", extra=f"{txt} desde {ddmm(d_ult)}")
+                else:
+                    trk_q["em aberto no fim do período"] += 1
+                    fecha(aberto, None, None, "em aberto")
             elif aberto["dias"][-1][0] >= ult_trk:
                 trk_q["em aberto no fim do período"] += 1
                 fecha(aberto, None, None, "em aberto")
@@ -1784,9 +2112,41 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     for r in trk_rows:
         a = _hm(r["inicio"][11:16])
         v = ant_t.get((str(r["plant_id"]), str(r["tracker"])))
-        if v and r["inicio"][:10] == ini and a is not None and a <= 9 * 60:     # a parada da manhã é continuação
+        # a parada da manhã é continuação. Na régua nova, a lida depois das 09:00 também (a mesma regra do meio do mês:
+        # sem volta lida é a MESMA parada), com a marca "volta não comprovada"
+        if v and r["inicio"][:10] == ini and a is not None and (a <= 9 * 60 or NOVA):
+            if a > 9 * 60:
+                r["flags"] = sorted(set(r["flags"]) | {"volta não comprovada"})
             r["desde"] = v
             r["flags"] = sorted(set(r["flags"]) | {f"vem do mês anterior (desde {v[8:10]}/{v[5:7]} {v[11:16]})"})
+    # ── A CLASSE ÚNICA DO TRACKER-DIA (CLASSE_ORDEM) ────────────────────────────────────────────────────────────────
+    # Sai dos episódios que ficaram (cada dia da linha é "parado"), dos desvios do dia (o grau; o "parado" deles é o que
+    # congelou e não voltou até as 18:00) e dos dias mudos. O desvio de um tracker-dia que é parado ganha a classe
+    # "parado" na última coluna: a tela o mostra dentro da parada e não o conta no atraso severo.
+    cls_td = {}
+    for k_ in sc_dias:
+        cls_td[k_] = "sem_comunicacao"
+    for r in trk_rows:
+        for d_ in r["dias"]:
+            k_ = (str(r["plant_id"]), str(r["tracker"]), d_[0])
+            if CLASSE_ORDEM["parado"] < CLASSE_ORDEM.get(cls_td.get(k_), 9):
+                cls_td[k_] = "parado"
+    for dv_ in trk_desv:
+        k_ = (dv_[1], dv_[3], dv_[5])
+        if CLASSE_ORDEM.get(dv_[11], 9) < CLASSE_ORDEM.get(cls_td.get(k_), 9):
+            cls_td[k_] = dv_[11]
+    for dv_ in trk_desv:
+        dv_.append(cls_td.get((dv_[1], dv_[3], dv_[5])) if NOVA else dv_[11])
+    fonte_td = {}
+    for r in trk_rows:
+        fonte_td[str(r["plant_id"])] = r["fonte"]
+    for dv_ in trk_desv:
+        fonte_td.setdefault(dv_[1], dv_[0])
+    dia_classe = sorted(([fonte_td.get(p_) or fonte_de(p_), p_, t_, d_, c_] for (p_, t_, d_), c_ in cls_td.items()),
+                        key=lambda x: (x[3], x[0], x[1], _ord(x[2])))
+    classes_dia = defaultdict(Counter)       # dia → {classe: trackers}: os KPIs do dia, disjuntos por construção
+    for _f, _p, _t, d_, c_ in dia_classe:
+        classes_dia[d_][c_] += 1
     trackers_dia = sorted(({"dia": k[3], "fonte": k[0], "plant_id": k[1], "usina": k[2], "cliente": cliente(k[2]),
                             "trackers": ", ".join(sorted(v["trk"], key=_ord)), "qtd": len(v["trk"]), "comunicou": v["com"]}
                            for k, v in trk_dia.items()), key=lambda r: (r["dia"], r["usina"], r["fonte"], r["plant_id"]))
@@ -1872,7 +2232,11 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                          "primeiro_dia": min(c["s"] | c["t"])}
                         for k, c in cob.items()), key=lambda c: (c["usina"], c["fonte"], c["plant_id"]))
     return {"periodo": [ini, fim], "gerado_em": agora.strftime("%Y-%m-%d %H:%M"),
+            # a régua das ocorrências deste pacote (REGUA_OCORR ou "antiga"): tela e sino só confiam no `estado` com ela
+            "regua_ocorr": regua_ocorr,
             "strings": {"rows": str_rows, "episodios": str_ep, "desconsideradas": str_desc, "qualidade": dict(str_q),
+                        # quantas quedas em cada estado: o número que a Sala, o sino e o relatório têm de repetir
+                        "estados": dict(Counter(e_["estado"] for e_ in str_ep if e_.get("estado"))),
                         "entradas_vazias": vazias_info,
                         "entradas_inexistentes": sorted(inexist.values(),
                                                         key=lambda v: (v["usina"], v["inversor"], v["string"])),
@@ -1899,7 +2263,11 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                                                  for (p_, d_), (n_, f_) in frota_dia.items()),
                                                 key=lambda v: (v["dia"], v["usina"], str(v["plant_id"]))),
                          "por_cliente": resumo(trk_rows, "cliente")[:12],
-                         "por_usina": resumo(trk_rows, "usina")[:25]},
+                         "por_usina": resumo(trk_rows, "usina")[:25],
+                         # a classe única de cada tracker-dia não normal e a soma por dia (ver CLASSE_ORDEM)
+                         "dia_classe": {"cols": ["fonte", "plant_id", "tracker", "dia", "classe"], "rows": dia_classe},
+                         "classes_dia": {d_: dict(c_) for d_, c_ in sorted(classes_dia.items())},
+                         "estados": dict(Counter(r_["estado"] for r_ in trk_rows if r_.get("estado")))},
             "cobertura": cobertura, "trackers_dia": trackers_dia,
             # sem o índice do Fracttal, sem a chave: a `atualizacao` diz "não publicado", não "0 OS"
             **({"strings_os": strings_os} if strings_os is not None else {}),

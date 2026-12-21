@@ -156,7 +156,10 @@ def tela_do_caminho(caminho: str):
 # - (até 02/12/2026, quando a ronda pelo WhatsApp saiu com as rotas dela) mandar a ronda pelo chip da empresa, listar os
 #   grupos do chip, derrubar o serviço do WhatsApp e ver o QR de pareamento.
 # A sessão da senha não passa por aqui: segue como hoje.
-ROTAS_SO_ADMIN = tuple(t.caminho for t in MAPA if t.so_admin) + ("/api/tokens", "/api/admin")
+# 19/12/2026: os insumos do pacote de falhas (os registros inteiros e o cadastro), o modo sombra e a troca da régua das
+# ocorrências são administração: o prefixo /api/painel/falhas é leitura do gestor, e eles ficariam abertos por ele.
+ROTAS_SO_ADMIN = tuple(t.caminho for t in MAPA if t.so_admin) + (
+    "/api/tokens", "/api/admin", "/api/painel/falhas/insumos", "/api/painel/falhas/sombra", "/api/painel/falhas/regua")
 
 
 def so_admin(caminho: str) -> bool:

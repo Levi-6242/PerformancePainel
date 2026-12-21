@@ -54,7 +54,8 @@ def test_so_o_que_comecou_hoje_e_cada_tracker_uma_vez():
     assert set(oc) == {"s|Usina A|Inversor 2.1|3|2026-12-08", "s|Usina B|Inversor 1.1|1|2026-12-08",
                        "t|Aparecida 3|Tracker 28|2026-12-08"}
     assert oc["s|Usina A|Inversor 2.1|3|2026-12-08"] == {"tipo": "s", "usina": "Usina A", "inversor": "Inversor 2.1",
-                                                          "item": "3", "inicio": "2026-12-08 09:40", "aberta": True}
+                                                          "item": "3", "inicio": "2026-12-08 09:40", "aberta": True,
+                                                          "voltou": False}      # a volta provada (19/12/2026)
     assert oc["t|Aparecida 3|Tracker 28|2026-12-08"]["aberta"] is True
     assert oc["t|Aparecida 3|Tracker 28|2026-12-08"]["inicio"] == "2026-12-08 06:50"
     assert oc["s|Usina B|Inversor 1.1|1|2026-12-08"]["aberta"] is False
@@ -113,11 +114,14 @@ def test_a_volta_so_do_que_foi_avisado_e_parar_de_novo_avisa(tmp_path):
     pub2 = _oc(("t", "Usina A", "", "Tracker 1", "07:00", True), ("t", "Usina A", "", "Tracker 2", "08:00", True))
     assert av.atualizar(pub2, HOJE, [2], t) == 1
     pub3 = _oc(("t", "Usina A", "", "Tracker 1", "07:00", False), ("t", "Usina A", "", "Tracker 2", "08:00", False))
-    assert av.atualizar(pub3, HOJE, [3], t) == 1                                                 # só o 2 foi avisado
+    # o "voltou" só sai com a chave fechada em DUAS publicações seguidas (19/12/2026: 13 dos 29 "voltou" de 16 a 18/12
+    # eram falsos; Ipixuna do Pará, Inv 2.5 string 10, "voltou" 11:27 e parou 12:08)
+    assert av.atualizar(pub3, HOJE, [3], t) == 0
+    assert av.atualizar(pub3, HOJE, [4], t) == 1                                                 # só o 2 foi avisado
     v = av.depois_de(1)["avisos"]
     assert [(a["tipo"], a["trackers"]) for a in v] == [("voltou", ["Tracker 2"])]
     pub4 = _oc(("t", "Usina A", "", "Tracker 1", "07:00", False), ("t", "Usina A", "", "Tracker 2", "08:00", True))
-    assert av.atualizar(pub4, HOJE, [4], t) == 1
+    assert av.atualizar(pub4, HOJE, [5], t) == 1
     assert av.depois_de(2)["avisos"][0]["tipo"] == "parou"
 
 

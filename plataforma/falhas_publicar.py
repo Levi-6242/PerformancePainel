@@ -118,6 +118,13 @@ def _pid(x):
 
 
 def _situacao_tracker(r):
+    # o estado que o worker decidiu (19/12/2026): a parada que ficou muda e a da usina que não foi mais lida não saem na
+    # planilha como "em aberto" (o Dashboard Thopen lê esta coluna)
+    est = r.get("estado")
+    if est == "sem_comunicacao":
+        return "sem comunicação"
+    if est == "sem_noticia":
+        return "sem notícia"
     if not r.get("fim"):
         return "em aberto"
     fl = [str(f) for f in r.get("flags") or []]

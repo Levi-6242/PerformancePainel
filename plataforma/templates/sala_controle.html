@@ -787,6 +787,10 @@ function correnteStrings(u, dr) {
 // lido de novo. Junta o que começou até 10 min depois do PRIMEIRO do grupo (não em cadeia: uma fila de quedas de 9 em 9
 // min não vira uma ocorrência só).
 const OC_TOL_MIN = 10, OC = {aberta: null, soAb: false};
+// O ESTADO DA PARADA DO TRACKER (19/12/2026): "parado em aberto" é o estado que o worker publicou. A parada que ficou muda
+// (sem_comunicacao) e a da usina que não foi mais lida (sem_noticia) não têm fim e NÃO são parado em aberto: em 18/12
+// eram 51 trackers com a parada e o sem comunicação abertos ao mesmo tempo (Tanabi 1). Gêmea: `sala_controle.estado_tracker`.
+const trkAb = r => r.estado ? r.estado === "em_aberto" : !r.fim;
 const plu = (q, um, varios) => q + " " + (q === 1 ? um : varios);
 const ocMin = s => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(s || "")); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) / 60000 : null; };
 // o índice das ocorrências por usina, uma vez por pacote (o feed passa por todas as usinas a cada desenho: varrer todas
@@ -840,8 +844,8 @@ function ocorrenciasDe(u, dd) {
   const nS = s => String(s).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""), dr0 = (D.drill || {})[u.u], tranc = new Set();
   if (dr0) dr0.inv.forEach(i => i.s.forEach(s => { const k = u.u + "|" + i.n + "|" + s[0]; if (typeof TRANCA !== "undefined" && k in TRANCA ? TRANCA[k] : s[2] === "trancada") tranc.add(i.n + "|" + nS(s[0])); }));
   (ix.s[u.u] || []).forEach(k => { const inv = k.slice(u.u.length + 1);
-    dd.eps[k].forEach(e => { const m = ocMin(e.ini); if (m != null && !tranc.has(inv + "|" + nS(e.s)) && !DESC.s.has(e.ch)) ev.push({m, t: String(e.ini), tipo: "s", ch: e.ch || "", inv, s: e.s, fim: e.fim, aberta: e.aberta, kwh: e.kwh || 0, antes: e.antes, k: e.k, d0: e.d0, d1: e.d1, f: e.f, pid: e.pid}); }); });
-  (ix.t[u.u] || []).forEach(r => { const m = ocMin(r.inicio); if (m != null && !DESC.t.has(r.chave)) ev.push({m, t: String(r.inicio), tipo: "t", id: r.tracker, fim: r.fim || "", aberta: !r.fim, kwh: r.perda_kwh || 0, cron: !!r.cronico, r, k: "t|" + r.usina + "|" + r.tracker + "|" + String(r.inicio).slice(0, 10),
+    dd.eps[k].forEach(e => { const m = ocMin(e.ini); if (m != null && !tranc.has(inv + "|" + nS(e.s)) && !DESC.s.has(e.ch)) ev.push({m, t: String(e.ini), tipo: "s", ch: e.ch || "", inv, s: e.s, fim: e.fim, aberta: e.aberta, st: e.st, vt: e.vt, sn: e.sn, ve: e.ve, kwh: e.kwh || 0, antes: e.antes, k: e.k, d0: e.d0, d1: e.d1, f: e.f, pid: e.pid}); }); });
+  (ix.t[u.u] || []).forEach(r => { const m = ocMin(r.inicio); if (m != null && !DESC.t.has(r.chave)) ev.push({m, t: String(r.inicio), tipo: "t", id: r.tracker, fim: r.fim || "", aberta: trkAb(r), kwh: r.perda_kwh || 0, cron: !!r.cronico, r, k: "t|" + r.usina + "|" + r.tracker + "|" + String(r.inicio).slice(0, 10),
     fr: frotaDe(dd, r) ? String(r.inicio).slice(0, 10) : "", est: (r.flags || []).includes(FL_SEM_ANG)}); });
   ev.sort((a, b) => a.m - b.m);
   const gs = [], daFrota = {}; let ult = null;
@@ -1074,7 +1078,11 @@ function voltaHtml(u, o, fechado) {
     return `<span class="tag c">em aberto</span> <small class="fv" title="O registro de trackers guarda o dia em que o tracker ficou mudo, não a hora">${n < 1 ? "desde hoje" : n === 1 ? "desde ontem" : "há " + n + " dias"}</small>`; }
   if (o.aberta) return fechado ? '<span class="tag a" title="Seguia parada no último dia do mês">seguia no fim do mês</span>' : `<span class="tag c">em aberto</span> <small class="fv">${haQuanto(o.t)}</small>`;
   if (o.sc && o.sc.length) return `<span title="O último dia em que o registro viu estes trackers sem comunicação">até ${dm(o.fim)}</span>`;
-  if (!o.fim) return '<span class="zero">encerrada</span>';
+  if (o.ss && o.ss.length && !o.ts.length) { const s = voltaStr(o); if (s) return s; }
+  if (!o.fim && o.ts.length) { const mudo = o.ts.find(e => e.r && e.r.estado === "sem_comunicacao"), sn = o.ts.find(e => e.r && e.r.estado === "sem_noticia");
+    if (mudo) return `<span class="zero" title="A parada seguia em aberto quando o tracker ficou sem comunicação: não se sabe se ele segue parado">sem comunicação desde ${dm(mudo.r.sem_com_desde)}</span>`;
+    if (sn) return `<span class="zero" title="A usina não teve mais leitura de tracker que desse para classificar: não se sabe se ele segue parado">sem notícia desde ${dm(sn.r.visto_ate)}</span>`; }
+  if (!o.fim) return (o.ss && o.ss.length && voltaStr(o)) || '<span class="zero">encerrada</span>';
   const d = o.fim.slice(0, 10);
   if (o.fim.length > 10) return `${dm(d)} <b>${o.fim.slice(11, 16)}</b>`;
   const c = trkDoDia(u, d), ids = o.ts.filter(e => String(e.fim).length === 10 && e.fim.slice(0, 10) === d).map(e => String(e.id));
@@ -1234,7 +1242,7 @@ function feedFiltra(l, dd) { const kmin = +String(FEED.kmin || "").replace(",", 
   return l.filter(({u, o}) => feedPassaU(u) && (!kmin || o.kwh >= kmin)
     && (!FEED.de || o.dia >= FEED.de) && (!FEED.ate || o.dia <= FEED.ate)
     && (!FEED.tipo || (FEED.tipo === "s" ? o.ss.length : FEED.tipo === "t" ? o.ts.length : (o.sc || []).length))
-    && (!FEED.sit || (FEED.sit === "ab" ? o.aberta : !o.aberta))
+    && (!FEED.sit || (FEED.sit === "ab" ? o.aberta : !o.aberta && (!!o.fim || !D.reguaNova)))
     && (!FEED.os || (FEED.os === "com") === (osDaOc(u, o, dd).length > 0))); }
 const DSEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 function rotDia(d) { const ont = isoDe(new Date(Date.now() - 864e5)), w = DSEM[new Date(d + "T12:00:00").getDay()];
@@ -1486,20 +1494,24 @@ function kbModelo(dd, dv, m) {
       l.sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
       const gs = [];
       l.forEach(r => { const fl = r.flags || [], cur = {r, t: String(r.tracker), ini: String(r.inicio || ""), fim: String(r.fim || ""), dp: r.desvio_pico, cron: !!r.cronico,
-          segs: (r.dias || []).map(x => [x[0], x[1], x[2], +x[3] || 0, +x[4] || 0]), pl: [], fl, conf: "",
+          segs: (r.dias || []).map(x => [x[0], x[1], x[2], +x[3] || 0, +x[4] || 0]), pl: [], fl, conf: "", st: r.estado || "",
           antes: !!r.cronico || fl.some(f => f.startsWith("vem do mês anterior")), thopen: r.cliente === "Thopen"};
         const g = gs[gs.length - 1];
         if (g && g.fim.length > 10 && g.fim.slice(0, 10) === cur.ini.slice(0, 10) && kbMin(cur.ini) - kbMin(g.fim) >= 0 && kbMin(cur.ini) - kbMin(g.fim) <= KB_PULO) {
           g.pl.push([cur.ini.slice(0, 10), kbMin(g.fim)]);
           const s0 = g.segs[g.segs.length - 1], s1 = cur.segs[0];
           if (s0 && s1 && s0[0] === s1[0]) { g.segs[g.segs.length - 1] = [s0[0], s0[1], s1[2], s0[3] + s1[3], s0[4] + s1[4]]; g.segs.push(...cur.segs.slice(1)); } else g.segs.push(...cur.segs);
-          g.fim = cur.fim; g.fl = cur.fl; g.cron = g.cron || cur.cron; if (cur.dp != null) g.dp = Math.max(g.dp || 0, cur.dp); return; }
+          g.fim = cur.fim; g.st = cur.st; g.r = cur.r; g.fl = cur.fl; g.cron = g.cron || cur.cron; if (cur.dp != null) g.dp = Math.max(g.dp || 0, cur.dp); return; }
         // virou o dia ("voltou em DD e parou de novo às HH"): sem a curva não se sabe se andou de manhã; fica a conferir
         if (g && g.fl.some(f => f.includes("parou de novo")) && g.fim.slice(0, 10) === cur.ini.slice(0, 10)) g.conf = cur.ini;
         gs.push(cur); });
       gs.forEach(g => { const nd = new Set(g.segs.map(s => s[0])).size;
-        const sitp = g.cron ? "c" : !g.fim ? "a" : nd > 1 ? "v" : "", d0 = g.ini.slice(0, 10);
-        if (sitp) { if (sit === "ab" ? sitp !== "a" && sitp !== "c" : sit === "volt" && (sitp === "a" || sitp === "c")) return;
+        // A CLASSE É A DO WORKER (19/12/2026): cada dia da linha do pacote é PARADO, e a tela não reclassifica. Até aqui
+        // a parada de um dia só, já fechada, virava "atraso severo" nos cards pela conta daqui (`grau`), enquanto a Lista e
+        // o sino diziam "parou": em 18/12 eram 720 tracker-dias nas duas colunas. A conta antiga fica só para o pacote de
+        // antes da régua (mês antigo, sem `regua_ocorr`).
+        const sitp = g.cron ? "c" : g.st === "sem_comunicacao" ? "m" : g.st === "sem_noticia" ? "q" : !g.fim ? "a" : (nd > 1 || dd.reguaNova) ? "v" : "", d0 = g.ini.slice(0, 10);
+        if (sitp) { if (sit === "ab" ? sitp !== "a" && sitp !== "c" : sit === "volt" && sitp !== "v" && sitp !== "") return;
           g.segs.forEach(s => { const y = porDia[s[0]]; if (!y || s[4] < kmin) return; (s[0] === d0 && !g.antes ? y.par : y.vinham).push({u, g, sit: sitp, s}); });
           return; }
         if (sit === "ab") return;
@@ -1516,6 +1528,9 @@ function kbModelo(dd, dv, m) {
       const u = uDe((dd.subp || {})[String(r[ix.plant_id])] || r[ix.usina]); if (!u) return;
       const kwh = +r[ix.kwh] || 0; if (kwh < kmin) return;
       const a = kbMin(r[ix.ini]), b = r[ix.fim] ? kbMin(r[ix.fim]) : null, pl = (r[ix.pulos] || []).map(kbMin);
+      // o desvio de um tracker-dia que é PARADO (a parada que vinha, ou outra ocorrência do dia) é da parada: não conta
+      // no atraso severo (a coluna `classe` do worker)
+      if (ix.classe != null && r[ix.classe] === "parado" && r[ix.grau] !== "parado") return;
       if (r[ix.grau] === "parado") { if (sit === "volt") return;
         const g = {t: String(r[ix.tracker]), ini: r[ix.dia] + " " + r[ix.ini], fim: "", dp: r[ix.desvio], pl: pl.map(p => [r[ix.dia], p]), conf: ""};
         y.par.push({u, g, sit: pl.length ? "j" : "l", s: [r[ix.dia], r[ix.ini], "", +r[ix.horas] || 0, kwh]}); return; }
@@ -1523,12 +1538,12 @@ function kbModelo(dd, dv, m) {
       desv(r[ix.dia], u, String(r[ix.tracker]), {a, b, g: r[ix.grau], h: +r[ix.horas] || 0, kwh, dp: r[ix.desvio], pl, volta: b == null ? "s" : "m", conf: ""}, String(r[ix.plant_id])); }); }
   // ── strings: a perda do episódio dividida pelos dias dele; o card é do dia em que caiu, um por inversor
   if (verS) Object.entries(dd.eps).forEach(([k, l]) => { const i = k.indexOf("|"), u = uDe(k.slice(0, i)), inv = k.slice(i + 1); if (!u) return;
-    l.forEach(e => { if (sit === "ab" ? !e.aberta : sit === "volt" && e.aberta) return;
+    l.forEach(e => { if (sit === "ab" ? !e.aberta : sit === "volt" && (e.aberta || (!!e.st && e.st !== "voltou"))) return;
       const a = e.d0 < d0m ? d0m : e.d0, b = e.d1 || a, nd = Math.max(1, e.dias || 1), pd = (e.kwh || 0) / nd, dc = String(e.d0);
       for (let d = a; d <= b; d = kbAdd(d, 1)) { const y = porDia[d]; if (!y || pd < kmin) continue;
         if (d !== dc || e.antes) { y.strVinham.push(pd); continue; }
-        const g = y.str[k] = y.str[k] || {u, inv, ss: [], ini: String(e.ini), fins: [], abertas: 0, kwh: 0, kwd: 0};
-        g.ss.push(String(e.s)); if (String(e.ini) < g.ini) g.ini = String(e.ini); if (e.aberta) g.abertas++; else if (e.fim) g.fins.push(e.fim); g.kwh += e.kwh || 0; g.kwd += pd; } }); });
+        const g = y.str[k] = y.str[k] || {u, inv, ss: [], ini: String(e.ini), fins: [], abertas: 0, conf: 0, sn: 0, kwh: 0, kwd: 0};
+        g.ss.push(String(e.s)); if (String(e.ini) < g.ini) g.ini = String(e.ini); if (e.aberta) g.abertas++; else if (e.st === "a_confirmar") g.conf++; else if (e.st === "sem_noticia") g.sn++; else if (e.fim) g.fins.push(e.fim); g.kwh += e.kwh || 0; g.kwd += pd; } }); });
   // ── inversores: as OS de inversor da Disponibilidade por OS (a régua do Gerencial), um card por OS e usina
   if (verI) (dd.dispOss || []).forEach(o => { const ini = String(o.ini || "").replace("T", " "), y = porDia[ini.slice(0, 10)]; if (!y) return;
     if (sit === "ab" ? !o.aberta : sit === "volt" && o.aberta) return;
@@ -1579,6 +1594,8 @@ function kbHtml(dd, m) {
     const txt = sit === "c" ? "crônico: vem parado do mês anterior" : sit === "j" ? "trocou de ângulo e não voltou até as 18:00 (o gráfico contou como severo)"
       : sit === "l" ? "congelou 4 h ou mais e não voltou até as 18:00 (o gráfico contou como severo)"
       : sit === "n" ? "parou 4 h ou mais, foi até o fim do dia e amanheceu girando"
+      : sit === "m" ? "ficou sem comunicação em " + dm(g.r.sem_com_desde) + ": não se sabe se segue parado"
+      : sit === "q" ? "sem notícia da usina desde " + dm(g.r.visto_ate) + ": não se sabe se segue parado"
       : sit === "a" ? (n => n <= 0 ? "segue parado" : "segue parado há " + plu(n, "dia", "dias"))(Math.round((Date.parse(HOJE) - Date.parse(g.ini.slice(0, 10))) / 864e5))
       : "voltou a girar " + (g.fim.length > 10 ? "em " + dm(g.fim.slice(0, 10)) + " às " + g.fim.slice(11, 16) : "em " + dm(g.fim.slice(0, 10))) + " · " + plu(new Set(g.segs.map(z => z[0])).size, "dia parado", "dias parados");
     const pl = g.pl.filter(p => p[0] === d).map(p => p[1]);
@@ -1600,7 +1617,7 @@ function kbHtml(dd, m) {
       ${kbBarra(g.segs, g.pl)}</div>`; });
   const str = Object.values(y.str).sort((a, b) => b.kwd - a.kwd || b.ss.length - a.ss.length).map(g => {
     const ult = g.fins.sort().slice(-1)[0] || "", fim = g.abertas ? (g.abertas === g.ss.length ? (g.ss.length === 1 ? "segue sem corrente" : "seguem sem corrente") : g.abertas + " seguem sem corrente")
-      : (g.ss.length === 1 ? "voltou " : "voltaram ") + (ult ? dm(ult.slice(0, 10)) + (ult.length > 10 ? " " + ult.slice(11, 16) : "") : "");
+      : g.conf ? "volta a confirmar" : g.sn && !ult ? "sem notícia" : (g.ss.length === 1 ? "voltou " : "voltaram ") + (ult ? dm(ult.slice(0, 10)) + (ult.length > 10 ? " " + ult.slice(11, 16) : "") : "");
     return `<div class="kbcard" style="--kbcor:var(--info)"><div class="kbt"><b title="${esc(kbNome(g.u) + " · " + g.inv)}">${esc(kbNome(g.u))} · ${esc(g.inv.replace("Inversor ", "Inv. "))}</b><span class="tag i">${plu(g.ss.length, "string", "strings")}</span></div>
       <div class="kbl">Caiu às ${g.ini.length > 10 ? esc(g.ini.slice(11, 16)) : "–"} · ${esc(fim)}</div>
       <div class="kbl2">${esc(g.ss.sort(natural).join(", "))}</div>
@@ -1634,6 +1651,28 @@ const rotN = (n, g) => (D && D.rot && (D.rot[g + "|" + n] || D.rot[n])) || n;
 // zerava e a idade e as novidades sumiam (Levi, 01/12/2026, Jucurutu 1.2, Inversor 2.1, string 23 a 0 A na aba Strings e
 // "encerrada" nas Ocorrências: "Por qual motivo a ocorrência está encerrada?"). Aí o dia fechado é ONTEM, que mora no
 // pacote do mês anterior: a parada que ele levou até o fim segue no pacote novo com d1 = hoje e continua em aberto.
+// O ESTADO DA QUEDA DE STRING É O QUE O WORKER PUBLICOU (auditoria das Ocorrências, 19/12/2026). Até aqui a tela decidia
+// sozinha: "em aberto" = terminou o último dia fechado sem corrente (`e.d1 >= ult`), sem olhar se a queda já tinha fim. Em
+// 19/12 10:14 eram 284 quedas COM volta aparecendo "em aberto" (Primavera 1, Inv 1.4: voltou em 17/12 09:20 e seguia
+// "em aberto há 29 h") e 20 sem notícia aparecendo "encerrada"; o sino, que olha o fim, discordava em 47 de 88. Agora o
+// `falhas_job` decide uma vez (`estado`: em_aberto, voltou, a_confirmar, sem_noticia) e tela, sino e relatório só leem.
+// A gêmea é `sala_controle.estado_string`. O pacote de antes do campo (mês antigo) segue pela regra de antes, sem o furo:
+// com fim é voltou; sem fim, em aberto se chegou ao último dia fechado e sem notícia se não chegou.
+const estStr = (e, ult) => e.estado || (e.fim ? "voltou" : (!!ult && e.d1 >= ult ? "em_aberto" : "sem_noticia"));
+// A volta de um grupo só de strings. A hora só aparece (em negrito) quando foi LIDA; a volta sem hora diz o dia e por quê
+// (eram 813 das 1.752 voltas de dezembro com o nascer do sol no lugar da hora).
+function voltaStr(o) {
+  const sn = o.ss.filter(e => e.st === "sem_noticia");
+  if (o.ss.some(e => e.st === "a_confirmar")) return '<span class="tag n" title="Hoje o inversor já foi lido e a string não amanheceu sem corrente, mas o dia ainda não fechou: a volta se confirma amanhã">a confirmar</span>';
+  if (sn.length) { const d = sn.map(e => e.sn).filter(Boolean).sort()[0];
+    return `<span class="zero" title="O inversor não apareceu mais no registro de strings: não se sabe se a string segue parada">sem notícia${d ? " desde " + dm(d) : ""}</span>`; }
+  if (!o.fim) return "";
+  const d = o.fim.slice(0, 10);
+  if (o.fim.length > 10) return `${dm(d)} <b>${o.fim.slice(11, 16)}</b>`;
+  const entre = o.ss.find(e => e.vt === "entre_leituras" && e.ve);
+  return entre ? `${dm(d)} <small class="fv" title="O inversor ficou fora do registro de strings entre ${dm(entre.ve[0])} e ${dm(entre.ve[1])}: a string voltou em algum momento nesse meio">sem hora</small>`
+    : `${dm(d)} <small class="fv" title="Amanheceu com corrente em ${dm(d)}: voltou antes do sol desse dia, em hora que ninguém leu">antes do sol</small>`;
+}
 function ultimoFechado(dias, hoje) {
   const f = dias.filter(x => x < hoje);
   if (f.length) return f[f.length - 1];
@@ -1711,7 +1750,7 @@ function montar(ent, fal, idr, vis, arr) {
   // pacotes dos meses anteriores). Sem essa leitura, ou com a cadeia no fim do que há publicado, fica "desde antes".
   const real = (idr && idr.strings) || null;
   const re0 = e => { if (e.d0 !== d1mes) return {d0: e.d0, ini: e.inicio || e.d0, antes: false}; const r = real && real[(e.fis || e.usina) + "|" + e.inversor + "|" + e.string]; return r ? {d0: r.d0, ini: r.inicio || r.d0, antes: !!r.antes} : {d0: e.d0, ini: e.inicio || e.d0, antes: true}; };
-  const ab = {}; (fal.strings.episodios || []).forEach(e => { if (!ult || e.d1 < ult) return; const k = grupo(e) + "|" + e.usina + "|" + e.inversor, a = ab[k] = ab[k] || {n: 0, d0: "9999", kwh: 0, antes: false}, r = re0(e); a.n++; if (r.d0 < a.d0) a.d0 = r.d0; if (r.antes) a.antes = true; a.kwh += e.perda_kwh || 0; });
+  const ab = {}; (fal.strings.episodios || []).forEach(e => { if (estStr(e, ult) !== "em_aberto") return; const k = grupo(e) + "|" + e.usina + "|" + e.inversor, a = ab[k] = ab[k] || {n: 0, d0: "9999", kwh: 0, antes: false}, r = re0(e); a.n++; if (r.d0 < a.d0) a.d0 = r.d0; if (r.antes) a.antes = true; a.kwh += e.perda_kwh || 0; });
   const oss = {}; (fal.strings_os || []).forEach(o => { const ou = d.subDe(o.usina, o.inversor) + "|" + o.inversor; (oss[ou] = oss[ou] || []).push(o); });
   const dd = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
   d.idade = Object.entries(ab).map(([k, a]) => { const [g, u, i] = k.split("|"), abertas = (oss[u + "|" + i] || []).filter(o => !/^(conclu|cancel)/i.test(o.status || "")).sort((x, y) => String(x.data_evento).localeCompare(String(y.data_evento))), o = abertas[0];
@@ -1740,8 +1779,8 @@ function montar(ent, fal, idr, vis, arr) {
     if (nulaHoje(e, r)) { sdU[e.usina] = (sdU[e.usina] || 0) + 1; d.sdI[k] = (d.sdI[k] || 0) + 1; (d.sdS[k] = d.sdS[k] || []).push(String(e.string)); } });
   grupos.forEach(g => g.usinas.forEach(u => { u.sd = sdU[u.u] || 0; }));
   d.idadeAte = (idr && idr.ate) || d1mes || ""; d.osMes = oss; d.donoDe = u => dono[u] || "?";
-  (fal.strings.episodios || []).forEach(e => { const r = re0(e); (d.eps[e.usina + "|" + e.inversor] = d.eps[e.usina + "|" + e.inversor] || []).push({s: e.string, d0: r.d0, d1: e.d1, ini: r.ini, antes: r.antes, dias: e.dias || 0, kwh: e.perda_kwh || 0, aberta: !!ult && e.d1 >= ult, fim: e.fim || "", g: grupo(e), f: e.fonte || "", pid: e.plant_id == null ? "" : String(e.plant_id), ch: e.chave || "", k: "s|" + e.usina + "|" + e.inversor + "|" + e.string + "|" + r.d0}); });
-  d.trkRows = fal.trackers.rows || [];
+  (fal.strings.episodios || []).forEach(e => { const r = re0(e); (d.eps[e.usina + "|" + e.inversor] = d.eps[e.usina + "|" + e.inversor] || []).push({s: e.string, d0: r.d0, d1: e.d1, ini: r.ini, antes: r.antes, dias: e.dias || 0, kwh: e.perda_kwh || 0, st: estStr(e, ult), aberta: estStr(e, ult) === "em_aberto", vt: e.voltou_tipo || "", sn: e.sem_noticia_desde || "", ve: e.voltou_entre || null, fim: e.fim || "", g: grupo(e), f: e.fonte || "", pid: e.plant_id == null ? "" : String(e.plant_id), ch: e.chave || "", k: "s|" + e.usina + "|" + e.inversor + "|" + e.string + "|" + r.d0}); });
+  d.trkRows = fal.trackers.rows || []; d.reguaNova = !!fal.regua_ocorr && fal.regua_ocorr !== "antiga";
   // os trackers sem comunicação do mês, o período do pacote e as OS do ativo de cada tracker (14/12/2026; ver
   // `ocorrenciasDe` e `osDaOc`)
   d.semCom = fal.trackers.sem_comunicacao || []; d.iniT = (fal.periodo || [])[0] || ""; d.ultT = (fal.periodo || [])[1] || "";
@@ -1758,7 +1797,7 @@ function montar(ent, fal, idr, vis, arr) {
   d.novas.desde = desde;
   if (desde) {
     Object.entries(d.eps).forEach(([ui, l]) => { const [u, i] = ui.split("|"); l.forEach(e => { if (e.aberta && String(e.ini) >= desde && !meu(e.k)) d.novas.s.push({g: e.g, u, i, s: e.s, d: e.d0, k: e.k}); }); });
-    d.trkRows.forEach(r => { if (r.fim) return; const k = "t|" + r.usina + "|" + r.tracker + "|" + String(r.inicio).slice(0, 10); if (String(r.inicio) >= desde && !meu(k)) d.novas.t.push({g: grupo(r), u: r.usina, tk: r.tracker, d: String(r.inicio).slice(0, 10), k}); });
+    d.trkRows.forEach(r => { if (!trkAb(r)) return; const k = "t|" + r.usina + "|" + r.tracker + "|" + String(r.inicio).slice(0, 10); if (String(r.inicio) >= desde && !meu(k)) d.novas.t.push({g: grupo(r), u: r.usina, tk: r.tracker, d: String(r.inicio).slice(0, 10), k}); });
   }
   return d;
 }
@@ -2892,7 +2931,11 @@ async function grava(url, corpo) {
 let SOLAR = false;        // a curva das strings no dia inteiro; o período solar (06 às 18h) é o botão (Levi, 16/11/2026, noite)      // a curva por string de 06 às 18h (o padrão) ou o dia inteiro
 let GP = "ger", GPER = "7", PV = "usina", JANELA = 60, GI = null;
 const lst = a => a.length > 1 ? a.slice(0, -1).join(", ") + " e " + a[a.length - 1] : (a[0] || "");
-const HOJE = isoDe(new Date()), agora = () => new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
+// O HOJE ANDA COM O RELÓGIO (19/12/2026). Era uma constante lida ao abrir a página: a Sala fica aberta de um dia para o
+// outro, e na manhã seguinte "hoje" ainda era ontem. Com a página aberta em 17/12 e o relógio em 18/12 11:50, a aba
+// Ocorrências contava 54 de hoje onde eram 15. A `ligar` (de 5 em 5 min) o acerta antes de ler e de desenhar.
+let HOJE = isoDe(new Date());
+const agora = () => new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
 const diasAte = iso => Math.round((Date.parse(HOJE) - Date.parse(String(iso).slice(0, 10))) / 864e5);
 const osRecentes = (u, i) => (D.osHist[u + "|" + i] || []).filter(o => o.criada && diasAte(o.criada) <= JANELA);
 // O INVERSOR DA OS DE PERFORMANCE (Levi, 25/11/2026, na PEIII: "Esses inversores aqui, eles já tem o OS aberta, aqui não
@@ -3036,7 +3079,7 @@ function parouCel(id) {
     // reserva: a parada em aberto da lista de paradas do mês (a mesma do "Quando parou"). No dia 1 ela começa na virada
     // do mês (09/12, Piracicaba I: três trackers "01/12 às 08:00" que a curva dizia parados desde novembro), então ali
     // a tela diz "antes de 01/12" em vez de inventar a hora
-    const r = (D.trkRows || []).filter(x => x.usina === SEL.u && String(x.tracker) === id && !x.fim).map(x => String(x.inicio || "")).sort().pop();
+    const r = (D.trkRows || []).filter(x => x.usina === SEL.u && String(x.tracker) === id && trkAb(x)).map(x => String(x.inicio || "")).sort().pop();
     if (r) { const d = r.slice(0, 10), dica = "Pela lista de paradas do mês: a curva do tracker não mostra o começo desta parada";
       return d.slice(8) === "01" ? `<span title="${dica}">antes de ${dm(d)}</span>` : `<span title="${dica}">${dia(d)} às ${r.slice(11, 16)}</span>`; }
     return `<span class="zero" title="${PAROU.erro ? "Não consegui ler a hora da parada: " + esc(PAROU.erro) : "Sem hora registrada: a curva não mostra o começo desta parada"}">—</span>`;
@@ -4120,7 +4163,7 @@ function irParaNovo(g, u, aba, invs, trks) {
   // os trackers apontados são EXATAMENTE os citados (o outro novo da usina segue novo e aparece no clique da aba)
   if (trk.length) { const cit = new Set(trk), nt = D.novas.t.filter(x => x.u === u && cit.has(String(x.tk)));
     marcaVisto(nt);
-    NOVT[u] = trk.map(k => { const n = nt.find(x => String(x.tk) === k), r = n ? null : D.trkRows.find(r => r.usina === u && String(r.tracker) === k && !r.fim);
+    NOVT[u] = trk.map(k => { const n = nt.find(x => String(x.tk) === k), r = n ? null : D.trkRows.find(r => r.usina === u && String(r.tracker) === k && trkAb(r));
       return {tk: k, d: n ? n.d : r ? String(r.inicio).slice(0, 10) : HOJE}; }); }
   ABA = inv.length && aba !== "trk" ? "str" : trk.length ? "trk" : aba === "etm" ? "etm" : "str";
   FOCO.trk = ABA === "str" && trk.length > 0;
@@ -4414,6 +4457,7 @@ function salaBruto(ent, fal) {
   if (window.gcSalaBruto && f && f.getAttribute("src")) try { f.contentWindow.postMessage({gc: "st-dados"}, location.origin); } catch (e) {}
 }
 async function ligar(primeira) {
+  HOJE = isoDe(new Date());
   try {
     const [ent, fal, idr, vis, arrL, fur] = await Promise.all([pega("/api/entrada/tempo-real", 90000), pega("/api/painel/falhas?mes=" + HOJE.slice(0, 7), 150000).catch(() => null),
       pega("/api/sala/idade", 60000).catch(() => null), pega("/api/sala/visto", 20000).catch(() => null), pega("/api/sala/arranjo", 20000).catch(() => null), pega("/api/state/string-furto", 20000).catch(() => null)]);

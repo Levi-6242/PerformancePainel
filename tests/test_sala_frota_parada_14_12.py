@@ -53,6 +53,8 @@ def _node(js):
             + _bloco("const OCIX = ", "\n") + _bloco("function ocIx(", "return x; }\n")
             + _bloco("const FL_SEM_ANG = ", "\n") + _bloco("const frotaDe = ", "\n")
             + _bloco("const DESC = ", "\n") + _bloco("const scSegue = ", "\n")
+            # o estado da parada é o que o worker publica (19/12/2026): a `ocorrenciasDe` lê pelo `trkAb`
+            + _bloco("const trkAb = ", "\n")
             + _bloco("function ocorrenciasDe(", "\n}\n")
             + _bloco("const trkRot = ", "\n") + _bloco("const ocEquip = ", "\n") + _bloco("const ocOque = ", ' (juntos)" : "");\n')
             + _bloco("const ocPerda = ", "\n")

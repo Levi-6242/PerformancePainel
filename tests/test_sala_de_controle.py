@@ -45,7 +45,9 @@ def test_le_pelas_rotas_que_ja_existem():
 def test_o_dado_nao_vem_embutido_nem_com_a_data_do_mockup():
     html = _html()
     assert "let D = null;" in html and "/*DADOS*/" not in html
-    assert 'const HOJE = isoDe(new Date())' in html
+    # o hoje anda com o relógio (19/12/2026): era constante, e a Sala aberta de um dia para o outro contava 54
+    # ocorrências "de hoje" onde eram 15; a `ligar` o acerta a cada volta
+    assert 'let HOJE = isoDe(new Date());' in html and '  HOJE = isoDe(new Date());' in html
     assert "Date.UTC(2026" not in html and '"2026-11-16"' not in html
     assert len(html) < 560_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, e a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências)
 
@@ -206,7 +208,8 @@ def test_a_idade_real_e_o_novo_por_pessoa_entram_na_montagem():
     assert "real[(e.fis || e.usina) + \"|\" + e.inversor + \"|\" + e.string]" in montar     # quem vinha parado no dia 1 ganha a data real
     assert 'k: "s|" + e.usina + "|" + e.inversor + "|" + e.string + "|" + r.d0' in montar   # a chave do visto é a parada real
     assert "if (e.aberta && String(e.ini) >= desde && !meu(e.k))" in montar     # novo = parou depois da 1ª vez, segue parado, não vi
-    assert "if (r.fim) return;" in montar                                        # tracker que já voltou não é novidade
+    # tracker que já voltou não é novidade; nem o que ficou mudo ou sem leitura da usina (o estado do worker, 19/12/2026)
+    assert "if (!trkAb(r)) return;" in montar and "const trkAb = r => r.estado ? r.estado === \"em_aberto\" : !r.fim;" in html
     assert 'fetch("/api/sala/visto", {method: "POST"' in html                   # ver = gravar, para todos saberem quem viu
     assert "const quemViu = (u, i) =>" in html
 

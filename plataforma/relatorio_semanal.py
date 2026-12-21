@@ -456,8 +456,11 @@ def trackers_pararam(por_unidade, ini, fim):
             d0, d1 = _data(e.get("desde") or e.get("inicio")), _data(e.get("fim"))
             if d0 is not None and d0 < ini:
                 antes.add(k)
-            if (d1 is None and not e.get("sem_com_desde")) or (d1 is not None and d1 > fim):
-                sg.add(k)                          # sem comunicação no fim: não se sabe se segue parado
+            # sem comunicação no fim: não se sabe se segue parado. Com o `estado` do worker (19/12/2026), o mesmo vale
+            # para a usina que não foi mais lida (sem_noticia): só o em aberto segue
+            ab = (e.get("estado") == "em_aberto") if e.get("estado") else not e.get("sem_com_desde")
+            if (d1 is None and ab) or (d1 is not None and d1 > fim):
+                sg.add(k)
         if ks:
             por.append({"nome": nome, "n": len(ks), "seguem": len(sg)})
         todos |= ks
@@ -574,11 +577,19 @@ def _fim_ef(e, fim):
 
 def _kwh_no_periodo(e, ini, fim):
     """A perda do episódio que cai no período, pelos dias: um episódio de 14 dias com 7 no período conta metade."""
+    dias = e.get("dias")
+    if isinstance(dias, list):
+        # A LINHA DO TRACKER LEVA O DIA A DIA desde 21/10/2026 (`dias` = [[dia, de, até, horas, kWh, comunicou]]), e esta
+        # conta fazia `max(1, lista)`: TypeError com qualquer linha real de tracker (auditoria de 19/12/2026: as 248 da
+        # Barretos que cruzam 07 a 13/12; 57 usinas têm tracker na semana). A perda do período é a soma dos dias dele,
+        # sem repartir: o dia já traz o kWh que a régua contou.
+        return float(sum((d[4] or 0.0) for d in dias
+                         if isinstance(d, (list, tuple)) and len(d) > 4 and _data(d[0]) and ini <= _data(d[0]) <= fim))
     d0 = _data(e.get("d0") or e.get("inicio"))
     d1 = _fim_ef(e, fim)
     if d0 is None or d1 < ini or d0 > fim:
         return 0.0
-    tot = e.get("dias") or ((d1 - d0).days + 1)
+    tot = dias or ((d1 - d0).days + 1)
     dentro = (min(d1, fim) - max(d0, ini)).days + 1
     return (e.get("perda_kwh") or 0.0) * max(0, dentro) / max(1, tot)
 

@@ -61,7 +61,12 @@ def test_ultimo_fechado_no_servidor_e_a_mesma_regra():
 def test_a_sala_usa_a_regra_e_nao_a_conta_antiga():
     assert "ult = ultimoFechado(d.dias, hoje)" in _SALA
     assert "fechados = d.dias.filter(x => x < hoje)" not in _SALA
-    assert "aberta: !!ult && e.d1 >= ult" in _SALA                # o resto da regra de aberta não mudou
+    # a regra de aberta mudou em 19/12/2026 (auditoria das Ocorrências): `d1 >= ult` sozinho dizia "em aberto" a 284
+    # quedas que já tinham fim (Primavera 1, Inv 1.4: voltou 17/12 09:20, "em aberto há 29 h"). Vale o estado que o
+    # worker publica; o pacote de antes do campo usa a regra daqui, agora olhando também o fim
+    assert "aberta: !!ult && e.d1 >= ult" not in _SALA
+    assert 'aberta: estStr(e, ult) === "em_aberto"' in _SALA
+    assert 'e.estado || (e.fim ? "voltou" : (!!ult && e.d1 >= ult ? "em_aberto" : "sem_noticia"))' in _SALA
 
 
 def test_o_sino_ve_a_parada_nova_no_dia_1():

@@ -121,8 +121,11 @@ def test_amanheceu_zerada_continua_o_mesmo_episodio():
 
 def test_voltou_de_madrugada_quando_a_usina_aparece_sem_a_string_zerada():
     # no dia 02 a usina está no registro (outra string caiu), mas a Ipv1 não amanheceu zerada
+    # a volta sem hora lida leva só o DIA (19/12/2026): até ali ia o nascer do sol no lugar da hora, em negrito na Sala
+    # (813 das 1.752 voltas de dezembro)
     (e,) = episodios(monta(store(d01=[ev("Ipv1", "10:00")], d02=[ev("Ipv2", "12:00", "15:00")])))
-    assert e["fim_motivo"] == "voltou de madrugada" and e["fim"].startswith("2026-09-02 ")
+    assert e["fim_motivo"] == "voltou de madrugada" and e["fim"] == "2026-09-02"
+    assert (e["estado"], e["voltou_tipo"]) == ("voltou", "sem_hora")
 
 
 # ── volta falsa da manhã (27/09/2026) ────────────────────────────────────────────────────────────────────────────

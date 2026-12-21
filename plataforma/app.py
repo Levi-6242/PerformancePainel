@@ -32398,21 +32398,26 @@ def _falhas_meses(hoje=None):
     return out
 
 
-def _falhas_meses_a_montar(hoje, meses, existe):
+def _falhas_meses_a_montar(hoje, meses, existe, pendente=None):
     """Quais meses remontar nesta volta: o corrente sempre; o anterior até o dia 2 (fecha o mês — a madrugada do dia 1 e
-    o fechamento noturno ainda mexem nele); os mais velhos só se o arquivo sumiu."""
+    o fechamento noturno ainda mexem nele); os mais velhos só se o arquivo sumiu. `pendente(mes)` (19/12/2026): o mês
+    anterior com queda de string "a confirmar" segue remontado até o dia 5: a volta que dependia do registro do dia 2
+    ficaria "a confirmar" para sempre no pacote fechado."""
     out = []
     for mes in meses:
         corrente = mes == hoje.strftime("%Y-%m")
-        anterior = len(meses) >= 2 and mes == meses[-2] and hoje.day <= 2
+        anterior = len(meses) >= 2 and mes == meses[-2] and (hoje.day <= 2 or (hoje.day <= 5 and bool(pendente)
+                                                                               and bool(pendente(mes))))
         if corrente or anterior or not existe(mes):
             out.append(mes)
     return out
 
 
 def _falhas_abertos(pacote):
-    """Episódios em aberto no fim de um pacote → {"strings": {(fonte, pid, inv, string): início}, "trackers": {...}} —
-    o "desde" de quem atravessa a virada do mês."""
+    """Episódios sem volta comprovada no fim de um pacote → {"strings": {(fonte, pid, inv, string): início},
+    "trackers": {...}} — o "desde" de quem atravessa a virada do mês. É pela falta do `fim`, DE PROPÓSITO, e não só o
+    estado "em_aberto" (19/12/2026): a queda "a confirmar" ou "sem notícia" e a parada muda também podem ser a mesma
+    do dia 1, e quem decide é o mês seguinte (só leva o "desde" quem amanhece parado nele)."""
     if not pacote:
         return None
     s = {(e["fonte"], str(e["plant_id"]), e["inversor"], e["string"]): e.get("desde") or e["inicio"]
@@ -32462,6 +32467,149 @@ def _falhas_geracao(mes, ini, fim):
                            _disp_equip_linhas(), com_pg=False)
 
 
+# OS INSUMOS DO PACOTE (auditoria das Ocorrências, 19/12/2026). O pacote do mês é remontado inteiro a cada volta, e de
+# 18 para 19/12 429 tracker-dias de 01 a 15/12 mudaram de perda sem dado novo: sem o que entrou na conta não dá para
+# dizer por quê, nem para rodar a régua antiga e a nova lado a lado antes de trocar uma pela outra. O worker guarda, a
+# cada FALHAS_INSUMOS_S (ou quando alguém pede pela rota), exatamente o que entregou ao `falhas_job.montar` do mês
+# corrente, num gz só; com ele o pacote se reproduz fora do servidor (`tests/ferramentas/remonta_pacote.py`).
+FALHAS_INSUMOS_S = 6 * 3600
+
+
+def _falhas_insumos_arquivo(mes):
+    return _p_cache(f"falhas_insumos_{mes}.json.gz")
+
+
+def _falhas_insumos_pedido():
+    return _p_cache("falhas_insumos.pedido")
+
+
+def _falhas_insumos_guardar(mes, ini, fim, kw, forcar=False):
+    """WORKER: grava os insumos do `montar` do mês. Não levanta: sem eles o pacote sai igual."""
+    import gzip
+    arq, pedido = _falhas_insumos_arquivo(mes), _falhas_insumos_pedido()
+    try:
+        velho = (not os.path.exists(arq)) or time.time() - os.path.getmtime(arq) >= FALHAS_INSUMOS_S
+        if not (forcar or velho or os.path.exists(pedido)):
+            return False
+        ant = kw.get("abertos_antes") or {}
+        desc = kw.get("desconsideradas") or {}
+        d = {"mes": mes, "ini": ini, "fim": fim, "guardado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+             "commit": (_versao_plataforma() or {}).get("commit"),
+             "geracao": kw.get("geracao"), "pv_dev": kw.get("pv_dev"), "mortas_curva": kw.get("mortas_curva"),
+             "str_store": kw.get("str_store"), "trk_store": kw.get("trk_store"), "book": kw.get("book"),
+             "abertos_antes": None if kw.get("abertos_antes") is None else
+             {k: [[list(c), v] for c, v in (ant.get(k) or {}).items()] for k in ("strings", "trackers")},
+             "desconsideradas": {k: sorted(desc.get(k) or ()) for k in ("strings", "trackers")},
+             "trk_semcom": {dia: sorted(v) for dia, v in (kw.get("trk_semcom") or {}).items()},
+             "os_string": kw.get("os_string"), "trancadas": sorted(map(str, _trancadas)),
+             "cache_2c": _falhas_ler(_FALHAS_2C_PATH), "lido_2c": kw.get("lido_2c")}
+        try:
+            # o cadastro do instante (a aba Equipamentos, ou a visão do Nexus no lugar dela): a montagem o lê e, com
+            # outro cadastro, o mesmo registro dá outro pacote
+            d["equipamentos"] = json.loads(_equipamentos_df().to_json(orient="records", date_format="iso"))
+        except Exception as e:                            # noqa: BLE001
+            d["equipamentos_erro"] = f"{type(e).__name__}: {e}"
+        tmp = arq + ".tmp"
+        with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=5) as f:
+            json.dump(d, f, ensure_ascii=False, default=lambda o: sorted(o) if isinstance(o, (set, frozenset)) else str(o))
+        _replace_atomico(tmp, arq)
+        try:
+            os.remove(pedido)
+        except OSError:
+            pass
+        print(f"[falhas] insumos de {mes} guardados ({os.path.getsize(arq) / 1e6:.1f} MB)")
+        return True
+    except Exception as e:                                # noqa: BLE001 — é um extra: a volta segue
+        print(f"[falhas] insumos de {mes} não guardados: {type(e).__name__}: {e}")
+        try:
+            os.remove(pedido)                             # o pedido que falhou não se repete a cada volta
+        except OSError:
+            pass
+        return False
+
+
+# A RÉGUA DAS OCORRÊNCIAS EM VIGOR E O MODO SOMBRA (19/12/2026; ver `falhas_job.REGUA_OCORR` e `falhas_job.sombra`).
+# A régua nova muda o que a Sala, o sino e a planilha mostram, e os insumos de dezembro só existem no servidor: a prova
+# sai daqui. A cada FALHAS_SOMBRA_S (ou a pedido, pela rota) o worker monta o mês corrente com as DUAS réguas sobre o
+# mesmo registro e grava o diff. E dá para voltar atrás sem deploy: o arquivo `falhas_regua_ocorr.txt` com "antiga"
+# (rota POST /api/painel/falhas/regua) faz a volta seguinte publicar pela régua de antes.
+FALHAS_SOMBRA_S = 6 * 3600
+
+
+def _falhas_regua_arquivo():
+    return _p_dado("falhas_regua_ocorr.txt")
+
+
+def _falhas_regua_ocorr():
+    """A régua das ocorrências que o worker publica: a do arquivo ("antiga" volta atrás), senão a do `falhas_job`."""
+    import falhas_job
+    try:
+        with open(_falhas_regua_arquivo(), encoding="utf-8") as f:
+            if f.read().strip().lower() == "antiga":
+                return falhas_job.REGUA_OCORR_ANTIGA
+    except OSError:
+        pass
+    return falhas_job.regua_ocorr_em_vigor()
+
+
+def _falhas_sombra_arquivo(mes):
+    return _p_cache(f"falhas_{mes}_sombra.json")
+
+
+def _falhas_sombra_pedido():
+    return _p_cache("falhas_sombra.pedido")
+
+
+_FALHAS_SOMBRA_TENTOU = {}          # mes → quando tentou pela última vez (a falha não repete a 2ª montagem a cada volta)
+
+
+def _falhas_sombra(mes, sol_, ini, fim, kw, pacote, lido_2c=None):
+    """WORKER: monta o mês com a OUTRA régua e grava o diff. Não levanta: o pacote já saiu."""
+    import falhas_job
+    arq, pedido = _falhas_sombra_arquivo(mes), _falhas_sombra_pedido()
+    try:
+        feito = max(os.path.getmtime(arq) if os.path.exists(arq) else 0, _FALHAS_SOMBRA_TENTOU.get(mes, 0))
+        if not (time.time() - feito >= FALHAS_SOMBRA_S or os.path.exists(pedido)):
+            return
+        _FALHAS_SOMBRA_TENTOU[mes] = time.time()
+        t0 = time.time()
+        ciclo = _falhas_ler(_FALHAS_CICLO_PATH) or {}
+        _falhas_ciclo_marca(passo=f"modo sombra de {mes}")
+        outra = (falhas_job.REGUA_OCORR if pacote.get("regua_ocorr") == falhas_job.REGUA_OCORR_ANTIGA
+                 else falhas_job.REGUA_OCORR_ANTIGA)
+        # A 2C DA SOMBRA É A QUE A MONTAGEM JÁ LEU: nada de pedir outra vez à API PV (cota de 800 por dia), e as duas
+        # réguas rodam sobre as mesmas curvas. O dia que a montagem não leu levanta: a montagem trata como "a API não
+        # respondeu" (fica o achado guardado, ou o dia fica de fora) e NÃO grava nada no achado dos dias fechados.
+        lido = dict(lido_2c or {})
+
+        def _so_o_lido(dia_):
+            if dia_ not in lido:
+                raise RuntimeError("fora do que a montagem leu (modo sombra)")
+            return lido[dia_]
+        outro = falhas_job.montar(_sys.modules[__name__], sol_, ini, fim, regua_ocorr=outra, log=lambda m: None,
+                                  **dict(kw, hist_2c=_so_o_lido))
+        # o estado do ciclo é o da montagem de verdade (a da sombra conta dias "atrasados" da 2C que não são)
+        _falhas_ciclo_marca(dias_2c_atrasados=ciclo.get("dias_2c_atrasados"))
+        nova, antiga = (pacote, outro) if outra == falhas_job.REGUA_OCORR_ANTIGA else (outro, pacote)
+        d = falhas_job.sombra(nova, antiga)
+        d.update({"mes": mes, "publicada": pacote.get("regua_ocorr"), "segundos": round(time.time() - t0)})
+        _falhas_gravar(arq, d)
+        try:
+            os.remove(pedido)
+        except OSError:
+            pass
+        print(f"[falhas] modo sombra de {mes} gravado ({time.time() - t0:.0f}s)")
+    except Exception as e:                                # noqa: BLE001 — é a prova, não o pacote
+        print(f"[falhas] modo sombra de {mes} falhou: {type(e).__name__}: {e}")
+        try:
+            # a falha fica escrita onde a rota lê, e o pedido sai: senão a segunda montagem se repetiria a cada volta
+            _falhas_gravar(arq, {"mes": mes, "erro": f"{type(e).__name__}: {e}",
+                                 "tentado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+            os.remove(pedido)
+        except Exception:                                 # noqa: BLE001
+            pass
+
+
 def _falhas_recalcular():
     """WORKER: publica o pacote de cada mês desde FALHAS_INI — o corrente a cada ciclo, o anterior até o dia 2 (fecha
     o mês), os mais velhos só se o arquivo sumiu."""
@@ -32491,7 +32639,9 @@ def _falhas_recalcular():
     pv_dev = _falhas_pv_dev(store)
     hoje = datetime.now().date()
     meses = _falhas_meses(hoje)
-    a_montar = _falhas_meses_a_montar(hoje, meses, lambda m: os.path.exists(_falhas_arquivo(m)))
+    a_montar = _falhas_meses_a_montar(
+        hoje, meses, lambda m: os.path.exists(_falhas_arquivo(m)),
+        pendente=lambda m: (((_falhas_ler(_falhas_arquivo(m)) or {}).get("strings") or {}).get("estados") or {}).get("a_confirmar"))
     for mes in a_montar:
         i_mes = meses.index(mes)
         antes = _falhas_abertos(_falhas_ler(_falhas_arquivo(meses[i_mes - 1]))) if i_mes else None
@@ -32499,10 +32649,21 @@ def _falhas_recalcular():
         prox = (datetime.strptime(f"{mes}-28", "%Y-%m-%d") + timedelta(days=4)).replace(day=1).date()
         fim = min(prox - timedelta(days=1), hoje).isoformat()
         _falhas_ciclo_marca(passo=f"montando {mes}")
-        pacote = falhas_job.montar(_sys.modules[__name__], _sol, ini, fim, geracao=_falhas_geracao(mes, ini, fim),
-                                   pv_dev=pv_dev, mortas_curva=mortas, str_store=store, trk_store=trk, book=book,
-                                   abertos_antes=antes, desconsideradas=_falhas_desc_chaves(),
-                                   trk_semcom=_falhas_trk_semcom_hist(), os_string=_falhas_os_string_indice())
+        # a curva da 2C que a montagem pede à API PV (o dia de hoje e o que ainda não está guardado) fica na mão: a sombra
+        # monta o mês de novo e não gasta a cota de novo, e os insumos levam o que a montagem leu
+        lido_2c = {}
+
+        def _hist_2c(dia_, _lido=lido_2c):
+            if dia_ not in _lido:
+                _lido[dia_] = _2c_hist_api(dia_)
+            return _lido[dia_]
+        kw_montar = dict(geracao=_falhas_geracao(mes, ini, fim), pv_dev=pv_dev, mortas_curva=mortas, str_store=store,
+                         trk_store=trk, book=book, abertos_antes=antes, desconsideradas=_falhas_desc_chaves(),
+                         trk_semcom=_falhas_trk_semcom_hist(), os_string=_falhas_os_string_indice(), hist_2c=_hist_2c)
+        pacote = falhas_job.montar(_sys.modules[__name__], _sol, ini, fim, regua_ocorr=_falhas_regua_ocorr(), **kw_montar)
+        # os desvios e a classe do tracker-dia saem do pacote na publicação (vão para o arquivo dos desvios): a sombra,
+        # que roda DEPOIS de publicar, compara os dois pacotes inteiros e os recebe de volta por aqui
+        _so_trk = {k: (pacote.get("trackers") or {}).get(k) for k in ("desvios", "dia_classe")}
         try:                                               # a OS de cada tracker (14/12/2026); sem ela o mês sai igual
             _tos = _falhas_trk_os_pacote(pacote, _falhas_os_tracker_indice())
             if _tos is not None:
@@ -32529,6 +32690,11 @@ def _falhas_recalcular():
             _falhas_ciclo_marca(passo=f"publicando {mes}")
             _falhas_publicar(mes, pacote, meses)
         if mes == hoje.strftime("%Y-%m"):
+            # O que entrou na conta (para reproduzir o pacote fora daqui) e o modo sombra, SÓ DEPOIS de publicar: o gz dos
+            # registros e a segunda montagem levam minutos, e o pacote do mês não espera por eles (revisão de 19/12/2026)
+            _falhas_insumos_guardar(mes, ini, fim, dict(kw_montar, lido_2c=lido_2c))
+            _falhas_sombra(mes, _sol, ini, fim, kw_montar, dict(pacote, trackers=dict(pacote.get("trackers") or {}, **_so_trk)),
+                           lido_2c)
             try:
                 _fv_auto(pacote)
             except Exception as e:                        # noqa: BLE001 — o vínculo automático fica para a próxima volta
@@ -32623,6 +32789,12 @@ def _falhas_publicar(mes, pacote, meses=None):
     Os desvios do gráfico de trackers (`trackers.desvios`, milhares de linhas no mês) saem do pacote e vão para um arquivo
     à parte: a Sala lê o pacote a cada volta, e só a visão em cards das Ocorrências precisa deles (09/12/2026)."""
     desv = (pacote.get("trackers") or {}).pop("desvios", None)
+    # a classe única do tracker-dia (dezenas de milhares de linhas no mês) sai do pacote, para um arquivo só dela: a
+    # Sala baixa o pacote de 5 em 5 min e não a lê (no pacote fica o resumo por dia, `trackers.classes_dia`). É a prova
+    # de "que classe este tracker teve neste dia": /api/painel/falhas/desvios?classes=1
+    dcls = (pacote.get("trackers") or {}).pop("dia_classe", None)
+    if dcls is not None:
+        _falhas_gravar(_falhas_classes_arquivo(mes), dict(dcls, mes=mes, gerado_em=pacote.get("gerado_em")))
     if desv is not None:
         import falhas_job as _fj
         _falhas_gravar(_falhas_desvios_arquivo(mes), {"mes": mes, "gerado_em": pacote.get("gerado_em"),
@@ -32633,6 +32805,12 @@ def _falhas_publicar(mes, pacote, meses=None):
 
 def _falhas_desvios_arquivo(mes):
     return _p_cache(f"falhas_desvios_{mes}.json")
+
+
+def _falhas_classes_arquivo(mes):
+    """A classe única de cada tracker-dia do mês, ao lado do pacote. Pela pasta do pacote, e não pelo `_p_cache` direto:
+    o teste que aponta o pacote para outra pasta leva este junto (em 19/12/2026 um deixou o arquivo em `plataforma/`)."""
+    return os.path.join(os.path.dirname(_falhas_arquivo(mes)), f"falhas_classes_{mes}.json")
 
 
 _falhas_desv_mem = {}
@@ -32914,6 +33092,17 @@ def _falhas_ciclo():
                             duracao_s=round(time.time() - t0))
 
 
+def _falhas_gatilho():
+    """O que antecipa a volta do worker: a ocorrência desconsiderada ou devolvida na tela, a troca da régua das
+    ocorrências (a volta atrás sem deploy não espera 30 min) e o pedido de insumos ou de sombra."""
+    def mt(arq):
+        try:
+            return os.path.getmtime(arq)
+        except OSError:
+            return None
+    return (_falhas_desc_mtime(), mt(_falhas_regua_arquivo()), mt(_falhas_insumos_pedido()), mt(_falhas_sombra_pedido()))
+
+
 def _falhas_loop():
     """Worker, a cada 30 min. Espera o boot (o backfill das strings e a Disponibilidade assentam primeiro). Ocorrência
     desconsiderada (ou devolvida) na tela antecipa a volta: a tela some com a linha na hora, mas a visão por inversor ×
@@ -32922,10 +33111,10 @@ def _falhas_loop():
     time.sleep(FALHAS_BOOT_ESPERA_S)
     while True:
         _falhas_ciclo()
-        t0, mt0 = time.time(), _falhas_desc_mtime()
+        t0, mt0 = time.time(), _falhas_gatilho()
         while time.time() - t0 < FALHAS_TTL:
             time.sleep(20)
-            if _falhas_desc_mtime() != mt0:
+            if _falhas_gatilho() != mt0:
                 time.sleep(40)                          # junta os cliques de quem está desmarcando várias seguidas
                 break
 
@@ -35630,7 +35819,8 @@ def _sala_avisos_atualizar() -> None:
             ant = json.loads(b) if b else {}
             trk_rows = (ant.get("trackers") or {}).get("rows") or []
             str_ontem = _sala.strings_abertas_no_fim_do_mes((ant.get("strings") or {}).get("episodios") or [], ontem)
-        oc = _sala.ocorrencias_de_hoje(pacote, hoje, _sala.parados_no_fim_do_dia(trk_rows, ontem), str_ontem,
+        nova = pacote.get("regua_ocorr") not in (None, "antiga")
+        oc = _sala.ocorrencias_de_hoje(pacote, hoje, _sala.parados_no_fim_do_dia(trk_rows, ontem, nova=nova), str_ontem,
                                        plantas=_sala.plantas_da_entrada(entrada))
         n = _SALA_AVISOS.atualizar(oc, hoje, marca, agora)
         if n:
@@ -35911,6 +36101,74 @@ def api_painel_falhas():
     return app.response_class(b, mimetype="application/json")
 
 
+@app.route("/api/painel/falhas/insumos", methods=["GET", "POST"])
+def api_painel_falhas_insumos():
+    """Os insumos do pacote do mês (o que o worker entregou ao `falhas_job.montar`; ver `_falhas_insumos_guardar`).
+    GET ?mes=AAAA-MM baixa o gz guardado (404 antes da 1a gravação); GET ?info=1 só diz de quando ele é; POST pede ao
+    worker que guarde de novo na próxima volta do pacote (até 30 min)."""
+    mes = flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-\d{2}", mes):
+        return jsonify({"ok": False, "motivo": "mês inválido"}), 400
+    arq = _falhas_insumos_arquivo(mes)
+    if flask_request.method == "POST":
+        try:
+            with open(_falhas_insumos_pedido(), "w", encoding="utf-8") as f:
+                f.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        except OSError as e:
+            return jsonify({"ok": False, "motivo": f"{type(e).__name__}: {e}"}), 500
+        return jsonify({"ok": True, "pedido": True})
+    if not os.path.exists(arq):
+        return jsonify({"ok": False, "motivo": "ainda não guardado", "pedido": os.path.exists(_falhas_insumos_pedido())}), 404
+    if flask_request.args.get("info"):
+        return jsonify({"ok": True, "mes": mes, "bytes": os.path.getsize(arq),
+                        "guardado_em": datetime.fromtimestamp(os.path.getmtime(arq)).strftime("%Y-%m-%d %H:%M:%S"),
+                        "pedido": os.path.exists(_falhas_insumos_pedido())})
+    return send_file(arq, mimetype="application/gzip", as_attachment=True,
+                     download_name=os.path.basename(arq), max_age=0)
+
+
+@app.route("/api/painel/falhas/sombra", methods=["GET", "POST"])
+def api_painel_falhas_sombra():
+    """O modo sombra da régua das ocorrências (`falhas_job.sombra`): GET ?mes=AAAA-MM devolve o último diff gravado
+    (régua nova x antiga sobre o mesmo registro); POST pede ao worker que refaça na próxima volta do pacote."""
+    mes = flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-\d{2}", mes):
+        return jsonify({"ok": False, "motivo": "mês inválido"}), 400
+    if flask_request.method == "POST":
+        try:
+            with open(_falhas_sombra_pedido(), "w", encoding="utf-8") as f:
+                f.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        except OSError as e:
+            return jsonify({"ok": False, "motivo": f"{type(e).__name__}: {e}"}), 500
+        return jsonify({"ok": True, "pedido": True})
+    d = _falhas_ler(_falhas_sombra_arquivo(mes))
+    if not d:
+        return jsonify({"ok": False, "motivo": "ainda não gravado", "pedido": os.path.exists(_falhas_sombra_pedido())}), 404
+    return jsonify({"ok": True, "em_vigor": _falhas_regua_ocorr(), **d})
+
+
+@app.route("/api/painel/falhas/regua", methods=["GET", "POST"])
+def api_painel_falhas_regua():
+    """A régua das ocorrências que o worker publica. POST {"regua": "antiga" | "nova"} troca SEM deploy (vale na volta
+    seguinte do pacote, até 30 min; a troca antecipa a volta como a desconsiderada). É a volta atrás da régua de 19/12/2026."""
+    import falhas_job
+    if flask_request.method == "POST":
+        quer = str((flask_request.get_json(silent=True) or {}).get("regua") or "").strip().lower()
+        if quer not in ("antiga", "nova"):
+            return jsonify({"ok": False, "motivo": 'regua: "antiga" ou "nova"'}), 400
+        try:
+            if quer == "antiga":
+                with open(_falhas_regua_arquivo(), "w", encoding="utf-8") as f:
+                    f.write("antiga")
+            elif os.path.exists(_falhas_regua_arquivo()):
+                os.remove(_falhas_regua_arquivo())
+            _log_arquivo("falhas_regua.log", f"régua das ocorrências → {quer} por {_quem_na_sessao()}")
+        except OSError as e:
+            return jsonify({"ok": False, "motivo": f"{type(e).__name__}: {e}"}), 500
+    pub = (_falhas_ler(_falhas_arquivo(datetime.now().strftime("%Y-%m"))) or {}).get("regua_ocorr")
+    return jsonify({"ok": True, "em_vigor": _falhas_regua_ocorr(), "nova": falhas_job.REGUA_OCORR, "publicada": pub})
+
+
 @app.route("/api/painel/falhas/desvios")
 def api_painel_falhas_desvios():
     """Os desvios do gráfico de trackers do mês (?mes=AAAA-MM), publicados pelo worker junto com o pacote: a visão em
@@ -35918,6 +36176,9 @@ def api_painel_falhas_desvios():
     mes = flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")
     if not re.fullmatch(r"\d{4}-\d{2}", mes):
         return jsonify({"pronto": False, "erro": "mês inválido"}), 400
+    if flask_request.args.get("classes"):               # a classe única de cada tracker-dia (régua de 19/12/2026)
+        d = _falhas_ler(_falhas_classes_arquivo(mes))
+        return jsonify(dict(d, pronto=True) if d else {"pronto": False, "mes": mes, "rows": []})
     b = _falhas_desvios_bytes(mes)
     if not b:
         return jsonify({"pronto": False, "mes": mes, "rows": []})

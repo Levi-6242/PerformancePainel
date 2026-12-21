@@ -228,7 +228,7 @@ def _serie(lista, dias) -> list[list]:
     for x in lista:
         d = str(x.get("inicio") or "")[:10]
         tot[d] += 1
-        if not x.get("fim"):
+        if _au.em_aberto(x):
             ab[d] += 1
     return [[d, tot[d], ab[d]] for d in dias]
 
@@ -293,7 +293,7 @@ def trackers(falhas, chamados, tempo_real) -> dict:
             "sem": sum(t["n"] for t in sem), "usinas_sem": len(sem),
             "com_chamado": sum(t["com_ch"] for t in tu.values()), "chamados_lidos": ch_ok,
             "tempo_real_lido": bool((tempo_real or {}).get("grupos")),
-            "mes_paradas": len(rows), "mes_abertas": sum(1 for x in rows if not x.get("fim")),
+            "mes_paradas": len(rows), "mes_abertas": sum(1 for x in rows if _au.em_aberto(x)),
             "serie": _serie(rows, _dias_do_periodo(periodo)), "ate": hoje, "fora": fora,
             "linhas": [{"usina": t["usina"], "cliente": t["cliente"], "n": t["n"], "dias": t["dias"], "cronicos": len(t["cron"])}
                        for t in sem[:LINHAS]]}
@@ -319,7 +319,7 @@ def strings(falhas) -> dict:
     top = sorted(su.values(), key=lambda s: (-s["n"], str(s["usina"])))
     return {"ok": True, "total": sum(s["n"] for s in su.values()), "usinas": len(su),
             "d3": sum(s["d3"] for s in su.values()), "dias_regua": DIAS_STRING,
-            "mes_paradas": len(eps), "mes_abertas": sum(1 for x in eps if not x.get("fim")),
+            "mes_paradas": len(eps), "mes_abertas": sum(1 for x in eps if _au.em_aberto(x)),
             "serie": _serie(eps, _dias_do_periodo(periodo)), "fora": fora,
             "linhas": [{"usina": s["usina"], "cliente": s["cliente"], "n": s["n"], "d3": s["d3"], "dias": s["dias"]}
                        for s in top[:LINHAS]]}

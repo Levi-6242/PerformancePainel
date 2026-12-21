@@ -428,6 +428,31 @@ def cadastro_incompleto(x) -> str:
     return ""
 
 
+# ── O estado da queda de string é o que o worker publicou (auditoria das Ocorrências, 19/12/2026) ───────────────────
+# A tela dizia "em aberto" pelo último dia do episódio (`d1 >= último dia fechado`) e o sino pelo fim (`not fim`): em
+# 19/12/2026 10:14 discordavam em 47 de 88 chaves, e 284 quedas com volta apareciam "em aberto". O `falhas_job` decide
+# uma vez (`estado`: em_aberto, voltou, a_confirmar, sem_noticia) e aqui só se lê. A gêmea da tela é `estStr`
+# (sala_controle.html); tests/test_ocorr_estado_string_19_12.py prende as duas.
+def estado_string(e, ult=None) -> str:
+    """O estado da queda de string `e` do pacote. Pacote de antes do campo: com fim, voltou; sem fim, em aberto se
+    chegou ao último dia fechado (`ult`; sem ele, em aberto) e sem notícia se não chegou."""
+    est = (e or {}).get("estado")
+    if est:
+        return str(est)
+    if e.get("fim"):
+        return "voltou"
+    return "em_aberto" if not ult or (e.get("d1") or "") >= ult else "sem_noticia"
+
+
+def estado_tracker(r) -> str:
+    """O estado da parada de tracker `r` do pacote (falhas_job, 19/12/2026): em_aberto, voltou, sem_comunicacao (a
+    parada que ficou muda) ou sem_noticia (a usina não foi mais lida). Pacote de antes do campo: pelo fim, como era."""
+    est = (r or {}).get("estado")
+    if est:
+        return str(est)
+    return "voltou" if r.get("fim") else "em_aberto"
+
+
 def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
     """`pacote` = o pacote de falhas do mês (strings.rows, strings.episodios, trackers.rows); `idade` = o resultado do
     `idade_real` (a data real de quem já vinha parado no dia 1); `desde` = "AAAA-MM-DD HH:MM" da pessoa; `vistas` = as
@@ -455,8 +480,8 @@ def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
     def de(usina):
         return por.setdefault(usina, {"usina": usina, "strings": 0, "inv": set(), "trackers": 0, "trk": set()})
     for e in st.get("episodios") or []:
-        if not ult or (e.get("d1") or "") < ult:
-            continue                                     # já voltou: não é novidade
+        if not ult or estado_string(e, ult) != "em_aberto":
+            continue                                     # já voltou, a confirmar ou sem notícia: não é novidade
         if cadastro_incompleto(e):
             continue                                     # a régua não separa entrada vazia de string parada
         r = real.get(_chave_str(e)) if e.get("d0") == d1mes else None
@@ -467,8 +492,8 @@ def novas_por_usina(pacote, idade, desde, vistas, hoje, plantas=None) -> list:
             o["strings"] += 1
             o["inv"].add(e.get("inversor"))
     for r in (pacote.get("trackers") or {}).get("rows") or []:
-        if r.get("fim"):
-            continue                                     # o tracker que já voltou não é novidade
+        if estado_tracker(r) != "em_aberto":
+            continue                                     # o tracker que já voltou (ou ficou mudo) não é novidade
         ini = str(r.get("inicio") or "")
         if ini >= desde and f"t|{nome(r)}|{r.get('tracker')}|{ini[:10]}" not in vistas:
             o = de(nome(r))
@@ -549,17 +574,23 @@ class Arranjo:
 AVISOS_GUARDA_DIAS, AVISOS_MAX, AVISOS_POR_PEDIDO = 3, 1500, 200
 
 
-def parados_no_fim_do_dia(rows, dia) -> set:
+def parados_no_fim_do_dia(rows, dia, nova=False) -> set:
     """{(usina, tracker)} dos trackers que seguiam parados no fim de `dia` ("AAAA-MM-DD"): a linha daquele dia sem fim, ou
     com o fim no dia seguinte (a régua fecha assim o tracker que ficou parado até o fim do sol: Aparecida 3, Tracker 64,
     07/12 09:10 → fim "2026-12-08"). O parado de ontem ganha linha nova HOJE (a chave leva a data) e sem isto avisaria todo
     dia; o que voltou ontem e parou de novo hoje é novo (em 08/12: 41 de 242 trackers do dia vinham parados de ontem)."""
     out = set()
     for r in rows or []:
-        if str(r.get("inicio") or "")[:10] != dia:
+        # QUALQUER parada que cruza a meia-noite, não só a que começou em `dia` (19/12/2026): a de anteontem que seguia
+        # aberta ficava de fora, e a linha nova de hoje do mesmo tracker saía no sino como parada nova
+        ini = str(r.get("inicio") or "")[:10]
+        if not ini or ini > dia:
             continue
         fim = str(r.get("fim") or "")
-        if not fim or fim[:10] > dia:
+        # `nova` = o pacote é da régua de 19/12/2026, em que a parada não se parte sem a volta LIDA: a linha que cruzou a
+        # meia-noite e fechou hoje COM HORA voltou de verdade, e a parada seguinte do mesmo tracker é nova (sem isto o
+        # sino a calaria). Na régua de antes a linha de hoje era o "parou de novo" do mesmo defeito
+        if not fim or (fim[:10] > dia and not (nova and len(fim) > 10)):
             out.add((r.get("usina"), str(r.get("tracker") or "")))
     return out
 
@@ -591,13 +622,18 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
     def nome(x):
         return plantas.get(str(x.get("plant_id"))) or x.get("usina")
 
-    def junta(k, tipo, usina, inv, item, ini, aberta):
+    def junta(k, tipo, usina, inv, item, ini, est):
+        # `voltou` = TODOS os episódios da chave com a volta provada (estado "voltou"): o "a confirmar" e o "sem notícia"
+        # não estão em aberto, mas também não voltaram, e o sino não diz "voltou" deles
+        aberta, voltou = est == "em_aberto", est == "voltou"
         o = out.get(k)
         if o is None:
-            out[k] = {"tipo": tipo, "usina": usina, "inversor": inv or "", "item": item, "inicio": ini, "aberta": aberta}
+            out[k] = {"tipo": tipo, "usina": usina, "inversor": inv or "", "item": item, "inicio": ini, "aberta": aberta,
+                      "voltou": voltou}
         else:
             o["inicio"] = min(o["inicio"], ini)
             o["aberta"] = o["aberta"] or aberta
+            o["voltou"] = o["voltou"] and voltou
     for e in (pacote.get("strings") or {}).get("episodios") or []:
         if e.get("d0") != hoje or (e.get("usina"), e.get("inversor"), str(e.get("string") or "")) in str_ontem:
             continue
@@ -605,14 +641,14 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
             continue                                     # cadastro incompleto não avisa (Monte Aprazível, 10/12/2026)
         u, s = nome(e), str(e.get("string") or "")
         junta(f"s|{u}|{e.get('inversor')}|{s}|{hoje}", "s", u, e.get("inversor"), s,
-              str(e.get("inicio") or hoje), not e.get("fim"))
+              str(e.get("inicio") or hoje), estado_string(e))
     for r in (pacote.get("trackers") or {}).get("rows") or []:
         ini = str(r.get("inicio") or "")
         t = str(r.get("tracker") or "")
         if ini[:10] != hoje or not t or r.get("cronico") or r.get("sem_com_desde") or (r.get("usina"), t) in trk_ontem:
             continue
         u = nome(r)
-        junta(f"t|{u}|{t}|{hoje}", "t", u, r.get("inversor"), t, ini, not r.get("fim"))
+        junta(f"t|{u}|{t}|{hoje}", "t", u, r.get("inversor"), t, ini, estado_tracker(r))
     return out
 
 
@@ -667,9 +703,22 @@ class Avisos:
     visto). {"seq", "dia", "marca", "oc": {chave: {"aberta", "avisada"}}, "avisos": [{"id", ...aviso_por_usina}],
     "fora": [chaves das usinas que a fonte deixou de listar, já avisadas (`da_fonte`)]}.
 
-    `atualizar` compara a publicação nova do pacote com a anterior: chave nova (ou que fechou e reabriu) = "parou"; chave
-    avisada e aberta que fechou = "voltou". A 1ª vez que roda (o arquivo não existe: o dia da subida) só SEMEIA, sem avisar
-    o que já estava lá: ninguém recebe o dia inteiro de uma vez. Na troca de dia, tudo o que começar no dia novo é novo."""
+    `atualizar` compara a publicação nova do pacote com a MEMÓRIA DO DIA (uma entrada por chave, que não se apaga até o
+    dia virar). A 1ª vez que roda (o arquivo não existe: o dia da subida) só SEMEIA, sem avisar o que já estava lá: ninguém
+    recebe o dia inteiro de uma vez. Na troca de dia, tudo o que começar no dia novo é novo.
+
+    AS REGRAS (19/12/2026, auditoria das Ocorrências; de 16 a 18/12, de 960 avisos "parou", 71 eram repetição e 13 dos 29
+    "voltou" eram falsos):
+    - "parou" = a 1ª vez que a chave aparece em aberto no dia. A chave que SOME da publicação fica na memória e, quando
+      reaparece, não avisa de novo: a memória só guardava as chaves presentes, e a Ibaté 2 avisou os mesmos 42 trackers às
+      12:08 e às 14:28 de 16/12.
+    - "voltou" = a chave avisada que aparece fechada, COM A VOLTA PROVADA (`voltou`), em VOLTA_PUBLICACOES publicações
+      seguidas. Uma só não basta: Ipixuna do Pará, Inv 2.5 string 10, parou 09:17, "voltou" 11:27, parou 12:08 e seguiu
+      parada até 19/12.
+    - "parou" de novo só depois de um "voltou" dito: a chave que fechou numa publicação e reabriu na seguinte nunca
+      deixou de estar parada para quem lê o sino."""
+
+    VOLTA_PUBLICACOES = 2
 
     def __init__(self, caminho, gravar_atomico=None):
         self.caminho = caminho
@@ -710,16 +759,38 @@ class Avisos:
             semear = not d.get("dia")
             antes = (d.get("oc") or {}) if d.get("dia") == hoje else {}
             agora_txt = agora.strftime("%Y-%m-%d %H:%M")
-            novas, voltaram, estado = [], [], {}
+            novas, voltaram = [], []
+            estado = {k: dict(v) for k, v in antes.items() if isinstance(v, dict)}     # a chave que some NÃO sai da memória
             for k, o in oc.items():
                 a = antes.get(k)
-                avisada = bool(a and a.get("avisada"))
-                if not semear and o["aberta"] and (a is None or not a.get("aberta")):
-                    novas.append(k)
-                    avisada = True
-                elif not semear and a and a.get("aberta") and avisada and not o["aberta"]:
-                    voltaram.append(k)
-                estado[k] = {"aberta": o["aberta"], "avisada": avisada}
+                if a is None:                                    # a 1ª vez da chave no dia
+                    avisa = bool(o["aberta"]) and not semear
+                    if avisa:
+                        novas.append(k)
+                    estado[k] = {"aberta": bool(o["aberta"]), "avisada": avisa}
+                    continue
+                e = estado[k]
+                if o["aberta"]:
+                    e.pop("fech", None)                          # reabriu antes de o "voltou" sair: nunca deixou de estar parada
+                    if not a.get("aberta") and not semear:
+                        # fechada para o sino (o "voltou" já foi dito, ou nunca tinha sido avisada) e parada de novo
+                        novas.append(k)
+                        e.update(aberta=True, avisada=True)
+                    elif not a.get("aberta"):
+                        e["aberta"] = True
+                elif a.get("aberta"):
+                    if not a.get("avisada"):
+                        e["aberta"] = False                      # semeada em aberto: fecha sem aviso (ninguém soube dela)
+                    elif o.get("voltou", True):
+                        n = int(a.get("fech") or 0) + 1
+                        if n >= self.VOLTA_PUBLICACOES and not semear:
+                            voltaram.append(k)
+                            e.pop("fech", None)
+                            e["aberta"] = False
+                        else:
+                            e["fech"] = n
+                    else:
+                        e.pop("fech", None)                      # sem a volta provada (a confirmar, sem notícia): espera
             saem = aviso_por_usina(novas, oc, "parou", agora_txt) + aviso_por_usina(voltaram, oc, "voltou", agora_txt)
             seq = int(d.get("seq") or 0)
             for a in saem:

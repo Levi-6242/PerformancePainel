@@ -115,6 +115,71 @@ def test_parado_do_worker_sem_pulo_e_o_que_congelou_4_h_ou_mais():
     assert sorted(r["par"]) == [["TRK4", "j"], ["TRK7", "l"]]
 
 
+# ── A classe é a do worker (régua das ocorrências de 19/12/2026) ───────────────────────────────────────────────────
+# Levi, 18/12/2026: tracker parado e atraso severo são dois KPIs que não se misturam. Com o pacote da régua nova
+# (`regua_ocorr` → `dd.reguaNova`) os cards não reclassificam: toda linha de parada é PARADO, e o desvio de um
+# tracker-dia parado (coluna `classe`) não entra no atraso severo. Em 18/12 eram 720 tracker-dias nas duas colunas.
+COLS_N = COLS + ["classe"]
+
+
+def test_com_a_regua_nova_a_parada_de_um_dia_ja_fechada_segue_parado():
+    linha = row("TRK1", "2026-12-08 08:00", "2026-12-08 10:00", [["2026-12-08", "08:00", "10:00", 2, 10]])
+    dd = {"trkRows": [dict(linha, estado="voltou")], "eps": {}, "subp": {}, "dispOss": [], "reguaNova": True}
+    r = _node(dd, {"cols": COLS_N, "rows": []}, RESUMO)["2026-12-08"]
+    assert r["par"] == [["TRK1", "v"]] and r["des"] == [] and r["kw"]["p"] == 10
+    # o pacote de antes da régua segue pela conta antiga (a mesma linha era desvio)
+    r = _node(dict(dd, reguaNova=False), {"cols": COLS, "rows": []}, RESUMO)["2026-12-08"]
+    assert r["par"] == [] and len(r["des"]) == 1
+
+
+def test_o_desvio_de_um_tracker_dia_parado_nao_entra_no_atraso_severo():
+    dd = {"trkRows": [dict(row("TRK2", "2026-12-07 09:00", "2026-12-08 10:00",
+                               [["2026-12-07", "09:00", "18:00", 9, 30], ["2026-12-08", "06:00", "10:00", 4, 12]]),
+                           estado="voltou")], "eps": {}, "subp": {}, "dispOss": [], "reguaNova": True}
+    dv = {"cols": COLS_N, "rows": [
+        # o mesmo TRK2 no dia 08, depois de voltar: é da parada, não do atraso severo
+        ["pv", "7", "Altair", "TRK2", "", "2026-12-08", "13:00", "15:00", 2.0, 12.0, 40.0, "severo", [], "severo", "parado"],
+        ["pv", "7", "Altair", "TRK3", "", "2026-12-08", "09:00", "11:00", 2.0, 7.0, 40.0, "severo", [], "severo", "severo"]]}
+    r = _node(dd, dv, RESUMO)
+    assert [x[0] for x in r["2026-12-08"]["des"]] == ["TRK3"] and r["2026-12-08"]["kw"]["d"] == 7
+    assert r["2026-12-07"]["par"] == [["TRK2", "v"]] and r["2026-12-08"]["vinham"] == ["TRK2"]
+
+
+def test_a_parada_que_ficou_muda_ou_sem_leitura_nao_e_segue_parado():
+    um = lambda t, est, **k: dict(row(t, "2026-12-08 08:00", "", [["2026-12-08", "08:00", "18:00", 10, 20]]),   # noqa: E731
+                                  estado=est, **k)
+    dd = {"trkRows": [um("TRK1", "em_aberto"), um("TRK2", "sem_comunicacao", sem_com_desde="2026-12-09"),
+                      um("TRK3", "sem_noticia", visto_ate="2026-12-08")],
+          "eps": {}, "subp": {}, "dispOss": [], "reguaNova": True}
+    r = _node(dd, {"cols": COLS_N, "rows": []}, RESUMO)["2026-12-08"]
+    assert sorted(r["par"]) == [["TRK1", "a"], ["TRK2", "m"], ["TRK3", "q"]]
+
+
+def test_filtro_voltaram_so_mostra_quem_voltou_na_regua_nova():
+    um = lambda t, est, fim="", **k: dict(row(t, "2026-12-08 08:00", fim, [["2026-12-08", "08:00", "18:00", 10, 20]]),   # noqa: E731
+                                          estado=est, **k)
+    ep = lambda s, st, fim="": {"s": s, "d0": "2026-12-08", "d1": "2026-12-08", "ini": "2026-12-08 10:00", "antes": False,   # noqa: E731
+                                "dias": 1, "kwh": 5, "aberta": st == "em_aberto", "fim": fim, "st": st}
+    dd = {"trkRows": [um("TRK1", "em_aberto"), um("TRK2", "sem_comunicacao"), um("TRK3", "sem_noticia"),
+                      um("TRK4", "voltou", "2026-12-08 12:00")],
+          "eps": {"Altair|Inversor 1": [ep("Ipv1", "sem_noticia"), ep("Ipv2", "a_confirmar"), ep("Ipv3", "voltou", "2026-12-08")]},
+          "subp": {}, "dispOss": [], "reguaNova": True}
+    js = "FEED.sit = 'volt';\n" + RESUMO
+    r = _node(dd, {"cols": COLS_N, "rows": []}, js)["2026-12-08"]
+    # até a revisão de 19/12/2026 a parada muda, a sem notícia e a queda a confirmar apareciam em "Voltaram"
+    assert r["par"] == [["TRK4", "v"]] and [g[1] for g in r["str"]] == [["Ipv3"]]
+    r = _node(dd, {"cols": COLS_N, "rows": []}, "FEED.sit = 'ab';\n" + RESUMO)["2026-12-08"]
+    assert r["par"] == [["TRK1", "a"]] and r["str"] == []
+
+
+def test_o_pulo_que_junta_duas_linhas_fica_com_o_estado_da_ultima():
+    a = dict(row("TRK1", "2026-12-08 08:00", "2026-12-08 10:00", [["2026-12-08", "08:00", "10:00", 2, 4]]), estado="voltou")
+    b = dict(row("TRK1", "2026-12-08 10:10", "", [["2026-12-08", "10:10", "18:00", 8, 16]]), estado="sem_comunicacao")
+    dd = {"trkRows": [a, b], "eps": {}, "subp": {}, "dispOss": [], "reguaNova": True}
+    r = _node(dd, {"cols": COLS_N, "rows": []}, RESUMO)["2026-12-08"]
+    assert r["par"] == [["TRK1", "m"]]                       # era "a" (segue parado): o estado ficava o da primeira
+
+
 def _os_inv(folio, cos=None, **k):
     o = {"folio": folio, "ini": "2026-12-05T16:40:00", "fim": "2026-12-06T09:00:00", "aberta": False, "h_solar": 3.0,
          "kwh": 120.0, "tipos": ["Corretiva Emergencial"], "escopo": [{"usina": "Altair", "rotulo": "Inversor 7.1"}]}

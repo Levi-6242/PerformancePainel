@@ -3638,8 +3638,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   publica de 30 em 30 min; a marca é `[mes, mtime]`), `ocorrencias_de_hoje` pega o tracker parado e a string sem corrente que
   COMEÇARAM hoje (tracker crônico, sem comunicação ou que já vinha parado de ontem fica de fora; no dia 1 o "ontem" vem do
   pacote do mês anterior) e `atualizar` compara com o que já tinha: **um aviso por usina a cada publicação** ("parou", com
-  quais trackers e quais strings de cada inversor), "voltou" só do que foi avisado, o que fechou e abriu de novo avisa de
-  novo. A 1ª rodada (e a troca de dia) só semeia, sem aviso: subir não despeja o dia inteiro. Espera a Entrada do tempo real
+  quais trackers e quais strings de cada inversor). **Desde 19/12/2026** (seção "Ocorrências confiáveis") a comparação é
+  contra a MEMÓRIA DO DIA: a chave que some da publicação não sai dela e não avisa de novo; "voltou" só do que foi
+  avisado, com a volta provada, fechado em 2 publicações seguidas; "parou" de novo só depois de um "voltou" dito. A 1ª rodada (e a troca de dia) só semeia, sem aviso: subir não despeja o dia inteiro. Espera a Entrada do tempo real
   estar carregada (o nome das plantas da usina agrupada muda a chave: Barretos 2). Guarda 3 dias / 1.500 avisos; devolve
   até 200 por pedido. Volume medido na bancada (pacote real de 02 a 08/12): 48 a 103 "parou" por dia em 27 a 34 usinas,
   no máximo 7 a 11 por publicação, e 5 a 47 "voltou". Atraso: até 30 min do pacote, mais a confirmação da régua (tracker
@@ -4481,7 +4482,10 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
   desvio; não retomou = parado. A "volta" seguida de nova parada em até 20 min (`KB_PULO`, `falhas_job.PULO_MAX_MIN`) é
   **pulo de ângulo**, a mesma parada (Levi: "ele inverte o ângulo e continua parado. E aí você diz que ele voltou e depois
   que ele parou de novo"; na curva do banco próprio, 01 a 08/12/2026, 283 de 291 dessas voltas eram o tracker parado em
-  outro ângulo). A parada do pacote que voltou no mesmo dia, ou que parou MENOS de 4 h até o fim do dia e amanheceu
+  outro ângulo). **Desde 19/12/2026 os cards não reclassificam** (seção "Ocorrências confiáveis"): toda linha de parada do
+  pacote é PARADO em cada dia dela, e o desvio de um tracker-dia parado (coluna `classe` dos desvios) não entra no atraso
+  severo. O que segue neste parágrafo vale só para o pacote de antes da régua (sem `regua_ocorr`): a parada do pacote que
+  voltou no mesmo dia, ou que parou MENOS de 4 h até o fim do dia e amanheceu
   girando, vira desvio; a de vários dias, a em aberto e a crônica seguem parado. **O desvio longo é parado (10/12/2026,
   Levi: "Se ele continuou como parado muda para parado"):** parou 4 h ou mais (`KB_LONGO`, o mesmo número do
   `falhas_job.DESVIO_LONGO_MIN`), foi até o fim do dia e amanheceu girando = parado, com o motivo escrito no card. A volta que virou o dia ("voltou em DD e parou de novo
@@ -5271,6 +5275,108 @@ travas do inversor.**
 - **Como provar:** `tests/test_strings_trackers_tela.py` (a rota, a folha da Sala e o `montar()` rodando no node com
   um pacote pequeno). Na mão: a soma da lateral contra `strings.episodios` e `trackers.rows` do pacote.
 
+## Ocorrências confiáveis: uma decisão por ocorrência, tomada no worker (régua de 19/12/2026)
+
+Levi, 18/12/2026: as ocorrências da Sala têm de ser confiáveis e validáveis, no geral e no direcionado; **tracker parado e
+atraso severo são dois KPIs que não se misturam**; a string que caiu e a que voltou têm de fechar na conta. A auditoria de
+19/12 (`docs/auditoria-ocorrencias-sala-19-12.md`) achou 91 defeitos, quase todos da mesma raiz: **cada leitor decidia de
+novo** o que era "em aberto", "voltou" e "parado" (a tela pelo dia, o sino pelo fim, os cards pela conta deles). A régua
+nova (`falhas_job.REGUA_OCORR`) decide UMA vez, no `falhas_job.montar`, e publica no pacote; a Sala, o sino, a aba Strings
+e trackers, o Início, a Análise, o relatório semanal e a planilha só LEEM. O pacote leva `regua_ocorr`, e o `estado` só
+sai com a régua nova: o pacote de antes (meses antigos) e o da régua antiga (a volta atrás) não o têm, e os leitores caem
+na regra velha por isso (`estStr`, `trkAb`, `abO`, `estado_string`, `estado_tracker`, `analise_usinas.em_aberto`).
+**Leitor novo do pacote usa um desses; nunca `not fim`** (a revisão de 19/12 achou seis lugares ainda decidindo pelo fim).
+
+**String: o campo `estado` de cada episódio** (e `strings.estados`, a contagem):
+- `em_aberto`: sem corrente no último registro que a viu. É o ÚNICO que conta como "em aberto agora".
+- `voltou`: o fim existe. `voltou_tipo` diz como se soube: `leitura` (a régua leu a hora; o fim leva a hora),
+  `sem_hora` (amanheceu viva; o fim é só o DIA) e `entre_leituras` (o inversor ficou fora do registro e reapareceu vivo;
+  `voltou_entre` = [último dia morta, dia em que apareceu viva]). Até aqui as duas últimas gravavam o NASCER DO SOL como
+  hora, e a Sala o mostrava em negrito: 813 das 1.752 voltas de dezembro.
+- `a_confirmar`: o registro que a mostra viva é o de HOJE, que ainda não fechou. Não tem fim e não é em aberto (em 19/12
+  às 10:14, 191 "voltou de madrugada" eram isto; das 164 que "reabriram" em 18/12, 146 estavam assim).
+- `sem_noticia`: o inversor não apareceu mais no registro (`sem_noticia_desde`). Não tem fim e não é em aberto. A volta só
+  se decide pelo registro DO INVERSOR (`registro_inv`): o inversor inteiro ausente fechava todas as strings dele como
+  "voltou" (Caroá 1.2, 123 strings). Só vira `sem_noticia` depois da hora em que a leitura do dia já devia ter chegado
+  (nascer do sol + 2 h de geração + `FOLGA_LEITURA_MIN`), para não piscar toda manhã.
+- O `fim_motivo` segue com o vocabulário de antes ("em aberto" para o sem notícia, "a confirmar" novo): a planilha
+  `falhas_performance` e o Dashboard Thopen leem essa coluna.
+- **Dia do meio com o inversor fora do registro não tem perda estimada.** A queda não fecha quando o inversor some do
+  registro, mas inversor sem leitura também não prova string sem corrente (inversor desligado é perda do inversor, na
+  Disponibilidade). O dia entra no episódio sem horas e sem perda, com a marca "inversor fora do registro no dia: perda
+  não estimada". Sem isto a perda saía pelo rendimento da USINA: em novembro remontado, 8.808 dias e 316 MWh a mais que
+  na régua de antes (Guaratinguetá V, Inversor 1.4: 18 dos 26 dias). O dia sem varredura NENHUMA da usina segue estimado,
+  como era ("dias sem varredura estimados").
+- A chave do registro por inversor é o nome DO EPISÓDIO (`inv_do_episodio`): o `add_seg` só troca o id pelo nome do
+  de-para na fonte "pv", e o `inv_canon` troca também na String Box; com nomes diferentes a queda nunca achava os dias
+  do inversor dela e ficava "sem notícia" para sempre.
+
+**Tracker: a classe única do tracker-dia** (`trackers.classes_dia` no pacote, a coluna `classe` dos desvios, e a lista
+inteira em `falhas_classes_{mes}.json`, que sai do pacote na publicação: `GET /api/painel/falhas/desvios?mes=&classes=1`),
+pela ordem `CLASSE_ORDEM`: sem comunicação > parado > severo > médio > sem referência. Um tracker-dia tem UMA classe:
+- cada dia de uma linha de parada é **parado**; o desvio desse mesmo dia ganha `classe = "parado"` e a tela não o conta no
+  atraso severo (em 18/12 eram 720 tracker-dias nas duas colunas dos cards);
+- **a parada não se parte sem a volta lida**: no dia de classe parado, o trecho que começa depois das 09:00
+  (`VOLTA_DE_MANHA_ATE`) continua a mesma parada, com a marca "volta não comprovada" (eram 2.466 linhas partidas por
+  "voltou em DD e parou de novo"); o pulo de ângulo (<= 20 min) junta os trechos no worker (`trechos_do_dia`), não mais
+  só nos cards (Tupi Paulista, Tracker 3.40, 18/12: a Lista dava 4, os cards 2, o sino 1; agora 2 nos três); o evento
+  seguinte de um trecho que ainda não tinha retorno é o MESMO trecho (senão o dia entrava duas vezes na parada, com as
+  horas e a perda em dobro); na virada do mês vale o mesmo: a parada lida depois das 09:00 do dia 1 leva o "desde";
+- **a perda é pelo desvio de CADA DIA** (`fator_por_dia` na linha; o `fator` publicado é o do pico e não reproduz a
+  perda): com a parada inteira numa linha, o desvio do pior dia valia para todos (CPP100, Tracker 41: 100 → 401 kWh);
+- **dia de outra classe com a parada aberta**: se o primeiro trecho começa até as 09:00, é a mesma parada e o dia é
+  parado; fecha na hora LIDA do retorno (ou segue aberta se não voltou até as 17:00, `VOLTA_LIDA_ATE`). Se começa depois,
+  a parada fecha "saiu: <classe>" só com o dia, e o dia é da outra classe;
+- `estado` da linha: `em_aberto`, `voltou`, `sem_comunicacao` (a parada seguia aberta e o tracker ficou mudo: 51 trackers
+  com as duas abertas em 18/12, Tanabi 1) e `sem_noticia` (a usina não foi mais lida). "Parado agora" = só `em_aberto`;
+- "leitura incompleta da usina" e "sem dado da usina" medem a leitura DA PRÓPRIA PLANTA. Antes o último dia classificado
+  era um só para as quatro fontes, e às 11:12 de 18/12 marcou Salto Pirapora 3, Ipixuna 1 e Araçoiaba, que estavam lendo.
+
+**Sino** (`sala_controle.Avisos.atualizar`): memória do dia por chave, que não se apaga; "parou" na 1ª vez em aberto;
+"voltou" só com a volta provada (`ocorrencias_de_hoje` leva `voltou`) em `VOLTA_PUBLICACOES` = 2 publicações seguidas;
+"parou" de novo só depois de um "voltou" dito. O que vem de antes = qualquer parada que cruza a meia-noite
+(`parados_no_fim_do_dia`), não só a que começou ontem; na régua nova, a que cruzou e fechou hoje COM HORA voltou de
+verdade e não cala a parada seguinte do mesmo tracker. De 16 a 18/12, 71 de 960 "parou" eram repetição (Ibaté 2: os mesmos
+42 trackers às 12:08 e às 14:28) e 13 dos 29 "voltou" eram falsos.
+
+**Sala** (`templates/sala_controle.html`): `estStr`/`trkAb` leem o estado; a coluna da volta (`voltaStr`) mostra hora em
+negrito só quando foi lida, "antes do sol"/"sem hora" nas outras, "volta a confirmar" e "sem notícia desde DD"; os cards
+(`kbModelo`) não reclassificam; o **HOJE anda com o relógio** (`let HOJE`, acertado a cada `ligar`: com a página aberta
+desde a véspera a aba contava 54 ocorrências "de hoje" onde eram 15). A aba Strings e trackers lê pelo `abO`, e a linha
+costurada entre dois meses fica com o estado do mês que a continua. O filtro "Voltaram" mostra só quem voltou: sem
+notícia, a confirmar e sem comunicação aparecem em "Todas" (não há opção própria; criar uma é decisão do Levi).
+
+**Relatório semanal** (`relatorio_semanal._kwh_no_periodo`): a linha de tracker leva o dia a dia em `dias` (lista) desde
+21/10/2026 e a conta fazia `max(1, lista)`: TypeError com qualquer linha real. A perda do período é a soma dos dias dele.
+
+**Como provar e como voltar atrás:**
+- **Modo sombra** (`falhas_job.sombra`, `_falhas_sombra`): a cada 6 h, ou a pedido (`POST /api/painel/falhas/sombra`), o
+  worker monta o mês corrente com as DUAS réguas sobre o mesmo registro e grava o diff (`GET /api/painel/falhas/sombra`):
+  para onde foi cada queda, tracker-dias em duas classes antes e depois, linhas partidas, perda. Roda DEPOIS de o pacote
+  sair (a segunda montagem leva minutos), só com a 2C que a montagem já leu (nunca pede de novo à API PV, cota de 800 por
+  dia, nem regrava o achado dos dias fechados), e a falha fica escrita no arquivo (`erro`) sem se repetir a cada volta.
+- **Insumos** (`_falhas_insumos_guardar`, `GET /api/painel/falhas/insumos`): o que o worker entregou à montagem (registros,
+  geração, cadastro, 2C), em gz, a cada 6 h. `tests/ferramentas/remonta_pacote.py` remonta fora do servidor, com a rede
+  desligada, e confere as invariantes (nenhum tracker-dia em duas classes; fim só no estado "voltou"). A ferramenta não
+  grava na pasta de entrada: o dia da 2C que falta LEVANTA (devolver vazio fazia a montagem gravar "nenhuma string caída"
+  por cima do achado: em 19/12 cada rodada esvaziava 5 dias da Ipixuna e da Santa Luzia na cópia de teste).
+- **Volta atrás sem deploy:** `POST /api/painel/falhas/regua {"regua": "antiga"}` (arquivo `falhas_regua_ocorr.txt`), ou a
+  variável `FALHAS_REGUA_OCORR=antiga`. A troca antecipa a volta do worker (`_falhas_gatilho`, como o desconsiderar), que
+  publica pela régua de antes SEM o `estado`: os leitores voltam juntos à regra velha. `"nova"` desfaz. Quem trocou fica
+  em `falhas_regua.log`.
+- **Quem alcança:** insumos, sombra e régua são só de admin pelo Nexus (`porta_nexus.ROTAS_SO_ADMIN`); o prefixo
+  `/api/painel/falhas` é leitura do gestor, e os insumos (os registros inteiros e o cadastro) ficariam abertos por ele.
+- **Mês anterior:** remontado até o dia 2, e até o dia 5 enquanto tiver queda "a confirmar" (`_falhas_meses_a_montar`,
+  `pendente`): a volta que dependia do registro do dia seguinte ficaria "a confirmar" para sempre no mês fechado.
+- Testes: `tests/test_ocorr_*_19_12.py` (estado da string, classe do tracker, sino, sombra e régua, relatório semanal, e
+  `test_ocorr_revisao_19_12.py`: um teste por defeito da revisão independente).
+
+**O que NÃO entrou e por quê** (decisão em aberto ou sem como validar fora do servidor): a classe "intervenção/comando" (modo manual, alvo fixo de 15,0°); tirar o sem
+comunicação do "Parados agora" do topo (reverte uma decisão de 08/09); a Ipixuna do Pará contada nas duas fontes (2C e
+API PV: as linhas por inversor-dia somam a perda em dobro, e deduplicar exige refazer essa soma); a usina parada como um
+evento só; a leitura do banco com `flh_com`/`manu_on`; o dia fechado e o livro de correções. O `GET /api/sala/avisos`
+continua disparando a comparação (um só processo escreve o `sala_avisos.json`; ela é idempotente por publicação).
+
 ## Falhas de strings e trackers (aba do Diagnóstico, 24/09/2026)
 
 **A tela redesenhada do zero (20/10/2026**, Levi: "mantenha os pilares mas quero que fique mais fácil de entender e o
@@ -5347,8 +5453,8 @@ Mockup com o dado real de outubro aprovado no mesmo dia. O que mudou em
     `desenha()` refaz a tabela); trocar de aba ou mês zera.
   - Números do topo, cartões e pílulas seguem nas PARADAS de string (os episódios do mesmo recorte); a contagem "no mês"
     do cartão é de ocorrências.
-- **Trackers:** 1 linha = 1 parada, como sempre (juntar "voltou e parou de novo" é decisão do Levi; o print da Sete Lagoas
-  segue com 56 paradas), + coluna OS e o drill da parada de 2+ dias (do dia do início ao `visto_ate`: 1.460 em outubro)
+- **Trackers:** 1 linha = 1 parada. Desde 19/12/2026 a parada NÃO se parte mais em "voltou em DD e parou de novo" sem a
+  volta lida (seção "Ocorrências confiáveis"; até ali o print da Sete Lagoas tinha 56 paradas), + coluna OS e o drill da parada de 2+ dias (do dia do início ao `visto_ate`: 1.460 em outubro)
   pelo `dias` da linha (dia, das, às, horas, perda, comunicação). O drill lista TODOS os dias do cabeçalho "N dias com
   parada" (`diasDaParada`): o dia em que o tracker não mandou leitura não vem no `dias` (a parada atravessa, sem perda) e
   aparece como "sem leitura do tracker no dia", sem horas nem perda — Aparecida 3 · Tracker 24, 13 a 18/10: 6 dias, 3 com

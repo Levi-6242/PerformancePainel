@@ -205,6 +205,14 @@ plataforma/entrada_trk_ultimo.json.tmp
 falhas_20[0-9][0-9]-[0-9][0-9].json
 # os desvios do gráfico de trackers do mês, à parte do pacote (09/12/2026)
 falhas_desvios_20[0-9][0-9]-[0-9][0-9].json
+# régua das ocorrências (19/12/2026): a classe de cada tracker-dia, o modo sombra, os insumos guardados e a régua em vigor
+falhas_classes_20[0-9][0-9]-[0-9][0-9].json
+falhas_20[0-9][0-9]-[0-9][0-9]_sombra.json
+falhas_insumos_20[0-9][0-9]-[0-9][0-9].json.gz
+falhas_insumos.pedido
+falhas_sombra.pedido
+falhas_regua_ocorr.txt
+falhas_regua.log
 falhas_strings.json
 # Sala de controle: quem viu o quê (estado da máquina, como as notas do relatório semanal)
 sala_visto.json

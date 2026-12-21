@@ -12,6 +12,14 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
+
+def em_aberto(x) -> bool:
+    """A ocorrência do pacote de falhas (queda de string ou parada de tracker) está em aberto? Lê o `estado` que o worker
+    decidiu (falhas_job, 19/12/2026); no pacote de antes dele (ou da régua antiga), a falta do `fim`, como era. Sem
+    notícia, a confirmar e sem comunicação NÃO são em aberto: em 18/12 eram 180 quedas com retorno contadas abertas."""
+    est = (x or {}).get("estado")
+    return est == "em_aberto" if est else not (x or {}).get("fim")
+
 LIM_OK, LIM_ALERTA = 0.95, 0.85
 DISP_OK, DISP_ALERTA = 98.0, 95.0
 ORDEM = {"critico": 0, "alerta": 1, "ok": 2, "neutro": 3}
@@ -652,7 +660,7 @@ def _ofensor_tracker(trk_rows, trk_chamados):
         x = por.setdefault(_num_trk(r.get("tracker")), {"nome": r.get("tracker"), "kwh": 0.0, "h": 0.0, "aberta": False})
         x["kwh"] += r.get("perda_kwh") or 0
         x["h"] += r.get("h_sol") or 0
-        x["aberta"] = x["aberta"] or not r.get("fim")
+        x["aberta"] = x["aberta"] or em_aberto(r)
     ch = {_num_trk(c.get("tracker")): c for c in trk_chamados or ()}
     l = sorted(por.items(), key=lambda kv: -kv[1]["kwh"])
     com = [k for k, _ in l if k in ch]
@@ -683,7 +691,7 @@ def _ofensor_string(strings_ep, strings_os):
         x = por.setdefault(e.get("inversor") or "?", {"strings": set(), "kwh": 0.0, "aberta": False})
         x["strings"].add(str(e.get("string")))
         x["kwh"] += e.get("perda_kwh") or 0
-        x["aberta"] = x["aberta"] or not e.get("fim")
+        x["aberta"] = x["aberta"] or em_aberto(e)
     oss = {}
     for o in strings_os or ():
         if not re.search(r"cancel", str(o.get("status") or ""), re.I):

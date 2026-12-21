@@ -139,6 +139,9 @@ const CURVAS = {}, TRKC = {}, INVS = {};                                     // 
 const idS = o => "s|" + o.k + "|" + o.inv + "|" + o.ini, idT = o => "t|" + o.k + "|" + o.trk + "|" + o.ini;
 
 // ── O modelo: as usinas da Entrada (como a Sala) com as falhas do mês penduradas em cada uma ──
+// EM ABERTO = o estado que o worker decidiu (régua de 19/12/2026); no pacote sem `estado` (mês antigo, ou a régua de antes),
+// a falta do fim, como era. Fica aqui, antes do montar, que já conta por ele.
+const abO = o => !o.fim && (!o.st || o.st === "em_aberto");
 function montar(ent, fal) {
   const grupos = (ent.grupos || []).filter(g => NOME[g.fonte_id]).map(g => ({id: g.fonte_id, nome: NOME[g.fonte_id], usinas: (g.usinas || []).map(u => ({
     g: g.fonte_id, k: g.fonte_id + "|" + u.plant_id, u: u.usina, pid: String(u.plant_id), trkAgora: +u.trk_parados || 0, naEntrada: true,
@@ -158,8 +161,8 @@ function montar(ent, fal) {
     u.ds = Math.max(u.ds || 0, c.dias_strings || 0); u.dt = Math.max(u.dt || 0, c.dias_trackers || 0) || null; u.dc = Math.max(u.dc || 0, c.dias_comunicou || 0); });
   const osDe = {}; (fal.strings_os || []).forEach(o => { const k = String(o.plant_id) + "|" + norm(o.inversor); (osDe[k] = osDe[k] || []).push(o); });
   const S = [], T = [], gs = new Map();
-  const epS = (e, fora) => { const u = usinaDe(e); if (!u) return; const kk = u.k + "|" + e.inversor + "|" + e.inicio + "|" + (e.fim || "") + "|" + (fora ? 1 : 0);
-    let o = gs.get(kk); if (!o) { o = {k: u.k, inv: e.inversor, strs: [], chaves: [], strDe: {}, ini: e.inicio, fim: e.fim || null, dias: 0, h: 0, perda: 0, flags: [], os: null, fora: !!fora, pidF: String(e.plant_id), cliente: e.cliente || "", mf: e._mf || fal.mes || MES}; gs.set(kk, o); S.push(o); }
+  const epS = (e, fora) => { const u = usinaDe(e); if (!u) return; const kk = u.k + "|" + e.inversor + "|" + e.inicio + "|" + (e.fim || "") + "|" + (fora ? 1 : 0) + "|" + (e.estado || "");
+    let o = gs.get(kk); if (!o) { o = {k: u.k, inv: e.inversor, strs: [], chaves: [], strDe: {}, ini: e.inicio, fim: e.fim || null, st: e.estado || "", dias: 0, h: 0, perda: 0, flags: [], os: null, fora: !!fora, pidF: String(e.plant_id), cliente: e.cliente || "", mf: e._mf || fal.mes || MES}; gs.set(kk, o); S.push(o); }
     o.strs.push(e.string); (e._chaves || [e.chave]).forEach(c => { o.chaves.push(c); o.strDe[c] = e.string; }); o.dias = Math.max(o.dias, +e.dias || 0); o.h = Math.max(o.h, +e.h_sol || 0); o.perda += +e.perda_kwh || 0;
     (e.flags || []).forEach(f => { if (!o.flags.includes(f)) o.flags.push(f); }); };
   ((fal.strings || {}).episodios || []).forEach(e => epS(e, false));
@@ -167,12 +170,12 @@ function montar(ent, fal) {
   S.forEach(o => { const l = osDe[o.pidF + "|" + norm(o.inv)] || [], d = l.filter(x => String(x.data_evento || "") >= o.ini.slice(0, 10)), x = (d.length ? d : l).slice(-1)[0];
     if (x) o.os = [String(x.os), x.status || ""]; });
   const linT = (e, fora) => { const u = usinaDe(e); if (!u) return;
-    T.push({k: u.k, trk: String(e.tracker), chave: e.chave, chaves: e._chaves || [e.chave], mf: e._mf || fal.mes || MES, ini: e.inicio, fim: e.fim || null, h: +e.h_sol || 0, desvio: e.desvio_pico, perda: +e.perda_kwh || 0, cron: !!e.cronico, semCom: e.sem_com_desde || null,
+    T.push({k: u.k, trk: String(e.tracker), chave: e.chave, chaves: e._chaves || [e.chave], mf: e._mf || fal.mes || MES, ini: e.inicio, fim: e.fim || null, st: e.estado || "", h: +e.h_sol || 0, desvio: e.desvio_pico, perda: +e.perda_kwh || 0, cron: !!e.cronico, semCom: e.sem_com_desde || null,
       flags: (e.flags || []).filter(f => !/^kWp:/.test(f) && f !== "em aberto"), dias: (e.dias || []).length, fora: !!fora, cliente: e.cliente || "", inversor: e.inversor || ""}); };
   ((fal.trackers || {}).rows || []).forEach(e => linT(e, false));
   ((fal.trackers || {}).desconsideradas || []).forEach(e => linT(e, true));
-  S.forEach(o => { if (o.fora) return; const u = us[o.k]; u.nS++; u.perdaS += o.perda; if (!o.fim) u.sAb += o.strs.length; });
-  T.forEach(o => { if (o.fora) return; const u = us[o.k]; u.nT++; u.perdaT += o.perda; if (!o.fim) u.tAb++; });
+  S.forEach(o => { if (o.fora) return; const u = us[o.k]; u.nS++; u.perdaS += o.perda; if (abO(o)) u.sAb += o.strs.length; });
+  T.forEach(o => { if (o.fora) return; const u = us[o.k]; u.nT++; u.perdaT += o.perda; if (abO(o)) u.tAb++; });
   US = us;
   return {mes: fal.mes || MES, per: fal._per || null, pmeses: fal._meses || null, meses: fal.meses || [], gerado: fal.gerado_em || "", regua: fal.regua || {}, lido: (ent.cache_ts || ""), fontes: grupos.filter(g => g.usinas.length), s: S, t: T,
     qual: {s: (fal.strings || {}).qualidade || {}, t: (fal.trackers || {}).qualidade || {}}};
@@ -204,7 +207,7 @@ function lado() {
 
 function kpis() {
   const us = usinasDoRecorte(), s = D.s.filter(o => noRecorte(o.k) && !o.fora), t = D.t.filter(o => noRecorte(o.k) && !o.fora);
-  const sAb = s.filter(o => !o.fim), tAb = t.filter(o => !o.fim), pS = s.reduce((x, o) => x + o.perda, 0), pT = t.reduce((x, o) => x + o.perda, 0);
+  const sAb = s.filter(abO), tAb = t.filter(abO), pS = s.reduce((x, o) => x + o.perda, 0), pT = t.reduce((x, o) => x + o.perda, 0);
   const nsAb = sAb.reduce((x, o) => x + o.strs.length, 0), foraT = us.filter(semTrk), foraS = us.filter(semStr);
   const todasSemS = us.length && us.every(semStr), nenhumT = us.length && us.every(u => !u.dt), fT = new Set(foraT.map(u => u.g)).size;
   const k = (cls, rot, num, un, sub) => `<div class="kn ${cls}" style="cursor:default"><small>${rot}</small><div class="num"><b>${num}</b><span>${un}</span></div><div class="sub" title="${esc(sub)}">${sub}</div></div>`;
@@ -232,7 +235,7 @@ function topo() {
       <span>Comunicou em <b>${u.dc == null ? "—" : u.dc}</b> dias${D.per ? " (os meses inteiros do período)" : ""}</span>${u.naEntrada ? "" : `<span class="tag n">não está mais no tempo real</span>`}</div>`;
   }
   $("cabu").innerHTML = h;
-  const s = D.s.filter(o => noRecorte(o.k) && !o.fim && !o.fora).reduce((x, o) => x + o.strs.length, 0), t = D.t.filter(o => noRecorte(o.k) && !o.fim && !o.fora).length;
+  const s = D.s.filter(o => noRecorte(o.k) && abO(o) && !o.fora).reduce((x, o) => x + o.strs.length, 0), t = D.t.filter(o => noRecorte(o.k) && abO(o) && !o.fora).length;
   $("abas").innerHTML = [["s", "Strings", s], ["t", "Trackers", t], ["q", "Qualidade do dado", null]].map(([a, r, n]) => `<button class="aba ${ABA === a ? "on" : ""}" data-aba="${a}">${r}${n == null ? "" : `<em class="${n ? "s" : ""}">${n}</em>`}</button>`).join("");
 }
 
@@ -314,30 +317,35 @@ function drillT(o) {
 }
 
 const sit = o => o.fim ? `Voltou ${dh(o.fim)}` : "";
+// "PARADA AGORA" É O ESTADO QUE O WORKER PUBLICA (19/12/2026), não a falta do fim: a queda com a volta a confirmar, a da
+// usina sem leitura e o tracker que ficou mudo não têm fim e NÃO estão em aberto (em 18/12 a aba dava "parada agora" a
+// 67 strings sem leitura e a 51 trackers sem comunicação). Pacote de antes do campo: pelo fim, como era.
+const ST_TXT = {a_confirmar: "volta a confirmar", sem_noticia: "sem notícia", sem_comunicacao: "sem comunicação"};
+const semFim = (o, agora, fimMesTxt) => abO(o) ? `<span class="tag c">${aberta(o, agora, fimMesTxt)}</span>` : `<span class="tag n" title="Sem fim registrado e fora do em aberto: ${esc(o.flags.join(" · "))}">${ST_TXT[o.st] ? ST_TXT[o.st][0].toUpperCase() + ST_TXT[o.st].slice(1) : "Sem fim"}</span>`;
 const botoes = (id, o, osTxt) => `<span class="ac">${o.os ? `<span class="tag ${/conclu/i.test(o.os[1]) ? "o" : "i"}" title="${esc(o.os[1])}">OS ${esc(o.os[0])}</span>` : PODE && !o.fora ? `<button class="btnl" data-os="${esc(id)}" title="${esc(osTxt)}">Criar OS</button>` : ""}${PODE ? `<button class="btnl" data-fora="${esc(id)}">${o.fora ? "Voltar à conta" : "Tirar da conta"}</button>` : ""}</span>`;
 const fraseS = o => (o.strs.length === 1 ? "String " : "Strings ") + lista(o.strs.map(numDe).filter(Boolean).map(n => String(+n)).sort((a, b) => a - b)) + " com corrente nula, verificar e normalizar";
 function linhaS(o, comUsina) {
   const id = idS(o), ab = ABERTAS.has(id);
-  return `<div class="oc s8 ${comUsina ? "" : "sem"} ${o.fim ? "" : "ab"} ${ab ? "on" : ""} ${o.fora ? "fora" : ""}" data-oc="${esc(id)}" role="button" tabindex="0" aria-expanded="${ab}">
+  return `<div class="oc s8 ${comUsina ? "" : "sem"} ${abO(o) ? "ab" : ""} ${ab ? "on" : ""} ${o.fora ? "fora" : ""}" data-oc="${esc(id)}" role="button" tabindex="0" aria-expanded="${ab}">
     <span>${PODE && !o.fora && !o.os ? `<input type="checkbox" data-marc="${esc(id)}" ${MARC.has(id) ? "checked" : ""} aria-label="Escolher para criar OS">` : ""}</span><span>${dh(o.ini)}</span>${comUsina ? `<span>${esc(US[o.k].u)}</span>` : ""}
     <span title="${esc(o.inv + ": " + lista(o.strs.slice().sort(natural)))}"><b>${esc(o.inv)}</b><span class="sub">${o.strs.length > 1 ? o.strs.length + " strings: " : ""}${esc(lista(o.strs.slice().sort(natural)))}</span></span>
-    <span title="${esc(o.flags.join(" · "))}">${o.fim ? sit(o) : `<span class="tag c">${aberta(o, "Parada agora", "Em aberto no fim do mês")}</span>`}<span class="sub">${pl(o.dias, "dia")}</span></span>
+    <span title="${esc(o.flags.join(" · "))}">${o.fim ? sit(o) : semFim(o, "Parada agora", "Em aberto no fim do mês")}<span class="sub">${pl(o.dias, "dia")}</span></span>
     <span class="d">${n1(o.h)} h</span><span class="d">${o.perda ? "≈ " + kwh(o.perda) : "—"}</span>${botoes(id, o, "Abre o OS Creator já preenchido: " + fraseS(o))}</div>
     ${ab ? `<div class="ocx">${drillS(o)}${avisos(o)}</div>` : ""}`;
 }
 function linhaT(o, comUsina) {
   const id = idT(o), ab = ABERTAS.has(id);
-  return `<div class="oc s8 ${comUsina ? "" : "sem"} ${o.fim ? "" : "ab"} ${ab ? "on" : ""} ${o.fora ? "fora" : ""}" data-oc="${esc(id)}" role="button" tabindex="0" aria-expanded="${ab}">
+  return `<div class="oc s8 ${comUsina ? "" : "sem"} ${abO(o) ? "ab" : ""} ${ab ? "on" : ""} ${o.fora ? "fora" : ""}" data-oc="${esc(id)}" role="button" tabindex="0" aria-expanded="${ab}">
     <span>${PODE && !o.fora ? `<input type="checkbox" data-marc="${esc(id)}" ${MARC.has(id) ? "checked" : ""} aria-label="Escolher para criar OS">` : ""}</span><span>${dh(o.ini)}</span>${comUsina ? `<span>${esc(US[o.k].u)}</span>` : ""}
     <span><b>${esc(o.trk)}</b>${o.cron ? `<span class="tag n" style="margin-left:6px">crônico</span>` : ""}${o.semCom ? `<span class="tag a" style="margin-left:6px">sem comunicação desde ${dh(o.semCom)}</span>` : ""}</span>
-    <span title="${esc(o.flags.join(" · "))}">${o.fim ? sit(o) : `<span class="tag c">${aberta(o, "Parado agora", "Em aberto no fim do mês")}</span>`}<span class="sub">${pl(o.dias, "dia")} · desvio ${o.desvio == null ? "sem ângulo" : n1(o.desvio) + "°"}</span></span>
+    <span title="${esc(o.flags.join(" · "))}">${o.fim ? sit(o) : semFim(o, "Parado agora", "Em aberto no fim do mês")}<span class="sub">${pl(o.dias, "dia")} · desvio ${o.desvio == null ? "sem ângulo" : n1(o.desvio) + "°"}</span></span>
     <span class="d">${n1(o.h)} h</span><span class="d">${o.perda ? "≈ " + kwh(o.perda) : "—"}</span>${botoes(id, o, "Abre o OS Creator: verificação de tracker parado, " + o.trk)}</div>
     ${ab ? `<div class="ocx">${drillT(o)}${avisos(o)}</div>` : ""}`;
 }
 
 function visiveis() {
   const base = (ABA === "s" ? D.s : D.t).filter(o => noRecorte(o.k));
-  const l = base.filter(o => GAVETA ? o.fora : !o.fora && (!SO_AB || !o.fim) && !(ABA === "t" && SEM_CRON && o.cron));
+  const l = base.filter(o => GAVETA ? o.fora : !o.fora && (!SO_AB || abO(o)) && !(ABA === "t" && SEM_CRON && o.cron));
   l.sort((a, b) => (a.fim ? 1 : 0) - (b.fim ? 1 : 0) || (a.fim ? b.ini.localeCompare(a.ini) : b.perda - a.perda));
   return {base, l};
 }
@@ -397,8 +405,8 @@ async function tiraOuDevolve(id) {
     if (!r.ok || !j.ok) throw new Error(r.status === 403 ? (j.error || "este perfil só lê") : j.motivo || j.error || "a rota respondeu " + r.status); }
     o.fora = tirar; MARC.delete(id); ABERTAS.delete(id);
     Object.values(US).forEach(x => { x.sAb = x.tAb = x.nS = x.nT = x.perdaS = x.perdaT = 0; });
-    D.s.forEach(x => { if (x.fora) return; const z = US[x.k]; z.nS++; z.perdaS += x.perda; if (!x.fim) z.sAb += x.strs.length; });
-    D.t.forEach(x => { if (x.fora) return; const z = US[x.k]; z.nT++; z.perdaT += x.perda; if (!x.fim) z.tAb++; });
+    D.s.forEach(x => { if (x.fora) return; const z = US[x.k]; z.nS++; z.perdaS += x.perda; if (abO(x)) z.sAb += x.strs.length; });
+    D.t.forEach(x => { if (x.fora) return; const z = US[x.k]; z.nT++; z.perdaT += x.perda; if (abO(x)) z.tAb++; });
     tudo(); toast(tirar ? "Tirada da conta do mês. O pacote refeito pelo worker (até 30 min) passa a contar sem ela." : "Devolvida à conta do mês."); }
   catch (e) { toast("Não gravou: " + String(e && e.message || e), true); }
 }
@@ -409,9 +417,9 @@ async function baixar() {
   const limpo = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const corpoX = {arquivo: [ABA === "t" ? "trackers" : "strings", D.per ? D.per.ini + "_a_" + D.per.fim : D.mes, limpo(SEL.k ? US[SEL.k].u : SEL.g ? NOME[SEL.g] : "")].filter(Boolean).join("_"),
     abas: [ABA === "s" ? {nome: "Ocorrências", colunas: [T("Cliente", "texto"), T("Usina", "texto"), T("Fonte", "texto"), T("Inversor", "texto"), T("Strings paradas", "inteiro"), T("Strings", "texto"), T("Parou", "datahora"), T("Voltou", "data"), T("Situação", "texto"), T("Sol parado (h)", "numero"), T("Dias", "inteiro"), T("Perda (kWh)", "numero"), T("OS", "texto"), T("Avisos", "texto")],
-        linhas: l.map(o => [o.cliente, US[o.k].u, NOME[US[o.k].g], o.inv, o.strs.length, o.strs.slice().sort(natural).join(", "), o.ini.slice(0, 16), o.fim ? o.fim.slice(0, 10) : null, o.fim ? "voltou" : aberta(o, "parada agora", "em aberto no fim do mês"), num(o.h, 1), o.dias, num(o.perda, 1), o.os ? o.os[0] : "", o.flags.join(" · ")])}
+        linhas: l.map(o => [o.cliente, US[o.k].u, NOME[US[o.k].g], o.inv, o.strs.length, o.strs.slice().sort(natural).join(", "), o.ini.slice(0, 16), o.fim ? o.fim.slice(0, 10) : null, o.fim ? "voltou" : abO(o) ? aberta(o, "parada agora", "em aberto no fim do mês") : ST_TXT[o.st] || "", num(o.h, 1), o.dias, num(o.perda, 1), o.os ? o.os[0] : "", o.flags.join(" · ")])}
       : {nome: "Paradas", colunas: [T("Cliente", "texto"), T("Usina", "texto"), T("Fonte", "texto"), T("Tracker", "texto"), T("Inversor", "texto"), T("Parou", "datahora"), T("Voltou", "data"), T("Situação", "texto"), T("Sol parado (h)", "numero"), T("Dias", "inteiro"), T("Desvio (graus)", "numero"), T("Perda (kWh)", "numero"), T("Crônico", "texto"), T("Avisos", "texto")],
-        linhas: l.map(o => [o.cliente, US[o.k].u, NOME[US[o.k].g], o.trk, o.inversor, o.ini.slice(0, 16), o.fim ? o.fim.slice(0, 10) : null, o.fim ? "voltou" : aberta(o, "parado agora", "em aberto no fim do mês"), num(o.h, 1), o.dias, num(o.desvio, 1), num(o.perda, 1), o.cron ? "sim" : "não", o.flags.join(" · ")])}]};
+        linhas: l.map(o => [o.cliente, US[o.k].u, NOME[US[o.k].g], o.trk, o.inversor, o.ini.slice(0, 16), o.fim ? o.fim.slice(0, 10) : null, o.fim ? "voltou" : abO(o) ? aberta(o, "parado agora", "em aberto no fim do mês") : ST_TXT[o.st] || "", num(o.h, 1), o.dias, num(o.desvio, 1), num(o.perda, 1), o.cron ? "sim" : "não", o.flags.join(" · ")])}]};
   toast("Montando o Excel com " + pl(l.length, "linha") + "…");
   try { const r = await fetch("/api/painel/falhas/exportar", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpoX)});
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(r.status === 401 ? "sessão vencida (entre de novo)" : j.motivo || j.error || "HTTP " + r.status); }
@@ -495,6 +503,7 @@ function juntar(pacotes, ms, P) {
     porMes.forEach((l, i) => { const m = ms[i], novas = new Map(); if (i && proxMes(ms[i - 1]) !== m) abertas = new Map();
       l.forEach(e0 => { const e = Object.assign({}, e0, {_mf: m, _chaves: [e0.chave]}), k = chaveDe(e), a = abertas.get(k);
         if (a && (e.flags || []).some(f => VEM.test(f))) { abertas.delete(k); junta(a, e); a._mf = m; a._chaves.push(e.chave); a.fim = e.fim || null;
+          ["estado", "voltou_tipo", "voltou_entre", "sem_noticia_desde"].forEach(c => { if (e[c] != null) a[c] = e[c]; else delete a[c]; });
           a.flags = (a.flags || []).filter(f => !/^em aberto/.test(f)); (e.flags || []).forEach(f => { if (!VEM.test(f) && !a.flags.includes(f)) a.flags.push(f); });
           a.flags.push(`atravessou a virada de ${nomeMes(ms[i - 1])} para ${nomeMes(m)} (os dois meses numa linha só)`);
           if (!a.fim) novas.set(k, a); return; }

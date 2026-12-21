@@ -147,6 +147,23 @@ def test_o_periodo_junta_os_meses_pela_marca_do_worker_e_fica_com_o_que_cruzou()
 
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")
+def test_a_linha_costurada_entre_dois_meses_termina_com_o_estado_do_mes_que_a_continua():
+    """Revisão de 19/12/2026: a costura copiava o fim e esquecia o `estado`. A parada em aberto no fim de outubro que
+    voltou em novembro ficava com fim E "em_aberto" (contada aberta), e a que ficou sem notícia em novembro, "em aberto"."""
+    js = ST[ST.index("const MES_N = "):ST.index("// a ocorrência sem volta")] + "\n" + ST[ST.index("const VEM = "):ST.index("async function falPeriodo(")]
+    vem = ["vem do mês anterior (desde 26/10 08:00)"]
+    out = _pacote("2026-10", [], [dict(_trk("Tracker 1", "2026-10-26 08:00", None, 100.0), estado="em_aberto"),
+                                  dict(_trk("Tracker 2", "2026-10-26 08:00", None, 100.0), estado="em_aberto")])
+    nov = _pacote("2026-11", [], [dict(_trk("Tracker 1", "2026-11-01 06:30", "2026-11-05 10:00", 40.0, vem), estado="voltou"),
+                                  dict(_trk("Tracker 2", "2026-11-01 06:30", None, 40.0, vem), estado="sem_noticia")])
+    script = ("let D = null;\n" + js + "\nconst P = {ini: '2026-10-15', fim: '2026-11-10'}, ms = mesesDo(P);\n"
+              "const r = juntar([" + json.dumps(out) + ", " + json.dumps(nov) + "], ms, P);\n"
+              "console.log(JSON.stringify(r.trackers.rows.map(e => [e.tracker, e.inicio, e.fim, e.estado, e._chaves.length])));")
+    assert _node(script) == [["Tracker 1", "2026-10-26 08:00", "2026-11-05 10:00", "voltou", 2],
+                             ["Tracker 2", "2026-10-26 08:00", None, "sem_noticia", 2]]
+
+
+@pytest.mark.skipif(not NODE, reason="node não instalado")
 def test_a_situacao_da_ocorrencia_sem_volta_no_mes_e_no_periodo():
     js = ST[ST.index("const dh = "):ST.index("\n", ST.index("const dh = "))] + "\n" + ST[ST.index("// no período livre (D.per)"):ST.index("\nasync function pega(")]
     script = ("let D = {mes: '2026-12', per: null};\n" + js + "\nconst hm = hojeIso().slice(0, 7), o = [];\n"
