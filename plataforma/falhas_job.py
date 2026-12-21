@@ -30,6 +30,7 @@ import re
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
+from datas import ler_data
 
 import falhas as _regua
 
@@ -226,7 +227,7 @@ def sombra(novo, antigo, exemplos=25):
 
 def _fim_do_dia(dia):
     """Epoch da meia-noite que fecha DIA, em Brasília (o servidor roda em UTC)."""
-    d = datetime.strptime(dia, "%Y-%m-%d") + timedelta(days=1)
+    d = ler_data(dia, "%Y-%m-%d") + timedelta(days=1)
     try:
         from zoneinfo import ZoneInfo
         return d.replace(tzinfo=ZoneInfo("America/Sao_Paulo")).timestamp()
@@ -299,7 +300,7 @@ def _fmt(m):
 
 
 def _prox(dia, n=1):
-    return (datetime.strptime(dia, "%Y-%m-%d") + timedelta(days=n)).strftime("%Y-%m-%d")
+    return (ler_data(dia, "%Y-%m-%d") + timedelta(days=n)).strftime("%Y-%m-%d")
 
 
 def _dias_entre(a, z):
@@ -499,7 +500,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         if not est or sol.coordenadas(est) is None:
             _jan_cache[key] = (None, None, est)
             return _jan_cache[key]
-        d0 = datetime.strptime(dia, "%Y-%m-%d")
+        d0 = ler_data(dia, "%Y-%m-%d")
         a = b = None
         for m in range(4 * 60, 20 * 60, 2):
             e = sol.elevacao_estado(est, d0 + timedelta(minutes=m))
@@ -531,7 +532,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         if not est or sol.coordenadas(est) is None:
             _perfil_cache[key] = None
             return None
-        d0 = datetime.strptime(dia, "%Y-%m-%d")
+        d0 = ler_data(dia, "%Y-%m-%d")
         acc, s = [0.0], 0.0
         for m in range(0, 24 * 60, 2):
             e = sol.elevacao_estado(est, d0 + timedelta(minutes=m))
@@ -2219,9 +2220,9 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
             _olhou(fonte_de(pid_c), pid_c, "t")          # lido sem classificar, ou sem cobertura = olhou, 0 dia
             if ent_c.get("classes") is not None and (ent_c.get("cobertura") or 0) > 0:
                 _cob(fonte_de(pid_c), pid_c, nomes.get(pid_c) or pid_c)["t"].add(dia_c)
-    _d0 = datetime.strptime(ini, "%Y-%m-%d")
+    _d0 = ler_data(ini, "%Y-%m-%d")
     todos_dias = [(_d0 + timedelta(days=i)).strftime("%Y-%m-%d")
-                  for i in range((datetime.strptime(fim, "%Y-%m-%d") - _d0).days + 1)]
+                  for i in range((ler_data(fim, "%Y-%m-%d") - _d0).days + 1)]
     # primeiro_dia não vai para a planilha: é a ordem da aba `cobertura` (falhas_publicar), para o cadastro que aparece
     # no meio do mês entrar no fim, como os episódios pela data de início
     cobertura = sorted(({"fonte": c["fonte"], "plant_id": c["plant_id"], "usina": c["usina"],

@@ -20,6 +20,7 @@ Contrato de saida (igual ao da WIP):
 
 import re
 import json
+from bisect import bisect_left
 
 # ----------------------------------------------------------------- constantes
 JAN_INI = 360           # 06:00 (min do dia, hora LOCAL)
@@ -97,20 +98,14 @@ def _valor_no_tempo(serie, t):
         return None
     if t < serie[0][0] or t > serie[-1][0]:
         return None
-    prev = None
-    for (tt, yy) in serie:
-        if tt == t:
-            return yy
-        if tt > t:
-            if prev is None:
-                return None
-            t0, y0 = prev
-            t1, y1 = tt, yy
-            if t1 == t0:
-                return y0
-            return y0 + (y1 - y0) * (t - t0) / (t1 - t0)
-        prev = (tt, yy)
-    return None
+    # busca binaria, nao a curva inteira (21/12/2026): a mediana da frota pergunta isto 3 vezes por tracker e por minuto, e
+    # era a 2a conta que mais ocupava o processador do worker. (t,) vem antes de qualquer (t, y): i = 1o ponto com tt >= t
+    i = bisect_left(serie, (t,))
+    t1, y1 = serie[i]
+    if t1 == t:
+        return y1
+    t0, y0 = serie[i - 1]
+    return y0 + (y1 - y0) * (t - t0) / (t1 - t0)
 
 
 def _mediana(vals):

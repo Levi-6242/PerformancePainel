@@ -1008,7 +1008,14 @@ def _cor_pelo_cos(cor, st, u, vc) -> str:
 
 
 def cor_porque(u, str_critico=5) -> str:
-    """A frase do passar o mouse na bolinha da usina (ou da planta da usina agrupada): a cor e o que a decidiu."""
+    """A frase do passar o mouse na bolinha da usina (ou da planta da usina agrupada): a cor e o que a decidiu. Com a tabela
+    da fonte atrasada na plataforma (`tabela_de`, 21/12/2026), a hora em que ela foi lida vai no fim."""
+    frase = _cor_porque(u, str_critico)
+    de = (u or {}).get("tabela_de")
+    return f"{frase} É a leitura das {de}: a tabela desta fonte está atrasada na plataforma." if frase and de else frase
+
+
+def _cor_porque(u, str_critico=5) -> str:
     u = u or {}
     st, causa = u.get("status") or "", str(u.get("causa") or "").strip().rstrip(".")
     cor = COR_DA_SITUACAO.get(st)

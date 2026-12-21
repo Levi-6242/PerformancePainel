@@ -18,6 +18,7 @@ import statistics
 import unicodedata
 from array import array
 from datetime import date, datetime, timedelta
+from datas import ler_data
 
 # ── parâmetros (guia, seção 7) ─────────────────────────────────────────────────────────────────────────────────────────
 POA_MIN, POA_MAX = 0.5, 10.0          # POA válido, kWh/m² no dia (6.1): fora disso o PR do dia não entra no do período
@@ -96,7 +97,7 @@ def _dia(v):
         t = v.strip()[:10]
         for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
             try:
-                return datetime.strptime(t, fmt).date()
+                return ler_data(t, fmt).date()
             except ValueError:
                 pass
     return None

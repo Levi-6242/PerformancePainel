@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
+from datas import ler_data
 from difflib import SequenceMatcher
 
 LIVRO = "nexus_depara"
@@ -51,7 +52,7 @@ def agora_utc() -> str:
 
 
 def _dia(quando: str) -> int:
-    d = datetime.strptime(quando, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(_BRT)
+    d = ler_data(quando, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(_BRT)
     return int(d.strftime("%Y%m%d"))
 
 

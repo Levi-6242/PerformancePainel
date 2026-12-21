@@ -32,6 +32,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta
+from datas import ler_data
 
 # DUAS FAMÍLIAS por ORIGEM da falha (metodologia da Ana Patrícia, reunião 29/08). A conta é a
 # mesma nas duas — potência do equipamento × tempo de indisponibilidade —, o que muda é a
@@ -929,7 +930,7 @@ def calcular_pelo_bd(dias_por_usina, linhas_equip, per_ini, per_fim):
     for u, U in sorted(_parque(usinas).items()):
         vals = {}
         for d, v in (dias_por_usina.get(u) or {}).items():
-            d = d if hasattr(d, "isoformat") and not isinstance(d, str) else datetime.strptime(str(d)[:10], "%Y-%m-%d")
+            d = d if hasattr(d, "isoformat") and not isinstance(d, str) else ler_data(str(d)[:10], "%Y-%m-%d")
             d = d.date() if isinstance(d, datetime) else d
             if not (ini_d <= d < fim_d) or not isinstance(v, (int, float)) or v != v:
                 continue

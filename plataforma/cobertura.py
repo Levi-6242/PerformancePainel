@@ -34,6 +34,7 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from datas import ler_data
 
 LIVRO = "nexus_tempo_real"
 NOME_LIVRO = "Nexus · Tempo real (cobertura por fonte)"
@@ -76,7 +77,7 @@ def linha(fonte: str, chave, decisao: str, origem: str, quando: str | None = Non
     if not chave:
         raise ValueError("chave vazia")
     quando = quando or agora_utc()
-    dia = datetime.strptime(quando, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(_BRT)
+    dia = ler_data(quando, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(_BRT)
     return [quando, int(dia.strftime("%Y%m%d")), fonte, chave, decisao, origem]
 
 
@@ -183,7 +184,7 @@ class Inventario:
             # por ciclo: strings, ETM, trackers)
             if {c: v.get("nome") for c, v in atual.items()} == {c: v["nome"] for c, v in novo.items()}:
                 try:
-                    lida = datetime.strptime(d.get("lido_em", {}).get(fonte, ""), "%Y-%m-%dT%H:%M:%SZ")
+                    lida = ler_data(d.get("lido_em", {}).get(fonte, ""), "%Y-%m-%dT%H:%M:%SZ")
                     if (datetime.now(timezone.utc) - lida.replace(tzinfo=timezone.utc)).total_seconds() < 600:
                         return
                 except ValueError:

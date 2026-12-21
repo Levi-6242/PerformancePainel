@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import datetime
+from datas import ler_data
 
 # A chave de um comentário é `<prefixo>:<plant_id>`: o prefixo diz a fonte da TELA em que ele foi escrito (o `VKEY` do
 # Monitoramento, o `KEYPFX` do Painel NOC e do Diagnóstico), o plant_id é o id da usina NAQUELA fonte. A mesma usina em
@@ -197,7 +198,7 @@ def listar(threads: dict, conhecidas: dict | None, ident: dict | None) -> list:
 def _dia(s) -> str | None:
     s = str(s or "").strip()
     try:
-        return datetime.strptime(s, "%Y-%m-%d").strftime("%Y-%m-%d") if s else None
+        return ler_data(s, "%Y-%m-%d").strftime("%Y-%m-%d") if s else None
     except ValueError:
         return None
 

@@ -4177,6 +4177,15 @@ const quemViu = (u, i) => { const l = (D.eps[u + "|" + i] || []).filter(e => e.a
   return [eu ? "visto por <b>você</b> em " + q(eu) : "", ou.length ? "visto por <b>" + esc(lst(ou)) + "</b>" : ""].filter(Boolean).join(" · "); };
 const abrirUsina = (g, u) => { ESC = null; SEL = {g, u}; ABERTOS.add(g); FOCO.u = null; FOCO.inv = new Set(); FOCO.trk = false; INV = null; GRAF.clear(); DIA = null; TDIA = null; TSEL = null; BXA = null; OSINV = null; GI = null; MARC.clear(); MARCT.clear(); MARCB.clear(); SELS.clear(); TRK.soUm = null; TRK.ini = TRK.fim = null; TRK.hide = {}; TRK.filtro = "todos"; POT.ini = POT.fim = null; POT.corr = false; ETMH.ini = ETMH.fim = null; ETMD.usina = null; ETMD.dias = {}; };
 
+// de quando são as ocorrências. O pacote sai a cada 30 min, mais a montagem; com mais de FALHAS_VELHA_H, a frase fica em alerta
+// (21/12/2026: às 18:15 ele ainda era o das 13:00 e nada na tela dizia)
+const FALHAS_VELHA_H = 2;
+function falhasDe(em, agora) {
+  if (!em) return "";
+  const h = ((agora || new Date()) - new Date(em.slice(0, 10) + "T" + em.slice(11, 16) + ":00")) / 36e5;
+  const txt = `falhas do mês de ${dm(em.slice(0, 10))} às ${esc(em.slice(11, 16))}`;
+  return " · " + (h >= FALHAS_VELHA_H ? `<b style="color:var(--alerta)" title="O servidor não publica as ocorrências há ${Math.floor(h)} h: o que mudou depois disso ainda não está aqui.">${txt} (atrasadas)</b>` : txt);
+}
 function desenhar() {
   recontaSd();
   if (IR_NOVO && SEL.u === IR_NOVO && ABA === "str") setTimeout(() => { if (IR_NOVO && SEL.u === IR_NOVO) irAoNovo(); }, 0);
@@ -4185,7 +4194,7 @@ function desenhar() {
   cabecalho();
   const min = Math.round((D.fresco.ttl_s || 300) / 60);
   $("fresco1").textContent = `a cada ${min} min · ${D.fresco.lido}`;
-  $("frescor").innerHTML = `Tempo real <b>atualiza a cada ${min} min</b> · última leitura às <b>${esc(D.fresco.lido)}</b>` + (D.falhas_em ? ` · falhas do mês de ${dm(D.falhas_em.slice(0, 10))} às ${esc(D.falhas_em.slice(11, 16))}` : "");
+  $("frescor").innerHTML = `Tempo real <b>atualiza a cada ${min} min</b> · última leitura às <b>${esc(D.fresco.lido)}</b>` + falhasDe(D.falhas_em);
   // dentro da usina não há números do alto (Levi, 16/11/2026: "Ao clicar na UFV não precisa de KPI, pode tirar todos!")
   $("kpis").hidden = !!SEL.u;
   if (!SEL.u) kpis(us, bx);

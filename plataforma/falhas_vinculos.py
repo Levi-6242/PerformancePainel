@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from datas import ler_data
 
 LIVRO = "nexus_falhas"
 NOME_LIVRO = "Nexus · Falhas de strings e trackers (vínculo com OS)"
@@ -61,7 +62,7 @@ def agora_utc() -> str:
 
 def _dia_brasilia(quando: str) -> int:
     """`data_id` = o dia de Brasília da decisão (regra 7 do Nexus), como no de-para."""
-    d = datetime.strptime(quando, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(_BRT)
+    d = ler_data(quando, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(_BRT)
     return int(d.strftime("%Y%m%d"))
 
 
@@ -78,7 +79,7 @@ def _dia(v) -> str:
     s = _txt(v)[:10]
     if not _RX_DIA.fullmatch(s):
         raise ValueError(f"dia_inicio inválido: {v!r} (AAAA-MM-DD)")
-    datetime.strptime(s, "%Y-%m-%d")                     # 2026-02-30 levanta ValueError
+    ler_data(s, "%Y-%m-%d")                     # 2026-02-30 levanta ValueError
     return s
 
 
@@ -262,7 +263,7 @@ def automaticos(episodios, strings_os, linhas, quando: str | None = None) -> lis
             continue
         ns = _num_str(e.get("string"))
         fim = _txt(e.get("fim"))[:10]
-        limite = (datetime.strptime(d0, "%Y-%m-%d") - timedelta(days=DIAS_ANTES_OS)).strftime("%Y-%m-%d")
+        limite = (ler_data(d0, "%Y-%m-%d") - timedelta(days=DIAS_ANTES_OS)).strftime("%Y-%m-%d")
         for n_os, ev, cit, o_pid, o_usina, o_inv in oss:
             if (o_pid and o_pid != pid) or (not o_pid and o_usina != _txt(e.get("usina"))):
                 continue
@@ -326,7 +327,7 @@ def automaticos_trk(rows, trackers_os, linhas, quando: str | None = None) -> lis
         except ValueError:
             continue
         fim = _txt(r.get("fim"))[:10]
-        limite = (datetime.strptime(min(real, d0), "%Y-%m-%d") - timedelta(days=DIAS_ANTES_OS)).strftime("%Y-%m-%d")
+        limite = (ler_data(min(real, d0), "%Y-%m-%d") - timedelta(days=DIAS_ANTES_OS)).strftime("%Y-%m-%d")
         for n_os, ev, os_aberta in cand:
             # na janela (de DIAS_ANTES_OS dias antes do início de verdade até a volta), ou a OS AINDA ABERTA no ativo de
             # um tracker que segue parado: a OS de tracker vive semanas (Verificação de Tracker Parado → Inspeção para

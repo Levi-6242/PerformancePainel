@@ -28,6 +28,7 @@ O contrato do diário (colunas, nome da aba, impressão, "vazio no registro não
 Tudo aqui é puro: a rede entra por `ler_aba` e `gravar`, que a rota passa (bd_api e relay) e o teste troca.
 """
 import datetime as _dt
+from datas import ler_data
 
 SHEET_STRINGS = 128
 SHEET_DIARIO = 399
@@ -125,7 +126,7 @@ def para_dt(v):
     s = str(v).strip().replace("T", " ")[:19]
     for fmt in _FORMATOS:
         try:
-            return _dt.datetime.strptime(s, fmt)
+            return ler_data(s, fmt)
         except ValueError:
             continue
     return None

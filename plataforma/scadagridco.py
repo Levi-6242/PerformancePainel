@@ -31,6 +31,7 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from datas import ler_data
 
 import requests
 
@@ -649,7 +650,7 @@ def _hora_do_registro(r):
     if isinstance(r.get("ts"), (int, float)):
         return _dt_local(r["ts"])
     try:
-        return datetime.strptime(str(r.get("data_hora") or "")[:19], "%Y-%m-%d %H:%M:%S")
+        return ler_data(str(r.get("data_hora") or "")[:19], "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return None
 

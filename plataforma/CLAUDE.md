@@ -87,6 +87,17 @@ roda o `_prewarm_loop` e PUBLICA em `cache_snapshot.json`; o `app.py` só LÊ e 
 caminho da requisição que travava todo mundo pelo GIL. (Isto resolveu o gargalo antigo; o
 `GRIDCO_SOLO=1` volta ao modo de um processo só.)
 
+**Data e hora em texto se leem pelo `datas.ler_data`, nunca pelo `datetime.strptime` (21/12/2026).** O `strptime` passa por
+uma trava única do processo a cada chamada; com várias threads lendo hora em laço e outras ocupando o processador, a
+trava vira fila e cada chamada espera a vez do GIL. Medido fora do servidor (8 threads lendo + 3 calculando): 3,9 mil
+chamadas/s contra 2,8 milhões/s sem a trava. Foi o que parou o worker em 21/12: a tabela da API PV ficou nas 13:15 e o
+pacote das ocorrências nas 13:00 até a noite, com 22 das 23 pilhas em `strptime` paradas na linha da trava (é também a
+conta que não fechava em 15/12: a Altair 3 com 3.370 s de volta para 83 s de rede e 8,7 s de processador). O `ler_data`
+devolve o mesmo valor e recusa o mesmo texto; `tests/test_data_sem_trava_21_12.py` recusa `strptime(` em qualquer outro
+módulo da plataforma. No mesmo dia, o `_valor_no_tempo` da régua dos trackers (a 2ª conta mais pesada) passou a busca
+binária, com o mesmo valor ponto a ponto. Worker lento: ler `/api/sala/largada` e contar a FOLHA das `pilhas` antes de
+culpar a fonte ou a memória.
+
 **TTL por cache.** O padrão é `CACHE_TTL` (300s). Um cache pode ter validade própria pela chave
 `"_ttl"` — é o caso do SunOp/Axis, em `SUNOP_TTL` (600s, pedido do Levi: status de trackers e
 inversores a cada 10 min). O `_` no nome mantém a chave **fora do snapshot**: é configuração, não
@@ -2784,7 +2795,10 @@ leitura entre 17h e 18h: no fim do dia o registrador da API PV atrasa e para, e 
 ou leitura velha) que mandou dado até `CALOU_COM_O_SOL_H` (2 h, a folga das outras réguas de usina calada) antes de o
 sol baixar no estado dela (`_sol_baixou_em`: quando a régua do `_macro_sol_baixo` virou) é "Sem sol"
 (`_calou_com_o_sol`): no `_macro_status`, no `_macro_item` (a severidade é a de quem está sem sol) e no guarda da
-telemetria parada (`_guarda_telemetria_parada`, que à noite pegaria a que parou às 17:40 assim que passasse de 2 h). A
+telemetria parada (`_guarda_telemetria_parada`, que à noite pegaria a que parou às 17:40 assim que passasse de 2 h; e
+desde 21/12/2026 não culpa a usina pela tabela atrasada: com a tabela da fonte montada há mais de 1 h,
+`_macro_atraso_tabelas`, a idade da leitura é a de quando a tabela saiu, e a linha leva `tabela_de` com a hora, que a
+frase da cor diz. Naquele dia 64 usinas da API PV ficaram "Telemetria parada" com leitura fresca às 13:15). A
 que calou de dia, a sem leitura há dias e a que não manda nada seguem "Sem comunicação" (às 19:05: uma da GreenYellow
 calada desde 11:05, uma da API PV sem leitura há 17 dias, as 5 da Sal Energia sem nenhuma). Vale para o macro (a
 Entrada e o `/api/entrada/tempo-real`, que o Nexus lê) e, no mesmo dia (o Levi: "quando ficar pronto sobe"), para as
@@ -5376,6 +5390,10 @@ comunicação do "Parados agora" do topo (reverte uma decisão de 08/09); a Ipix
 API PV: as linhas por inversor-dia somam a perda em dobro, e deduplicar exige refazer essa soma); a usina parada como um
 evento só; a leitura do banco com `flh_com`/`manu_on`; o dia fechado e o livro de correções. O `GET /api/sala/avisos`
 continua disparando a comparação (um só processo escreve o `sala_avisos.json`; ela é idempotente por publicação).
+
+**Pacote atrasado aparece na tela (21/12/2026):** a linha de frescor da Sala diz de quando são as falhas e, com mais de
+`FALHAS_VELHA_H` (2 h), fica em alerta com "(atrasadas)". O ciclo que começou e não acabou não é erro para o
+`/api/painel/falhas/ciclo` (`ok: true`, `fim: null`): naquele dia ele passou de 2 h em "montando" e nada avisava.
 
 ## Falhas de strings e trackers (aba do Diagnóstico, 24/09/2026)
 

@@ -16,6 +16,7 @@ livros e o pacote é o app.py."""
 import re
 import unicodedata
 from datetime import datetime
+from datas import ler_data
 
 ROTULO_FONTE = {"pv": "API PV", "pvsb": "API PV", "pg": "Banco de dados", "owen": "2C", "sunop": "SunOp"}
 TRK_POR_USINA = 40                # trackers parados listados por usina (o total vai inteiro)
@@ -36,7 +37,7 @@ def _int(v) -> int:
 def _minutos(ini, fim):
     """A duração da ronda em minutos, do início e do fim que o App grava; None sem os dois ou fora de (0, 24 h)."""
     try:
-        a, b = (datetime.strptime(str(x)[:19], "%Y-%m-%dT%H:%M:%S") for x in (ini, fim))
+        a, b = (ler_data(str(x)[:19], "%Y-%m-%dT%H:%M:%S") for x in (ini, fim))
     except (TypeError, ValueError):
         return None
     d = (b - a).total_seconds() / 60

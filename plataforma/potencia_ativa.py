@@ -32,6 +32,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, datetime, timedelta
+from datas import ler_data
 
 # Teto de dias seguidos num relatório. Três razões, as três de custo e de leitura:
 # 1. dia passado da API PV gasta 1 consulta da cota histórica da CONTA (800/dia e 200/h, divididas com a combiner e a
@@ -112,7 +113,7 @@ def fonte(chave) -> dict:
 
 def _data(texto, campo) -> date:
     try:
-        return datetime.strptime(str(texto or "").strip(), "%Y-%m-%d").date()
+        return ler_data(str(texto or "").strip(), "%Y-%m-%d").date()
     except ValueError:
         raise Recusado(f"{campo} no formato AAAA-MM-DD") from None
 

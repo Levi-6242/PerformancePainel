@@ -48,6 +48,7 @@ except Exception:
     psycopg2 = None
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
+from datas import ler_data
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 try:
@@ -2228,7 +2229,7 @@ def api_depara_sugerir():
     if exib:                                                     # a aba da Ipixuna é de três plantas: só as colunas desta
         bd = {c: s for c, s in bd.items() if c in rev}
     com_valor = sorted({d for s in bd.values() for d, v in s.items() if isinstance(v, (int, float)) and v > 0}, reverse=True)
-    dias = [datetime.strptime(d, "%Y-%m-%d").date() for d in com_valor[:3]]
+    dias = [ler_data(d, "%Y-%m-%d").date() for d in com_valor[:3]]
     fonte_kwh, motivos = {}, []
     if aba is not None and len(dias) < 2:
         motivos.append(f"o BD tem {len(dias)} dia(s) com valor nas colunas desta usina nos últimos 14: a sugestão precisa de 2")
@@ -5092,7 +5093,7 @@ def _pv_relogio_corrige(pid, ts_raw, agora=None):
     if not ts_raw:
         return ts_raw
     try:
-        t = datetime.strptime(str(ts_raw)[:19], "%Y-%m-%d %H:%M:%S")
+        t = ler_data(str(ts_raw)[:19], "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return ts_raw
     agora = agora or datetime.now()
@@ -5328,7 +5329,7 @@ def build_summary(plant: dict, records: list) -> dict:
     falha = False
     if ts_max:
         try:
-            diff = (datetime.now() - datetime.strptime(ts_max, "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
+            diff = (datetime.now() - ler_data(ts_max, "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
             falha = diff > COMM_ALERT_MINUTES
         except Exception:
             pass
@@ -6433,7 +6434,7 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
             falha  = False
             if ts_rec:
                 try:
-                    diff = (datetime.now() - datetime.strptime(ts_rec, "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
+                    diff = (datetime.now() - ler_data(ts_rec, "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
                     falha = diff > COMM_ALERT_MINUTES
                 except Exception:
                     pass
@@ -6842,9 +6843,9 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
 
 
 def _entrada_do_cos(x) -> dict:
-    """O logger do COS (`via_cos`) e o erro da API PV (`fonte_sem_resposta`) da linha do rollup, para a Sala (18/12/2026):
-    só quando há, e a Entrada de antes não muda."""
-    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta") if x.get(k)}
+    """O logger do COS (`via_cos`), o erro da API PV (`fonte_sem_resposta`) e a tabela atrasada (`tabela_de`, 21/12/2026) da
+    linha do rollup, para a Sala (18/12/2026): só quando há, e a Entrada de antes não muda."""
+    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de") if x.get(k)}
 
 
 def _entrada_tempo_real_build() -> dict:
@@ -7231,6 +7232,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                 if u.pop("via_cos", None):          # a do build era do COS e a de agora pode não ser (18/12/2026)
                     u.update(qtd_inversores=r.get("qtd_inversores"), inv_off=r.get("inv_off"))
                 u.pop("fonte_sem_resposta", None)
+                u.pop("tabela_de", None)
                 u.update(_entrada_tr_strings_de(r))
             u["strings_acomp"] = _ac(pref, u.get("plant_id"))
             u["strings_nao_rec"] = max(0, int(u.get("strings_faltando") or 0) - u["strings_acomp"])
@@ -7246,6 +7248,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                                  ultima_leitura=f.get("ultima_leitura"))
                         p.pop("via_cos", None)
                         p.pop("fonte_sem_resposta", None)
+                        p.pop("tabela_de", None)
                         p.update(_entrada_do_cos(f))
                     p["strings_acomp"] = _ac(pref, p.get("plant_id"))
                     p["strings_nao_rec"] = max(0, int(p.get("strings_faltando") or 0) - p["strings_acomp"])
@@ -8449,7 +8452,7 @@ def _analisa_etm_plant(token: str, plant: dict) -> dict:
         if not ts:
             continue
         try:
-            t = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+            t = ler_data(ts, "%Y-%m-%d %H:%M:%S")
         except Exception:
             continue
         cj = parse_cj(rec.get("conteudojson"))
@@ -10734,7 +10737,7 @@ def _frota_acordou(amps, dia_coberto=False, data_ref=None):
         try:
             d = str(data_ref)
             if "/" in d:
-                d = datetime.strptime(d, "%d/%m/%Y").strftime("%Y-%m-%d")
+                d = ler_data(d, "%d/%m/%Y").strftime("%Y-%m-%d")
             if d < datetime.now().strftime("%Y-%m-%d"):
                 return True          # dia PASSADO coberto e a frota nunca girou → travada o dia todo
         except Exception:
@@ -10999,7 +11002,7 @@ def _trk_chart_range():
         if re.match(r"^\d{4}-\d{2}-\d{2}$", v):
             return v
         try:
-            return datetime.strptime(v, "%d/%m/%Y").strftime("%Y-%m-%d")
+            return ler_data(v, "%d/%m/%Y").strftime("%Y-%m-%d")
         except Exception:
             return None
 
@@ -11010,7 +11013,7 @@ def _trk_chart_range():
         ini, fim = (ini or fim), (fim or ini)
     if ini > fim:
         ini, fim = fim, ini
-    di, df = datetime.strptime(ini, "%Y-%m-%d"), datetime.strptime(fim, "%Y-%m-%d")
+    di, df = ler_data(ini, "%Y-%m-%d"), ler_data(fim, "%Y-%m-%d")
     if (df - di).days > TRK_CHART_MAX_DIAS - 1:          # trava a janela
         di = df - timedelta(days=TRK_CHART_MAX_DIAS - 1)
         ini = di.strftime("%Y-%m-%d")
@@ -11765,7 +11768,7 @@ def api_sunop_curva(plant_name):
         return api_sg_curva("axisscada", plant_name)          # a Marialva: a curva do scadaGridco (11/11/2026)
     dia = (flask_request.args.get("data") or datetime.now().strftime("%Y-%m-%d")).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", dia):
-        dia = datetime.strptime(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
+        dia = ler_data(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
     inv = (flask_request.args.get("inv") or "").strip() or None   # opcional: só um inversor (inv_name)
     force = flask_request.args.get("force", "0") == "1"
     cache = _si(inst)["curva_cache"]
@@ -11996,7 +11999,7 @@ def api_sunop_trackers_chart_csv(plant_name):
 def _sunop_curve_for(plant_name, data_br, inst):
     """Curva ATUAL por tracker no formato do motor de eventos: {tracker: [{x,y}]}."""
     try:
-        date_iso = datetime.strptime(data_br, "%d/%m/%Y").strftime("%Y-%m-%d")
+        date_iso = ler_data(data_br, "%d/%m/%Y").strftime("%Y-%m-%d")
     except Exception:
         date_iso = data_br
     cur = _sunop_trk_curvas(plant_name, date_iso, inst)
@@ -12061,7 +12064,7 @@ def _sunop_eventos_calc(inst, date_iso):
     ent = cache.get(date_iso)
     if ent and (date_iso != hoje_iso or (time.time() - ent["ts"]) < SUNOP_TTL):
         return ent
-    data_br = datetime.strptime(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     dd = date_iso.split("-")
     # GARANTE o metadata ANTES de listar as plantas. Esta função é chamada pela ETAPA 1 do prewarm
     # (via _sunop_disp_hoje), que roda ANTES do `_build_sunop_trk_payload` — o único ponto que
@@ -12173,8 +12176,8 @@ def _trk_eventos_range(fonte, calc_fn, ini, fim, max_dias=45):
         e = calc_fn(d) or {}
         return {"rows": e.get("rows", []) or [], "disp": e.get("disp", {}) or {}, "ini": d, "fim": d, "total": len(e.get("rows", []) or [])}
     try:
-        di = datetime.strptime(ini, "%Y-%m-%d").date()
-        df = datetime.strptime(fim, "%Y-%m-%d").date()
+        di = ler_data(ini, "%Y-%m-%d").date()
+        df = ler_data(fim, "%Y-%m-%d").date()
     except Exception:
         return _one(ini)
     if df <= di:
@@ -12308,7 +12311,7 @@ def _plat_combiner_strings(idinv):
         if strings:
             ts = ""
             try:
-                ts = datetime.strptime(str(cmb.get("tsleitura")).replace("GMT", "").strip(),
+                ts = ler_data(str(cmb.get("tsleitura")).replace("GMT", "").strip(),
                                        "%a, %d %b %Y %H:%M:%S").strftime("%Y-%m-%d %H:%M:%S")
             except Exception:
                 pass
@@ -12391,7 +12394,7 @@ def _pv_comb_congeladas(leituras, minutos=PV_COMB_CONGELADA_MIN) -> list:
     mais, com alguma string acima de STRING_INV_MIN_MED_A."""
     def _dt(ts):
         try:
-            return datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
+            return ler_data(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
         except Exception:
             return None
     trechos, ini, ant, ult = [], None, None, None
@@ -12426,7 +12429,7 @@ def _pv_comb_parse(rows, devs, agora=None, max_idade_h=_PV_COMB_MAX_IDADE_H) -> 
         return {}
     ag = agora or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        ag_dt = datetime.strptime(str(ag)[:19], "%Y-%m-%d %H:%M:%S")
+        ag_dt = ler_data(str(ag)[:19], "%Y-%m-%d %H:%M:%S")
     except Exception:
         ag_dt = datetime.now()
     # esn base → TODOS os inversores com ele (25/09/2026). O mesmo inversor pode estar cadastrado duas vezes na API, com o
@@ -12457,7 +12460,7 @@ def _pv_comb_parse(rows, devs, agora=None, max_idade_h=_PV_COMB_MAX_IDADE_H) -> 
         if not invs:
             continue                               # combiner sem inversor no cadastro da API
         try:                                       # leitura congelada não passa por leitura de agora
-            if (ag_dt - datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S")).total_seconds() > max_idade_h * 3600:
+            if (ag_dt - ler_data(ts[:19], "%Y-%m-%d %H:%M:%S")).total_seconds() > max_idade_h * 3600:
                 continue
         except Exception:
             continue                               # sem timestamp legível = não dá para confiar
@@ -14642,7 +14645,7 @@ def _trk_dia_iso(dia):
 
 def _trk_fim_dia_indice(eventos, hoje, dias=TRK_MANTER_DIAS):
     """{pid: {dia: [parados]}} dos dias CLASSIFICADOS de hoje−dias até ontem."""
-    lim = (datetime.strptime(hoje, "%Y-%m-%d") - timedelta(days=dias)).strftime("%Y-%m-%d")
+    lim = (ler_data(hoje, "%Y-%m-%d") - timedelta(days=dias)).strftime("%Y-%m-%d")
     out = {}
     for d, ents in (eventos or {}).items():
         if lim <= d < hoje:
@@ -14660,7 +14663,7 @@ def _trk_parados_antes(pid, dia=None):
     if pid is None:
         return set()
     pid, iso = str(pid), _trk_dia_iso(dia)
-    lim = (datetime.strptime(iso, "%Y-%m-%d") - timedelta(days=TRK_MANTER_DIAS)).strftime("%Y-%m-%d")
+    lim = (ler_data(iso, "%Y-%m-%d") - timedelta(days=TRK_MANTER_DIAS)).strftime("%Y-%m-%d")
     try:
         mt = os.path.getmtime(_TRK_FIM_DIA_PATH)
         if mt != _trk_fim_dia_mem["mtime"]:
@@ -15771,7 +15774,7 @@ PERDAS_SOL_H_DIA = PERDAS_SOL_FIM_H - PERDAS_SOL_INI_H     # 12h de sol por dia
 
 
 def _perdas_ini_dt():
-    return datetime.strptime(PERDAS_DATA_INI, "%Y-%m-%d").replace(hour=PERDAS_SOL_INI_H)
+    return ler_data(PERDAS_DATA_INI, "%Y-%m-%d").replace(hour=PERDAS_SOL_INI_H)
 
 
 def _horas_solares(inicio, fim, base=None):
@@ -16217,8 +16220,8 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None, todos=None):
 
 
 def _trk_ev_dias(ini_iso, fim_iso):
-    d0 = datetime.strptime(ini_iso, "%Y-%m-%d").date()
-    d1 = datetime.strptime(fim_iso, "%Y-%m-%d").date()
+    d0 = ler_data(ini_iso, "%Y-%m-%d").date()
+    d1 = ler_data(fim_iso, "%Y-%m-%d").date()
     out, d = [], d0
     while d <= d1:
         out.append(d); d += timedelta(days=1)
@@ -16594,7 +16597,7 @@ def api_trk_eventos_xlsx(fonte):
     except Exception:
         par_set = set()
     label = _TRK_FONTE_LABEL[fonte]
-    dia_br = datetime.strptime(ini, "%Y-%m-%d").strftime("%d/%m/%Y")
+    dia_br = ler_data(ini, "%Y-%m-%d").strftime("%d/%m/%Y")
 
     NAVY = "1A1B2E"
     hdr_fill = PatternFill("solid", fgColor=NAVY); hdr_font = Font(color="FFFFFF", bold=True)
@@ -16729,7 +16732,7 @@ def api_pv_trackers_plant(idusina):
     Aceita ?date=YYYY-MM-DD (ou DD/MM/YYYY) p/ ver dias anteriores; padrão = hoje."""
     data = (flask_request.args.get("date") or "").strip()
     if re.match(r"^\d{4}-\d{2}-\d{2}$", data):
-        data = datetime.strptime(data, "%Y-%m-%d").strftime("%d/%m/%Y")
+        data = ler_data(data, "%Y-%m-%d").strftime("%d/%m/%Y")
     hoje = datetime.now().strftime("%d/%m/%Y")
     data = data or hoje
     key = (idusina, data)
@@ -16772,7 +16775,7 @@ def api_pv_trackers_chart(idusina):
     hoje = datetime.now().strftime("%d/%m/%Y")
     agora = time.time()
     if ndias == 1:                                   # caminho de 1 dia: mantém o cache do payload
-        data = datetime.strptime(ini_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+        data = ler_data(ini_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
         key = (idusina, data)
         ent = _pv_trk_chart_cache.get(key)
         if ent and ((data != hoje and ent["payload"].get("trackers")) or (agora - ent["ts"]) < CACHE_TTL):
@@ -16806,7 +16809,7 @@ def api_pv_trackers_chart(idusina):
         trackers.append({"id": nome, "x": [p.get("x") for p in s],
                          "y": [round(p.get("y"), 2) if isinstance(p.get("y"), (int, float)) else None
                                for p in s]})
-    payload = {"plant": idusina, "date": datetime.strptime(ini_iso, "%Y-%m-%d").strftime("%d/%m/%Y"),
+    payload = {"plant": idusina, "date": ler_data(ini_iso, "%Y-%m-%d").strftime("%d/%m/%Y"),
                "ini": ini_iso, "fim": fim_iso, "ndias": ndias, "trackers": trackers, "alvo": None}
     if falhas:                                       # intervalo com dia que não respondeu: a curva tem buraco, avisado
         payload.update(parcial=True, erro=falhas[0])
@@ -16826,7 +16829,7 @@ def api_pv_trackers_chart_csv(idusina):
     ini_iso, fim_iso, ndias = _trk_chart_range()
     g = {}
     if ndias == 1:
-        data = datetime.strptime(ini_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+        data = ler_data(ini_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
         g = _pv_trk_grafico(idusina, data) or {}
     else:
         for d in _trk_ev_dias(ini_iso, fim_iso):
@@ -17394,7 +17397,7 @@ def _se_range_do_dia(tzname, dia: str):
     """(from, to) em ISO-Z do dia `dia` (YYYY-MM-DD) NO FUSO DA USINA: da meia-noite local até 23:59:59.999 — ou até
     agora, se o dia é hoje (sem pedir o futuro)."""
     tz = _se_tz(tzname)
-    d = datetime.strptime(dia, "%Y-%m-%d")
+    d = ler_data(dia, "%Y-%m-%d")
     ini = datetime(d.year, d.month, d.day, tzinfo=tz)
     fim = ini + timedelta(days=1) - timedelta(milliseconds=1)
     agora = datetime.now(timezone.utc).astimezone(tz)
@@ -17894,7 +17897,7 @@ def api_solaredge_curva(site_id):
     6 h. Curva com lote falho ou vazia não fica: o vazio de uma falha grudaria no cache (a lição da Athon)."""
     dia = (flask_request.args.get("data") or datetime.now().strftime("%Y-%m-%d")).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", dia):
-        dia = datetime.strptime(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
+        dia = ler_data(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", dia):
         return jsonify({"error": "data inválida (use YYYY-MM-DD)", "inversores": []}), 400
     inv = (flask_request.args.get("inv") or "").strip() or None
@@ -18429,7 +18432,7 @@ def _sg_trk_acum_curvas(chave, dia):
     u = _sg_trk_acum_usina(chave, dia)
     if not u:
         return None
-    pts = lambda l: [(datetime.strptime(f"{dia} {h}", "%Y-%m-%d %H:%M"), v) for h, v in (l or [])]   # noqa: E731
+    pts = lambda l: [(ler_data(f"{dia} {h}", "%Y-%m-%d %H:%M"), v) for h, v in (l or [])]   # noqa: E731
     alvo = pts(u.get("alvo"))
     return {t: {"atual": pts(l), "alvo": list(alvo)} for t, l in (u.get("t") or {}).items()}
 
@@ -18533,7 +18536,7 @@ def _sg_trk_registra(fonte, cfg, dia, trks):
         return None
     pid = str(cfg["id"])
     nome = _macro_usina_nome(cfg["usina"]) or cfg["usina"]
-    data_br = datetime.strptime(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
     res = _trk_eventos_do_dia(pid, nome, data_br, curve=curva, todos=sorted(trks))
     if res.get("eventos") is None:
         return None
@@ -18664,7 +18667,7 @@ def api_sg_trackers_chart(fonte, pid):
     if not cfg:
         return jsonify({"error": "usina desconhecida", "trackers": []}), 404
     ini, fim, ndias = _trk_chart_range()
-    hoje = datetime.strptime(_sg.hoje(), "%Y-%m-%d").date()
+    hoje = ler_data(_sg.hoje(), "%Y-%m-%d").date()
     merged = {}
     for d in _trk_ev_dias(ini, fim):
         if d > hoje or (hoje - d).days > SG_HIST_DIAS:
@@ -18707,12 +18710,12 @@ def api_sg_curva(fonte, pid):
         return jsonify({"error": "usina desconhecida", "inversores": []}), 404
     dia = (flask_request.args.get("data") or _sg.hoje()).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", dia):
-        dia = datetime.strptime(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
+        dia = ler_data(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", dia):
         return jsonify({"error": "data inválida (use AAAA-MM-DD)", "inversores": []}), 400
     out = {"plant_id": pid, "data": dia, "unidade": "A", "inversores": []}
     hoje = _sg.hoje()
-    if dia > hoje or (datetime.strptime(hoje, "%Y-%m-%d") - datetime.strptime(dia, "%Y-%m-%d")).days > SG_HIST_DIAS:
+    if dia > hoje or (ler_data(hoje, "%Y-%m-%d") - ler_data(dia, "%Y-%m-%d")).days > SG_HIST_DIAS:
         return jsonify(dict(out, motivo="fora_do_historico"))
     inv = (flask_request.args.get("inv") or "").strip()
     faltando = []
@@ -19510,7 +19513,7 @@ def _macro_leitura_local(s):
         s = s[:-1]
     for f in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
         try:
-            d = datetime.strptime(s, f)
+            d = ler_data(s, f)
         except ValueError:
             continue
         return d + timedelta(hours=_sol.FUSO_BRASILIA_H) if utc else d
@@ -19781,11 +19784,42 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
     return item
 
 
-def _guarda_telemetria_parada(usinas, cos=None):
+TABELA_ATRASADA_H = 1.0            # o mesmo corte do "a frota está lendo fresco" do guarda
+
+
+def _macro_atraso_tabelas(agora=None) -> dict:
+    """{fonte: (horas desde que a tabela dela foi montada, "HH:MM")} das que passaram de TABELA_ATRASADA_H (21/12/2026). A
+    fonte com mais de uma tabela vale pela mais velha; tabela que ainda não saiu nesta subida não diz nada."""
+    agora = agora or time.time()
+    out = {}
+    for rot, c in (("API PV", _cache), ("Athon", _sunop_cache), ("Axis", _axis_cache), ("Axis", _axs_cache),
+                   ("RenoGrid", _se_cache), ("SEMP", _semp_cache), ("Alves Lima", _alveslima_cache),
+                   ("2C", _2capi_cache), ("GreenYellow", _gy_cache), ("Sal Energia", _sal_cache), ("Apolo", _apo_cache)):
+        ts = float(c.get("ts") or 0)
+        h = (agora - ts) / 3600.0
+        if c.get("payload") and ts and h >= TABELA_ATRASADA_H and h > out.get(rot, (0,))[0]:
+            out[rot] = (h, datetime.fromtimestamp(ts).strftime("%H:%M"))
+    return out
+
+
+def _atraso_e_da_tabela(x, idade, atraso) -> bool:
+    """A leitura é velha porque a TABELA da fonte é velha, e não porque a usina calou: quando a tabela foi montada, a
+    leitura dela tinha até 2 h. Marca `tabela_de` (a hora da tabela) para a tela dizer de quando é."""
+    if not atraso or idade - atraso[0] > 2:
+        return False
+    x["tabela_de"] = atraso[1]
+    return True
+
+
+def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
     """Se a frota está lendo fresco (dia/sistema no ar) mas uma usina está com a última leitura velha (>2h), é problema
     de comunicação — não "sem geração". À noite/sistema fora, a frota inteira fica velha → não reclassifica nada; e,
     desde 05/11/2026, a usina que calou com o sol (`_calou_com_o_sol`) também não: às 20:15 a que parou às 17:40 já passa
-    de 2 h enquanto outras fontes seguem mandando de noite."""
+    de 2 h enquanto outras fontes seguem mandando de noite.
+    `tabelas` (`_macro_atraso_tabelas`, 21/12/2026): a fonte cuja tabela o worker não conseguiu refazer. Às 18:15 desse dia
+    a da API PV era das 13:15 e o guarda pôs 64 usinas em "Telemetria parada", todas com leitura fresca na hora da tabela.
+    É o mesmo princípio do "sistema fora": a idade que vale é a de quando a tabela foi montada."""
+    tabelas = tabelas or {}
     idades = [_macro_idade_h(u.get("ultima_leitura")) for u in usinas]
     fresca = min([a for a in idades if a is not None], default=None)
     if fresca is None or fresca >= 1.0:
@@ -19797,7 +19831,8 @@ def _guarda_telemetria_parada(usinas, cos=None):
         # não a desfaz. A que este guarda põe em "sem comunicação" passa pela mesma régua do COS (`cos`: as plantas que
         # o rollup ligou a um logger, fora as do SCADA da Grid).
         if (a is not None and a > 2 and u["status"] not in ("sem_comm", "sem_producao", "desligada")
-                and not _calou_com_o_sol(u) and not u.get("via_cos")):
+                and not _calou_com_o_sol(u) and not u.get("via_cos")
+                and not _atraso_e_da_tabela(u, a, tabelas.get(u.get("fonte")))):
             u["status"] = "sem_comm"
             u["sev"] = 3
             u["causa"] = f"Telemetria parada (última leitura {u.get('ultima_leitura')})"
@@ -19809,7 +19844,8 @@ def _guarda_telemetria_parada(usinas, cos=None):
         for p in u.get("partes") or []:
             ap = _macro_idade_h(p.get("ultima_leitura"))
             if (ap is not None and ap > 2 and p.get("status") not in ("sem_comm", "sem_producao", "desligada")
-                    and not _calou_com_o_sol(p) and not p.get("via_cos")):
+                    and not _calou_com_o_sol(p) and not p.get("via_cos")
+                    and not _atraso_e_da_tabela(p, ap, tabelas.get(u.get("fonte")))):
                 p.update(status="sem_comm", causa=f"Telemetria parada (última leitura {p.get('ultima_leitura')})",
                          strings_faltando=0)
                 _cos_no_guarda(p, (cos or {}).get(str(p.get("plant_id"))), u.get("fonte"))
@@ -19842,7 +19878,7 @@ def _macro_idade_h(s):
     agora = datetime.utcnow() if utc else datetime.now()
     for f in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
         try:
-            return (agora - datetime.strptime(s, f)).total_seconds() / 3600.0
+            return (agora - ler_data(s, f)).total_seconds() / 3600.0
         except ValueError:
             pass
     return None
@@ -20219,7 +20255,7 @@ def _portfolio_rollup() -> list:
     for _k, _it in por_usina.items():         # soma as fatias da MESMA fonte do vencedor (antes do guard
         _somar_partes_da_usina(_it, (partes.get(_k) or {}).get(_it["fonte"]) or [])   # de telemetria, que zera)
     usinas = list(por_usina.values())
-    _guarda_telemetria_parada(usinas, _cos_ok)
+    _guarda_telemetria_parada(usinas, _cos_ok, _macro_atraso_tabelas())
 
     for u in usinas:                          # estado/região (Info Geral) por usina → agrupamento e rondas
         ig = INFO_GERAL.get(_nrm(u.get("usina") or "")) or {}
@@ -23048,7 +23084,7 @@ def _pg_curva_com_copia(plant_id: int, dia: str, inv=None) -> dict:
 def api_pg_curva(plant_id):
     dia = (flask_request.args.get("data") or datetime.now().strftime("%Y-%m-%d")).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", dia):              # aceita dd/mm/aaaa
-        dia = datetime.strptime(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
+        dia = ler_data(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
     inv = flask_request.args.get("inv", type=int)          # opcional: só um inversor (device_id)
     try:
         return jsonify(_pg_curva_com_copia(plant_id, dia, inv))
@@ -23347,7 +23383,7 @@ def _periodo_args():
     end   = (flask_request.args.get("end")   or start).strip()
     for d in (start, end):
         try:
-            datetime.strptime(d, "%Y-%m-%d")
+            ler_data(d, "%Y-%m-%d")
         except ValueError:
             return None, f"data inválida: {d} (use YYYY-MM-DD)"
     if start > end:
@@ -24245,7 +24281,7 @@ def _2c_strings_dia_api(date_iso, force=False):
     ent = _2c_str_dia_cache.get(date_iso)
     if ent and not force and (date_iso != hoje or time.time() - ent[0] < _2C_STR_DIA_TTL):
         return ent[1]
-    data_br = datetime.strptime(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     out, falhas = {}, []
     # Um datetime por MINUTO, o mesmo objeto em todas as strings do dia (Desempenho, 20/10/2026): medido dentro do worker
     # do PC às 15:18, este cache tinha 518 MB (hoje e ontem), cada ponto (datetime, A) com um datetime próprio (48 B de
@@ -24282,7 +24318,7 @@ def _2c_strings_dia_api(date_iso, force=False):
                         try:
                             quando = momentos.get(hhmm)
                             if quando is None:
-                                quando = momentos[hhmm] = datetime.strptime(f"{date_iso} {hhmm}", "%Y-%m-%d %H:%M")
+                                quando = momentos[hhmm] = ler_data(f"{date_iso} {hhmm}", "%Y-%m-%d %H:%M")
                             pts.append((quando, float(v)))
                         except (TypeError, ValueError):
                             continue
@@ -24778,7 +24814,7 @@ def _strings_curva_longo(fonte, usina, data_iso):
         else:
             # dia passado: CORRENTE pela API PV quando ela tem o histórico; senão POTÊNCIA pela PV Plataforma — a mesma
             # regra da tela (Levi, 28/09/2026), e os mesmos registros que o drill acabou de buscar (sem 2ª consulta)
-            data_br = datetime.strptime(data_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+            data_br = ler_data(data_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
             recs, _motivo = _spv_day_records_hist(pid, token, data_br)
             curvas, unidade = (_pv_curvas_strings_de(recs, pid, nome_api, token), "corrente_A") if recs else ({}, "")
             if not curvas:
@@ -24845,7 +24881,7 @@ def api_strings_curva_csv(fonte):
     usina = (flask_request.args.get("usina") or "").strip()
     data_iso = (flask_request.args.get("data") or datetime.now().strftime("%Y-%m-%d")).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", data_iso):
-        data_iso = datetime.strptime(data_iso, "%d/%m/%Y").strftime("%Y-%m-%d")
+        data_iso = ler_data(data_iso, "%d/%m/%Y").strftime("%Y-%m-%d")
     if not usina:
         return jsonify({"error": "informe ?usina="}), 400
     try:
@@ -24878,7 +24914,7 @@ def _pv_strings_eventos(date_iso, force=False):
         plants = [p for p in get_plants(token) if _pv_monitorada(p)]
     except Exception:
         return []
-    data_br = datetime.strptime(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     passado = date_iso != hoje
 
     def _um(p):
@@ -25185,7 +25221,7 @@ def _2c_trk_build_api(date_iso, force=False, codigos=None):
     ent = _2c_trk_api_memo.get(date_iso)
     if ent and not force and time.time() - ent[0] < _2C_TRK_MEMO_S:
         return ent[1] if codigos is None else {c: v for c, v in ent[1].items() if c in codigos}
-    data_br = datetime.strptime(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     out = {}
     # um datetime por minuto para todos os trackers do dia, não um `strptime` por ponto (~860 mil por montagem; 02/11/2026,
     # auditoria do worker, achado 20 — o mesmo das strings da 2C em 20/10)
@@ -25199,7 +25235,7 @@ def _2c_trk_build_api(date_iso, force=False, codigos=None):
             try:
                 t = minuto.get(p["x"])
                 if t is None:
-                    t = minuto[p["x"]] = datetime.strptime(str(p["x"])[:16], "%Y-%m-%d %H:%M")
+                    t = minuto[p["x"]] = ler_data(str(p["x"])[:16], "%Y-%m-%d %H:%M")
                 s.append((t, float(p["y"])))
             except (TypeError, ValueError):
                 continue
@@ -25334,7 +25370,7 @@ def _gemeo_sg_grava(pid, dia, fonte, usina, inversores=None, estacao=None) -> bo
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
             _replace_atomico(tmp, arq)
-            limite = (datetime.strptime(_sg.hoje(), "%Y-%m-%d") - timedelta(days=GEMEO_SG_DIAS)).strftime("%Y-%m-%d")
+            limite = (ler_data(_sg.hoje(), "%Y-%m-%d") - timedelta(days=GEMEO_SG_DIAS)).strftime("%Y-%m-%d")
             for nome in os.listdir(pasta):
                 m = _RX_GEMEO_SG_ARQ.match(nome)
                 if m and m.group(1) < limite:
@@ -25418,7 +25454,7 @@ def _gemeo_sg_ler(pid, ini, fim) -> dict:
            "inversores": {}, "codigos": {}, "strings": {},
            "estacao": {m: [] for m in ("poa", "ghi", "temp_modulo", "temp_ar")},
            "dias": [], "atualizado": {}}
-    d, ate = datetime.strptime(ini, "%Y-%m-%d").date(), datetime.strptime(fim, "%Y-%m-%d").date()
+    d, ate = ler_data(ini, "%Y-%m-%d").date(), ler_data(fim, "%Y-%m-%d").date()
     while d <= ate:
         dia, d = d.isoformat(), d + timedelta(days=1)
         try:
@@ -25452,7 +25488,7 @@ def api_gemeo_scada(pid):
     ini = (flask_request.args.get("ini") or _sg.hoje()).strip()
     fim = (flask_request.args.get("fim") or ini).strip()
     try:
-        d0, d1 = datetime.strptime(ini, "%Y-%m-%d"), datetime.strptime(fim, "%Y-%m-%d")
+        d0, d1 = ler_data(ini, "%Y-%m-%d"), ler_data(fim, "%Y-%m-%d")
     except ValueError:
         return jsonify({"error": "ini e fim em AAAA-MM-DD"}), 400
     if d1 < d0 or (d1 - d0).days > GEMEO_SG_DIAS:
@@ -25792,7 +25828,7 @@ def api_owen_trackers_chart(plant_id):
 def _owen_curve_for(code, data_br):
     """Curva ATUAL por tracker no formato do motor de eventos: {tracker: [{x,y}]}."""
     try:
-        date_iso = datetime.strptime(data_br, "%d/%m/%Y").strftime("%Y-%m-%d")
+        date_iso = ler_data(data_br, "%d/%m/%Y").strftime("%Y-%m-%d")
     except Exception:
         date_iso = data_br
     hoje = datetime.now().strftime("%Y-%m-%d")
@@ -25866,7 +25902,7 @@ def _owen_eventos_calc(date_iso):
     ent = _owen_ev_cache.get(date_iso)
     if ent and (date_iso != hoje_iso or (time.time() - ent["ts"]) < CACHE_TTL):
         return ent
-    data_br = datetime.strptime(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     dd = date_iso.split("-")
     rows, disp, disp_pid = [], {}, {}
     for code in _2c_codigos():
@@ -26289,7 +26325,7 @@ def api_pg_trackers_chart_csv(plant_id):
 def _pg_curve_for(plant_id, data_br):
     """Curva ATUAL por tracker no formato do motor de eventos: {tracker: [{x,y}]}."""
     try:
-        date_iso = datetime.strptime(data_br, "%d/%m/%Y").strftime("%Y-%m-%d")
+        date_iso = ler_data(data_br, "%d/%m/%Y").strftime("%Y-%m-%d")
     except Exception:
         date_iso = data_br
     cv = _pg_trk_plant_curvas(plant_id, date_iso)
@@ -26367,7 +26403,7 @@ def _pg_eventos_calc(date_iso, ov_rows=None):
     ent = _pg_ev_cache.get(date_iso)
     if ent and (date_iso != hoje_iso or (time.time() - ent["ts"]) < CACHE_TTL):
         return ent
-    data_br = datetime.strptime(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     dd = date_iso.split("-")
     if ov_rows is None:
         ov_rows = (_swr(_pg_trk_cache, _pg_trackers_overview, False).get("rows") or [])
@@ -26454,7 +26490,7 @@ def _ipoa_from_meteo(recs: list):
         if poa is None or not ts:
             continue
         try:
-            t = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+            t = ler_data(ts, "%Y-%m-%d %H:%M:%S")
         except Exception:
             continue
         pts.append((t, max(0.0, float(poa))))
@@ -26818,7 +26854,7 @@ def _spv_day_records_hist(idusina, token, data: str):
         _spv_hist_uso[k] = time.time()        # relido = em uso: o prazo recomeça
         return guardado, None
     try:
-        d = datetime.strptime(data, "%d/%m/%Y")
+        d = ler_data(data, "%d/%m/%Y")
     except ValueError:
         return [], "data_invalida"
     if not _pv_cota_permite():
@@ -27468,7 +27504,7 @@ def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) 
     # Agrupa registros por inversor (filtrando à data quando o timestamp permite)
     iso = None
     try:
-        iso = datetime.strptime(data, "%d/%m/%Y").strftime("%Y-%m-%d")
+        iso = ler_data(data, "%d/%m/%Y").strftime("%Y-%m-%d")
     except Exception:
         pass
     by_inv = {}
@@ -27926,8 +27962,8 @@ def api_sunop_pdf():
     """PDF de curvas de strings do SunOp (mesmo layout do /api/spv/pdf)."""
     dia = (flask_request.args.get("data") or datetime.now().strftime("%Y-%m-%d")).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", dia):
-        dia = datetime.strptime(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
-    data_br = datetime.strptime(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
+        dia = ler_data(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
+    data_br = ler_data(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
     so_abaixo = flask_request.args.get("soabaixo", "0") == "1"
     sel = (flask_request.args.get("usinas") or "").strip()
     ensure_sunop_meta()
@@ -27945,8 +27981,8 @@ def api_pg_pdf():
     """PDF de curvas de strings do PG/Banco de Dados (mesmo layout do /api/spv/pdf)."""
     dia = (flask_request.args.get("data") or datetime.now().strftime("%Y-%m-%d")).strip()
     if re.match(r"^\d{2}/\d{2}/\d{4}$", dia):
-        dia = datetime.strptime(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
-    data_br = datetime.strptime(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
+        dia = ler_data(dia, "%d/%m/%Y").strftime("%Y-%m-%d")
+    data_br = ler_data(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
     so_abaixo = flask_request.args.get("soabaixo", "0") == "1"
     sel = (flask_request.args.get("usinas") or "").strip()
     summary, _ = _pg_get_snapshot()
@@ -31681,7 +31717,7 @@ def _falhas_trk_semcom_hist():
     # o lista não é preenchido (a ronda olhou e ele não estava parado), nem lacuna longa.
     dias_foto = sorted(estado)
     for a, b in zip(dias_foto, dias_foto[1:]):
-        da, db = datetime.strptime(a, "%Y-%m-%d").date(), datetime.strptime(b, "%Y-%m-%d").date()
+        da, db = ler_data(a, "%Y-%m-%d").date(), ler_data(b, "%Y-%m-%d").date()
         if not 1 < (db - da).days <= TRK_SEMCOM_LACUNA_MAX_DIAS + 1:
             continue
         ambos = out[a] & out[b]
@@ -32098,7 +32134,7 @@ _falhas_bf_status = {}                 # inst → {ts, n, dias, completo, parou_
 
 def _falhas_bf_limite(dia):
     """Epoch de DIA às 18h de Brasília (o servidor pode estar em UTC)."""
-    d = datetime.strptime(dia, "%Y-%m-%d").replace(hour=FALHAS_BF_DIA_COMPLETO_H)
+    d = ler_data(dia, "%Y-%m-%d").replace(hour=FALHAS_BF_DIA_COMPLETO_H)
     try:
         return d.replace(tzinfo=ZoneInfo("America/Sao_Paulo")).timestamp()
     except Exception:                  # noqa: BLE001 — sem base de fusos, vale a hora do processo
@@ -32214,7 +32250,7 @@ def _falhas_bf_inicio(hoje):
     ini = hoje.replace(day=1)
     if hoje.day <= 2:
         ini = (ini - timedelta(days=1)).replace(day=1)
-    return max(ini, datetime.strptime(FALHAS_INI, "%Y-%m-%d").date())
+    return max(ini, ler_data(FALHAS_INI, "%Y-%m-%d").date())
 
 
 def _falhas_backfill_sunop_loop():
@@ -32310,7 +32346,7 @@ def _falhas_backfill_pv(hoje=None, maximo=None):
         if i and FALHAS_BF_PV_PAUSA_S:
             time.sleep(FALHAS_BF_PV_PAUSA_S)
         p = plantas[pid]
-        data_br = datetime.strptime(iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+        data_br = ler_data(iso, "%Y-%m-%d").strftime("%d/%m/%Y")
         tok_p = _pv_token_for(p["id"])
         recs, mot = _spv_day_records_hist(p["id"], tok_p, data_br)
         _spv_hist_recs.pop((int(p["id"]), data_br), None)          # dia passado não fica em memória
@@ -32390,7 +32426,7 @@ def _falhas_pv_dev(store):
 
 def _falhas_meses(hoje=None):
     """Meses de FALHAS_INI até o corrente, 'AAAA-MM'."""
-    a, hoje = datetime.strptime(FALHAS_INI[:7] + "-01", "%Y-%m-%d").date(), hoje or datetime.now().date()
+    a, hoje = ler_data(FALHAS_INI[:7] + "-01", "%Y-%m-%d").date(), hoje or datetime.now().date()
     out = []
     while a <= hoje:
         out.append(a.strftime("%Y-%m"))
@@ -32445,8 +32481,8 @@ def _falhas_ger_buscar():
         while _FALHAS_GER_PEDIDOS:
             mes, (ini, fim) = _FALHAS_GER_PEDIDOS.popitem()
             try:
-                ger = _ger_diaria_mes(datetime.strptime(ini, "%Y-%m-%d"),
-                                      datetime.strptime(fim, "%Y-%m-%d") + timedelta(days=1), _disp_equip_linhas())
+                ger = _ger_diaria_mes(ler_data(ini, "%Y-%m-%d"),
+                                      ler_data(fim, "%Y-%m-%d") + timedelta(days=1), _disp_equip_linhas())
                 _FALHAS_GER[mes] = {"ts": time.time(), "ger": ger}
             except Exception as e:                           # noqa: BLE001 — fica a última boa (ou a sem o banco)
                 _log_arquivo("falhas.log", f"[falhas] geração de {mes} com o banco: {type(e).__name__}: {e}")
@@ -32463,7 +32499,7 @@ def _falhas_geracao(mes, ini, fim):
         threading.Thread(target=_falhas_ger_buscar, daemon=True, name="falhas-geracao").start()
     if c and time.time() - c["ts"] < FALHAS_GER_VALIDADE_S:
         return c["ger"]
-    return _ger_diaria_mes(datetime.strptime(ini, "%Y-%m-%d"), datetime.strptime(fim, "%Y-%m-%d") + timedelta(days=1),
+    return _ger_diaria_mes(ler_data(ini, "%Y-%m-%d"), ler_data(fim, "%Y-%m-%d") + timedelta(days=1),
                            _disp_equip_linhas(), com_pg=False)
 
 
@@ -32646,7 +32682,7 @@ def _falhas_recalcular():
         i_mes = meses.index(mes)
         antes = _falhas_abertos(_falhas_ler(_falhas_arquivo(meses[i_mes - 1]))) if i_mes else None
         ini = max(FALHAS_INI, f"{mes}-01")
-        prox = (datetime.strptime(f"{mes}-28", "%Y-%m-%d") + timedelta(days=4)).replace(day=1).date()
+        prox = (ler_data(f"{mes}-28", "%Y-%m-%d") + timedelta(days=4)).replace(day=1).date()
         fim = min(prox - timedelta(days=1), hoje).isoformat()
         _falhas_ciclo_marca(passo=f"montando {mes}")
         # a curva da 2C que a montagem pede à API PV (o dia de hoje e o que ainda não está guardado) fica na mão: a sombra
@@ -32861,7 +32897,7 @@ def _falhas_cobertura_ok(pacote):
     ini = (pacote.get("periodo") or [None])[0]
     if not dias or not ini or not (pacote.get("strings") or {}).get("dias_com_vivas"):
         return False
-    return (datetime.strptime(dias[0], "%Y-%m-%d") - datetime.strptime(ini, "%Y-%m-%d")).days <= 3
+    return (ler_data(dias[0], "%Y-%m-%d") - ler_data(ini, "%Y-%m-%d")).days <= 3
 
 
 def _falhas_publicar_workbook(meses, agora=False):
@@ -33721,9 +33757,9 @@ def _falhas_export_valor(v, tipo, onde):
     s = v.strip().replace("T", " ") if isinstance(v, str) else ""
     try:
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
-            return datetime.strptime(s, "%Y-%m-%d").date()
+            return ler_data(s, "%Y-%m-%d").date()
         if tipo == "datahora" and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?", s):
-            return datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
+            return ler_data(s[:16], "%Y-%m-%d %H:%M")
     except ValueError:
         pass
     raise _ExportRecusa(f"{onde}: {'AAAA-MM-DD' if tipo == 'data' else 'AAAA-MM-DD HH:MM'}, veio {str(v)[:40]!r}")
@@ -34105,7 +34141,7 @@ def _ai_pedido():
     if not (de or ate):
         return (carteira, None, None), None
     try:
-        d0, d1 = datetime.strptime(de, "%Y-%m-%d").date(), datetime.strptime(ate, "%Y-%m-%d").date()
+        d0, d1 = ler_data(de, "%Y-%m-%d").date(), ler_data(ate, "%Y-%m-%d").date()
     except ValueError:
         return None, (jsonify({"erro": "de e ate: AAAA-MM-DD"}), 400)
     if d1 < d0:
@@ -34447,7 +34483,7 @@ def _au_curva_dia(fam, fonte, pid, dia):
     """{pot: {inversor: {minuto: kW}}, poa: {minuto: W/m²}} de um dia, do banco ou do scadaGridco. Vazio sem leitura."""
     out = {"pot": {}, "poa": {}}
     try:
-        d = _pa_dia(fam, fonte, pid, datetime.strptime(dia, "%Y-%m-%d").date())
+        d = _pa_dia(fam, fonte, pid, ler_data(dia, "%Y-%m-%d").date())
         for i in d.get("inversores") or []:
             out["pot"][i["nome"]] = {int(q[0]): q[1] for q in i.get("pontos") or [] if q[1] is not None}
     except Exception as e:                                   # noqa: BLE001
@@ -35874,7 +35910,7 @@ def _sala_quentes(agora=None) -> dict:
         for r in (((c or {}).get("payload") or {}).get("rows") or []):
             tm = r.get("temp_mod") or {}
             try:
-                fresca = (agora - datetime.strptime(str(tm.get("ts") or ""), "%Y-%m-%d %H:%M")) <= timedelta(hours=1)
+                fresca = (agora - ler_data(str(tm.get("ts") or ""), "%Y-%m-%d %H:%M")) <= timedelta(hours=1)
             except ValueError:
                 fresca = False
             if not (r.get("usina") and fresca and _temp_ok(tm.get("agora")) and tm["agora"] >= TEMP_AVISO_C):
@@ -36349,8 +36385,8 @@ def _frac_os_filtradas(id_item, mes=None, falhas=None):
         # noturna não vira "1 dia parado". OS aberta conta até agora. Também mando os dias (bruto).
         _dias = None
         try:
-            _d0 = datetime.strptime(_ev or cri[:10], "%Y-%m-%d")
-            _d1 = datetime.strptime(_fim, "%Y-%m-%d") if _fim else datetime.now()
+            _d0 = ler_data(_ev or cri[:10], "%Y-%m-%d")
+            _d1 = ler_data(_fim, "%Y-%m-%d") if _fim else datetime.now()
             _dias = max(0, (_d1.date() - _d0.date()).days)
         except Exception:
             pass
@@ -36786,7 +36822,7 @@ def _trk_parados_snapshot(rows, falhas, dedup_min=45, keep_dias=45):
     if linhas:                                        # dedup pelo último ts gravado (robusto a restart)
         try:
             ult = json.loads(linhas[-1]).get("ts", "")
-            if (agora - datetime.strptime(ult, "%Y-%m-%d %H:%M")).total_seconds() < dedup_min * 60:
+            if (agora - ler_data(ult, "%Y-%m-%d %H:%M")).total_seconds() < dedup_min * 60:
                 return
         except Exception:
             pass
@@ -36798,7 +36834,7 @@ def _trk_parados_snapshot(rows, falhas, dedup_min=45, keep_dias=45):
     corte = agora - timedelta(days=keep_dias)
     def _recente(ln):
         try:
-            return datetime.strptime(json.loads(ln).get("ts", ""), "%Y-%m-%d %H:%M") >= corte
+            return ler_data(json.loads(ln).get("ts", ""), "%Y-%m-%d %H:%M") >= corte
         except Exception:
             return True
     linhas = [ln for ln in linhas if _recente(ln)]
@@ -36825,7 +36861,7 @@ def _trk_recorrentes(dias=14):
     snaps = []
     for s in raw:
         try:
-            t = datetime.strptime(s.get("ts", ""), "%Y-%m-%d %H:%M")
+            t = ler_data(s.get("ts", ""), "%Y-%m-%d %H:%M")
         except Exception:
             continue
         if t >= corte:
@@ -37087,7 +37123,7 @@ def _perdas_str_desde(fonte, pid, inv, string, dia_ref=None):
     ev = _perdas_str_ev(fonte, dia_ref, pid, inv, string)
     if not ev or not ev.get("caiu"):
         return None
-    d = datetime.strptime(dia_ref, "%Y-%m-%d").date()
+    d = ler_data(dia_ref, "%Y-%m-%d").date()
     desde = _dt_iso(dia_ref + "T" + str(ev["caiu"]))
     cur_caiu = str(ev["caiu"])
     ini = _perdas_ini_dt().date()
@@ -37115,7 +37151,7 @@ def _trk_ocor_curva_list(fonte, dia):
     """[(pid, nome, g)] das usinas da fonte no dia — g={tracker:[{x,y}]} pra classificar com a régua REAL.
     PV usa curva QUENTE (fetch=False; fria → aparece quando aquecer/backfill); as outras baixam a curva do
     dia (cacheada). MESMAS fontes de curva da aba Trackers → mesmo status."""
-    data_br = datetime.strptime(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
+    data_br = ler_data(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
     res = []
     if fonte == "pv":
         try:
@@ -37185,8 +37221,8 @@ def _trk_paradas_hist(fonte, ini=None, fim=None):
     Só enxerga dia CLASSIFICADO: dia sem classificação não vira "tracker funcionando" (vira buraco)."""
     ini = ini or PERDAS_DATA_INI
     fim = fim or datetime.now().strftime("%Y-%m-%d")
-    d0 = datetime.strptime(ini, "%Y-%m-%d").date()
-    d1 = datetime.strptime(fim, "%Y-%m-%d").date()
+    d0 = ler_data(ini, "%Y-%m-%d").date()
+    d1 = ler_data(fim, "%Y-%m-%d").date()
     dias, d = [], d0
     while d <= d1:
         dias.append(d.isoformat())
@@ -37226,7 +37262,7 @@ def _trk_paradas_hist(fonte, ini=None, fim=None):
         if aberta:
             fim_ts, d_fim = None, agora
         else:
-            volta_d = (datetime.strptime(fim_d, "%Y-%m-%d").date() + timedelta(days=1)).isoformat()
+            volta_d = (ler_data(fim_d, "%Y-%m-%d").date() + timedelta(days=1)).isoformat()
             h_fim = _hhmm((evs.get(volta_d) or (None, None))[1], "06:00")   # hora em que voltou
             fim_ts, d_fim = f"{volta_d} {h_fim}", _dt_iso(volta_d + "T" + h_fim)
         hs = _horas_solares(d_ini, d_fim)      # já soma SÓ 06–18h de cada dia
@@ -37240,8 +37276,8 @@ def _trk_paradas_hist(fonte, ini=None, fim=None):
         seq = [x for x in dias if x in ds]
         run = []
         for x in seq:
-            if run and (datetime.strptime(x, "%Y-%m-%d").date()
-                        - datetime.strptime(run[-1], "%Y-%m-%d").date()).days == 1:
+            if run and (ler_data(x, "%Y-%m-%d").date()
+                        - ler_data(run[-1], "%Y-%m-%d").date()).days == 1:
                 run.append(x)
             else:
                 if run:
@@ -38068,7 +38104,7 @@ def _rel_meses(ini_d, fim_d):
 def _rel_parse_ts(s):
     """'YYYY-MM-DDTHH:MM:SS' (ISO local) → datetime; None se vazio/inválido."""
     try:
-        return datetime.strptime(s, "%Y-%m-%dT%H:%M:%S") if s else None
+        return ler_data(s, "%Y-%m-%dT%H:%M:%S") if s else None
     except Exception:
         return None
 
@@ -38092,8 +38128,8 @@ def _relatorio_build(usina, ini, fim):
     """Payload do Criador de Relatório para [ini, fim] (YYYY-MM-DD), com camada de confiabilidade."""
     from datetime import date
     try:
-        ini_d = datetime.strptime(ini, "%Y-%m-%d").date()
-        fim_d = datetime.strptime(fim, "%Y-%m-%d").date()
+        ini_d = ler_data(ini, "%Y-%m-%d").date()
+        fim_d = ler_data(fim, "%Y-%m-%d").date()
     except Exception:
         return {"ok": False, "motivo": "período inválido (use YYYY-MM-DD)"}
     if fim_d < ini_d:
@@ -38199,7 +38235,7 @@ def _relatorio_build(usina, ini, fim):
 
     def _os_no_periodo(o):
         try:
-            evd = datetime.strptime(str(o.get("evento") or "")[:10], "%Y-%m-%d").date()
+            evd = ler_data(str(o.get("evento") or "")[:10], "%Y-%m-%d").date()
         except Exception:
             return False
         return ini_d <= evd <= fim_d
@@ -38569,8 +38605,8 @@ _rel_sem_lock = threading.Lock()
 def _rel_sem_datas(ini_s, fim_s):
     """(ini, fim) do pedido; período errado → _rsem.Recusado com o motivo."""
     try:
-        ini = datetime.strptime(ini_s or "", "%Y-%m-%d").date()
-        fim = datetime.strptime(fim_s or "", "%Y-%m-%d").date()
+        ini = ler_data(ini_s or "", "%Y-%m-%d").date()
+        fim = ler_data(fim_s or "", "%Y-%m-%d").date()
     except (TypeError, ValueError):
         raise _rsem.Recusado("ini e fim no formato AAAA-MM-DD") from None
     if ini > fim or (fim - ini).days > 62:
@@ -38878,7 +38914,7 @@ def _pa_ler_sg(fonte, pid, dia) -> dict:
     if _sg.via(fonte, pid) != "mqtt":
         return {"inversores": [], "motivo": "esta usina chega ao scadaGridco por Modbus: o histórico dela é por string, "
                                             "sem a potência do inversor"}
-    hoje = datetime.strptime(_sg.hoje(), "%Y-%m-%d").date()
+    hoje = ler_data(_sg.hoje(), "%Y-%m-%d").date()
     if (hoje - dia).days > SG_HIST_DIAS:
         return {"inversores": [], "motivo": f"o scadaGridco guarda só {SG_HIST_DIAS} dias de histórico"}
     cad = list(_sg_cadastro(cfg["usina"]))
@@ -39255,8 +39291,8 @@ _TRK_EV_BF_FONTES = (
 
 def _trk_ev_backfill_fontes(ini_iso, fim_iso, force=False):
     hoje = datetime.now().strftime("%Y-%m-%d")
-    di = datetime.strptime(ini_iso, "%Y-%m-%d").date()
-    df = min(datetime.strptime(fim_iso, "%Y-%m-%d").date(), datetime.now().date())
+    di = ler_data(ini_iso, "%Y-%m-%d").date()
+    df = min(ler_data(fim_iso, "%Y-%m-%d").date(), datetime.now().date())
     for fonte, calc, cache in _TRK_EV_BF_FONTES:
         pids = _trk_ev_pids(fonte)
         tot  = _trk_ev_fonte_total(fonte)
@@ -39321,8 +39357,8 @@ def api_trk_eventos_cobertura():
     ini = (flask_request.args.get("ini") or PERDAS_DATA_INI).strip()
     fim = (flask_request.args.get("fim") or datetime.now().strftime("%Y-%m-%d")).strip()
     try:
-        di = datetime.strptime(ini, "%Y-%m-%d").date()
-        df = datetime.strptime(fim, "%Y-%m-%d").date()
+        di = ler_data(ini, "%Y-%m-%d").date()
+        df = ler_data(fim, "%Y-%m-%d").date()
     except ValueError:
         return jsonify({"erro": "datas inválidas (use AAAA-MM-DD)"}), 400
     dias, d = [], di

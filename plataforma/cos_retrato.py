@@ -36,6 +36,7 @@ import re
 import threading
 import unicodedata
 from datetime import datetime, timedelta
+from datas import ler_data
 
 ROTULO = b"nexus/cos/retrato/v1"
 VERSAO = 1
@@ -73,7 +74,7 @@ def instante(v):
     if not isinstance(v, str):
         return None
     try:
-        return datetime.strptime(v.strip()[:19], _FMT)
+        return ler_data(v.strip()[:19], _FMT)
     except ValueError:
         return None
 
@@ -540,7 +541,7 @@ def _quando(ts, agora: datetime) -> str:
     a mesma conta do `app._macro_idade_h`."""
     t = str(ts or "").strip()
     try:
-        d = datetime.strptime(t[:16].replace("T", " "), "%Y-%m-%d %H:%M")
+        d = ler_data(t[:16].replace("T", " "), "%Y-%m-%d %H:%M")
     except ValueError:
         return ""
     if t.endswith("Z"):
