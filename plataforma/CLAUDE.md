@@ -532,7 +532,9 @@ apagada, segue como quem não entrou (spec 8: trocar a chave derruba o passe, n�
 de hoje; gravação (método fora de GET/HEAD/OPTIONS) só da mesma origem (403 "pedido de outro site": antes, um
 `<form enctype=text/plain>` de qualquer site gravava em nome do analista); administração só com `admin_nexus`, em
 qualquer perfil (`porta_nexus.ROTAS_SO_ADMIN`: `/tokens`, `/api/tokens*`, `/api/admin/*` (as bases do espelho e os
-caminhos do servidor); as rotas do WhatsApp da ronda saíram com ele em 02/12/2026); 403 página/JSON (a senha segue como
+caminhos do servidor) e, desde 19/12/2026, `/api/painel/falhas/insumos`, `/sombra` e `/regua` (os registros inteiros,
+a prova e a volta atrás da régua das ocorrências; sem isso o gestor os alcançava pelo prefixo `/api/painel/falhas`);
+as rotas do WhatsApp da ronda saíram com ele em 02/12/2026); 403 página/JSON (a senha segue como
 hoje); gestor só passa no
 `permitido_gestor` (403 "somente leitura (perfil gestor)") e o pedido dele leva `g.nexus_so_leitura`, que faz o
 `pedido_do_nexus()` valer: a API PV fica travada (a mesma trava da ponte) e o pedido não monta cache. Quem grava pelo passe
