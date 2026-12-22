@@ -240,6 +240,7 @@ const MURAL = (() => {
   document.addEventListener("click", e => { const q = s => e.target.closest && e.target.closest(s); let x;
     if ((x = q("#mulista [data-mopc]"))) { if (LST) escolhe(LST.op[+x.dataset.mopc]); return; }
     if (!q(".mural")) return;
+    if ((x = q("[data-mcampo]"))) { if (!LST) { x.select(); abreLista(x); } return; }      // já com o foco (acabou de escolher): o clique reabre
     if ((x = q("[data-mir]"))) { const v = x.dataset.mir; muda(v === "f" ? {u: null, e: null} : v === "u" ? {e: null} : {d: null}, true); }
     else if ((x = q("[data-mtira]"))) { const k = x.dataset.mtira, s = new Set(E.tipos); (/^c\d$/.test(k) ? catInteira(+k[1]) || [] : [k]).forEach(z => s.delete(z)); muda({tipos: s}); }
     else if ((x = q("[data-mcat]"))) { const c = +x.dataset.mcat, l = catInteira(c), s = new Set(E.tipos), on = catOn(c); if (!l) return; l.forEach(k => on ? s.delete(k) : s.add(k)); muda({tipos: s.size === J.sub.length ? new Set() : s}); }
