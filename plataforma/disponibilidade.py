@@ -1307,13 +1307,17 @@ def escopo_normalizacao(o, us, usinas, idx):
 
 
 def calcular(wos, linhas_equip, per_ini, per_fim, agora=None, pot_reserva=None, vereditos=None, normalizacoes=None,
-             usinas_por_id=None):
+             usinas_por_id=None, cos_todos=False, usinas_por_codigo=None):
     """wos = {folio: [tasks...]} (varredura crua do Fracttal); linhas_equip = aba Equipamentos.
     per_ini/per_fim = janela do mês (fim EXCLUSIVO, já cortado em D-1 pelo chamador). vereditos = {folio: 'parada' |
     'comunicacao'} das subtarefas das OS de comunicação (o worker lê; 26/10/2026). `normalizacoes` (29/10/2026): as
     linhas do `fato_normalizacao` do Nexus; com elas, a Thopen é pelas normalizações do COS e a OS do Fracttal da Thopen
     sai da conta; `usinas_por_id` = {usina_id do Registro mestre: [nomes da aba Equipamentos]} (o de-para). None = como
     antes. As ocorrências ainda abertas vêm junto (`abertas_como_normalizacao`, 30/10/2026) e contam até `agora`.
+    `cos_todos` (22/12/2026, o Mural da Sala; Levi: "pega os desligamentos das ocorrências mesmo"): TODA usina vale pelas
+    ocorrências do COS, não só a Thopen. É a leitura do Mural; a Disponibilidade não usa. `usinas_por_codigo` = {código
+    Fracttal da Info Geral: [nomes da aba]}, a reserva da ocorrência sem usina_id (a Gravatá II e a Rio do Peixe da Apolo
+    vinham sem ligação do Nexus: "APOL-GVT200").
     → payload completo: usinas, clientes, diário, OSs, `alinhar`, lacunas. Só o Fracttal: a geração não entra."""
     agora = agora or datetime.now()
     usinas, lacunas = montar_catalogo(linhas_equip, pot_reserva)
@@ -1323,7 +1327,7 @@ def calcular(wos, linhas_equip, per_ini, per_fim, agora=None, pot_reserva=None, 
     tot_h_de = lambda U: horas_dia(U.cliente) * n_dias      # noqa: E731
 
     oss, eventos, os_escopo = [], [], {}
-    cos = ({u for u, U in usinas.items() if norm(U.cliente).startswith(COS_CLIENTE)}
+    cos = ({u for u, U in usinas.items() if cos_todos or norm(U.cliente).startswith(COS_CLIENTE)}
            if normalizacoes is not None else None)
     for folio, tasks in wos.items():
         o = consolidar_os(folio, tasks, agora, vereditos)
@@ -1374,11 +1378,13 @@ def calcular(wos, linhas_equip, per_ini, per_fim, agora=None, pot_reserva=None, 
         except (TypeError, ValueError):
             uid = None
         us = (usinas_por_id or {}).get(uid) or []
+        if not us and usinas_por_codigo:
+            us = usinas_por_codigo.get(_txt(r.get("usina_codigo")).upper().rsplit("-", 1)[-1]) or []
         if us and not any(x in cos for x in us):
             continue                                   # usina de outro cliente: a régua dela é a do Fracttal
         us = [x for x in us if x in cos]
         monitoradas.update(us)
-        if not us and norm(r.get("cliente")) != COS_CLIENTE:
+        if not us and not cos_todos and norm(r.get("cliente")) != COS_CLIENTE:
             continue
         if o["fim"] < per_ini or o["ini"] >= per_fim:
             continue

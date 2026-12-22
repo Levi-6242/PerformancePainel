@@ -49,7 +49,7 @@ def test_o_dado_nao_vem_embutido_nem_com_a_data_do_mockup():
     # ocorrências "de hoje" onde eram 15; a `ligar` o acerta a cada volta
     assert 'let HOJE = isoDe(new Date());' in html and '  HOJE = isoDe(new Date());' in html
     assert "Date.UTC(2026" not in html and '"2026-11-16"' not in html
-    assert len(html) < 560_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, e a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências)
+    assert len(html) < 640_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências, e a 597 KB em 22/12, com o Mural de perdas)
 
 
 def test_quem_grava_e_quem_a_plataforma_diz_e_o_gestor_so_le():
@@ -579,8 +579,8 @@ def test_os_inversores_em_lista_com_ativas_esperadas_e_o_botao_das_strings():
     assert '(gr || ab ? `<div class="ilx" data-hlbox="1">${gr ? graf(i) : ""}${chips(i)}${osBox(i)}</div>` : "")' in html   # só abertas
     assert 'class="inv ' not in html                                                           # os cartões saíram
     assert 'if ((x = q(".il[data-inv]"))) { const n = x.dataset.inv, k = SEL.u + "|" + n;' in html   # a linha abre a curva
-    # dentro da usina não há os números do alto
-    assert '$("kpis").hidden = !!SEL.u;' in html and ".kpis[hidden]{display:none}" in html
+    # dentro da usina não há os números do alto; nem no Mural (22/12/2026), que é do período e não de agora
+    assert '$("kpis").hidden = !!SEL.u || VG === "mu";' in html and ".kpis[hidden]{display:none}" in html
 
 
 def test_a_curva_das_strings_em_cinza_com_o_destaque_no_mouse_e_o_dia_inteiro():

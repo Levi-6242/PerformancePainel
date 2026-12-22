@@ -937,7 +937,7 @@ const MESN = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "ou
 const mesRot = m => MESN[+m.slice(5, 7) - 1] + "/" + m.slice(0, 4);
 // redesenha a tela das ocorrências (o feed ou a aba da usina) quando chega uma curva, uma leitura ou as OS; junta as
 // chegadas de 150 ms num desenho só
-function ocPinta() { clearTimeout(ocPinta.t); ocPinta.t = setTimeout(() => { if (SEL.u ? ABA === "oc" : VG === "oc") redesenhar(); }, 150); }
+function ocPinta() { clearTimeout(ocPinta.t); ocPinta.t = setTimeout(() => { if (!SEL.u && VG === "mu") MURAL.curvaChegou(); else if (SEL.u ? ABA === "oc" : VG === "oc") redesenhar(); }, 150); }
 function feedDados() { const m = FEED.mes || mesAtual(); if (m === mesAtual()) return D;
   const x = FEEDM[m]; if (!x) { lerMesFeed(m); return null; } return x.d || null; }
 async function lerMesFeed(m) { if (FEEDM[m]) return; FEEDM[m] = {lendo: true};
@@ -3588,7 +3588,8 @@ async function lerEtmGeral() {
 function abasVg(us, bx) {
   const nEtm = us.filter(u => u.ea).length, nBx = bx.filter(b => b.sem > 0).length, ab = (id, rot, n, t) => `<button class="aba ${VG === id ? "on" : ""}" data-vg="${id}"${t ? ` title="${t}"` : ""}>${rot}<em class="${n ? "s" : ""}">${nf(n)}</em></button>`;
   const nHoje = recModelo(feedTodas(D)).fica.filter(i => i.o.dia === HOJE).length;
-  return `<div class="abas vg">${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "cos" ? "on" : ""}" data-vg="cos" title="O logger do COS ao lado da fonte, inversor a inversor, neste recorte: o que bate, o que não bate e quem está sem par">COS × fonte${(n => n == null ? "" : `<em class="${n ? "s" : ""}">${nf(n)}</em>`)(CONFP && !CONFP.erro ? cosPainelModelo(cosPainelUsinas(), CONFP.usinas).tot.nao : null)}</button><button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
+  // o Mural na frente (22/12/2026, Levi: "quero um mural de ocorrências [...] para eu poder analisar todas as perdas")
+  return `<div class="abas vg"><button class="aba ${VG === "mu" ? "on" : ""}" data-vg="mu" title="Todas as perdas em energia: desligamentos, trackers parados e em desvio e strings, da frota até o equipamento e o dia">Mural</button>${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "cos" ? "on" : ""}" data-vg="cos" title="O logger do COS ao lado da fonte, inversor a inversor, neste recorte: o que bate, o que não bate e quem está sem par">COS × fonte${(n => n == null ? "" : `<em class="${n ? "s" : ""}">${nf(n)}</em>`)(CONFP && !CONFP.erro ? cosPainelModelo(cosPainelUsinas(), CONFP.usinas).tot.nao : null)}</button><button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
 }
 // A ABA "COS × FONTE" (Levi, 14/12/2026: "Faz uma tela só para acompanhar o que tá batendo, o que não tá batendo. E aí
 // direcionar melhor, sabe? Porque se for por aí, é tudo às escuras. Todo dia eu vou achar uns 10 que não estão batendo,
@@ -3674,6 +3675,7 @@ function cosPainelCsv() {
   el.download = "logger-cos-x-fonte-" + HOJE + ".csv"; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 5000);
 }
 function visaoGeral(us, bx) {
+  if (VG === "mu") { const c = $("corpo"); c.classList.add("geral"); MURAL.desenha(c, abasVg(us, bx)); return; }      // _sala_mural.html
   if (VG === "oc") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + `<div class="sec feed">${feedHtml()}</div>`; return; }
   if (VG === "cos") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + cosPainelHtml(); return; }
   if (VG === "etm") lerEtmGeral();
@@ -4196,7 +4198,8 @@ function desenhar() {
   $("fresco1").textContent = `a cada ${min} min · ${D.fresco.lido}`;
   $("frescor").innerHTML = `Tempo real <b>atualiza a cada ${min} min</b> · última leitura às <b>${esc(D.fresco.lido)}</b>` + falhasDe(D.falhas_em);
   // dentro da usina não há números do alto (Levi, 16/11/2026: "Ao clicar na UFV não precisa de KPI, pode tirar todos!")
-  $("kpis").hidden = !!SEL.u;
+  // nem no Mural: ele é do período, e os números do alto são de agora
+  $("kpis").hidden = !!SEL.u || VG === "mu";
   if (!SEL.u) kpis(us, bx);
   $("corpo").classList.remove("geral");
   if (SEL.u && us[0]) detalhe(us[0], bx); else visaoGeral(us, bx);
@@ -4505,6 +4508,7 @@ $("corpo").innerHTML = '<div class="carrega">Lendo o tempo real…</div>';
 ligar(true);
 setInterval(() => { if (!document.hidden) ligar(false); }, 300000);
 </script>
+{% endraw %}{% include "_sala_mural.html" %}{% raw %}
 </body>
 </html>
 {% endraw %}

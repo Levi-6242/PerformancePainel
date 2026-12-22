@@ -4793,6 +4793,49 @@ strings sem acompanhamento de 223 e 608 trackers sem OS de 779, e uma usina de c
 comunicação e as rotas `/api/owen/*` delas passaram de 60 s (504): a tela diz "Não consegui ler esta usina", como manda a
 armadilha (1). API PV e SunOp não foram abertas na conferência (fonte paga).
 
+## Mural da Sala de controle: todas as perdas, em energia (22/12/2026)
+
+**Para que serve.** Levi: "quero um mural de ocorrências na parte de Sala de controle para eu poder analisar todas as
+perdas. Começa com gráficos e vai aprofundando"; com o esboço na mão (`docs/mockups/mural-de-perdas-22-12/`, só local):
+"gostei do esboço, pega os desligamentos das ocorrências mesmo" e "quero poder filtrar os tipos de perda". É a 1ª aba da
+visão geral da Sala; a que abre sozinha segue a de Strings.
+
+**Onde mora.** `mural_perdas.py` (a conta, pura), `_mural_*` no `app.py` (quem lê e grava, tudo no worker), a rota
+`GET /api/painel/falhas/mural?mes=` e `templates/_sala_mural.html` (a tela, incluída no fim da `sala_controle.html`: usa
+as funções da Sala, CSS com `m-`, atributos `data-m...`; não vai para `/static`, que sob o Nexus é o do Nexus).
+
+**De onde vem** (nada novo nas fontes): trackers parados, desvios e strings = o pacote do mês da aba Falhas; desligamentos
+= as ocorrências do COS (`fato_normalizacao` + abertas), as mesmas linhas da Disponibilidade; rendimento = a geração
+diária que o pacote já lê. Arquivos do worker: `mural_cos_{mes}` (sai com a Disponibilidade), `mural_rend_{mes}` (sai com
+o pacote) e `mural_{mes}` (o que a tela lê). `_mural_em_dia` refaz o mês quando uma das fontes muda, no máximo a cada
+10 min (~2 s por mês). Começa em 10/2026 (`MURAL_COS_DESDE`): antes disso o livro do COS não existe.
+
+**As regras da conta, e o porquê:**
+- **Desligamento em ENERGIA**, não em potência x horas: kWp x rendimento x parte da usina x parte do sol coberta. A
+  Disponibilidade mede kWp x horas (1 MWp o dia todo = 12 MWh); somar isso à perda de tracker e string, que já é energia,
+  dava 8,2 GWh onde eram 2,7. **Os dois números não se comparam, e nenhum está errado.**
+- **Nada conta duas vezes:** com a usina desligada, o tracker, o desvio e a string perdem na proporção do que sobrou
+  ligado (`tirado` guarda quanto saiu); e a usina não perde num dia mais do que geraria nele.
+- **Rendimento da própria usina** (mediana dos dias com menos de 0,5 h de parada, com 5 dias ou mais); sem isso, a mediana
+  da frota no dia e a linha ganha "≈". O dia da parada não serve: rendeu menos por causa dela.
+- **Toda usina pelo COS** (`calcular(..., cos_todos=True)`): só o Mural usa; a Disponibilidade segue só com a Thopen pelo
+  COS. A OS de desligamento sem ocorrência **não conta** (Araputanga, quase toda a Ibirapuã II) e fica em "Fora da
+  conta", com a ocorrência de usina que não está na aba Equipamentos. A ocorrência sem `usina_id` entra pelo código do
+  cadastro (`usinas_por_codigo`: a Gravatá II vinha "APOL-GVT200" sem ligação e sumia com 156 MWh).
+- Só dia fechado: hoje entra amanhã. Fora: cadastro incompleto e Sal Energia, como na Sala. Desvio: só severo e médio.
+
+**A tela.** Todo número é uma soma de `f` (ocorrência x dia x kWh) no recorte. Tipo de perda, Usina e Cliente são
+digitáveis (lista própria, nunca `<datalist>`); o de Tipo marca vários e segue aberto, e o cartão marca o tipo inteiro.
+Aprofunda: frota > usina > equipamento > ocorrência (as horas fora em cada dia, a curva do dia pelo `grafOcorr` da aba
+Ocorrências, abrir a usina naquele dia, Criar OS, a ocorrência do COS). A usina de várias plantas repete o nome do
+tracker (a Barretos, em 55): o rótulo diz a planta. O nome do inversor na fonte pode vir minúsculo ("inversor 4.3"):
+`nomeInv` acha o da fonte. A releitura de 5 min não redesenha o Mural, só a ocorrência aberta.
+
+**Como provar.** `tests/test_mural_perdas_22_12.py`. Com dado real (01/10 a 21/12): trackers, strings e desvios do Mural +
+`tirado` = a soma do pacote nos três meses; dezembro = 3,46 GWh (desligamentos 2,39, trackers 0,72, strings 0,28, desvio
+0,07). Contra a geração medida, só 85 dos 1.717 MWh de desligamento com medição caem em dia em que a usina gerou bem mais
+do que a parada permitiria (a maior: Canarana 1, 15 e 17/12): é registro do COS a conferir, o Mural não corrige sozinho.
+
 ## O COS pelo servidor: a usina que o logger lê não fica "sem comunicação" (18/12/2026)
 
 **O caso.** Levi, 18/12/2026: "Por que tantas usinas estão como sem comunicação, sendo que a gente tem elas na porra do

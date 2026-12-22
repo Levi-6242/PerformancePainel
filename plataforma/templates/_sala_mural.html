@@ -1,0 +1,277 @@
+{% raw %}
+<!-- O MURAL DA SALA (22/12/2026). Levi: "quero um mural de ocorrências na parte de Sala de controle para eu poder analisar
+     todas as perdas. Começa com gráficos e vai aprofundando"; aprovado pelo esboço de docs/mockups/mural-de-perdas-22-12,
+     com dois pedidos: "pega os desligamentos das ocorrências mesmo" e "quero poder filtrar os tipos de perda".
+     A conta é do worker (mural_perdas.py, /api/painel/falhas/mural); aqui só se soma `f` (ocorrência x dia x kWh) no recorte.
+     O arquivo é incluído pela sala_controle.html depois do script dela: usa as funções da Sala e não cria nome solto. -->
+<style>
+  :root{--m0:#338ced;--m1:#e76624;--m3:#00a888;--m2:#d28e05;--r0:#1d2740;--r1:#2f3d5c;--r2:#4b5d82;--r3:#7388ad;--r4:#a9bbd8;--r5:#e3ebf8;--mvazio:rgba(148,163,184,.06)}
+  html[data-tema="claro"]{--m0:#1f6fd0;--m1:#d9571a;--m3:#00866c;--m2:#b07800;--r0:#d3dcec;--r1:#b3c3df;--r2:#8ba2ca;--r3:#6280b1;--r4:#3f5c94;--r5:#1f376b;--mvazio:rgba(15,23,42,.04)}
+  /* a coluna que pode encolher: com três meses o mapa rola dentro do quadro dele, e não a página */
+  .mural{display:grid;grid-template-columns:minmax(0,1fr)}.m-corpo{min-width:0}
+  .m-cam{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-height:26px;margin-top:4px}.m-cam button{background:none;border:0;padding:0;color:var(--mudo);font-size:15px;cursor:pointer}.m-cam button:hover{color:var(--tinta)}
+  .m-cam>b{font-size:16px;font-weight:600}.m-cam>i{color:var(--fraco);font-style:normal}.m-cam p{margin:0 0 0 8px;color:var(--mudo);font-size:12.5px}.m-cam p b{color:var(--tinta);font-weight:600}
+  .m-fil{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 12px}.m-fil label{color:var(--mudo);font-size:12px}.m-fil .campo{padding:6px 10px;height:34px}.m-fil .btnl{height:34px}.m-sp{flex:1}
+  .m-fil input[type=date]{color-scheme:dark}html[data-tema="claro"] .m-fil input[type=date]{color-scheme:light}.m-per{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+  .m-cts{flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap}.m-cts:empty{display:none}.m-ct{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 6px 0 10px;border-radius:14px;background:var(--sup);border:1px solid var(--linha2);font-size:12px}.m-ct button{background:none;border:0;color:var(--mudo);cursor:pointer;padding:0 4px;font-size:14px;line-height:1}.m-ct button:hover{color:var(--tinta)}
+  .m-pt{width:9px;height:9px;border-radius:3px;flex:none;display:inline-block}
+  .m-tipos{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .m-tipo{background:var(--sup);border:1px solid transparent;border-radius:10px;padding:10px 14px 11px;text-align:left;min-width:0;cursor:pointer}.m-tipo:hover{border-color:var(--linha2)}.m-tipo.on{border-color:var(--verde)}.m-tipo.off{opacity:.45}
+  .m-tipo span{display:flex;align-items:center;gap:7px;color:var(--mudo);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .m-tipo b{font-size:19px;font-weight:600;display:block;margin:2px 0 0}.m-tipo b small{font-size:12px;font-weight:400;color:var(--mudo)}.m-tipo em{font-style:normal;color:var(--mudo);font-size:11.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .m-duas{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
+  .m-q{background:var(--sup);border-radius:10px;padding:13px 16px 14px;min-width:0}.m-q>header{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-height:24px;flex-wrap:wrap}.m-q h2{font-size:13.5px;font-weight:600;margin:0}.m-q header small{color:var(--mudo);font-size:11.5px}.m-q header .btnl{height:28px}
+  .mural svg.m-g{display:block;width:100%;overflow:visible}.mural svg.m-g text{fill:var(--mudo);font-size:11px;font-family:inherit}
+  .m-col{cursor:pointer}.m-col .hit{fill:transparent}.m-col:hover .hit,.m-col:focus .hit{fill:rgba(148,163,184,.12)}.m-apaga{opacity:.28}
+  .m-bar{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr);gap:10px;align-items:center;width:100%;background:none;border:0;padding:3px 6px;margin:0;border-radius:6px;text-align:left;height:25px;cursor:pointer}.m-bar:hover{background:rgba(148,163,184,.1)}
+  .m-bar>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}.m-tr{display:flex;align-items:center;gap:2px;min-width:0}.m-tr i{height:13px;flex:none;min-width:1px}.m-tr i:last-of-type{border-radius:0 4px 4px 0}.m-tr em{font-style:normal;font-size:12px;margin-left:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .m-seg{display:inline-flex;border:1px solid var(--linha2);border-radius:8px;overflow:hidden}.m-seg button{background:none;border:0;padding:3px 10px;font-size:11.5px;color:var(--mudo);cursor:pointer}.m-seg .on{background:rgba(163,217,0,.13);color:var(--tinta)}
+  .m-mapa{display:grid;gap:2px;align-items:center}.m-mapa .m-n{background:none;border:0;padding:0 8px 0 0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;height:20px;cursor:pointer}.m-mapa .m-n:hover{text-decoration:underline}
+  .m-mapa .m-d{color:var(--mudo);font-size:10.5px;text-align:center}.m-mapa .m-d.on{color:var(--tinta);font-weight:600}.m-cel{height:20px;border:0;border-radius:3px;padding:0;background:var(--mvazio)}button.m-cel{cursor:pointer}button.m-cel:hover{outline:2px solid var(--verde)}
+  .m-mapa .m-t{text-align:right;font-size:12px;font-variant-numeric:tabular-nums;padding-left:6px;white-space:nowrap}
+  .m-esc{display:flex;align-items:center;gap:6px;color:var(--mudo);font-size:11px}.m-esc i{width:16px;height:10px;border-radius:2px}
+  .m-rol{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rolagem) transparent}
+  table.m-oc{width:100%;border-collapse:collapse;font-size:12.5px}.m-oc th{color:var(--mudo);font-weight:500;font-size:11px;text-align:left;padding:6px 10px;border-bottom:1px solid var(--linha2);white-space:nowrap}.m-oc td{padding:8px 10px;border-bottom:1px solid var(--linha);vertical-align:top;text-align:left}
+  .m-oc .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.m-oc tr.l{cursor:pointer}.m-oc tr.l:hover td{background:rgba(148,163,184,.06)}.m-oc td .m-pt{margin-right:7px}.m-oc .mais{color:var(--mudo)}
+  .m-ac{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0 10px;color:var(--mudo);font-size:12px}
+  .m-vazio{color:var(--mudo);padding:30px 0;text-align:center}
+  #mulista{position:fixed;z-index:60;min-width:260px;max-width:min(460px,92vw);max-height:300px;overflow:auto;background:var(--janela);border:1px solid var(--linha2);border-radius:9px;box-shadow:0 14px 34px rgba(0,0,0,.45);padding:4px;scrollbar-width:thin;scrollbar-color:var(--rolagem) transparent}
+  #mulista .escop .mu{text-align:right;font-variant-numeric:tabular-nums}#mulista .escop b{font-weight:500}#mulista .m-ck{width:14px;color:var(--verde);font-weight:700;flex:none}
+  #mudica{position:fixed;z-index:80;pointer-events:none;background:var(--janela);border:1px solid var(--linha2);border-radius:8px;padding:8px 11px;font-size:12px;max-width:330px;box-shadow:0 8px 24px rgba(0,0,0,.35)}#mudica b{font-weight:600}#mudica div{display:flex;gap:8px;align-items:center;color:var(--mudo)}#mudica div b{margin-left:auto;color:var(--tinta);padding-left:14px;font-variant-numeric:tabular-nums}
+  @media(max-width:1250px){.m-duas{grid-template-columns:1fr}.m-tipos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  /* com o Mural são oito abas: a 1366 px o nome de duas quebrava em duas linhas */
+  @media(max-width:1500px){.abas.vg{gap:0}.abas.vg .aba{padding:9px 9px}.m-bar{grid-template-columns:minmax(0,122px) minmax(0,1fr)}.m-fil [data-mcampo]{max-width:150px}.m-fil [data-mcampo="tipo"]{max-width:170px}}
+  @media(max-width:600px){.m-bar{grid-template-columns:minmax(0,110px) minmax(0,1fr)}}
+</style>
+<div id="mulista" role="listbox" aria-label="Opções" hidden></div><div id="mudica" hidden></div>
+<script>
+const MURAL = (() => {
+  // o tipo de perda: 0 desligamento, 1 tracker parado, 2 tracker em desvio, 3 string. A cor é do tipo; ORD é a ordem da pilha
+  const NM = ["Desligamentos", "Trackers parados", "Trackers em desvio", "Strings sem corrente"], ORD = [0, 1, 3, 2];
+  const UNI = [["ocorrência", "ocorrências"], ["parada", "paradas"], ["tracker", "trackers"], ["caso por inversor", "casos por inversor"]];
+  const RELE_MS = 10 * 60e3;
+  // E = o recorte (some com o Limpar); V = como se vê. `tipos` = os subtipos escolhidos ("0|Desligamento de usina"); vazio = todos
+  const E0 = () => ({u: null, e: null, d: null, tipos: new Set(), ab: false, cli: "", bu: "", de: "", ate: ""});
+  const E = E0(), V = {rk: "u", mapa: false, lista: null, n: 40, abre: null, dia: null, fora: false};
+  const MES = {};                       // AAAA-MM -> {d, em, lendo, erro}
+  let J = null, JK = "", MESES = [], DIC = [], LST = null;
+  const nk = (v, c = 0) => (+v || 0).toLocaleString("pt-BR", {minimumFractionDigits: c, maximumFractionDigits: c});
+  const en = k => k >= 1e6 ? nk(k / 1e6, 2) + " GWh" : k >= 1e4 ? nk(k / 1e3) + " MWh" : k >= 1e3 ? nk(k / 1e3, 1) + " MWh" : k >= 1 ? nk(k) + " kWh" : k > 0 ? "< 1 kWh" : "0";
+  const dmh = s => s ? dm(s.slice(0, 10)) + (s.length > 10 ? " " + s.slice(11, 16) : "") : "", nn = s => semAc(s).trim(), pl = (n, p) => nk(n) + " " + p[n === 1 ? 0 : 1];
+  const pt = c => `<i class="m-pt" style="background:var(--m${c})"></i>`, dk = h => { DIC.push(h); return `data-mdk="${DIC.length - 1}"`; };
+  const raiz = () => document.querySelector("#corpo > .mural"), parte = s => { const r = raiz(); return r && r.querySelector(s); };
+
+  // ── os dados: um arquivo por mês; o período que passa de um mês junta os arquivos ──
+  const mesDe = s => s.slice(0, 7), somaMes = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 1); return isoDe(d).slice(0, 7); };
+  function precisa() { const a = mesDe(E.de || HOJE), b = mesDe(E.ate || HOJE), l = []; for (let m = a; m <= b && l.length < 12; m = somaMes(m, 1)) l.push(m); return l; }
+  function ler(m) { const x = MES[m] || (MES[m] = {});
+    if (x.lendo || (x.em && Date.now() - x.em < RELE_MS)) return;
+    x.lendo = true;
+    pega("/api/painel/falhas/mural?mes=" + m, 60000).then(d => { x.d = d; x.erro = ""; }, e => { x.erro = String(e && e.message || e); })
+      .then(() => { x.em = Date.now(); x.lendo = false; if (x.d && x.d.meses && x.d.meses.length) MESES = x.d.meses;
+        // o mês que ainda não tem dia fechado (o dia 1) mostra o anterior
+        if (!E.de && m === mesDe(HOJE) && x.d && !(x.d.dias || []).length) { const a = somaMes(m, -1); E.de = a + "-01"; E.ate = isoDe(new Date(+m.slice(0, 4), +m.slice(5) - 1, 0)); ler(a); }
+        repinta(); }); }
+  // a mesma ocorrência em dois meses (o tracker parado desde 28/11) é uma linha só: mesmo tipo, equipamento e começo
+  function junta(ms) { const ok = ms.map(m => MES[m] && MES[m].d).filter(d => d && d.pronto && (d.dias || []).length), k = ok.map(d => d.mes + d.gerado_em).join("|");
+    if (k === JK) return; JK = k;
+    if (!ok.length) { J = null; return; }
+    const o = {dias: [], yd: [], us: [], sub: [], occ: [], f: [], fora: [], sem: ok.filter(d => !d.desvios).map(d => d.mes), em: ok[ok.length - 1].gerado_em}, ux = {}, sx = {}, ox = {};
+    ok.forEach(d => { const b = o.dias.length; o.dias.push(...d.dias); o.yd.push(...d.yd); d.fora.forEach(x => { if (!o.fora.some(y => y.os === x.os && y.usina === x.usina && y.ini === x.ini)) o.fora.push(x); });
+      const u = d.us.map(x => { if (!(x[0] in ux)) { ux[x[0]] = o.us.length; o.us.push(x.slice()); } const y = o.us[ux[x[0]]]; if (x[2]) y[2] = x[2]; if (x[3]) y[3] = x[3]; return ux[x[0]]; });
+      const s = d.sub.map(x => { const q = x.join("|"); if (!(q in sx)) { sx[q] = o.sub.length; o.sub.push(x); } return sx[q]; });
+      const c = d.occ.map(x => { const q = ok.length > 1 ? [x[0], u[x[1]], x[2], x[3], x[6], s[x[11]], x[0] || !x[6] ? x[12] : ""].join("|") : "", v = x.slice(); v[1] = u[x[1]]; v[11] = s[x[11]];
+        if (q && q in ox) { o.occ[ox[q]] = v; return ox[q]; } if (q) ox[q] = o.occ.length; o.occ.push(v); return o.occ.length - 1; });
+      d.f.forEach(x => o.f.push([c[x[0]], x[1] + b, x[2], x[3], x[4]])); });
+    J = o; J.ix = Object.fromEntries(o.dias.map((d, i) => [d, i])); J.uix = Object.fromEntries(o.us.map((u, i) => [u[0], i])); J.subk = o.sub.map(x => x.join("|"));
+    const g = {}; D.grupos.forEach(q => q.usinas.forEach(z => [z.u, z.fis, z.rot].forEach(n => { if (n && !(n in g)) g[n] = q.id; }))); J.g = g; J.grupo = o.us.map(u => g[u[0]] || CLI[u[1]] || (u[1] === "Thopen" ? "thopen-pv" : "?"));
+    // a usina de várias plantas repete o nome do tracker (a Barretos tem 55 nomes nas duas): o nome na tela, o [13], diz a planta
+    const pl = {}, np = Object.fromEntries(todas().map(u => [String(u.pid), u.u])), trk = x => x[0] === 1 || x[0] === 2, pid = x => String((x[12] || [])[1] || "");
+    o.occ.forEach(x => { if (trk(x)) (pl[x[1] + "|" + x[2]] = pl[x[1] + "|" + x[2]] || new Set()).add(pid(x)); });
+    const rep = new Set(Object.keys(pl).filter(k => pl[k].size > 1).map(k => +k.split("|")[0]));
+    o.occ.forEach(x => { x[13] = trk(x) && rep.has(x[1]) ? x[2] + " · " + (np[pid(x)] || "planta " + pid(x)) : x[2]; }); }
+
+  // ── o recorte: cada bloco respeita todos os filtros, menos o que ele mesmo mostra ──
+  const lim = () => { const n = J.dias.length - 1, a = J.dias.findIndex(d => d >= (E.de || "")), l = J.dias.filter(d => !E.ate || d <= E.ate).length - 1; return [a < 0 ? n : a, Math.max(0, l < 0 ? n : l)]; };
+  const passaTipo = o => !E.tipos.size || E.tipos.has(J.subk[o[11]]);
+  function fatos(menos) { const bu = nn(E.bu), bc = nn(E.cli), [a, b] = lim(), iu = E.u != null ? J.uix[E.u] ?? -1 : null, id = E.d != null ? J.ix[E.d] : null;
+    const okU = J.us.map((u, i) => iu != null ? i === iu : (!SEL.g || J.grupo[i] === SEL.g) && (!bu || nn(u[0]).includes(bu)) && (!bc || nn(u[1]).includes(bc)));
+    const okO = J.occ.map(o => okU[o[1]] && (E.e == null || o[13] === E.e) && (menos === "tipo" || passaTipo(o)) && (menos === "ab" || !E.ab || o[5]));
+    return J.f.filter(f => okO[f[0]] && f[1] >= a && f[1] <= b && (id == null || menos === "d" || f[1] === id)); }
+  const rend = (u, d) => J.us[u][3] || J.yd[d];
+  const agrupa = (fs, k) => { const m = new Map(); fs.forEach(f => { const o = J.occ[f[0]], x = k(o, f); let r = m.get(x); if (!r) m.set(x, r = {k: x, t: 0, c: [0, 0, 0, 0]}); r.t += f[2]; r.c[o[0]] += f[2]; }); return [...m.values()].sort((a, b) => b.t - a.t); };
+  function porOcc(fs) { const m = new Map(); fs.forEach(f => { let r = m.get(f[0]); if (!r) m.set(f[0], r = {k: f[0], t: 0, ds: new Set()}); r.t += f[2]; r.ds.add(f[1]); }); return [...m.values()].sort((a, b) => b.t - a.t); }
+  const dica = (tit, r, extra = "") => `<b>${esc(tit)}</b>` + ORD.filter(c => r.c[c] > 0).map(c => `<div>${pt(c)}${NM[c]}<b>${en(r.c[c])}</b></div>`).join("") + `<div>Total<b>${en(r.t)}</b></div>` + extra;
+
+  // ── os gráficos ──
+  function passos(mx) { const b = mx / 4, p = 10 ** Math.floor(Math.log10(b || 1)), s = [1, 2, 2.5, 5, 10].map(x => x * p).find(x => x >= b), l = []; for (let v = 0; v < mx + s * .999; v += s) l.push(v); return l; }
+  const larg = fr => { const w = (raiz() || {}).clientWidth || 900; return Math.max(300, Math.round(w * (innerWidth > 1250 ? fr : 1) - 44)); };
+  function colunas(fs) { const [a, b] = lim(), W = larg(.59), H = 256, x0 = 54, y1 = H - 24, D_ = []; for (let d = a; d <= b; d++) D_.push({t: 0, c: [0, 0, 0, 0], d});
+    fs.forEach(f => { const r = D_[f[1] - a]; r.t += f[2]; r.c[J.occ[f[0]][0]] += f[2]; });
+    const tk = passos(Math.max(...D_.map(r => r.t), 1)), mx = tk[tk.length - 1], y = v => y1 - (y1 - 14) * v / mx, w = (W - x0) / D_.length, lb = Math.min(24, w * .66), un = mx >= 5e3 ? 1e3 : 1, pico = D_.reduce((p, q) => q.t > p.t ? q : p), meses = mesDe(J.dias[a]) !== mesDe(J.dias[b]), pula = Math.ceil(D_.length / Math.max(4, Math.floor((W - x0) / (meses ? 44 : 24))));
+    return {un: un === 1e3 ? "MWh" : "kWh", h: `<svg class="m-g" viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Perda por dia, por tipo">` + tk.map(v => `<line x1="${x0}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linha2)" opacity="${v ? .55 : 1}"/><text x="${x0 - 8}" y="${y(v) + 4}" text-anchor="end">${nk(v / un, v / un % 1 ? 1 : 0)}</text>`).join("") +
+      D_.map((r, i) => { let base = y1; const cx = x0 + w * i + w / 2, iso = J.dias[r.d], vis = ORD.filter(c => r.c[c] / mx * (y1 - 14) >= .8), seg = vis.map((c, j) => { const h = r.c[c] / mx * (y1 - 14), hv = Math.max(1, h - (j < vis.length - 1 ? 2 : 0)), yy = base - hv; base -= h; const q = j === vis.length - 1 ? Math.min(4, hv, lb / 2) : 0, x = cx - lb / 2;
+          return `<path fill="var(--m${c})" d="M${x} ${yy + hv}V${yy + q}q0 ${-q} ${q} ${-q}H${x + lb - q}q${q} 0 ${q} ${q}V${yy + hv}Z"/>`; }).join("");
+        return `<g class="m-col ${E.d != null && E.d !== iso ? "m-apaga" : ""}" data-mdia="${iso}" tabindex="0" role="button" aria-label="${dm(iso)}: ${en(r.t)}" ${dk(dica(dm(iso), r))}><rect class="hit" x="${x0 + w * i}" y="6" width="${w}" height="${y1}" rx="4"/>${seg}${i % pula ? "" : `<text x="${cx}" y="${H - 6}" text-anchor="middle">${meses ? dm(iso) : iso.slice(8)}</text>`}${r === pico && r.t && E.d == null ? `<text x="${Math.min(W - 30, Math.max(cx, x0 + 30))}" y="${y(r.t) - 6}" text-anchor="middle" style="fill:var(--tinta);font-weight:600">${en(r.t)}</text>` : ""}</g>`; }).join("") + "</svg>"}; }
+  function barras(L, rot, attr, extra) { const mx = L[0] ? L[0].t : 1; return `<div class="m-rol" data-mrol="bar" style="max-height:256px;overflow-x:hidden">` + L.map(r => `<button class="m-bar" ${attr(r)} ${dk(dica(rot(r), r, extra(r)))}><span>${esc(rot(r))}</span><span class="m-tr">${ORD.filter(c => r.c[c] > 0).map(c => `<i style="width:calc((100% - 78px)*${(r.c[c] / mx).toFixed(4)});background:var(--m${c})"></i>`).join("")}<em>${en(r.t)}</em></span></button>`).join("") + "</div>"; }
+  const tom = p => p <= .005 ? "" : "var(--r" + (p < .02 ? 0 : p < .05 ? 1 : p < .15 ? 2 : p < .4 ? 3 : p < .8 ? 4 : 5) + ")";
+  function mapa(fs) { const us = E.u == null, L = agrupa(fs, o => us ? o[1] : o[13]), por = new Map(L.slice(0, V.mapa ? L.length : 12).map(r => [r.k, {}])), [a, b] = lim(), ds = [], id = E.d;
+    fs.forEach(f => { const o = J.occ[f[0]], m = por.get(us ? o[1] : o[13]); if (m) { const r = m[f[1]] = m[f[1]] || {t: 0, c: [0, 0, 0, 0]}; r.t += f[2]; r.c[o[0]] += f[2]; } });
+    let mx = 0; por.forEach(m => Object.values(m).forEach(r => { if (r.t > mx) mx = r.t; })); for (let d = a; d <= b; d++) ds.push(d);
+    const ap = d => id != null && J.dias[d] !== id ? "opacity:.3" : "";
+    return {tot: L.length, h: `<div class="m-rol" data-mrol="mapa"><div class="m-mapa" style="grid-template-columns:minmax(110px,170px) repeat(${ds.length},minmax(16px,1fr)) 74px;min-width:${190 + ds.length * 18}px"><span></span>${ds.map(d => `<span class="m-d ${J.dias[d] === id ? "on" : ""}">${J.dias[d].slice(8)}</span>`).join("")}<span></span>` +
+      [...por.keys()].map(k => { const r = L.find(x => x.k === k), nome = us ? J.us[k][0] : k, m = por.get(k), at = us ? `data-musi="${k}"` : `data-meq="${esc(k)}"`;
+        return `<button class="m-n" ${at} title="${esc(nome)}">${esc(nome)}</button>` + ds.map(d => { const v = m[d]; if (!v) return `<span class="m-cel" style="${ap(d)}"></span>`;
+          const p = us ? Math.min(1, v.t / ((J.us[k][2] || 1e9) * rend(k, d))) : v.t / mx, c = tom(p);
+          return `<button class="m-cel" ${at} data-mdia="${J.dias[d]}" aria-label="${esc(nome)}, ${dm(J.dias[d])}, ${en(v.t)}" style="${c ? "background:" + c + ";" : ""}${ap(d)}" ${dk(dica(nome + " · " + dm(J.dias[d]), v, us ? `<div>Do que geraria no dia<b>${p < .01 ? "< 1" : nk(p * 100)}%</b></div>` : ""))}></button>`; }).join("") + `<span class="m-t">${en(r.t)}</span>`; }).join("") + "</div></div>"}; }
+  // a linha do dia: das 06 às 18 h, quando o equipamento esteve fora. `occ` = a da lista (o clique no dia troca a curva)
+  function linha(fs, W, occ) { const m = new Map(); fs.forEach(f => { if (!m.has(f[1])) m.set(f[1], []); m.get(f[1]).push(f); });
+    const ds = [...m.keys()].sort((a, b) => a - b), x0 = 46, x1 = W - 74, h = s => { const v = kbMin(s); return v == null ? null : Math.max(6, Math.min(18, v / 60)); }, X = v => x0 + (x1 - x0) * (v - 6) / 12, H = ds.length * 20 + 22;
+    return `<svg class="m-g" viewBox="0 0 ${W} ${H}" style="max-width:${W}px">` + [6, 9, 12, 15, 18].map(v => `<line x1="${X(v)}" x2="${X(v)}" y1="16" y2="${H}" stroke="var(--linha2)" opacity=".6"/><text x="${X(v)}" y="10" text-anchor="middle">${String(v).padStart(2, "0")}h</text>`).join("") +
+      ds.map((d, i) => { const y = 20 + i * 20, L = m.get(d), iso = J.dias[d]; return `<g ${occ != null ? `class="m-col" data-mcurva="${iso}" tabindex="0" role="button" aria-label="Ver a curva de ${dm(iso)}"` : ""}><rect class="hit" x="0" y="${y - 2}" width="${W}" height="19" rx="4" style="${occ != null && V.dia === iso ? "fill:rgba(148,163,184,.16)" : occ == null ? "fill:none" : ""}"/><text x="${x0 - 10}" y="${y + 11}" text-anchor="end">${dm(iso)}</text>` +
+        L.map(f => { const a = h(f[3]) ?? 6, b = h(f[4]) ?? 18, c = J.occ[f[0]][0]; return `<rect x="${X(a)}" y="${y + 2}" width="${Math.max(3, X(b) - X(a))}" height="11" rx="3" fill="var(--m${c})" ${dk(`<b>${dm(iso)} · ${esc(J.sub[J.occ[f[0]][11]][1])}</b>${f[3] ? `<div>Fora<b>${esc(f[3])} às ${esc(f[4])}</b></div>` : ""}<div>Perda<b>${en(f[2])}</b></div>`)}/>`; }).join("") + `<text x="${W}" y="${y + 11}" text-anchor="end" style="fill:var(--tinta)">${en(L.reduce((s, f) => s + f[2], 0))}</text></g>`; }).join("") + "</svg>"; }
+
+  // ── a lista e a ocorrência aberta (a curva e o Criar OS são os da aba Ocorrências) ──
+  const oque = o => J.sub[o[11]][1] + (o[0] === 3 ? `: ${nk(o[8])}` + (o[7] ? ` (${o[7]})` : "") : o[7] ? ": " + o[7] : "");
+  const volta = o => o[5] ? '<span class="tag c">em aberto</span>' : o[0] === 2 ? '<span class="tag n">vai e volta</span>' : o[10] === "sem_comunicacao" ? '<span class="tag n">sem comunicação</span>' : o[10] === "sem_noticia" ? '<span class="tag n">sem notícia</span>' : dmh(o[4]) || "—";
+  function usinaDaSala(o) { const n = J.us[o[1]][0], t = todas(), pid = o[0] ? String((o[12] || [])[1] || "") : ""; return (pid && t.find(u => String(u.pid) === pid && (u.u === n || u.fis === n))) || t.find(u => u.u === n) || t.find(u => u.fis === n) || null; }
+  const soNum = s => /^Inversor\s+\S+$/i.test(s);
+  // o inversor como a fonte o escreve: a Guatambu manda "inversor 4.3", e o mural junta com o "Inversor 4.3" do COS
+  const nomeInv = (u, eq) => { const i = D.drill[u.u] && D.drill[u.u].inv.find(z => z.n.toLowerCase() === eq.toLowerCase()); return i ? i.n : eq; };
+  function abertaHtml(i) { const o = J.occ[i], fs = J.f.filter(f => f[0] === i), u = usinaDaSala(o), base = nexusBaseDp(), ac = [];
+    if (!fs.length) return '<div class="mais">Começou hoje: a perda entra quando o dia fechar.</div>';
+    if (!V.dia || !fs.some(f => J.dias[f[1]] === V.dia)) V.dia = J.dias[fs.reduce((a, b) => b[2] > a[2] ? b : a)[1]];
+    if (o[0] === 0 && base != null) (o[12] || []).slice(0, 4).forEach((r, k, l) => ac.push(`<a class="btnl" style="text-decoration:none" target="_blank" rel="noopener" href="${esc(base + "/t/cos/console?registro=" + encodeURIComponent(r))}">Ocorrência do COS${l.length > 1 ? " " + (k + 1) : ""}</a>`));
+    if (u) ac.push(`<button class="btnl" data-mabrir="${i}">Abrir a usina em ${dm(V.dia)}</button>`);
+    if (PODE && u && o[0] && !o[6]) ac.push(`<button class="btnl" data-mcria="${i}">Criar OS</button>`);
+    if (o[9]) ac.push(`<span>${o[0] === 0 ? "≈ perda pelo rendimento da frota no dia: a usina não tem 5 dias sem parada no mês" : "≈ perda estimada por fator fixo: faltou o ângulo ou o rendimento do dia"}</span>`);
+    let g = ""; const eq = o[2], falso = {dia: V.dia, invs: [], ss: [], ts: [], sc: [], fim: ""};
+    if (u && (o[0] === 3 || (o[0] === 0 && soNum(eq)))) { const n = nomeInv(u, eq); falso.invs = [n]; falso.ss = o[0] === 3 ? String(o[7] || "").replace("…", "").split(",").map(s => ({inv: n, s: s.trim()})).filter(s => s.s) : []; }
+    else if (u && (o[0] === 1 || o[0] === 2)) falso.ts = [{id: eq, r: {}, t: o[3]}];
+    if (falso.invs.length || falso.ts.length) g = grafOcorr(u, falso);
+    return `<div class="m-ac">${ac.join("")}</div>${linha(fs, Math.min(larg(1) - 30, 760), i)}<div style="margin-top:10px">${g}</div>`; }
+  function lista(fs) { const L = porOcc(fs), us = E.u == null, n = us ? 8 : 7;
+    return `<div class="m-rol"><table class="m-oc"><thead><tr>${us ? "<th>Usina</th>" : ""}<th>Equipamento</th><th>O que foi</th><th>Começou</th><th>Voltou</th><th class="r">Dias</th><th class="r">Perda</th><th>OS</th></tr></thead><tbody>` + L.slice(0, V.n).map(r => { const o = J.occ[r.k], on = V.abre === r.k;
+      return `<tr class="l" data-mocc="${r.k}" tabindex="0" aria-expanded="${on}">${us ? `<td><b>${esc(J.us[o[1]][0])}</b></td>` : ""}<td style="white-space:nowrap">${pt(o[0])}${esc(o[13])}</td><td>${esc(oque(o))}</td><td style="white-space:nowrap">${dmh(o[3])}</td><td style="white-space:nowrap">${volta(o)}</td><td class="r">${r.ds.size}</td><td class="r">${o[9] ? "≈ " : ""}${en(r.t)}</td><td style="white-space:nowrap">${o[6] ? `<a class="chos" href="/os/os/folio/${o[6]}" target="_blank" rel="noopener">OS ${o[6]}</a>` : '<span class="mais">sem OS</span>'}</td></tr>` + (on ? `<tr><td colspan="${n}" id="muaberta">${abertaHtml(r.k)}</td></tr>` : ""); }).join("") + `</tbody></table></div>${L.length > V.n ? `<button class="btnl" data-mmais="1" style="margin-top:10px">Mostrar mais (${nk(L.length - V.n)})</button>` : ""}`; }
+  // a de fora segue a fonte escolhida na lateral e a usina digitada
+  const foras = () => J.fora.filter(x => (!SEL.g || J.g[x.usina] === SEL.g) && (!E.bu || nn(x.usina).includes(nn(E.bu))));
+  function foraHtml() { const L = foras().sort((a, b) => a.ini < b.ini ? 1 : -1); return `<div class="m-rol" style="margin-top:10px;max-height:300px"><table class="m-oc"><thead><tr><th>Usina</th><th>Por que não conta</th><th>Começou</th><th>Voltou</th><th>OS</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.usina)}</td><td>${esc(x.motivo)}</td><td>${dmh(x.ini)}</td><td>${dmh(x.fim) || "em aberto"}</td><td>${x.os ? `<a class="chos" href="/os/os/folio/${x.os}" target="_blank" rel="noopener">OS ${x.os}</a>` : "—"}</td></tr>`).join("")}</tbody></table></div>`; }
+
+  // ── a pintura ──
+  const catInteira = c => { const l = J.sub.map((s, i) => s[0] === c ? J.subk[i] : null).filter(Boolean); return l.length ? l : null; };
+  const catOn = c => { const l = catInteira(c); return !!l && E.tipos.size > 0 && l.every(k => E.tipos.has(k)); };
+  function escolhidos() { if (!E.tipos.size) return ""; const h = [];      // o tipo inteiro numa etiqueta só; o resto, um a um
+    ORD.forEach(c => { const l = catInteira(c) || []; if (catOn(c) && l.length > 1) h.push([c, NM[c] + " (todos)", "c" + c]); else l.filter(k => E.tipos.has(k)).forEach(k => h.push([c, k.slice(2), k])); });
+    return h.map(([c, n, k]) => `<span class="m-ct">${pt(c)}${esc(n)}<button data-mtira="${esc(k)}" aria-label="Tirar ${esc(n)}">×</button></span>`).join(""); }
+  function molde() { const c = (k, ph, w) => `<input class="campo" data-mcampo="${k}" placeholder="${ph}" aria-label="${ph}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="mulista" style="width:${w}px">`;
+    return `<div class="m-cam"></div><div class="m-fil">${c("tipo", "Tipo de perda (digite)", 190)}${c("bu", "Usina (digite)", 190)}${c("cli", "Cliente (digite)", 150)}<span class="m-per"><label>De <input class="campo" type="date" data-mdata="de"></label><label>até <input class="campo" type="date" data-mdata="ate"></label></span><button class="btnl" data-mlimpa="1">Limpar</button><span class="m-sp"></span><button class="btnl" data-mbaixa="1">Baixar planilha</button><span class="m-cts"></span></div><div class="m-corpo"></div>`; }
+  function espera(ms) { const x = ms.map(m => MES[m] || {}), er = x.find(y => y.erro && !y.d);
+    if (x.some(y => y.lendo && !y.d)) return '<div class="carrega">Lendo as perdas do período…</div>';
+    return er ? `<div class="erro">Não consegui ler as perdas: ${esc(er.erro)} <button class="btnl" data-mdenovo="1" style="margin-left:10px">Tentar de novo</button></div>` : '<div class="m-vazio">O mural deste período ainda não está pronto: o servidor o monta a cada 10 minutos.</div>'; }
+  function pinta() { const R = raiz(); if (!R) return;
+    const ms = precisa(); ms.forEach(ler); junta(ms); $("mudica").hidden = true;
+    const CO = parte(".m-corpo"), rol = {}; CO.querySelectorAll("[data-mrol]").forEach(x => { rol[x.dataset.mrol] = [x.scrollTop, x.scrollLeft]; });
+    campos(); DIC = [];
+    if (!J) { parte(".m-cam").innerHTML = "<b>Frota</b>"; CO.innerHTML = espera(ms); return; }
+    if (E.u != null && !(E.u in J.uix)) { E.u = E.e = null; } if (E.d != null && !(E.d in J.ix)) E.d = null;
+    const fs = fatos(), fd = fatos("d"), fc = fatos("tipo"), fa = fatos("ab"), tot = fs.reduce((a, f) => a + f[2], 0), us = E.u == null, iu = us ? -1 : J.uix[E.u], T = [0, 0, 0, 0], Q = T.map(() => new Set()), ab = new Set(), [a, b] = lim(); let abk = 0;
+    fc.forEach(f => { const o = J.occ[f[0]]; T[o[0]] += f[2]; Q[o[0]].add(o[0] === 2 ? o[1] + "|" + o[13] : f[0]); }); const tc = T.reduce((x, y) => x + y, 0);
+    fa.forEach(f => { if (J.occ[f[0]][5]) { ab.add(f[0]); abk += f[2]; } });
+    const rk = agrupa(fs, o => us ? (V.rk === "u" ? o[1] : J.us[o[1]][1]) : o[13]), nd = E.d == null ? b - a + 1 : 1, top3 = rk.slice(0, 3), maior = ORD.map(c => [c, T[c]]).sort((x, y) => y[1] - x[1])[0];
+    let ger = 0; if (!us && J.us[iu][2]) for (let d = a; d <= b; d++) if (E.d == null || J.dias[d] === E.d) ger += J.us[iu][2] * rend(iu, d);
+    parte(".m-cam").innerHTML = [us ? `<b>${esc(SEL.g ? NOME[SEL.g] || SEL.g : "Frota")}</b>` : '<button data-mir="f">Frota</button>', us ? "" : E.e == null ? `<i>›</i><b>${esc(E.u)}</b>` : `<i>›</i><button data-mir="u">${esc(E.u)}</button><i>›</i><b>${esc(E.e)}</b>`, E.d == null ? "" : `<i>›</i><button data-mir="d" title="Tirar o dia">${dm(E.d)} ×</button>`].join(" ") +
+      `<p><b>${en(tot)}</b> perdidos em ${nd === 1 ? "1 dia" : nd + " dias"}, até ${dm(J.dias[b])}${ger ? `: <b>${nk(Math.min(100, tot / ger * 100), 1)}%</b> do que a usina geraria` : ""}${!E.tipos.size && !E.ab && maior[1] ? `; ${NM[maior[0]].toLowerCase()} são <b>${nk(maior[1] / tc * 100)}%</b>` : ""}${us && V.rk === "u" && rk.length > 3 ? `; ${top3.map(r => esc(J.us[r.k][0])).join(", ")} somam <b>${nk(top3.reduce((x, r) => x + r.t, 0) / tot * 100)}%</b>` : ""}</p>`;
+    const tipos = `<div class="m-tipos">` + ORD.map(c => { const on = catOn(c), algum = E.tipos.size && (catInteira(c) || []).some(k => E.tipos.has(k)); return `<button class="m-tipo ${on ? "on" : E.tipos.size && !algum || !T[c] ? "off" : ""}" data-mcat="${c}" aria-pressed="${on}"><span>${pt(c)}${NM[c]}</span><b>${en(T[c])} <small>${tc ? nk(T[c] / tc * 100) : 0}%</small></b><em>${c === 2 && J.sem.length && !T[2] ? "sem leitura neste período" : pl(Q[c].size, UNI[c]) + (c === 2 && J.sem.length ? ` · sem leitura em ${J.sem.map(m => m.slice(5) + "/" + m.slice(0, 4)).join(", ")}` : "")}</em></button>`; }).join("") +
+      `<button class="m-tipo ${E.ab ? "on" : ""}" data-mab="1" aria-pressed="${E.ab}"><span>Em aberto agora</span><b>${nk(ab.size)}</b><em>${en(abk)} no período</em></button></div>`;
+    const li = V.lista ?? !us, mp = E.e == null ? mapa(fd) : null, co = colunas(fd), noc = porOcc(fs).length;
+    CO.innerHTML = tipos + `<div class="m-duas"><section class="m-q"><header><h2>Perda por dia</h2><small>${co.un} · clique no dia</small></header>${co.h}</section>` +
+      (E.e != null ? `<section class="m-q"><header><h2>Quando esteve fora</h2><small>06 às 18 h</small></header><div class="m-rol" data-mrol="bar" style="max-height:256px">${linha(fs, larg(.4))}</div></section>`
+        : `<section class="m-q"><header><h2>${us ? "Onde está a perda" : "Qual equipamento"}</h2><small>${us ? (V.rk === "u" ? pl(rk.length, ["usina", "usinas"]) : pl(rk.length, ["cliente", "clientes"])) : pl(rk.length, ["equipamento", "equipamentos"])}</small>${us ? `<span class="m-sp"></span><span class="m-seg"><button data-mrk="u" class="${V.rk === "u" ? "on" : ""}">Usinas</button><button data-mrk="c" class="${V.rk === "c" ? "on" : ""}">Clientes</button></span>` : ""}</header>` +
+          (rk.length ? barras(rk, r => us && V.rk === "u" ? J.us[r.k][0] : r.k, r => us ? (V.rk === "u" ? `data-musi="${r.k}"` : `data-mcli="${esc(r.k)}"`) : `data-meq="${esc(r.k)}"`, r => us && V.rk === "u" && J.us[r.k][2] ? `<div>Dias de geração perdidos<b>${nk(r.t / (J.us[r.k][2] * rend(r.k, b)), 1)}</b></div>` : "") : '<div class="m-vazio">Nenhuma perda neste recorte.</div>') + "</section>") + "</div>" +
+      (mp && mp.tot ? `<section class="m-q" style="margin-bottom:12px"><header><h2>${us ? "Quanto do que geraria no dia cada usina perdeu" : "Perda de cada equipamento, dia a dia"}</h2><span class="m-sp"></span><span class="m-esc">${us ? "até 2%" : "menos"} ${[0, 1, 2, 3, 4, 5].map(i => `<i style="background:var(--r${i})"></i>`).join("")} ${us ? "80% ou mais" : "mais"}</span>${mp.tot > 12 ? `<button class="btnl" data-mmapa="1">${V.mapa ? "Mostrar 12" : us ? `Ver as ${nk(mp.tot)} usinas` : `Ver os ${nk(mp.tot)}`}</button>` : ""}</header>${mp.h}</section>` : "") +
+      `<section class="m-q"><header style="${li || V.fora ? "" : "margin-bottom:0"}"><h2>Ocorrências</h2><small>${nk(noc)} neste recorte, da maior perda para a menor</small><span class="m-sp"></span>${us && foras().length ? `<button class="btnl" data-mfora="1" aria-expanded="${V.fora}" title="Desligamentos que não entram na conta: a OS que não tem ocorrência no COS e a ocorrência de usina que não está no cadastro">${V.fora ? "Fechar as de fora" : `Fora da conta (${nk(foras().length)})`}</button>` : ""}<button class="btnl" data-mlista="1" aria-expanded="${li}">${li ? "Fechar" : "Ver a lista"}</button></header>${V.fora && us ? foraHtml() : ""}${li ? lista(fs) : ""}</section>`;
+    CO.querySelectorAll("[data-mrol]").forEach(x => { const r = rol[x.dataset.mrol]; if (r) { x.scrollTop = r[0]; x.scrollLeft = r[1]; } }); }
+  // os campos seguem o recorte, menos o que está sendo digitado
+  function campos() { const R = raiz(), foco = document.activeElement, p = (s, v) => { const x = R.querySelector(s); if (x && x !== foco) x.value = v; }, m0 = (MESES[0] || mesDe(HOJE)) + "-01";
+    p('[data-mcampo="bu"]', E.u != null ? E.u : E.bu); p('[data-mcampo="cli"]', E.cli); p('[data-mcampo="tipo"]', "");
+    const de = E.de || mesDe(HOJE) + "-01", ate = E.ate || (J && J.dias[J.dias.length - 1]) || HOJE; p('[data-mdata="de"]', de); p('[data-mdata="ate"]', ate);
+    R.querySelectorAll("[data-mdata]").forEach(x => { x.min = m0; x.max = HOJE; }); parte(".m-cts").innerHTML = J ? escolhidos() : ""; }
+  const muda = (x, desce) => { Object.assign(E, x); V.n = 40; V.abre = V.dia = null; if (desce) { V.lista = null; V.mapa = false; } pinta(); };
+  function repinta() { if (!SEL.u && VG === "mu") pinta(); }
+  // a curva que chegou só mexe na ocorrência aberta: os gráficos não piscam
+  function curvaChegou() { const c = $("muaberta"); if (c && V.abre != null && J) c.innerHTML = abertaHtml(V.abre); }
+  // o desenho da Sala passa por aqui a cada leitura do tempo real (5 min): as abas se refazem; o mural, só se mudou o recorte
+  function desenha(c, abas) { const k = SEL.g || "", R = raiz();
+    if (R && R.dataset.k === k) { c.insertAdjacentHTML("afterbegin", abas); if (V.abre != null) curvaChegou(); precisa().forEach(ler); return; }
+    c.innerHTML = abas + `<div class="mural" data-k="${esc(k)}">${molde()}</div>`; pinta(); }
+
+  // ── a lista dos campos digitáveis (o desenho da `#esclista`) ──
+  function opcoes(t, q) { if (!J) return [];
+    if (t === "tipo") { const m = {}; fatos("tipo").forEach(f => { const s = J.occ[f[0]][11]; m[s] = (m[s] || 0) + f[2]; });
+      const l = J.sub.map((s, i) => ({i, c: s[0], n: s[1], k: J.subk[i], t: m[i] || 0})).filter(x => !q || nn(x.n).includes(q) || nn(NM[x.c]).includes(q));
+      return ORD.flatMap(c => l.filter(x => x.c === c).sort((a, b) => b.t - a.t)).map(x => ({v: x.k, h: `<span class="m-ck">${E.tipos.has(x.k) ? "✓" : ""}</span>${pt(x.c)}<b>${esc(x.n)}</b><span class="mu">${en(x.t)}</span>`})); }
+    const g = J.us.map((u, i) => i).filter(i => !SEL.g || J.grupo[i] === SEL.g), bc = nn(E.cli);
+    if (t === "cli") return [...new Set(g.map(i => J.us[i][1]))].filter(c => !q || nn(c).includes(q)).sort(natural).map(c => ({v: c, h: `<b>${esc(c)}</b>`}));
+    return g.filter(i => (!q || nn(J.us[i][0]).includes(q)) && (!bc || nn(J.us[i][1]).includes(bc))).sort((a, b) => natural(J.us[a][0], J.us[b][0])).map(i => ({v: J.us[i][0], h: `<b>${esc(J.us[i][0])}</b><span class="mu">${esc(J.us[i][1])}</span>`})); }
+  function abreLista(x) { LST = {x, t: x.dataset.mcampo, a: -1}; pintaLista(); }
+  function fechaLista() { LST = null; $("mulista").hidden = true; }
+  function pintaLista() { const L = $("mulista"); if (!LST || document.activeElement !== LST.x) return fechaLista();
+    const cheio = LST.t === "bu" && E.u != null && LST.x.value === E.u, op = LST.op = opcoes(LST.t, cheio ? "" : nn(LST.x.value)).slice(0, 200); if (LST.a >= op.length) LST.a = op.length - 1;
+    const st = L.scrollTop; L.innerHTML = op.length ? op.map((o, i) => `<button type="button" class="escop${i === LST.a ? " on" : ""}" data-mopc="${i}" role="option">${o.h}</button>`).join("") : '<div class="escvz">Nada com esse nome neste período.</div>'; L.hidden = false; L.scrollTop = st;
+    const r = LST.x.getBoundingClientRect(), h = L.offsetHeight; L.style.left = Math.max(8, Math.min(r.left, innerWidth - L.offsetWidth - 8)) + "px"; L.style.top = (r.bottom + 4 + h > innerHeight - 8 && r.top - 4 - h > 8 ? r.top - 4 - h : r.bottom + 4) + "px"; }
+  function escolhe(o) { const {t, x} = LST; if (!o) return;
+    if (t === "tipo") { x.value = ""; const s = new Set(E.tipos); if (s.has(o.v)) s.delete(o.v); else s.add(o.v); muda({tipos: s.size === J.sub.length ? new Set() : s}); pintaLista(); return; }   // fica aberta: dá para marcar vários
+    x.value = o.v; fechaLista(); if (t === "cli") muda({cli: o.v, u: null, e: null}); else muda({u: o.v, e: null, bu: ""}, true); }
+  let esp; const depois = f => { clearTimeout(esp); esp = setTimeout(f, 160); };
+  document.addEventListener("focusin", e => { const x = e.target; if (x.matches && x.matches(".mural [data-mcampo]")) { x.select(); abreLista(x); } });
+  document.addEventListener("focusout", e => { if (LST && e.target === LST.x) fechaLista(); });
+  document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest("#mulista")) e.preventDefault(); });   // a lista não tira o foco do campo
+  addEventListener("scroll", e => { if (LST && e.target !== $("mulista")) pintaLista(); }, true);
+  document.addEventListener("input", e => { const x = e.target; if (!x.matches || !x.matches(".mural [data-mcampo]")) return; if (!LST) abreLista(x); LST.a = -1; pintaLista(); if (x.dataset.mcampo === "tipo") return;
+    depois(() => { const v = x.value; if (x.dataset.mcampo === "cli") muda({cli: v, u: null, e: null}); else { const u = J && J.us.find(z => nn(z[0]) === nn(v)); muda(u ? {u: u[0], e: null, bu: ""} : {u: null, e: null, bu: v}); } }); });
+  document.addEventListener("change", e => { const x = e.target; if (!x.matches || !x.matches(".mural [data-mdata]") || !x.value) return; const k = x.dataset.mdata, v = x.value, o = {de: E.de || mesDe(HOJE) + "-01", ate: E.ate || (J && J.dias[J.dias.length - 1]) || HOJE, d: null}; o[k] = v; if (o.de > o.ate) o[k === "de" ? "ate" : "de"] = v; muda(o); });
+  document.addEventListener("keydown", e => { const x = e.target; if (SEL.u || VG !== "mu" || !x.matches) return;
+    if (LST && x === LST.x) { const n = LST.op.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) LST.a = e.key === "ArrowDown" ? (LST.a + 1) % n : (LST.a <= 0 ? n : LST.a) - 1; pintaLista(); const s = $("mulista").querySelector(".on"); if (s) s.scrollIntoView({block: "nearest"}); }
+      else if (e.key === "Enter") { e.preventDefault(); escolhe(LST.op[LST.a >= 0 ? LST.a : n === 1 || LST.t === "tipo" ? 0 : -1]); } else if (e.key === "Escape") { x.blur(); } return; }
+    if ((e.key === "Enter" || e.key === " ") && x.matches(".mural g.m-col, .mural tr.l")) { e.preventDefault(); x.dispatchEvent(new MouseEvent("click", {bubbles: true})); }
+    if (e.key === "Escape" && !$("modal").innerHTML && !x.matches("input")) { if (V.abre != null) { V.abre = null; pinta(); } else if (E.d != null) muda({d: null}); else if (E.e != null) muda({e: null}, true); else if (E.u != null) muda({u: null}, true); } });
+  document.addEventListener("mousemove", e => { const t = e.target.closest && e.target.closest(".mural [data-mdk]"), x = $("mudica"); if (!t) { x.hidden = true; return; } x.innerHTML = DIC[+t.dataset.mdk] || ""; x.hidden = !x.innerHTML; const r = x.getBoundingClientRect(); x.style.left = Math.min(innerWidth - r.width - 8, e.clientX + 14) + "px"; x.style.top = (e.clientY + r.height + 22 > innerHeight ? e.clientY - r.height - 12 : e.clientY + 16) + "px"; });
+  document.addEventListener("click", e => { const q = s => e.target.closest && e.target.closest(s); let x;
+    if ((x = q("#mulista [data-mopc]"))) { if (LST) escolhe(LST.op[+x.dataset.mopc]); return; }
+    if (!q(".mural")) return;
+    if ((x = q("[data-mir]"))) { const v = x.dataset.mir; muda(v === "f" ? {u: null, e: null} : v === "u" ? {e: null} : {d: null}, true); }
+    else if ((x = q("[data-mtira]"))) { const k = x.dataset.mtira, s = new Set(E.tipos); (/^c\d$/.test(k) ? catInteira(+k[1]) || [] : [k]).forEach(z => s.delete(z)); muda({tipos: s}); }
+    else if ((x = q("[data-mcat]"))) { const c = +x.dataset.mcat, l = catInteira(c), s = new Set(E.tipos), on = catOn(c); if (!l) return; l.forEach(k => on ? s.delete(k) : s.add(k)); muda({tipos: s.size === J.sub.length ? new Set() : s}); }
+    else if (q("[data-mab]")) muda({ab: !E.ab});
+    else if ((x = q("[data-mrk]"))) { V.rk = x.dataset.mrk; pinta(); }
+    else if ((x = q("[data-musi]"))) muda(Object.assign({u: J.us[+x.dataset.musi][0], e: null}, x.dataset.mdia ? {d: x.dataset.mdia} : {}), true);
+    else if ((x = q("[data-meq]"))) muda(Object.assign({e: x.dataset.meq}, x.dataset.mdia ? {d: x.dataset.mdia} : {}), true);
+    else if ((x = q("[data-mcli]"))) { V.rk = "u"; muda({cli: x.dataset.mcli}); }
+    else if ((x = q("[data-mdia]"))) muda({d: E.d === x.dataset.mdia ? null : x.dataset.mdia});
+    else if ((x = q("[data-mcurva]"))) { V.dia = x.dataset.mcurva; curvaChegou(); }
+    else if (q("[data-mmapa]")) { V.mapa = !V.mapa; pinta(); }
+    else if (q("[data-mlista]")) { V.lista = !(V.lista ?? E.u != null); pinta(); }
+    else if (q("[data-mfora]")) { V.fora = !V.fora; pinta(); }
+    else if (q("[data-mmais]")) { V.n += 100; pinta(); }
+    else if (q("[data-mdenovo]")) { precisa().forEach(m => { delete MES[m]; }); pinta(); }
+    else if (q("[data-mlimpa]")) { V.rk = "u"; V.fora = false; muda(E0(), true); }
+    else if (q("[data-mbaixa]")) baixa();
+    else if ((x = q("[data-mabrir]"))) irA(J.occ[+x.dataset.mabrir]);
+    else if ((x = q("[data-mcria]"))) cria(J.occ[+x.dataset.mcria]);
+    else if (q("a")) return;
+    else if ((x = q("tr[data-mocc]"))) { const o = +x.dataset.mocc; V.abre = V.abre === o ? null : o; V.dia = E.d; pinta(); } });
+  // o link da OS e do COS dentro da linha não abre nem fecha a linha
+  function irA(o) { const u = usinaDaSala(o), dia = V.dia; if (!u) return; abrirUsina(u.g, u.u); const d = dia && dia < HOJE ? dia : null;
+    if (o[0] === 1 || o[0] === 2) { ABA = "trk"; TDIA = d; verT(SEL.u); } else { ABA = "str"; DIA = d; if (o[0] === 3 || soNum(o[2])) { const abre = () => { INV = nomeInv(u, o[2]); GRAF.add(u.u + "|" + INV); }; abre(); if (!D.drill[u.u]) quandoUsina(u).then(ok => { if (ok && SEL.u === u.u) { abre(); desenhar(); } }); } }
+    desenhar(); scrollTo(0, 0); }
+  function cria(o) { const u = usinaDaSala(o); if (!u || !PODE) return; if (o[0] === 1 || o[0] === 2) { osDosTrackers(u, [o[2]], null, "sala-de-controle-mural"); return; }
+    irA(o); quandoUsina(u).then(ok => { if (!ok || SEL.u !== u.u) return; MARC.clear(); MARC.add(nomeInv(u, o[2])); abrirCriarOS(); }); }
+  function baixa() { if (!J) return; const c = v => '"' + String(v ?? "").replace(/"/g, '""') + '"', [a, b] = lim(), L = [["Usina", "Cliente", "Perda", "Tipo", "Equipamento", "O que foi", "Começou", "Voltou", "Em aberto", "Dias com perda", "Perda (kWh)", "Estimada", "OS"]], q = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) + s.slice(10, 16) : "";
+    porOcc(fatos()).forEach(r => { const o = J.occ[r.k]; L.push([J.us[o[1]][0], J.us[o[1]][1], NM[o[0]], J.sub[o[11]][1], o[13], oque(o), q(o[3]), q(o[4]), o[5] ? "sim" : "não", r.ds.size, nk(r.t, 1).replace(/\./g, ""), o[9] ? "sim" : "não", o[6] || ""]); });
+    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], {type: "text/csv;charset=utf-8"})); el.download = "perdas-" + J.dias[a] + "-a-" + J.dias[b] + ".csv"; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 5000); }
+  let lg = innerWidth; addEventListener("resize", () => { if (innerWidth !== lg) { lg = innerWidth; depois(repinta); } });
+  return {desenha, repinta, curvaChegou, estado: E, ver: V};
+})();
+</script>
+{% endraw %}

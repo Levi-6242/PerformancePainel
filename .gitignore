@@ -207,6 +207,10 @@ falhas_20[0-9][0-9]-[0-9][0-9].json
 falhas_desvios_20[0-9][0-9]-[0-9][0-9].json
 # régua das ocorrências (19/12/2026): a classe de cada tracker-dia, o modo sombra, os insumos guardados e a régua em vigor
 falhas_classes_20[0-9][0-9]-[0-9][0-9].json
+# o Mural da Sala (22/12/2026): os desligamentos, o rendimento e o mês pronto
+mural_20[0-9][0-9]-[0-9][0-9].json
+mural_cos_20[0-9][0-9]-[0-9][0-9].json
+mural_rend_20[0-9][0-9]-[0-9][0-9].json
 falhas_20[0-9][0-9]-[0-9][0-9]_sombra.json
 falhas_insumos_20[0-9][0-9]-[0-9][0-9].json.gz
 falhas_insumos.pedido

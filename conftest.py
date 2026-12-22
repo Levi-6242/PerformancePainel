@@ -191,6 +191,10 @@ def _estado_de_runtime_isolado(tmp_path, monkeypatch):
         atual = getattr(app, nome, None)
         if isinstance(atual, str):
             monkeypatch.setattr(app, nome, str(tmp_path / os.path.basename(atual)))
+    # os do Mural da Sala são um por mês (22/12/2026): o dos desligamentos sai junto com o índice da Disponibilidade, e na
+    # 1ª rodada os testes dela gravaram três na pasta do código, com as usinas de mentira
+    for nome, pre in (("_mural_arquivo", "mural_"), ("_mural_cos_arquivo", "mural_cos_"), ("_mural_rend_arquivo", "mural_rend_")):
+        monkeypatch.setattr(app, nome, lambda mes, pre=pre: str(tmp_path / f"{pre}{mes}.json"), raising=False)
     monkeypatch.setattr(app, "_SUNOP_USO_FLUSH", 10 ** 9, raising=False)
     # O intervalo mínimo entre duas gravações do registro de trackers (`TRK_EV_GRAVA_S`, 10 min) é estado do PROCESSO,
     # não do arquivo: o teste que gravava deixava os dos 10 min seguintes sem gravar. Pego em 14/12/2026: a aba de

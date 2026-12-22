@@ -31150,6 +31150,12 @@ def _frac_disp_montar(meses, wos, vereditos, resumo, equip, ts, versao):
         _disp_ligar_cos(dados, cos)
     except Exception as e:                                   # noqa: BLE001
         _log_arquivo("fracttal.log", f"[disp] ocorrências do COS fora do índice: {type(e).__name__}: {e}")
+    # os desligamentos do Mural da Sala (22/12/2026): toda usina pelas ocorrências do COS, num arquivo só dele. Erro aqui
+    # não segura a Disponibilidade: o Mural fica com o de antes
+    try:
+        _mural_cos_gravar(dados, meses, equip, reserva, cos, cos_por_id)
+    except Exception as e:                                   # noqa: BLE001
+        _log_arquivo("fracttal.log", f"[mural] desligamentos pelo COS (fica o anterior): {type(e).__name__}: {e}")
     # as OS de recomposição de string vão junto, da MESMA varredura inteira (Dashboard Thopen, 08/10/2026): a aba de
     # falhas lê daqui (_falhas_os_string_indice). Erro aqui não segura a Disponibilidade — sem a chave, o mês sai sem a
     # aba `strings_os` (vazio, "não publicado"), nunca com "0 OS"
@@ -32820,6 +32826,11 @@ def _falhas_recalcular():
                          trk_store=trk, book=book, abertos_antes=antes, desconsideradas=_falhas_desc_chaves(),
                          trk_semcom=_falhas_trk_semcom_hist(), os_string=_falhas_os_string_indice(), hist_2c=_hist_2c)
         pacote = falhas_job.montar(_sys.modules[__name__], _sol, ini, fim, regua_ocorr=_falhas_regua_ocorr(), **kw_montar)
+        try:                                               # o rendimento medido, para o Mural (22/12/2026)
+            import mural_perdas as _mural
+            _falhas_gravar(_mural_rend_arquivo(mes), _mural.rendimentos(kw_montar["geracao"]))
+        except Exception as e:                             # noqa: BLE001 — sem ele o Mural usa o das strings
+            print(f"[mural] rendimento de {mes} não gravado: {type(e).__name__}: {e}")
         # os desvios e a classe do tracker-dia saem do pacote na publicação (vão para o arquivo dos desvios): a sombra,
         # que roda DEPOIS de publicar, compara os dois pacotes inteiros e os recebe de volta por aqui
         _so_trk = {k: (pacote.get("trackers") or {}).get(k) for k in ("desvios", "dia_classe")}
@@ -32941,6 +32952,104 @@ def _falhas_disp_fora_da_volta(montados):
         regravados.append(mes)
         print(f"[falhas] {mes}: disponibilidade do Gerencial atualizada no pacote (mês não remontado nesta volta)")
     return regravados
+
+
+# O MURAL DA SALA (22/12/2026, Levi: "quero um mural de ocorrências na parte de Sala de controle para eu poder analisar
+# todas as perdas"; "pega os desligamentos das ocorrências mesmo"). A conta mora em mural_perdas.py; aqui, quem lê e quem
+# grava, tudo no worker: os desligamentos de cada mês saem junto com a Disponibilidade (as mesmas linhas do COS), o
+# rendimento medido sai junto com o pacote do mês, e o Mural se refaz quando uma das fontes dele muda.
+MURAL_COS_DESDE = "2026-10"          # o livro das normalizações do COS começa em outubro/2026 (setembro tem 25 linhas)
+MURAL_MIN_S = 600                    # o pacote do mês sai a cada ~10 min: o Mural não se refaz mais que isso
+MURAL_COS_VELHO_S = 24 * 3600        # o mês que já saiu da Disponibilidade: uma vez por dia (o COS corrige o passado)
+_mural_marca = {}
+_mural_mem = {}
+
+
+def _mural_arquivo(mes):
+    return _p_cache(f"mural_{mes}.json")
+
+
+def _mural_cos_arquivo(mes):
+    return _p_cache(f"mural_cos_{mes}.json")
+
+
+def _mural_rend_arquivo(mes):
+    return _p_cache(f"mural_rend_{mes}.json")
+
+
+def _mtime(arq):
+    try:
+        return os.path.getmtime(arq)
+    except OSError:
+        return 0.0
+
+
+def _mural_usinas_por_codigo(equip):
+    """{código Fracttal da Info Geral: [nomes da aba Equipamentos]}: a reserva da ocorrência do COS sem usina ligada."""
+    out = {}
+    for u in dict.fromkeys(_disp_mod._txt(e.get("usina")) for e in equip or ()):
+        cod = USINA_COD.get(_usina_key(u)) if u else None
+        if cod:
+            out.setdefault(str(cod).strip().upper(), []).append(u)
+    return out
+
+
+def _mural_cos_gravar(dados, meses, equip, reserva, cos, cos_por_id):
+    """WORKER: os desligamentos de cada mês pelas ocorrências do COS, de TODAS as usinas (a Disponibilidade só usa o COS
+    na Thopen). `dados` = o índice que acabou de ser montado: dele saem as OS sem ocorrência, que a tela lista à parte."""
+    import mural_perdas as _mural
+    periodos = {rot: (ini, fim) for rot, ini, fim in meses}
+    for mes in _falhas_meses():
+        if mes < MURAL_COS_DESDE:
+            continue
+        if mes not in periodos:
+            if time.time() - _mtime(_mural_cos_arquivo(mes)) < MURAL_COS_VELHO_S:
+                continue
+            ini = datetime(int(mes[:4]), int(mes[5:7]), 1)
+            periodos[mes] = (ini, (ini + timedelta(days=32)).replace(day=1))
+        ini, fim = periodos[mes]
+        r = _disp_mod.calcular({}, equip, ini, fim, pot_reserva=reserva, normalizacoes=cos, usinas_por_id=cos_por_id,
+                               cos_todos=True, usinas_por_codigo=_mural_usinas_por_codigo(equip))
+        lig = _disp_mod.ligar_cos(r["oss"], cos)
+        for o in r["oss"]:
+            o["cos"] = lig.get(o.get("folio"), [])
+        sem = [o for o in (((dados.get("meses") or {}).get(mes) or {}).get("oss") or ())
+               if o.get("cos") == [] and not o.get("excl")]
+        _falhas_gravar(_mural_cos_arquivo(mes), _mural.dias_do_cos(r, sem))
+
+
+def _mural_em_dia():
+    """WORKER: refaz o Mural do mês em que uma das fontes mudou desde a última conta (o pacote, os desvios, os
+    desligamentos ou o rendimento). A 1ª volta depois de subir refaz todos: a regra pode ter mudado. → os refeitos."""
+    import mural_perdas as _mural
+    feitos = []
+    for mes in _falhas_meses():
+        fontes = [_falhas_arquivo(mes), _mural_cos_arquivo(mes), _falhas_desvios_arquivo(mes), _mural_rend_arquivo(mes)]
+        marca = tuple(_mtime(a) for a in fontes)
+        antes = _mural_marca.get(mes)
+        if not marca[0] or not marca[1] or (antes and (antes[0] == marca or time.time() - antes[1] < MURAL_MIN_S)):
+            continue
+        _mural_marca[mes] = (marca, time.time())             # antes de montar: a que falha espera os 10 min, não martela
+        pacote, cos, desvios, rend = (_falhas_ler(a) for a in fontes)
+        m = _mural.montar(pacote, desvios, cos, rend)
+        if m is None:
+            continue
+        m.update(pronto=True, gerado_em=pacote.get("gerado_em"), meses=[x for x in _falhas_meses() if x >= MURAL_COS_DESDE])
+        _falhas_gravar(_mural_arquivo(mes), m)
+        feitos.append(mes)
+    return feitos
+
+
+def _mural_bytes(mes):
+    """WEB: os bytes do Mural do mês (relê só quando o mtime muda), como o `_falhas_bytes`."""
+    mt, ent = _mtime(_mural_arquivo(mes)), _mural_mem.get(mes)
+    if mt and (not ent or mt > ent["mtime"]):
+        try:
+            with open(_mural_arquivo(mes), "rb") as f:
+                ent = _mural_mem[mes] = {"mtime": mt, "bytes": f.read()}
+        except OSError:
+            pass
+    return (ent or {}).get("bytes")
 
 
 def _falhas_publicar(mes, pacote, meses=None):
@@ -33301,6 +33410,10 @@ def _falhas_cos_loop():
             _falhas_disp_pelas_normalizacoes()
         except Exception as e:                          # noqa: BLE001 — a volta de 30 min leva do mesmo jeito
             print(f"[falhas] disponibilidade pelas normalizações (fica para a volta): {e}")
+        try:
+            _mural_em_dia()
+        except Exception as e:                          # noqa: BLE001 — a tela segue com o Mural de antes
+            print(f"[mural] não refeito (tenta em {MURAL_MIN_S // 60} min): {type(e).__name__}: {e}")
 
 
 _falhas_cos_visto = {"em": None}
@@ -36350,6 +36463,19 @@ def api_painel_falhas_desvios():
     b = _falhas_desvios_bytes(mes)
     if not b:
         return jsonify({"pronto": False, "mes": mes, "rows": []})
+    return app.response_class(b, mimetype="application/json")
+
+
+@app.route("/api/painel/falhas/mural")
+def api_painel_falhas_mural():
+    """O Mural da Sala no mês (?mes=AAAA-MM): as perdas de todos os tipos, em kWh, por ocorrência e por dia, prontas
+    para a tela somar (22/12/2026). Antes da 1ª conta do worker, ou no mês sem o livro do COS: pronto:false."""
+    mes = flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-\d{2}", mes):
+        return jsonify({"pronto": False, "erro": "mês inválido"}), 400
+    b = _mural_bytes(mes)
+    if not b:
+        return jsonify({"pronto": False, "mes": mes, "meses": [m for m in _falhas_meses() if _mtime(_mural_arquivo(m))]})
     return app.response_class(b, mimetype="application/json")
 
 
