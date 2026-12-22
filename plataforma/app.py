@@ -7261,10 +7261,10 @@ def _entrada_tr_disparar(forcar: bool = False) -> bool:
     agora = time.time()
     if c["building"] or _ln.pedido_do_nexus():      # o Nexus só lê o que já está montado (ver _swr)
         return False
-    vencido = c["data"] is None or (agora - c["ts"]) > _entrada_tr_ttl()
+    vencido = c["data"] is None or c.get("refazer") or (agora - c["ts"]) > _entrada_tr_ttl()
     if not vencido and not (forcar and (agora - c["ts"]) >= _ENTRADA_TR_MIN_FORCA_S):
         return False
-    c["building"] = True
+    c["building"], c["refazer"] = True, False
 
     def _bg():
         try:
@@ -7331,6 +7331,18 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
         print(f"[entrada] strings ao vivo: {e}")
         return data
     vivo = {(r.get("cliente") or "Sem cliente", r.get("fonte") or "Sem fonte", str(r.get("plant_id"))): r for r in rows}
+    # A usina que trocou de cliente depois da montagem (22/12/2026: na subida do card da CGC, a montagem saiu antes de o
+    # processo reler o Registro mestre, e as 9 usinas ficaram na Thopen E na CGC, contadas duas vezes, até a montagem
+    # seguinte, 30 min depois). Aqui ela segue SÓ no card da montagem, com a leitura de agora, e a montagem é refeita já:
+    # só ela leva junto o ETM e os trackers. Uma vez por troca, para uma divergência que não se resolva não virar rajada.
+    por_planta = {(k[1], k[2]): (k[0], r) for k, r in vivo.items() if r.get("plant_id") not in (None, "")}
+    montadas = {(x.get("fonte"), str(u.get("plant_id"))): x.get("cliente") for x in (data.get("grupos") or [])
+                for u in (x.get("usinas") or []) if u.get("plant_id") not in (None, "")}
+    trocou = frozenset((k, por_planta[k][0]) for k, cli in montadas.items() if k in por_planta and por_planta[k][0] != cli)
+    if trocou and trocou != m.get("trocou"):
+        _ENTRADA_TR_CACHE["refazer"] = True
+        print(f"[ENTRADA] {len(trocou)} usina(s) trocaram de cliente depois da montagem: refazendo os cards")
+    m["trocou"] = trocou
     _sev = {"sem_comm": 0, "critico": 1, "atencao": 2, "desligada": 3, "ok": 4}
 
     def _ac(pref, pid):
@@ -7345,7 +7357,8 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
         vistos, usinas = set(), []
         for u0 in (x0.get("usinas") or []):
             u = dict(u0)
-            r = vivo.get((chave[0], chave[1], str(u.get("plant_id"))))
+            r = vivo.get((chave[0], chave[1], str(u.get("plant_id")))) \
+                or por_planta.get((chave[1], str(u.get("plant_id"))), (None, None))[1]
             if r is not None:
                 vistos.add(str(u.get("plant_id")))
                 if u.pop("via_cos", None):          # a do build era do COS e a de agora pode não ser (18/12/2026)
@@ -7375,7 +7388,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                 u["partes"] = novas
             usinas.append(u)
         for (cli, fon, pid), r in vivo.items():                # usina que apareceu depois do build entra sem esperar 30 min
-            if (cli, fon) == chave and pid not in vistos:
+            if (cli, fon) == chave and pid not in vistos and (fon, pid) not in montadas:
                 u = {"usina": r.get("usina"), "plant_id": r.get("plant_id"), "qtd_inversores": r.get("qtd_inversores"),
                      "inv_off": r.get("inv_off"), "estado": r.get("estado"), "regiao": r.get("regiao"),
                      "etm": [], "etm_os": False, "trk_parados": 0, "trk_com_os": 0}

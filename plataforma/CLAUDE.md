@@ -2678,6 +2678,10 @@ controle também, se já estiver no registro mestre".
 - O id do card é do **par (cliente, fonte)**: `cgc` e `thopen-pv` leem a mesma fonte (`pv`), com as mesmas rotas e o mesmo
   prefixo `pv:` de comentário e acompanhamento, então nada gravado se perdeu na separação.
 - O nome é `CGC` (como a intranet e o Registro escrevem); a tela mostra "CGC Energia".
+- **A troca nunca põe a usina em dois cards.** Na subida (12:13 de 22/12) a montagem saiu com o Registro velho do disco e a
+  parte ao vivo já com o novo: as 9 apareceram na Thopen (73) E na CGC (9). Agora a usina que trocou de cliente depois da
+  montagem fica só no card da montagem e os cards são refeitos na hora (`refazer` em `_ENTRADA_TR_CACHE`, uma vez por
+  troca), porque só a montagem leva junto o ETM e os trackers.
 - **O que NÃO mudou:** a Info Geral do BD_Performance ainda diz Thopen, e com ela o pacote de falhas do mês (o card sai de
   quem tem a usina, não do cliente escrito na linha), o teto de 15,5° do desvio médio e o Gerencial.
 
@@ -5147,6 +5151,11 @@ Acessos; a chave daqui é uma só). Uma rota por fonte, o MESMO contrato, nada g
   a ETM das duas e a regra `irradiancia` (`irradiacao_pela_irradiancia`: a estação só manda W/m², o dia é a integral;
   dia com buraco fica nulo), agora também comparada com o coletor no teste. **Teste vermelho desse arquivo = o coletor
   mudou: portar no mesmo dia.**
+- **scada: Linhares 1 da AXIS desde 22/12/2026** (14 plantas; no coletor desde 16/12, `4c925f4`; o teste acima ficou
+  vermelho seis dias). Equipamento N = Inversor 1.N, "só vazio ou maior", sem ETM. **Há duas Linhares 1 no cadastro**
+  (Levi: "saiba diferenciar!"): a da Axis é a aba "Linhares 1" do BD_Performance, 10 inversores, id `linhares` do
+  scadaGridco; a da Thopen é a aba "Linhares" do BD_Thopen, 4 inversores, pela API PV. Como a tela mostra só o nome da
+  aba, toda recoleta dela sai com o aviso de qual é (`HOMONIMAS`). Outra usina de nome repetido nesta fonte entra lá.
 - **Riscos conhecidos (17/11)**: o IPOA da SolarEdge pela régua do coletor veio 0,26-0,71 kWh/m² no 05/11 (dia de sol) e
   o coletor não gravou de 06 a 16/11: conferir com chamada real antes de confiar; a Tupi Paulista por inversor no
   `energy` só entra no 400 "grande demais" e nunca foi testada na API de verdade; a comparação valor a valor do porte do

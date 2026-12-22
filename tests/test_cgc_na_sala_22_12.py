@@ -155,6 +155,43 @@ def test_a_leitura_ao_vivo_mantem_a_separacao(entrada):
     assert _card(d, "cgc")["strings_nao_rec"] == 3
 
 
+def test_a_troca_de_cliente_depois_da_montagem_nao_poe_a_usina_em_dois_cards(entrada, registro, monkeypatch):
+    """Visto em produção na subida (22/12/2026, 12:17): a montagem saiu com o Registro velho e a leitura ao vivo com o
+    novo, e as 9 da CGC apareceram na Thopen (73) E na CGC (9), contadas duas vezes, até a montagem seguinte."""
+    novos = registro["usinas"]
+    registro["usinas"] = [dict(u, cliente_id=1) for u in USINAS]        # a montagem: tudo ainda da Thopen
+    velha = app._entrada_tempo_real_build()
+    assert len(_card(velha, "thopen-pv")["usinas"]) == 3 and _card(velha, "cgc")["usinas"] == []
+    cache = {"ts": app.time.time(), "data": velha, "building": False}
+    monkeypatch.setattr(app, "_ENTRADA_TR_CACHE", cache)
+    registro["usinas"] = novos                                          # o Registro relido: a CGC
+    d = app._entrada_tr_strings_ao_vivo(velha, 1.0)
+    nomes = [u["usina"] for g in d["grupos"] for u in g["usinas"]]
+    assert sorted(nomes) == ["Altair 1", "Pharma III", "Segredo"]       # cada uma uma vez só, com a leitura de agora
+    assert _card(d, "thopen-pv")["strings_nao_rec"] == 3 and _card(d, "thopen-pv")["trk_parados"] == 2
+    assert cache["refazer"] is True                                     # e os cards são refeitos já, não em 30 min
+    # uma vez por troca: a mesma divergência não pede outra montagem
+    cache["refazer"] = False
+    app._ENTRADA_TR_VIVO["ts"] = 0.0
+    app._entrada_tr_strings_ao_vivo(velha, 1.0)
+    assert cache["refazer"] is False
+
+
+def test_refazer_monta_os_cards_antes_de_vencer(entrada, monkeypatch):
+    cache = {"ts": app.time.time(), "data": {"grupos": []}, "building": False}
+    monkeypatch.setattr(app, "_ENTRADA_TR_CACHE", cache)
+    monkeypatch.setattr(app._ln, "pedido_do_nexus", lambda: False)
+    monkeypatch.setattr(app, "_entrada_tempo_real_build", lambda: {"grupos": ["nova"]})
+    assert app._entrada_tr_disparar() is False                          # ainda vale
+    cache["refazer"] = True
+    assert app._entrada_tr_disparar() is True
+    for _ in range(100):
+        if not cache["building"]:
+            break
+        app.time.sleep(0.02)
+    assert cache["data"] == {"grupos": ["nova"]} and cache["refazer"] is False
+
+
 def test_a_ronda_do_app_segue_com_os_trackers_da_cgc(entrada):
     us = {u["usina"]: u for u in app._CAMPO_PARADOS["data"]["usinas"]}
     assert us["Segredo"]["n_parados"] == 1 and us["Segredo"]["falhou"] is False
