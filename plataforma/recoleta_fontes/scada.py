@@ -4,8 +4,8 @@
 Levi, 17/11/2026: "quero formas de coletar os dados novamente pelas nossas fontes de dados e gerar uma planilha para
 colar nos BDs"; "Sim, todas". Esta é a fonte das usinas que o coletor da noite busca no supervisório e grava no
 BD_Performance: GreenYellow (Castelo do Piauí, Demerval Lobão, Irecê 2, Cedro 1 e 2, Macaíba 1), Apolo (Gravatá II,
-Iramaia II, Rio do Peixe I e II), Marialva, PE II, PE III e Ponto Belo (Axis). Nada é gravado aqui: a resposta é o
-contrato do `comum.py`. A Ponto Belo e a Macaíba 1 entraram no coletor em 08 e 09/12/2026 e só chegaram aqui em
+Iramaia II, Rio do Peixe I e II), Marialva, PE II, PE III, Ponto Belo e Linhares 1 (Axis). Nada é gravado aqui: a
+resposta é o contrato do `comum.py`. A Ponto Belo e a Macaíba 1 entraram no coletor em 08 e 09/12/2026 e só chegaram aqui em
 14/12/2026 (o teste que compara os dois ficou vermelho nesse meio tempo: a regra abaixo, "mudou lá, muda aqui").
 
 A REGRA é a do coletor que roda toda noite, PORTADA sem mudar: `coleta API PV/src/coletar_greenyellow.py` (13/10/2026,
@@ -106,6 +106,18 @@ USINAS = {
     "Macaiba 1": {"scada": "macaiba", "so_vazio_ou_maior": True,
                   "inversores": {**{str(i): f"Inversor 1.{i}" for i in range(1, 9)},
                                  **{str(i): f"Inversor 2.{i - 8}" for i in range(9, 16)}}},
+    # Linhares 1 da AXIS (no coletor desde 16/12/2026, aqui desde 22/12): o `linhares` do scadaGridco, 10 inversores, bate
+    # AO CENTAVO com o digitado de 26/11 a 09/12 (150 de 150): equipamento N = Inversor 1.N. Sem estação de irradiação. Há
+    # DUAS Linhares 1 no cadastro (Levi, 22/12: "saiba diferenciar!"): ver HOMONIMAS.
+    "Linhares 1": {"scada": "linhares", "so_vazio_ou_maior": True,
+                   "inversores": {str(i): f"Inversor 1.{i}" for i in range(1, 11)}},
+}
+
+# A usina que tem outra de mesmo nome no cadastro: o aviso sai em toda recoleta dela, porque a tela mostra só o nome da aba e
+# quem cola pode trocar uma pela outra. As abas são diferentes ("Linhares 1" no BD_Performance, "Linhares" no BD_Thopen).
+HOMONIMAS = {
+    "Linhares 1": "esta é a Linhares 1 da AXIS (10 inversores, BD_Performance). A Linhares 1 da Thopen é outra usina: aba "
+                  "\"Linhares\" do BD_Thopen, 4 inversores, recoletada pela API PV",
 }
 
 # Copiado de coletar_greenyellow.ETM e .MEDIDOR (25/11/2026, Levi: "só tá puxando ETM de Cedro 1 e 2. E as ETMs
@@ -431,6 +443,8 @@ def buscar(ctx, ids, dias, geracao, etm, chuva):
     for pid in ids:
         aba = PLANTAS[pid]
         cfg = USINAS[aba]
+        if aba in HOMONIMAS:
+            avisos.append("%s: %s" % (aba, HOMONIMAS[aba]))
         if geracao and cfg.get("so_vazio_ou_maior"):
             avisos.append("%s: no BD esta aba é \"só vazio ou maior\" (Levi: \"COLETA SÓ O QUE FOR A MAIS OU NÃO TEM "
                           "NADA\"): o coletor da noite não baixa nem repete o que a equipe colou; ao colar, não cubra "

@@ -104,8 +104,8 @@ def test_contrato_e_as_plantas_do_coletor_da_noite():
     # a Ponto Belo e a Macaíba 1 entraram no coletor da noite em 08 e 09/12/2026 e vieram para cá em 14/12
     assert {p["usina"] for p in pl} == {"Castelo do Piauí", "Demerval Lobão", "Irece 2", "Cedro 1", "Cedro 2",
                                         "Gravatá II", "Iramaia II", "Rio do Peixe I e II", "Marialva", "PEII", "PEIII",
-                                        "Ponto Belo", "Macaiba 1"}
-    assert len({p["id"] for p in pl}) == len(pl) == 13
+                                        "Ponto Belo", "Macaiba 1", "Linhares 1"}
+    assert len({p["id"] for p in pl}) == len(pl) == 14
     assert all(p["destino"] == "BD_Performance" and isinstance(p["id"], str) for p in pl)
     ids = {p["usina"]: p["id"] for p in pl}
     assert ids["Cedro 1"] == "cedro_1" and ids["Cedro 2"] == "cedro_2" and ids["PEII"] == "pe_ii"
@@ -239,6 +239,23 @@ def test_etm_da_irece_2_pelo_contador_ghi_da_pe_ii_e_multimedidor_da_rio_do_peix
     med = [e for e in res2["escalares"] if e["coluna"] == "Multimedidor"]
     assert len(med) == 1 and abs(med[0]["valor"] - 36000.0) < 1          # 3.000 kW de 06h às 18h
     assert sc.buscar(_ctx(Scada()), ["rio_do_peixe_1_2"], [D1], False, True, False)["escalares"] == []  # só ETM: sem medidor
+
+
+def test_a_linhares_1_e_a_da_axis_e_o_aviso_separa_da_thopen():
+    """22/12/2026, Levi: "lembre-se que existem 2 Linhares 1. O da Thopen e o da Axis, saiba diferenciar!". A do
+    supervisório é a da Axis: aba "Linhares 1" do BD_Performance, 10 inversores. A da Thopen é a aba "Linhares" do
+    BD_Thopen, com 4, e nunca sai por aqui."""
+    pl = [p for p in sc.plantas(_ctx(Scada())) if "linhares" in p["usina"].lower()]
+    assert pl == [{"id": "linhares", "usina": "Linhares 1", "destino": "BD_Performance"}]
+    api = Scada(tele={("linhares", str(i), "2026-11-10", "inverter"): _dia_inteiro(str(i), 500.0 + i)
+                      for i in range(1, 11)}, mqtt={"linhares": [str(i) for i in range(1, 11)]})
+    res = sc.buscar(_ctx(api), ["linhares"], [D1], True, True, False)
+    assert {g["inversor"]: g["kwh"] for g in res["geracao"]} == {f"Inversor 1.{i}": 500.0 + i for i in range(1, 11)}
+    assert {g["usina"] for g in res["geracao"]} == {"Linhares 1"} and res["escalares"] == []
+    av = " | ".join(res["avisos"])
+    assert "Linhares 1 da AXIS" in av and "BD_Thopen" in av and "só vazio ou maior" in av and "sem ETM" in av
+    outra = sc.buscar(_ctx(Scada()), ["marialva"], [D1], True, False, False)
+    assert "AXIS" not in " | ".join(outra["avisos"])
 
 
 def test_etm_da_ponto_belo_e_da_macaiba_pela_irradiancia_integrada():
