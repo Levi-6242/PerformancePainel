@@ -16,7 +16,8 @@ import pytest
 
 import app
 
-CARDS = [("Thopen", "API PV"), ("Thopen", "Thopen"), ("Athon", "Athon"), ("Axis", "Axis"),
+CARDS = [("Thopen", "API PV"), ("Thopen", "Thopen"), ("CGC", "API PV"),   # a CGC saiu da Thopen em 12/2026
+         ("Athon", "Athon"), ("Axis", "Axis"),
          ("Renogrid", "RenoGrid"), ("2C", "2C"), ("SEMP", "SEMP"), ("Alves Lima", "Alves Lima"),
          ("Greenyellow", "GreenYellow"), ("Sal Energia", "Sal Energia"),   # scadaGridco, 06/10/2026
          ("Apolo", "Apolo")]                                               # scadaGridco, 29/10/2026 (Rio do Peixe)

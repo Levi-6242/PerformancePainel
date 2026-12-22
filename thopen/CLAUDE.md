@@ -510,7 +510,9 @@ Alvares Machado, Cipó Guaçu e Santo Anastácio; Levi: "só mantém o históric
 `/api/t/usinas` e filtra pelo mês escolhido; a carteira sem usina no mês fica desligada), da Visão Geral, dos Registros,
 da Zeladoria (pela semana escolhida), da conferência PV Operation e do fechamento do mês (`_usinas_do_5080(ano, mês)`);
 até o mês anterior, tudo como antes. Nada se apaga do BD_Thopen (os dias 01 a 10/12 delas seguem lá e também vão para a
-base do cliente novo); a contestação e os comentários do histórico seguem aceitos. Prova:
+base do cliente novo); a contestação e os comentários do histórico seguem aceitos. Na Sala de controle da plataforma quem
+separa é o Registro mestre do Nexus, não esta lista (22/12/2026: `plataforma/CLAUDE.md`, "Dois clientes na mesma fonte").
+Prova:
 `tests/test_thopen_saiu_da_operacao.py`.
 
 Nenhuma carteira depende de Excel: Copel, Matrix, Caroá e Piancó moram na aba **Histórico Carteira** do BD_Thopen (a

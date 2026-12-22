@@ -82,14 +82,14 @@
 //    aprovado pelo mockup (docs/mockups/strings-trackers-sala) com "Sobe o strings e trackers". Lê o que já existia: a
 //    Entrada do tempo real (as fontes e as usinas, como a Sala) e o pacote de falhas do mês (/api/painel/falhas, que o
 //    worker publica de 30 em 30 min); a curva e o ângulo saem das mesmas rotas da Sala, só no clique. ──
-const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dados","athon":"Athon · SunOp","axis":"Axis · scadaGridco",
+const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dados","cgc":"CGC Energia · API PV","athon":"Athon · SunOp","axis":"Axis · scadaGridco",
   "renogrid":"RenoGrid · SolarEdge","2c":"2C · API PV","semp":"SEMP · API PV","alveslima":"Alves Lima · API PV",
   "greenyellow":"GreenYellow · scadaGridco","salenergia":"Sal Energia · scadaGridco","apolo":"Apolo · scadaGridco"};
-const SKEY = {"thopen-pv":"pv","thopen-db":"pg","athon":"sunop","axis":"axis","renogrid":"solaredge","2c":"owen","semp":"semp","alveslima":"alveslima","2capi":"2capi","greenyellow":"greenyellow","salenergia":"salenergia","apolo":"apolo"};
-const VKEY = {"thopen-pv":"pv","thopen-db":"pg","athon":"so","axis":"ax","renogrid":"se","2c":"owen","semp":"semp","alveslima":"al","2capi":"c2","greenyellow":"gy","salenergia":"sal","apolo":"apo"};
+const SKEY = {"thopen-pv":"pv","thopen-db":"pg","cgc":"pv","athon":"sunop","axis":"axis","renogrid":"solaredge","2c":"owen","semp":"semp","alveslima":"alveslima","2capi":"2capi","greenyellow":"greenyellow","salenergia":"salenergia","apolo":"apolo"};
+const VKEY = {"thopen-pv":"pv","thopen-db":"pg","cgc":"pv","athon":"so","axis":"ax","renogrid":"se","2c":"owen","semp":"semp","alveslima":"al","2capi":"c2","greenyellow":"gy","salenergia":"sal","apolo":"apo"};
 const PLANT = {pv:"/api/plant/",pg:"/api/pg/plant/",sunop:"/api/sunop/plant/",axis:"/api/axis/plant/",solaredge:"/api/solaredge/plant/",owen:"/api/owen/strings/plant/",semp:"/api/plant/",alveslima:"/api/plant/","2capi":"/api/plant/",greenyellow:"/api/greenyellow/plant/",salenergia:"/api/salenergia/plant/",apolo:"/api/apolo/plant/"};
 const EPT = {pv:"/api/pv/trackers",pg:"/api/pg/trackers",sunop:"/api/sunop/trackers",axis:"/api/axis/trackers",owen:"/api/owen/trackers",semp:"/api/pv/trackers","2capi":"/api/2capi/trackers",greenyellow:"/api/greenyellow/trackers",apolo:"/api/apolo/trackers"};
-const CLI = {"2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia": "salenergia", "Axis": "axis", "Athon": "athon", "Renogrid": "renogrid", "RenoGrid": "renogrid", "Apolo": "apolo", "Greenyellow": "greenyellow", "GreenYellow": "greenyellow"};
+const CLI = {"CGC": "cgc", "CGC Energia": "cgc", "2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia": "salenergia", "Axis": "axis", "Athon": "athon", "Renogrid": "renogrid", "RenoGrid": "renogrid", "Apolo": "apolo", "Greenyellow": "greenyellow", "GreenYellow": "greenyellow"};
 const ehApiPv = (sk, pid) => sk === "pv" || sk === "semp" || sk === "alveslima" || sk === "2capi" || (sk === "owen" && /^\d+$/.test(String(pid)));
 // "Fora da conta" de trackers = a fonte que a Sala LÊ no tempo real e que as falhas do mês não registram. A Sal Energia não
 // tem leitura de tracker em lugar nenhum, e nas outras fontes a usina sem registro pode simplesmente ser fixa.

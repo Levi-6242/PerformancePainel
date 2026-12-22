@@ -6678,7 +6678,11 @@ for _regra in _pn.ENDERECOS_ANTIGOS:
 # antes ("sumiu as usinas da SEMP, pode botar de volta no tempo real"). A Alves Lima (Morada Nova, conta oem@) saiu no
 # mesmo dia e voltou em 19/10/2026, logo depois da SEMP (Levi: "inclua a usina morada nova cliente Alves Lima no tempo
 # real!"); ela também entrou no _portfolio_rollup, onde nunca esteve — sem isso o card nasceria sempre vazio.
-_ENTRADA_GRUPOS = [("Thopen", "API PV", "thopen-pv"), ("Thopen", "Thopen", "thopen-db"), ("Athon", "Athon", "athon"),
+# A CGC Energia (22/12/2026, Levi: "separasse isso na sala de controle também") assumiu 9 usinas da Thopen em 12/2026. Os
+# dados seguem na MESMA fonte, a API PV: é o primeiro caso de dois clientes na mesma fonte, e por isso o id do card é do par
+# (cliente, fonte). O nome é "CGC" porque é assim no Registro mestre e na intranet; as telas escrevem "CGC Energia".
+_ENTRADA_GRUPOS = [("Thopen", "API PV", "thopen-pv"), ("Thopen", "Thopen", "thopen-db"), ("CGC", "API PV", "cgc"),
+                   ("Athon", "Athon", "athon"),
                    ("Axis", "Axis", "axis"), ("Renogrid", "RenoGrid", "renogrid"), ("2C", "2C", "2c"),
                    ("SEMP", "SEMP", "semp"), ("Alves Lima", "Alves Lima", "alveslima"),
                    # pelo scadaGridco (06/10/2026, Levi: "separe green yellow e sal energia"). O cliente é o da Info
@@ -6687,9 +6691,9 @@ _ENTRADA_GRUPOS = [("Thopen", "API PV", "thopen-pv"), ("Thopen", "Thopen", "thop
                    ("Apolo", "Apolo", "apolo")]
 # A 2C e' UM card: as tres da API PV e a Ipixuna do e-mail entram juntas em "2C" (Levi, 11/09/2026) — a fonte `2capi`
 # existe como aba do Monitoramento, nao como card.
-_ENTRADA_FONTE_ID = {f: fid for _c, f, fid in _ENTRADA_GRUPOS}
+_ENTRADA_FONTE_ID = {(c, f): fid for c, f, fid in _ENTRADA_GRUPOS}
 # prefixo da chave do acompanhamento de strings (/api/state tracking, "<prefixo>:<plant_id>") — o VKEY do Monitoramento
-_ENTRADA_VKEY = {"thopen-pv": "pv", "thopen-db": "pg", "athon": "so", "axis": "ax", "renogrid": "se", "2c": "owen",
+_ENTRADA_VKEY = {"thopen-pv": "pv", "thopen-db": "pg", "cgc": "pv", "athon": "so", "axis": "ax", "renogrid": "se", "2c": "owen",
                  "semp": "semp", "alveslima": "al", "2capi": "c2", "greenyellow": "gy", "salenergia": "sal",
                  "apolo": "apo"}
 _ENTRADA_TR_CACHE = {"ts": 0.0, "data": None, "building": False}
@@ -6897,7 +6901,7 @@ def _entrada_tempo_real_build() -> dict:
     def g(cliente, fonte):
         k = (cliente or "Sem cliente", fonte or "Sem fonte")
         if k not in grupos:
-            grupos[k] = {"cliente": k[0], "fonte": k[1], "fonte_id": _ENTRADA_FONTE_ID.get(k[1], ""), "usinas": {},
+            grupos[k] = {"cliente": k[0], "fonte": k[1], "fonte_id": _ENTRADA_FONTE_ID.get(k, ""), "usinas": {},
                          "strings_faltando": 0, "strings_nao_rec": 0, "usinas_critico": 0, "usinas_sem_comm": 0,
                          "usinas_desligadas": 0, "usinas_ok": 0, "ultima_leitura": None, "etm_problema": 0, "etm_atencao": 0, "etm_com_os": 0, "trk_parados": 0,
                          "trk_com_os": 0, "trk_fonte_ok": False}
@@ -20015,6 +20019,36 @@ def _macro_usina_nome(raw):
     return _macro_n2u["map"].get(_nrm(base)) or base or s
 
 
+_DONO_BD_THOPEN = {"livros": None, "mapa": {}, "avisadas": set()}
+
+
+def _dono_do_nome_thopen(usina, fonte=None):
+    """O cliente de uma usina do BD_Thopen: "Thopen", ou quem a assumiu, pelo Registro mestre do Nexus (as 9 da Solar 39 são
+    da CGC desde 12/2026, 22/12/2026). O nome no BD_Thopen fica para sempre, pelo histórico; quem manda no dono é o
+    Registro. Sem o Registro lido, ou com um cliente que não tem card, segue "Thopen": a usina nunca some da Sala."""
+    try:
+        livros = [_dpf_livro(n).linhas(esperar=False)[0] for n in ("usinas", "clientes", "de_para")]
+        if any(x is None for x in livros):
+            return "Thopen"
+        antes = _DONO_BD_THOPEN["livros"]                     # as mesmas listas = a mesma leitura: a conta não se refaz
+        if antes is None or any(a is not b for a, b in zip(antes, livros)):
+            _DONO_BD_THOPEN["mapa"] = _dpf.cliente_por_nome_do_bd(*livros)
+            _DONO_BD_THOPEN["livros"] = livros
+        dono = _DONO_BD_THOPEN["mapa"].get(_dpf._nome_chave(usina)) or "Thopen"
+    except Exception as e:                                    # noqa: BLE001 — o Registro fora do ar não derruba a Sala
+        print(f"[ENTRADA] dono da usina {usina} pelo Registro mestre: {type(e).__name__}: {e}")
+        return "Thopen"
+    if dono == "Thopen":
+        return dono
+    fontes_com_card = {f for _c, f, _i in _ENTRADA_GRUPOS}
+    if any(c == dono and (fonte not in fontes_com_card or f == fonte) for c, f, _i in _ENTRADA_GRUPOS):
+        return dono
+    if (usina, dono) not in _DONO_BD_THOPEN["avisadas"]:       # uma vez por processo: a Entrada é refeita o dia todo
+        _DONO_BD_THOPEN["avisadas"].add((usina, dono))
+        print(f"[ENTRADA] {usina} é de {dono} no Registro mestre, que não tem card na fonte {fonte}: segue na Thopen")
+    return "Thopen"
+
+
 def _trk_geo_annotate(rows):
     """Anexa estado/região/carteira a cada linha de tracker (parados), por usina, via Info Geral +
     mapa de carteiras. Resolve o nome pela MESMA régua do macro (_macro_usina_nome) → casa mesmo com
@@ -20035,7 +20069,8 @@ def _trk_geo_annotate(rows):
         # 5050 = por FONTE, sem hierarquia de carteira: THOPEN É THOPEN (pedido do Levi). Toda usina que o
         # _carteira_de resolve (Thopen/Copel/Matrix/Polaris) é da fonte Thopen → cliente = "Thopen"; as
         # demais usam o dono da fonte do Info Geral (Athon/Axis/2C/…). NÃO subdividir por sub-carteira.
-        r["cliente"] = "Thopen" if _carteira_de(canon) else ig.get("cliente")
+        # A que mudou de dono (CGC, 22/12/2026) sai pelo Registro mestre.
+        r["cliente"] = _dono_do_nome_thopen(canon, r.get("fonte")) if _carteira_de(canon) else ig.get("cliente")
     return rows
 
 

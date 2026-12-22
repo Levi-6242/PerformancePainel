@@ -234,6 +234,34 @@ def kwp_por_nome(usinas, de_para, nomes) -> dict:
     return out
 
 
+# As chaves do de-para que são nomes do BD_Thopen: as mesmas do mapa de carteiras do Dashboard Thopen (`_CARTEIRA_DE`).
+SISTEMAS_BD_THOPEN = ("BD_Thopen · aba", "BD_Thopen · Dados Gerais Usinas")
+
+
+def cliente_por_nome_do_bd(usinas, clientes, de_para, sistemas=SISTEMAS_BD_THOPEN) -> dict:
+    """{nome normalizado da usina no BD_Thopen: cliente de HOJE no Registro mestre}. A usina que mudou de dono continua com
+    a aba (e o histórico) no BD_Thopen, então o nome lá não diz mais o cliente (as 9 da Solar 39 viraram da CGC em
+    12/2026). Nome que liga a usinas de clientes diferentes, ou usina sem cliente no Registro, fica de fora."""
+    nomes = {}
+    for x in clientes or ():
+        d = _como_dict(x, CAB_CLIENTES)
+        if _int(d.get("cliente_id")) is not None and _txt(d.get("excluido")).lower() != "sim":
+            nomes[_int(d["cliente_id"])] = _txt(d.get("nome"))
+    dono = {}
+    for x in usinas or ():
+        d = _como_dict(x, CAB_USINAS)
+        uid = _int(d.get("usina_id"))
+        if uid is not None and _txt(d.get("excluido")).lower() != "sim":
+            dono[uid] = nomes.get(_int(d.get("cliente_id"))) or ""
+    por = {}
+    for x in de_para or ():
+        d = _como_dict(x, CAB_DE_PARA)
+        uid = _int(d.get("usina_id"))
+        if uid in dono and _txt(d.get("sistema")) in sistemas and _txt(d.get("chave_externa")):
+            por.setdefault(_nome_chave(d["chave_externa"]), set()).add(dono[uid])
+    return {n: next(iter(c)) for n, c in por.items() if len(c) == 1 and "" not in c}
+
+
 def registro(usinas, clientes=()) -> list:
     """As usinas do Registro mestre para a tela: {usina_id, codigo, nome, status, kwp, kwp_de, cliente}. Sem as excluídas."""
     nomes = {}
@@ -476,8 +504,8 @@ class LivroEmFundo:
     def carregando(self) -> bool:
         return bool(self._t is not None and self._t.is_alive())
 
-    def linhas(self):
-        """(linhas ou None, carregando, lido_em)."""
+    def linhas(self, esperar=True):
+        """(linhas ou None, carregando, lido_em). `esperar=False`: nem a 1ª leitura prende quem pediu."""
         linhas, lido = self.leitor.sem_rede()
         if self.leitor.vencida():
             sem_nada = linhas is None
@@ -485,7 +513,7 @@ class LivroEmFundo:
             if not (sem_nada and time.time() - self._tentou < self.falha_s):
                 self._tentou = time.time()
                 t = self._disparar()
-                if sem_nada:
+                if sem_nada and esperar:
                     t.join(self.espera_s)
                     linhas, lido = self.leitor.sem_rede()
         return linhas, self.carregando(), lido

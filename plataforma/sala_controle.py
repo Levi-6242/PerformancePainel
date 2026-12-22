@@ -684,6 +684,7 @@ def fora_da_fonte_da_entrada(entrada) -> tuple:
     fora, presentes = {}, set()
     for g in (entrada or {}).get("grupos") or []:
         cli, fon = str(g.get("cliente") or "").strip(), str(g.get("fonte") or "").strip()
+        cli = {"CGC": "CGC Energia"}.get(cli, cli)            # como a Sala escreve (22/12/2026)
         rot = fon if not cli or cli.lower() == fon.lower() else f"{cli} · {fon}"
         for u in g.get("usinas") or []:
             for x in (u.get("partes") or [u]):

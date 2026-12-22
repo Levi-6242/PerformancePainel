@@ -69,7 +69,7 @@ def test_fonte_lenta_nao_segura_a_tela(entrada, monkeypatch):
     d = app._entrada_tempo_real_build()
     gasto = time.time() - t0
     assert gasto < 5, f"o build esperou a fonte lenta ({gasto:.1f}s) em vez de publicar sem ela"
-    assert len(d["grupos"]) == 11      # os 11 cards existem sempre (GreenYellow e Sal Energia desde 06/10/2026; a 2C e' UM card; a Alves Lima voltou em 19/10/2026; a Apolo entrou em 29/10/2026)
+    assert len(d["grupos"]) == 12      # os 12 cards existem sempre (GreenYellow e Sal Energia desde 06/10/2026; a 2C e' UM card; a Alves Lima voltou em 19/10/2026; a Apolo entrou em 29/10/2026; a CGC em 22/12/2026)
     lento = _grupo(d, "Thopen", "Thopen")
     assert lento["trk_fonte_ok"] is False and lento["trk_parados"] == 0   # a tela escreve "fonte nao respondeu"
     assert d["fontes_pendentes"] == ["Thopen"]                            # e o cache sabe que deve tentar de novo em 5 min

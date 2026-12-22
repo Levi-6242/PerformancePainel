@@ -224,6 +224,9 @@ def _depara_desligado_por_padrao(tmp_path, monkeypatch):
     """De-para de equipamentos decidido na tela (11/10/2026): lê o livro no banco (rede). Desligado por padrão (só o
     de-para do código, como antes), com a cópia no tmp_path; quem testa liga (`DEPARA_LIGADO`) e dubla o banco."""
     monkeypatch.setattr(app, "DEPARA_LIGADO", False, raising=False)
+    # o dono da usina do BD_Thopen sai do Registro mestre, lido no banco (22/12/2026): nos testes é a Thopen, e quem testa
+    # a troca de cliente (tests/test_cgc_na_sala_22_12.py) guarda a função de verdade no import
+    monkeypatch.setattr(app, "_dono_do_nome_thopen", lambda usina, fonte=None: "Thopen", raising=False)
     sg = getattr(app, "_sg", None)
     if sg is not None:                       # usinas do scadaGridco descobertas na API: nenhuma, salvo quem testa
         monkeypatch.setattr(sg, "EXTRAS", {})

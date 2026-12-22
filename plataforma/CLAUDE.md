@@ -2643,6 +2643,29 @@ PR — 15 sem um dia no BD_Thopen (Delmiro Gouvea 1 a 4…) e a Guatambu, com ge
 Lyon e Pharma II a IV têm meta de PR 0 em setembro (cadastro vazio gravado como zero). Teste:
 `tests/test_hist_seletor_e_uniao.py`.
 
+## Dois clientes na mesma fonte: a CGC Energia (22/12/2026)
+
+A CGC Energia assumiu em 12/2026 as 9 usinas da Solar 39, que eram da Thopen (Alvares Machado, Cipó Guaçu, Pharma II, III
+e IV, Santo Anastácio, Santo Antonio da Platina, Segredo e Sarandi). Levi: "queria que você separasse isso na sala de
+controle também, se já estiver no registro mestre".
+
+- **Quem diz o dono é o Registro mestre do Nexus**, nunca uma lista no código: `_dono_do_nome_thopen` (em
+  `_trk_geo_annotate`) pega o nome do BD_Thopen, acha a usina pelo de-para publicado (`BD_Thopen · aba` e `Dados Gerais
+  Usinas`, `depara_fracttal.cliente_por_nome_do_bd`) e lê o cliente dela. O nome segue no BD_Thopen para sempre, pelo
+  histórico, e por isso `_carteira_de` sozinho dizia Thopen. A próxima usina que mudar de dono muda sozinha: basta trocar
+  o cliente na ficha e publicar no banco (até 10 min; o cliente NOVO, até 1 h).
+- **A usina nunca some por causa disso:** Registro não lido, usina sem cliente, nome que liga a clientes diferentes ou
+  cliente **sem card** ficam na Thopen (o sem card sai no log, uma vez). Cliente novo com usinas na API PV precisa do card:
+  o par em `_ENTRADA_GRUPOS`, a chave em `_ENTRADA_VKEY` e os mapas `NOME`, `SKEY`, `VKEY`, `CLI` (e `PA_FONTE` na Sala)
+  de `sala_controle.html` e `strings_trackers.html`; o teste quebra se faltar um.
+- O id do card é do **par (cliente, fonte)**: `cgc` e `thopen-pv` leem a mesma fonte (`pv`), com as mesmas rotas e o mesmo
+  prefixo `pv:` de comentário e acompanhamento, então nada gravado se perdeu na separação.
+- O nome é `CGC` (como a intranet e o Registro escrevem); a tela mostra "CGC Energia".
+- **O que NÃO mudou:** a Info Geral do BD_Performance ainda diz Thopen, e com ela o pacote de falhas do mês (o card sai de
+  quem tem a usina, não do cliente escrito na linha), o teto de 15,5° do desvio médio e o Gerencial.
+
+Prova: `tests/test_cgc_na_sala_22_12.py`.
+
 ## Alves Lima (Morada Nova) no tempo real (19/10/2026)
 
 Levi: "inclua a usina morada nova cliente Alves Lima no tempo real!". A fonte `alveslima` (conta oem@, `PV_FONTES`

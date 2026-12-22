@@ -690,8 +690,8 @@
 <script>
 let D = null;
 // ── As rotas de cada fonte, as mesmas do Monitoramento (docs/redesign/Monitoramento (novo design).html: SKEY, VKEY, PLANT, EP)
-const SKEY = {"thopen-pv":"pv","thopen-db":"pg","athon":"sunop","axis":"axis","renogrid":"solaredge","2c":"owen","semp":"semp","alveslima":"alveslima","2capi":"2capi","greenyellow":"greenyellow","salenergia":"salenergia","apolo":"apolo"};
-const VKEY = {"thopen-pv":"pv","thopen-db":"pg","athon":"so","axis":"ax","renogrid":"se","2c":"owen","semp":"semp","alveslima":"al","2capi":"c2","greenyellow":"gy","salenergia":"sal","apolo":"apo"};
+const SKEY = {"thopen-pv":"pv","thopen-db":"pg","cgc":"pv","athon":"sunop","axis":"axis","renogrid":"solaredge","2c":"owen","semp":"semp","alveslima":"alveslima","2capi":"2capi","greenyellow":"greenyellow","salenergia":"salenergia","apolo":"apolo"};
+const VKEY = {"thopen-pv":"pv","thopen-db":"pg","cgc":"pv","athon":"so","axis":"ax","renogrid":"se","2c":"owen","semp":"semp","alveslima":"al","2capi":"c2","greenyellow":"gy","salenergia":"sal","apolo":"apo"};
 const PLANT = {pv:"/api/plant/",pg:"/api/pg/plant/",sunop:"/api/sunop/plant/",axis:"/api/axis/plant/",solaredge:"/api/solaredge/plant/",owen:"/api/owen/strings/plant/",semp:"/api/plant/",alveslima:"/api/plant/","2capi":"/api/plant/",greenyellow:"/api/greenyellow/plant/",salenergia:"/api/salenergia/plant/",apolo:"/api/apolo/plant/"};
 const EPT = {pv:"/api/pv/trackers",pg:"/api/pg/trackers",sunop:"/api/sunop/trackers",axis:"/api/axis/trackers",owen:"/api/owen/trackers",semp:"/api/pv/trackers","2capi":"/api/2capi/trackers",greenyellow:"/api/greenyellow/trackers",apolo:"/api/apolo/trackers"};
 const EPE = {pv:"/api/etm/analise",pg:"/api/pg/etm/analise",sunop:"/api/sunop/etm/analise",axis:"/api/axis/etm/analise",owen:"/api/owen/etm/analise",semp:"/api/semp/etm/analise",alveslima:"/api/alveslima/etm/analise","2capi":"/api/2capi/etm/analise",greenyellow:"/api/greenyellow/etm/analise",apolo:"/api/apolo/etm/analise"};
@@ -728,7 +728,7 @@ function pedirCurva(sk, url, aoDemorar) {
   if (/^\/api\/spv\/usina\//.test(url)) return pega(url, 90000).catch(e => { if (!e || !e.demorou) throw e; if (aoDemorar) aoDemorar(); return pega(url, 90000); }).catch(tempo);
   return pega(url, 90000).catch(tempo);
 }
-const CLI = {"2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia": "salenergia", "Axis": "axis", "Athon": "athon", "Renogrid": "renogrid", "RenoGrid": "renogrid", "Apolo": "apolo", "Greenyellow": "greenyellow", "GreenYellow": "greenyellow"};
+const CLI = {"CGC": "cgc", "CGC Energia": "cgc", "2C": "2c", "SEMP": "semp", "Alves Lima": "alveslima", "Sal Energia": "salenergia", "Axis": "axis", "Athon": "athon", "Renogrid": "renogrid", "RenoGrid": "renogrid", "Apolo": "apolo", "Greenyellow": "greenyellow", "GreenYellow": "greenyellow"};
 // o pacote de falhas do mês (Strings e trackers) vira o que a visão geral precisa: por dia, a idade de cada parada, a perda
 // A CORRENTE DAS STRINGS DA USINA INTEIRA (Levi, 17/11/2026: "Em tempo real tinha um campo chamado corrente das strings,
 // que pegava todos os inversores por string e empilhava. Eu gostaria que tivesse essa opção também ao lado de potência"):
@@ -1917,7 +1917,7 @@ async function lerPotDia(u, dia) {
   catch (e) { Pp.dias[dia] = {inv: {}, erro: String(e && e.message || e)}; }
   if (D.potd === Pp && SEL.u === u.u) redesenhar();
 }
-const POTL = {}, POTF = {}, PA_FONTE = {"thopen-pv": "pv", "thopen-db": "pg", athon: "sunop", renogrid: "solaredge", semp: "semp", alveslima: "alveslima", greenyellow: "greenyellow", apolo: "apolo", salenergia: "salenergia"};
+const POTL = {}, POTF = {}, PA_FONTE = {"thopen-pv": "pv", "thopen-db": "pg", cgc: "pv", athon: "sunop", renogrid: "solaredge", semp: "semp", alveslima: "alveslima", greenyellow: "greenyellow", apolo: "apolo", salenergia: "salenergia"};
 async function lerPot(u) {
   if (D.pot.usina === u.u || POTL[u.u]) return;
   const f = u.g === "2c" ? (/^\d+$/.test(String(u.pid)) ? "2capi" : null) : PA_FONTE[u.g];
@@ -2801,7 +2801,7 @@ async function lerTrk(u, dia) {
   catch (e) { D.trkc.dias[dia] = {alvo: [], t: {}, erro: String(e && e.message || e)}; }
   if (SEL.u === u.u && D.trkc.usina === u.u) desenhar();
 }
-const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dados","athon":"Athon · SunOp","axis":"Axis · scadaGridco",
+const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dados","cgc":"CGC Energia · API PV","athon":"Athon · SunOp","axis":"Axis · scadaGridco",
   "renogrid":"RenoGrid · SolarEdge","2c":"2C · API PV","semp":"SEMP · API PV","alveslima":"Alves Lima · API PV",
   "greenyellow":"GreenYellow · scadaGridco","salenergia":"Sal Energia · scadaGridco","apolo":"Apolo · scadaGridco"};
 // FORA DA SALA (Levi, 10/12/2026: "Pode remover as usinas da Sal Energia da sala de controle"): as cinco (Aquiraz 1 e 2,
