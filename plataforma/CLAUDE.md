@@ -113,6 +113,23 @@ cabeçalho), `corpo_s` e `mb` (o corpo da resposta, que não era contado: Belo J
 `corpo_s` alto com `mb` baixo é a API PV mandando devagar, ou o processo sem a vez de ler: `cpu_proc_s` do pulso perto do
 `s` da volta diz que é o processo. O ciclo das ocorrências diz quanto levou cada passo (`passos`, `/api/painel/falhas/ciclo`).
 
+**A tabela da API PV lê só o trecho novo do dia (22/12/2026, `pv_trecho.py`, `_pv_ultimas_do_inversor`).** O
+`day_inverter` não aceita período e devolve o dia inteiro: às 22:49 de 21/12 uma volta baixou 1.351 MB em 26 min, com o
+worker em 5 GB, e a tabela usa no máximo dois registros por inversor (o último e o último com corrente: `build_summary` e
+`_pv_plant_inversores_busca`). A resposta vem do mais novo para o mais antigo, então a tabela lê do começo até onde já tinha
+lido e fecha a conexão. Regras que seguram o dado:
+- o corte recua até o inversor mais atrasado dos que leram nas últimas 3 h, menos 15 min;
+- a usina é lida inteira na 1ª leitura do processo, na 1ª hora do dia (a API PV ainda devolve o dia de ontem) e de hora em
+  hora, espalhada entre as voltas; o inversor que estreia no dia já mais atrasado que a folga só entra nela;
+- na leitura inteira a mesma resposta diz o que o trecho daria, e a diferença, hora ou valor, sai no log e em `diferentes`, e a
+  usina que divergiu passa a ser lida inteira pelo resto do dia;
+- usina que responder fora de ordem é lida inteira sempre.
+**Quem precisa da curva do dia (ocorrências, PR, Análise) segue no `_pv_dia_do_inversor`; campo novo na tabela que use mais
+que esses dois registros não pode sair daqui.** `PV_TRECHO=0` no ambiente volta à leitura inteira. No diário
+(`voltas[].medida.trecho`): `trecho`, `inteiras`, `conferidas`, `diferentes` (tem de ser 0) e `mb_do_dia` contra o `mb` lido.
+A v2 aceita `init` e `end` no `custom_query`, mas gasta a cota histórica (200 mil por mês; a tabela pediria ~800 mil).
+Prova: `tests/test_pv_trecho_22_12.py`.
+
 **TTL por cache.** O padrão é `CACHE_TTL` (300s). Um cache pode ter validade própria pela chave
 `"_ttl"` — é o caso do SunOp/Axis, em `SUNOP_TTL` (600s, pedido do Levi: status de trackers e
 inversores a cada 10 min). O `_` no nome mantém a chave **fora do snapshot**: é configuração, não

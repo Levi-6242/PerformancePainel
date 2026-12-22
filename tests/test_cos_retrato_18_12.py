@@ -556,10 +556,10 @@ def test_erro_da_api_pv_marca_e_resposta_vazia_nao(monkeypatch):
 
     def erro(pid, token, timeout):
         raise RuntimeError("a API PV não respondeu (o disjuntor aberto)")
-    monkeypatch.setattr(app, "_pv_dia_do_inversor", erro)
+    monkeypatch.setattr(app, "_pv_ultimas_do_inversor", erro)
     r = app.process_plant("t", {"id": 7, "nome": "Altair 1"})
     assert r["sem_dados"] is True and r["fonte_sem_resposta"] is True
-    monkeypatch.setattr(app, "_pv_dia_do_inversor", lambda pid, token, timeout: ([], "API PV"))
+    monkeypatch.setattr(app, "_pv_ultimas_do_inversor", lambda pid, token, timeout: ([], "API PV"))
     r = app.process_plant("t", {"id": 7, "nome": "Altair 1"})
     assert r["sem_dados"] is True and "fonte_sem_resposta" not in r
 

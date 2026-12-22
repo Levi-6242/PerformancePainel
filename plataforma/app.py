@@ -6002,6 +6002,77 @@ def _pv_dia_do_inversor(pid, token, timeout):
                                                      json={"id": pid}, timeout=timeout).json()), "API PV"
 
 
+# ── A tabela lê só o trecho novo do day_inverter (22/12/2026, ver `pv_trecho.py`) ─────────────────────────────────────
+# Só a tabela (e o detalhe por inversor dela) lê assim: usa no máximo dois registros por inversor. Quem precisa da curva do
+# dia (ocorrências, PR, Análise) segue no `_pv_dia_do_inversor`. PV_TRECHO=0 no ambiente volta a tabela à leitura inteira.
+import pv_trecho as _pvt
+PV_TRECHO = os.environ.get("PV_TRECHO", "1") == "1"
+_PV_TRECHO_GUARDADO: dict = {}          # usina → pv_trecho.Guardado
+_pv_trecho_lock = threading.Lock()
+_pv_trecho_volta = {"trecho": 0, "inteiras": 0, "conferidas": 0, "diferentes": 0, "mb_do_dia": 0.0}   # a conta da volta em curso
+
+
+def _pv_reg_tem_corrente(rec) -> bool:
+    """O registro traz alguma corrente por string (a mesma pergunta do `build_summary` e do drill)."""
+    cj = parse_cj(rec.get("conteudojson"))
+    return any(k.startswith("Ipv") and isinstance(v, (int, float)) for k, v in cj.items())
+
+
+def _pv_trecho_vale_s(pid, antes) -> float:
+    """De quanto em quanto tempo a usina é lida inteira. Depois da 1ª leitura do processo, um prazo menor e diferente para
+    cada usina: senão as 142 venceriam na mesma volta."""
+    if antes is None or antes.lidas > 1:
+        return _pvt.INTEIRA_S
+    return _pvt.INTEIRA_S * (0.3 + 0.7 * (int(pid) * 7919 % 1000) / 1000)
+
+
+def _pv_ultimas_do_inversor(pid, token, timeout):
+    """(registros, via) para a tabela: o último registro de cada inversor e o último com corrente, com a mesma origem e os
+    mesmos erros do `_pv_dia_do_inversor` (o erro da API PV, um dict, passa como veio)."""
+    if not PV_TRECHO:
+        return _pv_dia_do_inversor(pid, token, timeout)
+    token = _pv_tok_da_conta(pid, token)
+    recs = _pv_scada_dia(pid)
+    if recs:
+        return _pv_sem_desconsiderados(pid, recs), "scadaGridco"
+    antes = _PV_TRECHO_GUARDADO.get(pid)
+    r = _http().post(f"{BASE_URL}/day_inverter", headers={"x-access-token": token}, json={"id": pid}, timeout=timeout,
+                     stream=True)
+    t0, lidos = time.monotonic(), 0
+
+    def _pedacos():
+        nonlocal lidos
+        for p in r.iter_content(_pvt.PEDACO):
+            lidos += len(p)
+            yield p
+    try:
+        recs, novo, conta = _pvt.le(_pedacos(), _pv_reg_tem_corrente, antes, datetime.now(), _pv_trecho_vale_s(pid, antes))
+    except _pvt.NaoEhLista as e:
+        return e.corpo, "API PV"
+    finally:
+        r.close()
+        if getattr(_pv_rede_local, "s", None) is not None:
+            _pv_rede_local.corpo = getattr(_pv_rede_local, "corpo", 0.0) + time.monotonic() - t0
+            _pv_rede_local.mb = getattr(_pv_rede_local, "mb", 0.0) + lidos / 1e6
+    if recs is None:
+        return conta["crua"], "API PV"
+    novo.lidas = (antes.lidas if antes else 0) + bool(conta["inteira"])
+    _PV_TRECHO_GUARDADO[pid] = novo
+    try:
+        do_dia = int(r.headers.get("Content-Length") or 0) or lidos
+    except (TypeError, ValueError):
+        do_dia = lidos
+    with _pv_trecho_lock:
+        _pv_trecho_volta["inteiras" if conta["inteira"] else "trecho"] += 1
+        _pv_trecho_volta["conferidas"] += bool(conta["conferida"])
+        _pv_trecho_volta["diferentes"] += bool(conta["diferentes"])
+        _pv_trecho_volta["mb_do_dia"] += do_dia / 1e6
+    if conta["diferentes"]:
+        print(f"[api-pv] usina {pid}: o trecho divergiu da leitura inteira em {len(conta['diferentes'])} inversor(es): "
+              f"{conta['diferentes'][:6]}")
+    return _pv_sem_desconsiderados(pid, recs), "API PV"
+
+
 def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
     pid  = plant["id"]
     nome = nome_usina(pid, plant["nome"])
@@ -6011,7 +6082,7 @@ def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
             "sem_dados": True, "falha_comunicacao": False,
             "stringbox": plant["nome"].strip() in STRING_BOX, **_pv_cadastro_da_linha(plant)}
     try:
-        records, via = _pv_dia_do_inversor(pid, _pv_token_for(pid), timeout)
+        records, via = _pv_ultimas_do_inversor(pid, _pv_token_for(pid), timeout)
     except Exception:
         # A API PV deu ERRO (rede, tempo esgotado, o disjuntor aberto, resposta que não é JSON): a marca diz isso à Sala
         # (18/12/2026: lenta desde ~09:30, 94 de 142 usinas "sem comunicação" e 89 delas com leitura no dia). A resposta
@@ -6178,8 +6249,12 @@ def fetch_all(fonte: str = None, parcial=None) -> list:
     if fonte is None:                   # a tabela principal: a medida vai para o diário com a volta (_refresh_data_cache)
         lentas = sorted(med.items(), key=lambda x: -x[1][0])[:5]
         _pv_volta_medida.clear()
+        with _pv_trecho_lock:
+            trecho = dict(_pv_trecho_volta, mb_do_dia=round(_pv_trecho_volta["mb_do_dia"], 1))
+            _pv_trecho_volta.update(trecho=0, inteiras=0, conferidas=0, diferentes=0, mb_do_dia=0.0)
         _pv_volta_medida.update({
             "passadas": passadas,
+            "trecho": trecho,                # quantas usinas leram só o trecho novo, e o tamanho do dia inteiro delas
             "rede_s": round(sum(m[1] for m in med.values()), 1),
             "corpo_s": round(sum(m[3] for m in med.values()), 1),        # o corpo das respostas, depois do cabeçalho
             "mb": round(sum(m[4] for m in med.values()), 1),

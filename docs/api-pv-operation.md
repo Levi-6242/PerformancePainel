@@ -127,6 +127,7 @@ O **id da usina é global**: as rotas por usina são as mesmas nas duas contas, 
 | `/plants` | GET | — | `[{id, nome, ...}]` | — | todos |
 | `/plant_devices` | POST ou GET com corpo | `{"id": pid}` | dispositivos da usina | — | plataforma, coletor |
 | `/day_inverter` | POST | `{"id": pid}` | todos os inversores, ~1 leitura/min | só hoje | plataforma, gêmeo |
+| `/v2/day_inverter` (visto em 22/12) | POST | `{"id": pid}` | o mesmo, sem o resto do dia de ontem | só hoje | ninguém: cota de 800/h e 10.000/dia |
 | `/day_meteo` | POST | `{"id": pid}` | estação, ~1 leitura/min | só hoje | plataforma, coletor, gêmeo |
 | `/custom_query` `energy` | POST | `{id, data_type:"energy", period:"AAAA-MM", day}` | kWh do dia por inversor | qualquer dia | coletor, plataforma |
 | `/custom_query` `meteo` | POST | `{id, data_type:"meteo", period:"AAAA-MM", day}` | estação do dia inteiro | dias passados | coletor, gêmeo |
@@ -183,7 +184,8 @@ Formato da resposta (valores ilustrativos):
     "conteudojson": { "Ipv1": 12.7, "Ipv2": 12.9, "Pac": 122.9, "Eday": 546.4, "Temp": 62.9, "Status": 40960 } }, ... ]
 ```
 
-- **Só o dia corrente.** O parâmetro `date` é ignorado, e a série de "hoje" começa por volta de 23:58 do dia anterior.
+- **Só o dia corrente, e sempre inteiro.** O parâmetro `date` é ignorado, como os de período (21 nomes testados em 22/12,
+  na v1 e na v2). A resposta não vem comprimida (daria ~10 vezes menos), e a série de "hoje" começa por volta de 23:58 do dia anterior.
 - `conteudojson` pode vir como texto JSON ou como objeto.
 - Campos:
   - `Ipv1..N` em A;
@@ -191,7 +193,9 @@ Formato da resposta (valores ilustrativos):
   - `Imppt1/Pmppt1/Umppt1` nas String Box.
 - `'-'` aparece no lugar de número.
 - **Armadilhas:**
-  - os registros vêm **fora de ordem**;
+  - nunca conte com a ordem sem conferir: em 22/12/2026 a resposta veio do mais novo para o mais antigo em 20 de 20
+    usinas, e é nisso que a tabela se apoia para ler só o começo (`plataforma/pv_trecho.py`, que relê inteira a usina
+    fora de ordem); antes já se viu registro fora de ordem;
   - o último ping pode vir só com `Eday`/`Temp`, sem nenhum `Ipv`. Use a última leitura do dia **que tenha `Ipv`**;
   - String Box: às vezes nenhuma chave `Ipv`, às vezes 24 `Ipv` quase todas zero. Conte corrente **real**, não chaves;
   - inversor desligado pode mostrar 0,8–1 A de corrente reversa.
@@ -330,7 +334,10 @@ geração em 04, 05 e 12/08.
 
 ### 5.4 Limites e sinais de sobrecarga
 
-- **Nenhuma cota numérica documentada.** O que se observou:
+- **Cota só na v2, nos cabeçalhos `X-RateLimit-*` (22/12/2026):** `custom_query` 8.000/h, 20.000/dia e 200.000/mês;
+  `day_inverter` da v2 800/h e 10.000/dia. A v1 não manda cota. Na v2 o `custom_query` aceita `init` e `end` no lugar de
+  `period` e `day`; o formato da data com hora não foi achado ("data inválida").
+- O que se observou além da cota:
   - bloqueio do `/authenticate` quando chamado seguidamente;
   - o gateway desiste com **502 aos ~181 s** em consultas pesadas;
   - 502 também em dias recentes sob carga (inversores de 08–09/09, pedidos em 11/09, falharam nas três usinas da 2C).
