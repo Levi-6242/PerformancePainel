@@ -848,10 +848,17 @@ function ocorrenciasDe(u, dd) {
   (ix.t[u.u] || []).forEach(r => { const m = ocMin(r.inicio); if (m != null && !DESC.t.has(r.chave)) ev.push({m, t: String(r.inicio), tipo: "t", id: r.tracker, fim: r.fim || "", aberta: trkAb(r), kwh: r.perda_kwh || 0, cron: !!r.cronico, r, k: "t|" + r.usina + "|" + r.tracker + "|" + String(r.inicio).slice(0, 10),
     fr: frotaDe(dd, r) ? String(r.inicio).slice(0, 10) : "", est: (r.flags || []).includes(FL_SEM_ANG)}); });
   ev.sort((a, b) => a.m - b.m);
+  // O INVERSOR É UM EVENTO SÓ NO DIA (22/12/2026, Levi: "faz tudo"): as strings do mesmo inversor que caem em horas
+  // diferentes do mesmo dia são um problema só (Inversor 1.2 da PE III em 22/12: 13 strings em 4 linhas). A linha só de
+  // strings entra na linha do dia que já tem todos os inversores dela, e esta diz a hora da última queda (`ult`). A linha
+  // com outro inversor ou com tracker fica como está: o que caiu junto continua junto (a tolerância de 10 min, 16/11/2026).
   const gs = [], daFrota = {}; let ult = null;
   ev.forEach(e => {
     if (e.fr) { let g = daFrota[e.fr]; if (!g) gs.push(g = daFrota[e.fr] = {m: e.m, t: e.t, ev: [], fr: e.fr}); g.ev.push(e); return; }
     if (ult && e.m - ult.m <= OC_TOL_MIN) ult.ev.push(e); else gs.push(ult = {m: e.m, t: e.t, ev: [e]}); });
+  for (let i = 1; i < gs.length; i++) { const g = gs[i]; if (g.fr || g.ev.some(e => e.tipo !== "s")) continue;
+    const h = gs.slice(0, i).find(x => !x.fr && x.t.slice(0, 10) === g.t.slice(0, 10) && g.ev.every(e => x.ev.some(y => y.inv === e.inv)));
+    if (h) { h.ev.push(...g.ev); gs.splice(i--, 1); } }
   gs.sort((a, b) => a.m - b.m);
   const res = gs.map(g => { const ss = g.ev.filter(e => e.tipo === "s"), ts = g.ev.filter(e => e.tipo === "t"), invs = [...new Set(ss.map(e => e.inv))].sort(natural);
     const fins = g.ev.map(e => e.fim).filter(Boolean).sort();
@@ -860,7 +867,7 @@ function ocorrenciasDe(u, dd) {
     if (g.fr) { const vistas = new Set(); frota = {n: 0, m: 0, ab: ts.filter(e => e.aberta).length};
       ts.forEach(e => { const p = String(e.r.plant_id); if (vistas.has(p)) return; vistas.add(p); const f = frotaDe(dd, e.r); frota.n += f.n; frota.m += f.m; }); }
     return {k: g.fr ? g.fr + "|frota" : g.t + "|" + (ss[0] ? ss[0].inv + ss[0].s : ts[0].id), t: g.t, dia: g.t.slice(0, 10), comHora: g.t.length > 10, ss, ts, sc: [], invs, aberta: g.ev.some(e => e.aberta), fim: g.ev.every(e => e.fim) ? fins[fins.length - 1] : "", kwh: g.ev.reduce((a, e) => a + e.kwh, 0), antes: g.ev.some(e => e.antes),
-      frota, est: ts.reduce((a, e) => a + (e.est ? e.kwh : 0), 0)}; }).reverse();
+      ult: ss.reduce((a, e) => e.m - g.m > OC_TOL_MIN && e.t > a ? e.t : a, ""), frota, est: ts.reduce((a, e) => a + (e.est ? e.kwh : 0), 0)}; }).reverse();
   // os trackers sem comunicação: uma linha por dia em que ficaram mudos, depois das paradas desse dia
   const porDe = {}; (ix.c[u.u] || []).forEach(x => { (porDe[x.de] = porDe[x.de] || []).push(x); });
   const dias = Object.keys(porDe); if (!dias.length) return res;
@@ -1133,9 +1140,9 @@ const scOque = o => { const n = o.sc.length, sg = o.sc.filter(e => e.segue).leng
 // quem são: o que o registro sabe de cada tracker mudo (a linha aberta mostra esta tabela no lugar da curva)
 const scTabela = o => `<div class="rol"><table><thead><tr><th>Tracker</th><th>Sem comunicação desde</th><th>Dias mudo no mês</th><th>Situação</th></tr></thead><tbody>${o.sc.map(e => `<tr><td><b>${esc(trkRot(e.id))}</b></td><td>${dm(e.de)}${o.antes ? ' <small class="fv">ou antes</small>' : ""}</td><td>${nf(e.dias)}</td><td>${e.segue ? '<span class="tag c">segue</span>' : "até " + dm(e.ate)}</td></tr>`).join("")}</tbody></table></div>`;
 const osDosSemCom = (u, o) => osDosTrackers(u, o.sc.map(e => e.id), Object.fromEntries(o.sc.map(e => [e.id, "Sem comunicação desde " + dm(e.de)])));
-const ocEquip = o => o.sc && o.sc.length ? (tk => tk.length <= 4 ? tk.map(trkRot).join(", ") : tk.length + " trackers")(o.sc.map(e => e.id)) : [o.invs.length ? (o.invs.length <= 2 ? o.invs.map(n => n.replace("Inversor ", "Inv. ") + " (st. " + o.ss.filter(e => e.inv === n).map(e => String(e.s).replace(/^\D+/, "")).join(", ") + ")").join(" · ") : o.invs.length + " inversores") : "", o.ts.length ? (tk => tk.length <= 4 ? tk.map(trkRot).join(", ") : tk.length + " trackers")([...new Set(o.ts.map(e => e.id))]) : ""].filter(Boolean).join(" + ");
+const ocEquip = o => o.sc && o.sc.length ? (tk => tk.length <= 4 ? tk.map(trkRot).join(", ") : tk.length + " trackers")(o.sc.map(e => e.id)) : [o.invs.length ? (o.invs.length <= 2 ? o.invs.map(n => n.replace("Inversor ", "Inv. ") + " (st. " + [...new Set(o.ss.filter(e => e.inv === n).map(e => String(e.s).replace(/^\D+/, "")))].join(", ") + ")").join(" · ") : o.invs.length + " inversores") : "", o.ts.length ? (tk => tk.length <= 4 ? tk.map(trkRot).join(", ") : tk.length + " trackers")([...new Set(o.ts.map(e => e.id))]) : ""].filter(Boolean).join(" + ");
 const ocOque = o => o.sc && o.sc.length ? scOque(o) : o.frota ? "Frota parada: " + nf(o.frota.n) + (o.frota.m ? " de " + nf(o.frota.m) : "") + " trackers no dia" + (o.frota.ab ? " · " + plu(o.frota.ab, "segue parado", "seguem parados") : "")
-  : [o.ss.length ? plu(o.ss.length, "string sem corrente", "strings sem corrente") : "", o.ts.length ? plu(o.ts.length, "tracker parado", "trackers parados") : ""].filter(Boolean).join(" e ") + (o.ss.length && o.ts.length ? " (juntos)" : "");
+  : [o.ss.length ? plu(new Set(o.ss.map(e => e.inv + "|" + e.s)).size, "string sem corrente", "strings sem corrente") + (o.ult ? ", a última às " + o.ult.slice(11, 16) : "") : "", o.ts.length ? plu(o.ts.length, "tracker parado", "trackers parados") : ""].filter(Boolean).join(" e ") + (o.ss.length && o.ts.length ? " (juntos)" : "");
 const FROTA_DICA = "Neste dia a régua deu metade ou mais dos trackers da usina como parados: é um evento da usina, e os trackers que pararam neste dia ficam numa linha só. Com a frota parada junta não há ângulo de referência.";
 // a perda da linha; "≈" quando parte dela saiu pelo fator fixo de 25% (sem ângulo de referência)
 const ocPerda = o => o.sc && o.sc.length ? '<span class="zero" title="Sem leitura não há ângulo: a régua não calcula perda de tracker sem comunicação">—</span>' : !o.kwh ? Z : !o.est ? nf(o.kwh) + " kWh" : `<span title="Perda estimada: ${o.est >= o.kwh - .05 ? "toda ela" : nf(o.est) + " kWh dela"} pelo fator fixo de 25%, sem ângulo de referência${o.frota ? " (a frota parou junta)" : ""}">≈ ${nf(o.kwh)} kWh</span>`;
@@ -1373,7 +1380,7 @@ function feedHtml() {
   const tudo = feedTodas(dd), rm = recModelo(tudo), l = feedFiltra(rm.fica, dd), nAb = l.filter(i => i.o.aberta).length, nOs = l.filter(i => osDaOc(i.u, i.o, dd).length).length;
   h += recBloco(recCasos(rm, dd), m, fechado);
   h += `<div class="fres"><b>${nf(l.length)}</b> ${l.length === 1 ? "ocorrência" : "ocorrências"}${l.length !== tudo.length ? ` de ${nf(tudo.length)}` : ""} · <b>${nf(nAb)}</b> ${fechado ? "seguiam no fim do mês" : "em aberto"} · <b>${nf(nOs)}</b> com OS
-    <small>Strings sem corrente e trackers parados do pacote de falhas de ${mesRot(m)}${!fechado && D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}; o que caiu junto (até ${OC_TOL_MIN} min) é uma linha só.${rm.dob.length ? ` Fora da lista, em Recorrentes: <b>${nf(rm.dob.length)}</b> ${rm.dob.length === 1 ? "linha" : "linhas"} só com equipamento que parou em ${REC_DIAS} ou mais dias do mês.` : ""}${l.some(i => i.o.frota) ? " O dia em que metade ou mais dos trackers da usina parou é uma linha só, a da frota parada." : ""}${l.some(i => i.o.est) ? " ≈ = perda estimada pelo fator fixo de 25%, sem ângulo de referência." : ""}${l.some(i => i.o.sc.length) ? " Tracker sem comunicação é uma linha por usina e dia em que ficou mudo, sem perda calculada." : ""} Passe o mouse para preparar a curva; clique para ver.</small></div>`;
+    <small>Strings sem corrente e trackers parados do pacote de falhas de ${mesRot(m)}${!fechado && D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}; o que caiu junto (até ${OC_TOL_MIN} min) e as strings do mesmo inversor no dia são uma linha só.${rm.dob.length ? ` Fora da lista, em Recorrentes: <b>${nf(rm.dob.length)}</b> ${rm.dob.length === 1 ? "linha" : "linhas"} só com equipamento que parou em ${REC_DIAS} ou mais dias do mês.` : ""}${l.some(i => i.o.frota) ? " O dia em que metade ou mais dos trackers da usina parou é uma linha só, a da frota parada." : ""}${l.some(i => i.o.est) ? " ≈ = perda estimada pelo fator fixo de 25%, sem ângulo de referência." : ""}${l.some(i => i.o.sc.length) ? " Tracker sem comunicação é uma linha por usina e dia em que ficou mudo, sem perda calculada." : ""} Passe o mouse para preparar a curva; clique para ver.</small></div>`;
   if (!l.length) return h + `<div class="aviso">${tudo.length ? "Nenhuma ocorrência com estes filtros." : "Nenhuma string sem corrente nem tracker parado neste recorte em " + mesRot(m) + "."}</div>`;
   const vis = l.slice(0, FEED.n), cont = {}; l.forEach(i => { cont[i.o.dia] = (cont[i.o.dia] || 0) + 1; });
   let dia = "";
@@ -4093,7 +4100,7 @@ function detalhe(u, bx) {
     const grafOc = o => o.sc.length ? scTabela(o) : grafOcorr(u, o);
     lerDesc();
     h += `<div class="diasel" style="margin-top:14px;gap:8px"><span>${plu(ocs.length, "ocorrência", "ocorrências")} no mês · <b style="color:var(--tinta)">${nAb}</b> em aberto</span><button class="btnl ${OC.soAb ? "on" : ""}" data-ocab="1">Só em aberto</button><span style="flex:1"></span><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1">Período solar (06–18h)</button></div>
-      <div class="mais">Strings sem corrente e trackers parados do pacote de falhas do mês${D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}. O que começou até ${OC_TOL_MIN} min depois da primeira queda fica na mesma linha${ocs.some(o => o.frota) ? "; o dia em que metade ou mais dos trackers parou é uma linha só, a da frota parada" : ""}.${ocs.some(o => o.est) ? " ≈ = perda estimada pelo fator fixo de 25%, sem ângulo de referência." : ""} Clique na linha para ver o gráfico.</div>`;
+      <div class="mais">Strings sem corrente e trackers parados do pacote de falhas do mês${D.falhas_em ? " (de " + dm(D.falhas_em.slice(0, 10)) + " às " + esc(D.falhas_em.slice(11, 16)) + ")" : ""}. O que começou até ${OC_TOL_MIN} min depois da primeira queda, e as strings do mesmo inversor no dia, ficam na mesma linha${ocs.some(o => o.frota) ? "; o dia em que metade ou mais dos trackers parou é uma linha só, a da frota parada" : ""}.${ocs.some(o => o.est) ? " ≈ = perda estimada pelo fator fixo de 25%, sem ângulo de referência." : ""} Clique na linha para ver o gráfico.</div>`;
     if (!lista.length) h += `<div class="aviso">${ocs.length ? "Nenhuma ocorrência em aberto." : "Nenhuma string sem corrente nem tracker parado registrado nesta usina neste mês."}</div>`;
     else h += `<div class="ocl"><div class="oc cab"><span>Quando</span><span>Equipamento</span><span>O que foi</span><span>Até quando</span><span style="text-align:right">Perda</span><span></span></div>` +
       lista.slice(0, 80).map(o => { const on = OC.aberta === o.k;

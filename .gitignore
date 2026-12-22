@@ -235,6 +235,10 @@ falhas_backfill_sunop.json
 # achado de cada dia fechado da 2C pela API PV (_FALHAS_2C_PATH, 03/10/2026): ~25 consultas da cota histórica por dia
 falhas_2c_dias.json
 trk_parados_fim_dia.json
+# o registro de trackers de hoje, pequeno, e a sombra dos avisos da Sala (22/12/2026): runtime
+trk_hoje.json
+sala_avisos_sombra.json*
+sala_avisos_regua.txt
 pv_relogio.json
 frac_mtta_index.json
 frac_mtta_linhas.json

@@ -16061,7 +16061,35 @@ def _grava_texto_atomico(caminho: str, texto: str) -> None:
         raise
 
 
+# O REGISTRO DE HOJE, PEQUENO, PARA O SINO CONFERIR (22/12/2026, `sala_controle.registro_de_agora`). O pacote de falhas sai
+# de hora em hora e o registro inteiro vai ao disco a cada 10 min; o sino precisa saber se o tracker ainda está parado
+# AGORA, antes de avisar. O worker grava só o dia de hoje a cada recálculo, no máximo a cada TRK_HOJE_GRAVA_S.
+_TRK_HOJE_PATH = _p_cache("trk_hoje.json")
+TRK_HOJE_GRAVA_S = 60
+_trk_hoje_gravacao = {"ultima": 0.0, "pendente": False}
+
+
+def _trk_hoje_save() -> None:
+    agora = time.time()
+    if _MODO_WEB:
+        return
+    if agora - _trk_hoje_gravacao["ultima"] < TRK_HOJE_GRAVA_S:
+        _trk_hoje_gravacao["pendente"] = True
+        return
+    _trk_hoje_gravacao.update(ultima=agora, pendente=False)
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    try:
+        with _trk_eventos_lock:
+            do_dia = dict(_trk_eventos.get(hoje) or {})
+        _grava_texto_atomico(_TRK_HOJE_PATH, json.dumps(_sala.registro_de_agora(do_dia, hoje), ensure_ascii=False,
+                                                        separators=(",", ":")))
+    except Exception as e:
+        _trk_hoje_gravacao["pendente"] = True
+        print(f"[trk_ev] falha ao salvar o registro de hoje: {e}")
+
+
 def _trk_ev_save(forcar: bool = False):
+    _trk_hoje_save()
     agora = time.time()
     if not forcar and not _MODO_WEB and agora - _trk_ev_gravacao["ultima"] < TRK_EV_GRAVA_S:
         _trk_ev_gravacao["pendente"] = True
@@ -16082,7 +16110,9 @@ def _trk_ev_save(forcar: bool = False):
 
 def _trk_ev_grava_pendente() -> None:
     """Chamado pelo `_persist_loop` a cada minuto: o recálculo de hoje que ficou pendente vai ao disco passados os
-    TRK_EV_GRAVA_S da última gravação."""
+    TRK_EV_GRAVA_S da última gravação. O registro pequeno de hoje também, no prazo dele."""
+    if _trk_hoje_gravacao["pendente"]:
+        _trk_hoje_save()
     if _trk_ev_gravacao["pendente"] and time.time() - _trk_ev_gravacao["ultima"] >= TRK_EV_GRAVA_S:
         _trk_ev_save(forcar=True)
 
@@ -36184,6 +36214,49 @@ def api_sala_novas():
 # marca do pacote muda; o Nexus pergunta pela ponte (`/api/sala/avisos?desde=`) e guarda até onde cada pessoa viu.
 _SALA_AVISOS = _sala.Avisos(_p_dado("sala_avisos.json"), _replace_atomico)
 _sala_avisos_trava = threading.Lock()
+# A RÉGUA DO SINO (22/12/2026). "nova" = confere a leitura do momento antes de avisar, corrige o que voltou, um aviso por
+# frota parada, a marca do recorrente; "antiga" = a de 19/12/2026. As duas rodam juntas: a que vale escreve no arquivo que
+# o Nexus lê, a outra só grava ao lado (`sala_avisos_sombra.json`), para comparar. Trocar não pede deploy:
+# POST /api/painel/falhas/regua/avisos {"regua": "nova" | "antiga"} (só admin).
+_SALA_AVISOS_SOMBRA = _sala.Avisos(_p_dado("sala_avisos_sombra.json"), _replace_atomico)
+SALA_AVISOS_REGUA = "antiga"                 # a de fábrica: a nova roda um dia ao lado antes de valer
+
+
+def _sala_avisos_regua_arquivo():
+    return _p_dado("sala_avisos_regua.txt")
+
+
+def _sala_avisos_regua() -> str:
+    try:
+        with open(_sala_avisos_regua_arquivo(), encoding="utf-8") as f:
+            v = f.read().strip().lower()
+        return v if v in ("nova", "antiga") else SALA_AVISOS_REGUA
+    except OSError:
+        return SALA_AVISOS_REGUA
+
+
+_sala_vivo_mem = {"mt": None, "d": {}}
+
+
+def _sala_vivo() -> dict:
+    """O registro de trackers de agora (`trk_hoje.json`), com `em` = a marca da gravação; {} sem o arquivo ou ilegível."""
+    try:
+        mt = os.path.getmtime(_TRK_HOJE_PATH)
+        if mt != _sala_vivo_mem["mt"]:
+            with open(_TRK_HOJE_PATH, encoding="utf-8") as f:
+                _sala_vivo_mem.update(mt=mt, d={**(json.load(f) or {}), "em": mt})
+        return _sala_vivo_mem["d"]
+    except (OSError, ValueError):
+        return {}
+
+
+def _sala_avisos_conferir() -> None:
+    """O tracker avisado que voltou a andar ganha o "voltou" pela leitura do momento, sem esperar o pacote: no sino que
+    vale, se a régua for a nova; senão, na sombra."""
+    n = (_SALA_AVISOS if _sala_avisos_regua() == "nova" else _SALA_AVISOS_SOMBRA).conferir(
+        _sala_vivo(), datetime.now().strftime("%Y-%m-%d"), datetime.now())
+    if n:
+        print(f"[sala] {n} aviso(s) de volta pela leitura do momento")
 
 
 def _sala_avisos_atualizar() -> None:
@@ -36196,7 +36269,8 @@ def _sala_avisos_atualizar() -> None:
     except OSError:
         return
     entrada = _ENTRADA_TR_CACHE.get("data")
-    if entrada is None or _SALA_AVISOS.marca() == marca or not _sala_avisos_trava.acquire(blocking=False):
+    if entrada is None or (_SALA_AVISOS.marca() == marca and _SALA_AVISOS_SOMBRA.marca() == marca) \
+            or not _sala_avisos_trava.acquire(blocking=False):
         return
     try:
         pacote = _sala_pacote_do_mes()
@@ -36213,7 +36287,12 @@ def _sala_avisos_atualizar() -> None:
         nova = pacote.get("regua_ocorr") not in (None, "antiga")
         oc = _sala.ocorrencias_de_hoje(pacote, hoje, _sala.parados_no_fim_do_dia(trk_rows, ontem, nova=nova), str_ontem,
                                        plantas=_sala.plantas_da_entrada(entrada))
-        n = _SALA_AVISOS.atualizar(oc, hoje, marca, agora)
+        nova_vale, vivo = _sala_avisos_regua() == "nova", _sala_vivo()
+        n = _SALA_AVISOS.atualizar(oc, hoje, marca, agora, vivo=vivo if nova_vale else None)
+        try:
+            _SALA_AVISOS_SOMBRA.atualizar(oc, hoje, marca, agora, vivo=None if nova_vale else vivo)
+        except (OSError, ValueError) as e:                       # a comparação nunca derruba o sino
+            print(f"[sala] a sombra dos avisos não gravou: {e}")
         if n:
             print(f"[sala] {n} aviso(s) do tempo real")
     finally:
@@ -36312,6 +36391,7 @@ def api_sala_avisos():
         return jsonify({"ok": False, "motivo": "desde: o número do último aviso"}), 400
     try:
         _sala_avisos_atualizar()
+        _sala_avisos_conferir()
         _sala_avisos_da_fonte()
         _sala_avisos_temperatura()
         d = _SALA_AVISOS.depois_de(int(desde) if desde else None)
@@ -36558,6 +36638,29 @@ def api_painel_falhas_regua():
             return jsonify({"ok": False, "motivo": f"{type(e).__name__}: {e}"}), 500
     pub = (_falhas_ler(_falhas_arquivo(datetime.now().strftime("%Y-%m"))) or {}).get("regua_ocorr")
     return jsonify({"ok": True, "em_vigor": _falhas_regua_ocorr(), "nova": falhas_job.REGUA_OCORR, "publicada": pub})
+
+
+@app.route("/api/painel/falhas/regua/avisos", methods=["GET", "POST"])
+def api_painel_falhas_regua_avisos():
+    """A régua do sino da Sala (22/12/2026) e as duas lado a lado: o que a que vale disse e o que a outra diria, por dia, com
+    os trackers que a nova segurou. POST {"regua": "nova" | "antiga"} troca SEM deploy, já na publicação seguinte."""
+    if flask_request.method == "POST":
+        quer = str((flask_request.get_json(silent=True) or {}).get("regua") or "").strip().lower()
+        if quer not in ("antiga", "nova"):
+            return jsonify({"ok": False, "motivo": 'regua: "antiga" ou "nova"'}), 400
+        try:
+            _grava_texto_atomico(_sala_avisos_regua_arquivo(), quer)
+            _log_arquivo("falhas_regua.log", f"régua do sino da Sala → {quer} por {_quem_na_sessao()}")
+        except OSError as e:
+            return jsonify({"ok": False, "motivo": f"{type(e).__name__}: {e}"}), 500
+    vale, vivo = _sala_avisos_regua(), _sala_vivo()
+    try:
+        return jsonify({"ok": True, "em_vigor": vale, "outra": "antiga" if vale == "nova" else "nova",
+                        "vale": _SALA_AVISOS.resumo(), "sombra": _SALA_AVISOS_SOMBRA.resumo(),
+                        "avisos_da_sombra": _SALA_AVISOS_SOMBRA.depois_de(None, _sala.AVISOS_MAX)["avisos"],
+                        "leitura": {"dia": vivo.get("dia"), "em": vivo.get("em"), "plantas": len(vivo.get("pl") or {})}})
+    except (OSError, ValueError) as e:
+        return jsonify({"ok": False, "motivo": f"os avisos não abriram ({type(e).__name__})"}), 500
 
 
 @app.route("/api/painel/falhas/desvios")

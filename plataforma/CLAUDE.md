@@ -3725,7 +3725,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   até 200 por pedido. Volume medido na bancada (pacote real de 02 a 08/12): 48 a 103 "parou" por dia em 27 a 34 usinas,
   no máximo 7 a 11 por publicação, e 5 a 47 "voltou". Atraso: até 30 min do pacote, mais a confirmação da régua (tracker
   ~60 min). O "visto" de cada pessoa mora no Nexus (`performance/sala_avisos.py`). Prova:
-  `tests/test_sala_avisos_tempo_real_08_12.py`. Não filtra a string trancada (o pacote traz o nome do inversor, não o
+  `tests/test_sala_avisos_tempo_real_08_12.py`. **Desde 22/12/2026** a régua que confere a leitura do momento roda ao lado
+  (seção "Aviso sem precipitação"). Não filtra a string trancada (o pacote traz o nome do inversor, não o
   `inv_id`); o sino de DENTRO da Sala segue na regra antiga do mês.
 - **O novo no sino do TOPO do Nexus (até 08/12/2026; a rota segue, o Nexus não lê mais):** `/api/sala/novas` (`sala_controle.novas_por_usina`, a MESMA regra do `montar` da
   tela, agrupada por usina). O Nexus pergunta pela ponte de leitura dizendo a pessoa (`?pessoa=<e-mail>`); a sessão comum
@@ -5503,6 +5504,44 @@ continua disparando a comparação (um só processo escreve o `sala_avisos.json`
 **Pacote atrasado aparece na tela (21/12/2026):** a linha de frescor da Sala diz de quando são as falhas e, com mais de
 `FALHAS_VELHA_H` (2 h), fica em alerta com "(atrasadas)". O ciclo que começou e não acabou não é erro para o
 `/api/painel/falhas/ciclo` (`ok: true`, `fim: null`): naquele dia ele passou de 2 h em "montando" e nada avisava.
+
+## Aviso sem precipitação: a leitura do momento, e uma ocorrência por problema (22/12/2026)
+
+**O caso.** Levi: "como podemos melhorar a identificação de strings sem corrente e trackers parados sem gerar informações
+precipitadas?"; "faz tudo". O sino só olhava o pacote das falhas, que sai de 30 em 30 min e às vezes atrasa: em 5 dias
+reais, 92 trackers avisados como parados já andavam e o sino nunca disse, e outros 341 foram avisados e corrigidos.
+
+**O sino confere antes e corrige depois** (`sala_controle.Avisos.atualizar(..., vivo=)` e `.conferir`):
+- **A leitura do momento** é a classe de cada tracker no registro do dia. O worker grava um resumo dela em `trk_hoje.json`
+  (`_trk_hoje_save`, no máximo 1 por minuto, sem esperar os 10 min do `trk_eventos.json`) e a rota dos avisos lê
+  (`_sala_vivo`). `registro_de_agora` devolve quem está parado e quem anda, com a hora em que voltou; o tracker mudo não
+  entra em nenhum dos dois, e a usina sem leitura fica de fora (`_anda` = None): **sem leitura, vale o pacote**.
+- **Antes de avisar:** quem já anda não vira "parou" (`segura`; conta em `resumo()["seguradas"]`). Se parar de novo, avisa.
+  Não há tempo mínimo a mais: quem segue parado sai na mesma hora de antes.
+- **Depois de avisar:** andando em `VOLTA_LEITURAS` (2) leituras diferentes DA USINA, o sino diz "voltou" com a hora
+  (`volta`: [a 1ª, a última]). Das 16:30 em diante (`_ANOITECEU`) não: o tracker vai para a posição da noite.
+- **A frota parada** (`frota_parada` do pacote) é UM aviso por usina e dia (`frota`: [parados, trackers]), e o recorrente
+  leva a marca (`rec`: {n, dias}; `REC_DIAS` = 5, o corte da lista da Sala).
+- **As duas réguas rodam juntas.** `SALA_AVISOS_REGUA` de fábrica é "antiga": o sino segue como era, sem os campos novos,
+  e a nova roda na sombra (`sala_avisos_sombra.json`). `GET /api/painel/falhas/regua/avisos` (só admin) mostra as duas
+  contagens por dia, os avisos da sombra e a idade da leitura; `POST {"regua": "nova"}` troca sem deploy (arquivo
+  `sala_avisos_regua.txt`) e `"antiga"` volta. Depois da troca, a antiga é que fica na sombra.
+- O texto mora no Nexus (`performance/sala_avisos.py`, `partes`), que sobe antes; o campo que não veio não muda a frase.
+
+**Uma ocorrência por problema** (a soma em kWh não muda):
+- **Lista da Sala** (`ocorrenciasDe`): as strings do mesmo inversor que caem no mesmo dia são uma linha, com a hora da
+  última (`ult`: "13 strings sem corrente, a última às 07:00"). A linha com outro inversor ou com tracker não se desfaz: o
+  que caiu junto em 10 min continua junto (16/11/2026). A frota (14/12) e os Recorrentes (13/12) já eram assim.
+- **Mural**: a frota parada é uma ocorrência da usina no dia ("Frota da usina", tipo "Frota parada"), e o tracker, ou o
+  inversor cuja string vai e volta, em 5 ou mais dias do mês é uma só. "Parou em 7 dias" conta os dias em que uma parada
+  COMEÇOU; a coluna de dias conta os dias com perda (o TRK136 da Tanabi 2: 7 e 18). O 14º campo de `occ` leva `rec` e
+  `trk` (os trackers da frota, para a curva e o Criar OS). Outubro e novembro não têm `frota_parada` no pacote.
+
+**Como provar.** `tests/test_sino_leitura_do_momento_22_12.py` e `tests/test_juntar_ocorrencias_22_12.py`. Com o registro
+real de 16, 17, 18, 19 e 21/12 (pacote de 60 min, leitura de 10): 624 avisos viram 419; "parado" falso nunca corrigido, 92
+vira 0; avisado e corrigido, 341 vira 157; 29 trackers que fecharam o dia parados não foram avisados (24 deles pararam de
+novo depois das 16h). No Mural, a soma por usina, dia e tipo é igual nos três meses, e as ocorrências caem de 9.554 para
+6.590 em dezembro.
 
 ## Falhas de strings e trackers (aba do Diagnóstico, 24/09/2026)
 

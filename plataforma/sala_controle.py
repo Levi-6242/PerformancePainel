@@ -603,6 +603,80 @@ def strings_abertas_no_fim_do_mes(episodios, ultimo_dia) -> set:
             if e.get("d1") == ultimo_dia and not e.get("fim")}
 
 
+# O SINO CONFERE A LEITURA DO MOMENTO (22/12/2026). Levi: "como podemos melhorar a identificação de strings sem corrente e
+# trackers parados sem gerar informações precipitadas?"; "faz tudo". O aviso saía do pacote de falhas, montado de hora em
+# hora com o registro lido no começo da volta: dos 377 "parou" de tracker de 18, 19 e 21/12, só 108 (29%) fecharam o dia
+# parados, e dos 99 errados com a hora da volta lida, 79 já tinham voltado quando o aviso saiu (mediana de 76 min antes). E
+# a linha do tracker que voltou some do pacote: o sino nunca se corrigia. Agora:
+# - o "parou" de tracker só sai se o registro de AGORA (`trk_hoje.json`, que o worker regrava a cada recálculo) o confirma;
+#   o que já anda fica segurado e é conferido de novo a cada publicação;
+# - o tracker avisado que o registro vê andando em VOLTA_LEITURAS leituras seguidas ganha o "voltou", com a hora lida;
+# - a frota parada é UM aviso da usina no dia (a regra da lista da Sala, 14/12/2026), e o recorrente leva a marca (o corte
+#   de 5 dias que o Levi escolheu em 13/12/2026).
+# Sem o registro da planta não há o que conferir, e o aviso sai como antes: falta de leitura não prova que o tracker anda.
+REC_DIAS = 5
+_ANOITECEU = 16 * 60 + 30           # "voltou" dali em diante é o tracker indo dormir (a régua `_TRK_PARADO_ANOITE`)
+
+
+def _hm(s):
+    m = re.match(r"\s*(\d{1,2}):(\d{2})", str(s or ""))
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+def registro_de_agora(do_dia, dia) -> dict:
+    """O registro de trackers de HOJE ({pid: {"ts", "classes", "eventos", "sem_comunicacao"}}) no que o sino usa: {"dia",
+    "pl": {pid: {"ts", "par": [parados agora], "anda": {tracker: a hora da última volta, ou ""}}}}. Parado = a classe do
+    dia, ou a última parada ainda sem volta (a parada longa que a classe chama de severo é parada no pacote: 10/12/2026).
+    O tracker mudo não está em nenhum dos dois: emudecer não é voltar a andar. Planta não classificada fica de fora."""
+    pl = {}
+    for pid, ent in (do_dia or {}).items():
+        cls = (ent or {}).get("classes")
+        if cls is None:
+            continue
+        par, ult = {str(t) for t, c in cls.items() if (c or {}).get("status") == "parado"}, {}
+        for e in ent.get("eventos") or []:
+            t, p = str(e.get("tracker") or ""), _hm(e.get("parada"))
+            if t and p is not None and p >= ult.get(t, (-1, None))[0]:
+                ult[t] = (p, e.get("retorno"))
+        mudos = {str(t) for t in ent.get("sem_comunicacao") or ()}
+        mudos |= {str(t) for t, c in cls.items() if (c or {}).get("status") == "sem_comunicacao"}
+        anda = {}
+        for t in {str(t) for t in cls} | set(ult):
+            r = _hm(ult[t][1]) if t in ult else -1
+            if r is None or r >= _ANOITECEU:
+                par.add(t)
+            elif t not in par and t not in mudos:
+                anda[t] = f"{r // 60:02d}:{r % 60:02d}" if r >= 0 else ""
+        pl[str(pid)] = {"ts": round(ent.get("ts") or 0), "par": sorted(par), "anda": anda}
+    return {"dia": dia, "pl": pl}
+
+
+def _anda(vivo, pids, tracker, hoje) -> tuple:
+    """(True = a leitura de agora o vê andando, False = segue parado, None = sem leitura dele; "HH:MM" da volta ou ""; o
+    carimbo da leitura)."""
+    pl = (vivo or {}).get("pl") or {}
+    lidas = [pl[p] for p in pids or () if p in pl] if (vivo or {}).get("dia") == hoje else []
+    if any(tracker in x["par"] for x in lidas):
+        return False, "", 0
+    lidas = [x for x in lidas if tracker in x["anda"]]
+    if not lidas:
+        return None, "", 0
+    return True, max(x["anda"][tracker] for x in lidas), max(x["ts"] for x in lidas)
+
+
+def _dias_com_parada(pacote, frota) -> dict:
+    """{chave do equipamento: {dias do mês em que uma parada dele começou}}, como os Recorrentes da lista da Sala: o dia de
+    frota parada é da frota, não de cada tracker."""
+    out = {}
+    for r in (pacote.get("trackers") or {}).get("rows") or []:
+        d, p = str(r.get("inicio") or "")[:10], str(r.get("plant_id"))
+        if (p, d) not in frota:
+            out.setdefault(("t", p, str(r.get("tracker") or "")), set()).add(d)
+    for e in (pacote.get("strings") or {}).get("episodios") or []:
+        out.setdefault(("s", str(e.get("plant_id")), e.get("inversor"), str(e.get("string") or "")), set()).add(e.get("d0"))
+    return out
+
+
 def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) -> dict:
     """O que COMEÇOU hoje no pacote de falhas do mês → {chave: {"tipo": "s"|"t", "usina", "inversor", "item", "inicio",
     "aberta"}}. `item` = o número da string ou o nome do tracker.
@@ -617,23 +691,35 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
     if not isinstance(pacote, dict):
         return {}
     plantas, trk_ontem, str_ontem = plantas or {}, set(trk_ontem or ()), set(str_ontem or ())
+    frota = {(str(f.get("plant_id")), f.get("dia")): [int(f.get("parados") or 0), int(f.get("frota") or 0)]
+             for f in (pacote.get("trackers") or {}).get("frota_parada") or []}
+    dias = _dias_com_parada(pacote, frota)
     out = {}
 
     def nome(x):
         return plantas.get(str(x.get("plant_id"))) or x.get("usina")
 
-    def junta(k, tipo, usina, inv, item, ini, est):
+    def junta(k, tipo, usina, inv, item, ini, est, x):
         # `voltou` = TODOS os episódios da chave com a volta provada (estado "voltou"): o "a confirmar" e o "sem notícia"
         # não estão em aberto, mas também não voltaram, e o sino não diz "voltou" deles
         aberta, voltou = est == "em_aberto", est == "voltou"
         o = out.get(k)
         if o is None:
-            out[k] = {"tipo": tipo, "usina": usina, "inversor": inv or "", "item": item, "inicio": ini, "aberta": aberta,
-                      "voltou": voltou}
+            o = out[k] = {"tipo": tipo, "usina": usina, "inversor": inv or "", "item": item, "inicio": ini, "aberta": aberta,
+                          "voltou": voltou, "pids": [], "fim": ""}
         else:
             o["inicio"] = min(o["inicio"], ini)
             o["aberta"] = o["aberta"] or aberta
             o["voltou"] = o["voltou"] and voltou
+        p = str(x.get("plant_id"))
+        if p not in o["pids"]:
+            o["pids"].append(p)
+        o["fim"] = max(o["fim"], str(x.get("fim") or ""))
+        n = len(dias.get(("t", p, item) if tipo == "t" else ("s", p, x.get("inversor"), item)) or ())
+        if n >= REC_DIAS:
+            o["rec"] = max(n, o.get("rec") or 0)
+        if tipo == "t" and (p, hoje) in frota:
+            o["frota"] = {p: frota[p, hoje]}
     for e in (pacote.get("strings") or {}).get("episodios") or []:
         if e.get("d0") != hoje or (e.get("usina"), e.get("inversor"), str(e.get("string") or "")) in str_ontem:
             continue
@@ -641,28 +727,36 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
             continue                                     # cadastro incompleto não avisa (Monte Aprazível, 10/12/2026)
         u, s = nome(e), str(e.get("string") or "")
         junta(f"s|{u}|{e.get('inversor')}|{s}|{hoje}", "s", u, e.get("inversor"), s,
-              str(e.get("inicio") or hoje), estado_string(e))
+              str(e.get("inicio") or hoje), estado_string(e), e)
     for r in (pacote.get("trackers") or {}).get("rows") or []:
         ini = str(r.get("inicio") or "")
         t = str(r.get("tracker") or "")
         if ini[:10] != hoje or not t or r.get("cronico") or r.get("sem_com_desde") or (r.get("usina"), t) in trk_ontem:
             continue
         u = nome(r)
-        junta(f"t|{u}|{t}|{hoje}", "t", u, r.get("inversor"), t, ini, estado_tracker(r))
+        junta(f"t|{u}|{t}|{hoje}", "t", u, r.get("inversor"), t, ini, estado_tracker(r), r)
     return out
 
 
 def aviso_por_usina(chaves, oc, tipo, quando) -> list:
     """As chaves de UMA publicação → um aviso por usina: {"tipo": "parou"|"voltou", "usina", "em", "inicio", "trackers":
     [nomes], "strings": [{"inversor", "strings": [números]}], "inv", "trk"}, na ordem natural. `inv`/`trk` vão no link da
-    Sala (ela abre na usina e nos equipamentos citados, `irParaNovo`)."""
+    Sala (ela abre na usina e nos equipamentos citados, `irParaNovo`). Quando há (22/12/2026): `volta` = [a 1ª, a última]
+    hora lida da volta dos trackers; `frota` = [parados, trackers da frota] do dia; `rec` = {"n": quantos do aviso são
+    recorrentes, "dias": o maior número de dias com parada no mês}."""
     por = {}
     for k in chaves:
         o = oc.get(k)
         if not o:
             continue
-        a = por.setdefault(o["usina"], {"usina": o["usina"], "inicio": o["inicio"], "trk": set(), "str": {}})
+        a = por.setdefault(o["usina"], {"usina": o["usina"], "inicio": o["inicio"], "trk": set(), "str": {}, "volta": [],
+                                        "frota": {}, "rec": []})
         a["inicio"] = min(a["inicio"], o["inicio"])
+        if tipo == "voltou" and o.get("volta"):
+            a["volta"].append(o["volta"])
+        if tipo == "parou":
+            a["frota"].update(o.get("frota") or {})
+            a["rec"] += [o["rec"]] if o.get("rec") else []
         if o["tipo"] == "t":
             a["trk"].add(o["item"])
         else:
@@ -674,6 +768,12 @@ def aviso_por_usina(chaves, oc, tipo, quando) -> list:
         out.append({"tipo": tipo, "usina": a["usina"], "em": quando, "inicio": a["inicio"], "trackers": nat(a["trk"]),
                     "strings": [{"inversor": i, "strings": nat(a["str"][i])} for i in invs], "inv": invs,
                     "trk": nat(a["trk"])})
+        if a["volta"]:
+            out[-1]["volta"] = [min(a["volta"]), max(a["volta"])]
+        if a["frota"]:
+            out[-1]["frota"] = [sum(v[0] for v in a["frota"].values()), sum(v[1] for v in a["frota"].values())]
+        if a["rec"]:
+            out[-1]["rec"] = {"n": len(a["rec"]), "dias": max(a["rec"])}
     return sorted(out, key=lambda x: (x["inicio"], _ordem_natural(x["usina"])))
 
 
@@ -717,9 +817,15 @@ class Avisos:
       seguidas. Uma só não basta: Ipixuna do Pará, Inv 2.5 string 10, parou 09:17, "voltou" 11:27, parou 12:08 e seguiu
       parada até 19/12.
     - "parou" de novo só depois de um "voltou" dito: a chave que fechou numa publicação e reabriu na seguinte nunca
-      deixou de estar parada para quem lê o sino."""
+      deixou de estar parada para quem lê o sino.
+
+    COM A LEITURA DO MOMENTO (22/12/2026; ver `registro_de_agora`): `atualizar(..., vivo=)` segura o "parou" do tracker que
+    já anda (`segura` na memória; a publicação seguinte confere de novo) e dá um aviso só por frota parada no dia; e
+    `conferir` diz "voltou" do tracker avisado que anda em VOLTA_LEITURAS leituras seguidas do registro. `vivo` None = a
+    régua de antes."""
 
     VOLTA_PUBLICACOES = 2
+    VOLTA_LEITURAS = 2
 
     def __init__(self, caminho, gravar_atomico=None):
         self.caminho = caminho
@@ -750,8 +856,9 @@ class Avisos:
         except (OSError, ValueError):
             return None
 
-    def atualizar(self, oc, hoje, marca, agora: datetime) -> int:
-        """→ quantos avisos novos saíram. `marca` = a marca da publicação do pacote (a mesma não compara de novo)."""
+    def atualizar(self, oc, hoje, marca, agora: datetime, vivo=None) -> int:
+        """→ quantos avisos novos saíram. `marca` = a marca da publicação do pacote (a mesma não compara de novo); `vivo` =
+        o `registro_de_agora` ({} = a régua nova sem leitura nenhuma: avisa como antes)."""
         marca = list(marca) if isinstance(marca, (list, tuple)) else marca
         with self._trava:
             d = self._ler()
@@ -762,21 +869,40 @@ class Avisos:
             agora_txt = agora.strftime("%Y-%m-%d %H:%M")
             novas, voltaram = [], []
             estado = {k: dict(v) for k, v in antes.items() if isinstance(v, dict)}     # a chave que some NÃO sai da memória
+            frota = set((d.get("frota") or {}).get("usinas") or []) if (d.get("frota") or {}).get("dia") == hoje else set()
+            frota_antes = set(frota)
+
+            def avisa_agora(k, o, e) -> bool:
+                """O "parou" sai agora? Guarda em `e` o que o `conferir` precisa, ou desde quando está segurado."""
+                if vivo is None or o["tipo"] != "t":
+                    return True
+                if _anda(vivo, o.get("pids"), o["item"], hoje)[0]:
+                    e["aberta"] = False                          # a próxima publicação que a trouxer aberta confere de novo
+                    e.setdefault("segura", agora_txt)
+                    return False
+                if o.get("frota"):
+                    if o["usina"] in frota_antes:
+                        return False                             # a frota desta usina já foi avisada hoje
+                    frota.add(o["usina"])
+                e.update(u=o["usina"], t=o["item"], p=o.get("pids") or [], i=o["inicio"])
+                return True
             for k, o in oc.items():
                 a = antes.get(k)
                 if a is None:                                    # a 1ª vez da chave no dia
-                    avisa = bool(o["aberta"]) and not semear
-                    if avisa:
+                    e = estado[k] = {"aberta": bool(o["aberta"]), "avisada": False}
+                    if o["aberta"] and not semear and avisa_agora(k, o, e):
                         novas.append(k)
-                    estado[k] = {"aberta": bool(o["aberta"]), "avisada": avisa}
+                        e["avisada"] = True
                     continue
                 e = estado[k]
                 if o["aberta"]:
                     e.pop("fech", None)                          # reabriu antes de o "voltou" sair: nunca deixou de estar parada
                     if not a.get("aberta") and not semear:
                         # fechada para o sino (o "voltou" já foi dito, ou nunca tinha sido avisada) e parada de novo
-                        novas.append(k)
-                        e.update(aberta=True, avisada=True)
+                        e["aberta"] = True
+                        if avisa_agora(k, o, e):
+                            novas.append(k)
+                            e["avisada"] = True
                     elif not a.get("aberta"):
                         e["aberta"] = True
                 elif a.get("aberta"):
@@ -792,17 +918,84 @@ class Avisos:
                             e["fech"] = n
                     else:
                         e.pop("fech", None)                      # sem a volta provada (a confirmar, sem notícia): espera
+            if vivo is not None:                                 # a volta que o pacote provou leva a hora dela
+                for k in voltaram:
+                    f = str(oc[k].get("fim") or "")
+                    if oc[k]["tipo"] == "t" and len(f) > 10:
+                        oc[k]["volta"] = f[11:16]
+            else:                                                # a régua de antes não leva a frota nem o recorrente
+                oc = {k: {c: v for c, v in o.items() if c not in ("frota", "rec")} for k, o in oc.items()}
             saem = aviso_por_usina(novas, oc, "parou", agora_txt) + aviso_por_usina(voltaram, oc, "voltou", agora_txt)
-            seq = int(d.get("seq") or 0)
-            for a in saem:
-                seq += 1
-                a["id"] = seq
-            corte = (agora.date() - timedelta(days=AVISOS_GUARDA_DIAS)).isoformat()
-            avisos = [a for a in (d.get("avisos") or []) if str(a.get("em") or "")[:10] >= corte] + saem
-            self._gravar({"seq": seq, "dia": hoje, "marca": marca, "oc": estado, "avisos": avisos[-AVISOS_MAX:],
-                          # a memória do `da_fonte` e a do `da_temperatura` seguem
-                          **{k: d[k] for k in ("fora", "quente") if d.get(k)}})
+            seq, avisos = self._numera(d, saem, agora)
+            self._gravar({"seq": seq, "dia": hoje, "marca": marca, "oc": estado, "avisos": avisos,
+                          **({"frota": {"dia": hoje, "usinas": sorted(frota)}} if frota else {}),
+                          # a memória do `da_fonte`, a do `da_temperatura` e a leitura que o `conferir` já viu seguem
+                          **{k: d[k] for k in ("fora", "quente", "vm") if d.get(k)}})
             return len(saem)
+
+    @staticmethod
+    def _numera(d, saem, agora) -> tuple:
+        """(o novo `seq`, a lista guardada com os `saem` numerados no fim, sem o que passou de AVISOS_GUARDA_DIAS)."""
+        seq = int(d.get("seq") or 0)
+        for a in saem:
+            seq += 1
+            a["id"] = seq
+        corte = (agora.date() - timedelta(days=AVISOS_GUARDA_DIAS)).isoformat()
+        return seq, ([a for a in (d.get("avisos") or []) if str(a.get("em") or "")[:10] >= corte] + saem)[-AVISOS_MAX:]
+
+    def conferir(self, vivo, hoje, agora: datetime) -> int:
+        """O tracker AVISADO que o registro de agora vê andando em VOLTA_LEITURAS leituras seguidas da planta → "voltou", com
+        a hora lida (sem hora quando o registro não a tem). → quantos avisos saíram. A mesma leitura não conta duas vezes.
+        Uma leitura só não basta: é a mesma cautela do "voltou" pelo pacote."""
+        if not vivo or vivo.get("dia") != hoje:
+            return 0
+        with self._trava:
+            d = self._ler()
+            if d.get("dia") != hoje or d.get("vm") == vivo.get("em"):
+                return 0
+            oc = {}
+            for k, e in (d.get("oc") or {}).items():
+                if not (isinstance(e, dict) and e.get("aberta") and e.get("avisada") and e.get("p")):
+                    continue
+                anda, hora, ts = _anda(vivo, e["p"], e["t"], hoje)
+                if anda is None:
+                    continue                                     # sem leitura da planta: nem confirma nem desfaz
+                if not anda:
+                    e.pop("v", None)
+                    continue
+                v = e.get("v") or []
+                if ts not in v:
+                    v.append(ts)
+                if len(v) < self.VOLTA_LEITURAS:
+                    e["v"] = v
+                    continue
+                e.pop("v", None)
+                e["aberta"] = False
+                oc[k] = {"tipo": "t", "usina": e["u"], "inversor": "", "item": e["t"], "inicio": e["i"],
+                         "volta": hora if hora > e["i"][11:16] else ""}
+            saem = aviso_por_usina(list(oc), oc, "voltou", agora.strftime("%Y-%m-%d %H:%M"))
+            seq, avisos = self._numera(d, saem, agora)
+            d.update(seq=seq, avisos=avisos, vm=vivo.get("em"))
+            self._gravar(d)
+            return len(saem)
+
+    def resumo(self) -> dict:
+        """O que este sino disse e segurou, para comparar a régua nova com a de antes: {"dia", "dias": {dia: {"avisos",
+        "trackers", "strings", "voltaram"}}, "seguradas": [{"chave", "desde"}]} (as de hoje que nunca viraram aviso)."""
+        d, dias = self._ler(), {}
+        for a in d.get("avisos") or []:
+            if a.get("tipo") not in ("parou", "voltou"):
+                continue
+            x = dias.setdefault(str(a.get("em") or "")[:10], {"avisos": 0, "trackers": 0, "strings": 0, "voltaram": 0})
+            x["avisos"] += 1
+            if a["tipo"] == "voltou":
+                x["voltaram"] += len(a.get("trackers") or [])
+            else:
+                x["trackers"] += len(a.get("trackers") or [])
+                x["strings"] += sum(len(s.get("strings") or []) for s in a.get("strings") or [])
+        return {"dia": d.get("dia") or "", "dias": dias,
+                "seguradas": [{"chave": k, "desde": e["segura"]} for k, e in (d.get("oc") or {}).items()
+                              if isinstance(e, dict) and e.get("segura") and not e.get("avisada")]}
 
     def da_fonte(self, fora, presentes, agora: datetime) -> int:
         """A usina que a FONTE deixou de listar (15/12/2026) → quantos avisos saíram: UM por fonte, com as usinas que

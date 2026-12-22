@@ -55,7 +55,8 @@ def test_so_o_que_comecou_hoje_e_cada_tracker_uma_vez():
                        "t|Aparecida 3|Tracker 28|2026-12-08"}
     assert oc["s|Usina A|Inversor 2.1|3|2026-12-08"] == {"tipo": "s", "usina": "Usina A", "inversor": "Inversor 2.1",
                                                           "item": "3", "inicio": "2026-12-08 09:40", "aberta": True,
-                                                          "voltou": False}      # a volta provada (19/12/2026)
+                                                          "voltou": False,      # a volta provada (19/12/2026)
+                                                          "pids": ["P1"], "fim": "2026-12-08 13:50"}   # 22/12/2026
     assert oc["t|Aparecida 3|Tracker 28|2026-12-08"]["aberta"] is True
     assert oc["t|Aparecida 3|Tracker 28|2026-12-08"]["inicio"] == "2026-12-08 06:50"
     assert oc["s|Usina B|Inversor 1.1|1|2026-12-08"]["aberta"] is False

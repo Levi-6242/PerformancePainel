@@ -155,7 +155,7 @@ def pytest_terminal_summary(terminalreporter):
 # conferida contra o app.py (tests/test_isolamento_estado.py), para arquivo novo não ficar de fora.
 ARQUIVOS_DE_ESTADO = (
     # _p_dado / _p_cache
-    "PV_RELOGIO_PATH", "_TRK_FIM_DIA_PATH", "_TRK_EV_PATH", "STATE_PATH", "SPV_NOTAS_PATH",
+    "PV_RELOGIO_PATH", "_TRK_FIM_DIA_PATH", "_TRK_HOJE_PATH", "_TRK_EV_PATH", "STATE_PATH", "SPV_NOTAS_PATH",
     "_PERSIST_PATH", "_FRAC_INDEX_FILE", "_FRAC_OSPERF_FILE", "_FRAC_DISP_FILE", "_FRAC_DISP_VOLTA_FILE", "_FRAC_DISP_STATUS", "_FRAC_MTTA_FILE",
     "_FRAC_COM_SUB_FILE", "_DTR_CHAMADOS_PATH",
     "_FRAC_MTTA_BASE", "_FALHAS_STR_PATH", "_FALHAS_PV_DEV", "_FALHAS_IMPORTA_PATH", "_FALHAS_TRK_SEMCOM_PATH",
@@ -195,6 +195,11 @@ def _estado_de_runtime_isolado(tmp_path, monkeypatch):
     # 1ª rodada os testes dela gravaram três na pasta do código, com as usinas de mentira
     for nome, pre in (("_mural_arquivo", "mural_"), ("_mural_cos_arquivo", "mural_cos_"), ("_mural_rend_arquivo", "mural_rend_")):
         monkeypatch.setattr(app, nome, lambda mes, pre=pre: str(tmp_path / f"{pre}{mes}.json"), raising=False)
+    # os avisos da Sala (22/12/2026): a rota grava também a sombra da outra régua, ao lado
+    for nome, arq in (("_SALA_AVISOS", "sala_avisos.json"), ("_SALA_AVISOS_SOMBRA", "sala_avisos_sombra.json")):
+        if hasattr(app, nome):
+            monkeypatch.setattr(app, nome, app._sala.Avisos(str(tmp_path / arq), app._replace_atomico))
+    monkeypatch.setattr(app, "_sala_avisos_regua_arquivo", lambda: str(tmp_path / "sala_avisos_regua.txt"), raising=False)
     monkeypatch.setattr(app, "_SUNOP_USO_FLUSH", 10 ** 9, raising=False)
     # O intervalo mínimo entre duas gravações do registro de trackers (`TRK_EV_GRAVA_S`, 10 min) é estado do PROCESSO,
     # não do arquivo: o teste que gravava deixava os dos 10 min seguintes sem gravar. Pego em 14/12/2026: a aba de
@@ -204,6 +209,9 @@ def _estado_de_runtime_isolado(tmp_path, monkeypatch):
     if isinstance(grav, dict):
         monkeypatch.setitem(grav, "ultima", 0.0)
         monkeypatch.setitem(grav, "pendente", False)
+    if isinstance(getattr(app, "_trk_hoje_gravacao", None), dict):
+        monkeypatch.setattr(app, "_trk_hoje_gravacao", {"ultima": 0.0, "pendente": False})
+        monkeypatch.setattr(app, "_sala_vivo_mem", {"mt": None, "d": {}})
 
 
 @pytest.fixture(autouse=True)

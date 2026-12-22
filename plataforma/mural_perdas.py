@@ -15,6 +15,10 @@ Três regras, e por que cada uma existe:
    na proporção do que já estava desligado.
 3. **O rendimento é o da própria usina** (a mediana dela nos dias sem parada, com 5 dias ou mais); sem isso, a mediana da
    frota naquele dia. O rendimento do dia da parada não serve: ele já é menor por causa dela.
+
+O que é um problema só é uma ocorrência só (22/12/2026, Levi: "faz tudo"; as mesmas réguas da lista da Sala): a frota
+parada junta (metade ou mais dos trackers da planta no dia, `trackers.frota_parada`) é uma por usina e dia, e o
+equipamento que para em REC_DIAS ou mais dias do mês é uma recorrente, com todos os dias dela. A soma em kWh não muda.
 """
 import math
 import re
@@ -24,7 +28,8 @@ from statistics import median
 
 # o tipo de perda, na ordem em que a tela numera (a cor segue o tipo, nunca a posição)
 DESLIGAMENTO, TRACKER, DESVIO, STRING = 0, 1, 2, 3
-SUB_TRACKER, SUB_STRING = "Tracker parado", "String sem corrente"
+SUB_TRACKER, SUB_STRING, SUB_FROTA = "Tracker parado", "String sem corrente", "Frota parada"
+REC_DIAS = 5                        # o corte dos Recorrentes da Sala (Levi, 13/12/2026: "A, corte de 5 dias")
 SUB_DESVIO = {"severo": "Desvio severo", "medio": "Desvio médio"}
 # fora do mural como já é fora da Sala (sala_controle.html, FORA_DA_SALA)
 FORA = ("Sal Energia",)
@@ -46,6 +51,26 @@ def sol(a, b):
         return 0.0
     a, b = max(6.0, min(18.0, a)), max(6.0, min(18.0, b))
     return (math.cos(math.pi * (a - 6) / 12) - math.cos(math.pi * (b - 6) / 12)) / 2 if b > a else 0.0
+
+
+def recorrentes(pacote):
+    """({(planta, tracker): dias}, {(usina, inversor): dias}) dos que começaram a parar em REC_DIAS ou mais dias do mês,
+    como nos Recorrentes da Sala: o dia de frota parada não conta para o tracker, e no inversor valem os dias da string que
+    mais repete."""
+    trk, stg = pacote.get("trackers") or {}, pacote.get("strings") or {}
+    frota = {(str(f.get("plant_id")), f.get("dia")) for f in trk.get("frota_parada") or ()}
+    dt, ds = defaultdict(set), defaultdict(set)
+    for r in trk.get("rows") or ():
+        d, p = str(r.get("inicio") or "")[:10], str(r.get("plant_id"))
+        if d and (p, d) not in frota:
+            dt[p, str(r["tracker"])].add(d)
+    for e in stg.get("episodios") or ():
+        if e.get("d0") and not cadastro_incompleto(e.get("flags")):
+            ds[e["usina"], e["inversor"], str(e.get("string"))].add(e["d0"])
+    inv = defaultdict(int)
+    for (u, i, _s), d in ds.items():
+        inv[u, i] = max(inv[u, i], len(d))
+    return ({k: len(d) for k, d in dt.items() if len(d) >= REC_DIAS}, {k: n for k, n in inv.items() if n >= REC_DIAS})
 
 
 def cadastro_incompleto(flags):
@@ -90,6 +115,10 @@ def dias_do_cos(calc, sem_ocorrencia=()):
             "fora": fora}
 
 
+def _natural(s):
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", s)]
+
+
 def _maiuscula(s):
     s = str(s or "").strip()
     return s[:1].upper() + s[1:]
@@ -108,7 +137,7 @@ def montar(pacote, desvios, cos, rend_medido=None):
     `pacote` = o do mês da aba Falhas; `desvios` = {"cols", "rows"} (None no mês sem eles); `cos` = `dias_do_cos`;
     `rend_medido` = `rendimentos(geracao)`. Os dias são os do período das ocorrências (até ontem: hoje entra quando o dia
     fechar). `occ` = uma linha por ocorrência e `f` = [índice da occ, índice do dia, kWh, das, às]: todo número da tela é
-    uma soma de `f`."""
+    uma soma de `f`. O último campo da `occ` = 0, ou {"rec": em quantos dias parou, "trk": os trackers da frota parada}."""
     if not pacote or not cos or not cos.get("periodo"):
         return None
     mes = pacote.get("mes") or str(cos["periodo"]["ini"])[:7]
@@ -162,7 +191,8 @@ def montar(pacote, desvios, cos, rend_medido=None):
         occ.append({"c": cat, "u": usina, "e": _nome_do_equipamento(equip) or "Usina inteira", "s": subtipo(cat, tipo),
                     "i": k.get("ini") or "", "f": k.get("fim") or "", "a": int(bool(k.get("aberta"))),
                     "os": k.get("os") or 0, "t": k.get("texto") or "", "q": k.get("qtd") or 1,
-                    "x": int(bool(k.get("estimada"))), "st": k.get("estado") or "", "ref": k.get("ref") or []})
+                    "x": int(bool(k.get("estimada"))), "st": k.get("estado") or "", "ref": k.get("ref") or [],
+                    "m": {c: k[c] for c in ("rec", "trk") if k.get(c)} or 0})
         return len(occ) - 1
 
     # ── 1. desligamentos: as ocorrências do COS ──
@@ -216,23 +246,39 @@ def montar(pacote, desvios, cos, rend_medido=None):
         n = [int(x) for x in lst if str(x or "").isdigit()]
         return max(n) if n else 0
 
-    for r in trk.get("rows") or ():
-        u = r["usina"]
-        if cl(u) in FORA:
+    rec_trk, rec_inv = recorrentes(pacote)
+    frota = {(str(f.get("plant_id")), f.get("dia")): f for f in trk.get("frota_parada") or ()}
+    casos = {}
+    for i, r in enumerate(trk.get("rows") or ()):
+        if cl(r["usina"]) in FORA or not any(x[0] in ix for x in r.get("dias") or ()):
             continue
-        n = None
-        for (d, a, b, _h, kwh, *_r) in r.get("dias") or ():
-            if d not in ix:
-                continue
-            if n is None:
-                n = nova(TRACKER, u, r["tracker"], SUB_TRACKER, ini=r.get("inicio"), fim=r.get("fim"),
-                         aberta=r.get("estado") == "em_aberto", estado=r.get("estado"),
-                         os=ultima(os_trk[r.get("fonte"), str(r.get("plant_id")), str(r["tracker"])]),
-                         estimada=any("25%" in f or "4,5" in f for f in r.get("flags") or ()),
-                         ref=[r.get("fonte"), str(r.get("plant_id") or "")])
-            fatos.append([n, ix[d], sem_o_desligado(u, d, kwh or 0, TRACKER), a, b])
+        p, t, d0 = str(r.get("plant_id") or ""), str(r["tracker"]), str(r.get("inicio") or "")[:10]
+        k = ("f", r["usina"], p, d0) if (p, d0) in frota else ("r", r["usina"], p, t) if (p, t) in rec_trk else ("t", i)
+        casos.setdefault(k, []).append(r)
+    for k, rs in casos.items():
+        rs.sort(key=lambda r: str(r.get("inicio") or ""))
+        r, u, p = rs[-1], rs[0]["usina"], str(rs[0].get("plant_id") or "")
+        quem = sorted({str(x["tracker"]) for x in rs}, key=_natural)
+        abertos = [x for x in rs if x.get("estado") == "em_aberto"]
+        fins = [str(x.get("fim") or "") for x in rs]
+        mais = {"trk": quem, "texto": f"{frota[p, k[3]]['parados']} de {frota[p, k[3]]['frota']} trackers no dia"} \
+            if k[0] == "f" else {"rec": rec_trk[p, k[3]]} if k[0] == "r" else {}
+        n = nova(TRACKER, u, "Frota da usina" if k[0] == "f" else r["tracker"], SUB_FROTA if k[0] == "f" else SUB_TRACKER,
+                 ini=rs[0].get("inicio"), fim=max(fins) if k[0] == "f" and all(fins) else "" if k[0] == "f" else r.get("fim"),
+                 aberta=bool(abertos), estado="em_aberto" if abertos else r.get("estado"), qtd=len(quem),
+                 os=ultima([o for t in quem for o in os_trk[r.get("fonte"), p, t]]),
+                 estimada=any("25%" in f or "4,5" in f for x in rs for f in x.get("flags") or ()), ref=[r.get("fonte"), p], **mais)
+        por_dia = {}                              # a frota é um fato por dia (60 trackers, uma barra); o recorrente, um por parada
+        for j, x in enumerate(rs):
+            for (d, a, b, _h, kwh, *_r) in x.get("dias") or ():
+                if d in ix:
+                    q = por_dia.setdefault((d, 0 if k[0] == "f" else j), [0.0, a or "", b or ""])
+                    q[0] += kwh or 0
+                    q[1], q[2] = min(q[1], a or ""), max(q[2], b) if q[2] and b else ""     # sem hora = a ponta do dia
+        for (d, _j), (kwh, a, b) in por_dia.items():
+            fatos.append([n, ix[d], sem_o_desligado(u, d, kwh, TRACKER), a, b])
 
-    # ── 3. strings: um caso por inversor, juntando os dias seguidos ──
+    # ── 3. strings: um caso por inversor, juntando os dias seguidos; o inversor recorrente é um caso só no mês ──
     abertas = defaultdict(set)
     for e in stg.get("episodios") or ():
         if e.get("estado") == "em_aberto" and not cadastro_incompleto(e.get("flags")):
@@ -245,7 +291,7 @@ def montar(pacote, desvios, cos, rend_medido=None):
         lst.sort(key=lambda r: r["dia"])
         grupos = []
         for r in lst:
-            if not grupos or ix[r["dia"]] - ix[grupos[-1][-1]["dia"]] > 1:
+            if not grupos or (ix[r["dia"]] - ix[grupos[-1][-1]["dia"]] > 1 and (u, inv) not in rec_inv):
                 grupos.append([])
             grupos[-1].append(r)
         for g in grupos:
@@ -256,6 +302,7 @@ def montar(pacote, desvios, cos, rend_medido=None):
                      fim="" if aberto else g[-1]["dia"], aberta=aberto, estado="em_aberto" if aberto else "voltou",
                      os=ultima(os_str[u, inv]), texto=", ".join(quais[:12]) + ("…" if len(quais) > 12 else ""),
                      qtd=max(r.get("qtd") or 1 for r in g), ref=[g[0].get("fonte"), str(g[0].get("plant_id") or "")],
+                     rec=rec_inv.get((u, inv), 0),
                      estimada=any("4,5" in str(f) for r in g for f in r.get("flags") or ()))
             for r, h in zip(g, hs):
                 fatos.append([n, ix[r["dia"]], sem_o_desligado(u, r["dia"], r.get("perda_kwh") or 0, STRING),
@@ -290,7 +337,7 @@ def montar(pacote, desvios, cos, rend_medido=None):
             "us": [[u, cl(u), round((cad.get(u) or ["", 0])[1] or 0, 1), round(yu.get(u, 0), 2)] for u in us],
             "sub": sub,
             "occ": [[o["c"], uix[o["u"]], o["e"], o["i"].replace("T", " "), o["f"].replace("T", " "), o["a"], o["os"],
-                     o["t"], o["q"], o["x"], o["st"], o["s"], o["ref"]] for o in occ],
+                     o["t"], o["q"], o["x"], o["st"], o["s"], o["ref"], o["m"]] for o in occ],
             "f": [[novo[f[0]]] + f[1:] for f in fatos],
             "fora": cos.get("fora") or [], "tirado": {str(k): round(v) for k, v in tirado.items()},
             "desvios": bool(desvios and desvios.get("rows"))}

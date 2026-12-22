@@ -85,6 +85,8 @@ const MURAL = (() => {
       d.f.forEach(x => o.f.push([c[x[0]], x[1] + b, x[2], x[3], x[4]])); });
     J = o; J.ix = Object.fromEntries(o.dias.map((d, i) => [d, i])); J.uix = Object.fromEntries(o.us.map((u, i) => [u[0], i])); J.subk = o.sub.map(x => x.join("|"));
     const g = {}; D.grupos.forEach(q => q.usinas.forEach(z => [z.u, z.fis, z.rot].forEach(n => { if (n && !(n in g)) g[n] = q.id; }))); J.g = g; J.grupo = o.us.map(u => g[u[0]] || CLI[u[1]] || (u[1] === "Thopen" ? "thopen-pv" : "?"));
+    // o [14] do servidor vem no [13] da ocorrência: {rec: dias em que parou no mês, trk: os trackers da frota parada} ou 0
+    o.occ.forEach(x => { x[14] = x[13] || 0; });
     // a usina de várias plantas repete o nome do tracker (a Barretos tem 55 nomes nas duas): o nome na tela, o [13], diz a planta
     const pl = {}, np = Object.fromEntries(todas().map(u => [String(u.pid), u.u])), trk = x => x[0] === 1 || x[0] === 2, pid = x => String((x[12] || [])[1] || "");
     o.occ.forEach(x => { if (trk(x)) (pl[x[1] + "|" + x[2]] = pl[x[1] + "|" + x[2]] || new Set()).add(pid(x)); });
@@ -132,9 +134,12 @@ const MURAL = (() => {
         L.map(f => { const a = h(f[3]) ?? 6, b = h(f[4]) ?? 18, c = J.occ[f[0]][0]; return `<rect x="${X(a)}" y="${y + 2}" width="${Math.max(3, X(b) - X(a))}" height="11" rx="3" fill="var(--m${c})" ${dk(`<b>${dm(iso)} · ${esc(J.sub[J.occ[f[0]][11]][1])}</b>${f[3] ? `<div>Fora<b>${esc(f[3])} às ${esc(f[4])}</b></div>` : ""}<div>Perda<b>${en(f[2])}</b></div>`)}/>`; }).join("") + `<text x="${W}" y="${y + 11}" text-anchor="end" style="fill:var(--tinta)">${en(L.reduce((s, f) => s + f[2], 0))}</text></g>`; }).join("") + "</svg>"; }
 
   // ── a lista e a ocorrência aberta (a curva e o Criar OS são os da aba Ocorrências) ──
-  const oque = o => J.sub[o[11]][1] + (o[0] === 3 ? `: ${nk(o[8])}` + (o[7] ? ` (${o[7]})` : "") : o[7] ? ": " + o[7] : "");
+  // o recorrente (o corte de 5 dias da Sala) é uma ocorrência só, com os dias dela na linha aberta
+  const oque = o => J.sub[o[11]][1] + (o[0] === 3 ? `: ${nk(o[8])}` + (o[7] ? ` (${o[7]})` : "") : o[7] ? ": " + o[7] : "") + (o[14] && o[14].rec ? `, vai e volta: ${o[0] === 3 ? "caiu" : "parou"} em ${o[14].rec} dias do mês` : "");
   const volta = o => o[5] ? '<span class="tag c">em aberto</span>' : o[0] === 2 ? '<span class="tag n">vai e volta</span>' : o[10] === "sem_comunicacao" ? '<span class="tag n">sem comunicação</span>' : o[10] === "sem_noticia" ? '<span class="tag n">sem notícia</span>' : dmh(o[4]) || "—";
   function usinaDaSala(o) { const n = J.us[o[1]][0], t = todas(), pid = o[0] ? String((o[12] || [])[1] || "") : ""; return (pid && t.find(u => String(u.pid) === pid && (u.u === n || u.fis === n))) || t.find(u => u.u === n) || t.find(u => u.fis === n) || null; }
+  // os trackers da ocorrência: a frota parada é uma linha da usina, com todos os dela
+  const trksDe = o => o[14] && o[14].trk || [o[2]];
   const soNum = s => /^Inversor\s+\S+$/i.test(s);
   // o inversor como a fonte o escreve: a Guatambu manda "inversor 4.3", e o mural junta com o "Inversor 4.3" do COS
   const nomeInv = (u, eq) => { const i = D.drill[u.u] && D.drill[u.u].inv.find(z => z.n.toLowerCase() === eq.toLowerCase()); return i ? i.n : eq; };
@@ -147,7 +152,7 @@ const MURAL = (() => {
     if (o[9]) ac.push(`<span>${o[0] === 0 ? "≈ perda pelo rendimento da frota no dia: a usina não tem 5 dias sem parada no mês" : "≈ perda estimada por fator fixo: faltou o ângulo ou o rendimento do dia"}</span>`);
     let g = ""; const eq = o[2], falso = {dia: V.dia, invs: [], ss: [], ts: [], sc: [], fim: ""};
     if (u && (o[0] === 3 || (o[0] === 0 && soNum(eq)))) { const n = nomeInv(u, eq); falso.invs = [n]; falso.ss = o[0] === 3 ? String(o[7] || "").replace("…", "").split(",").map(s => ({inv: n, s: s.trim()})).filter(s => s.s) : []; }
-    else if (u && (o[0] === 1 || o[0] === 2)) falso.ts = [{id: eq, r: {}, t: o[3]}];
+    else if (u && (o[0] === 1 || o[0] === 2)) falso.ts = trksDe(o).map(id => ({id, r: {}, t: o[3]}));
     if (falso.invs.length || falso.ts.length) g = grafOcorr(u, falso);
     return `<div class="m-ac">${ac.join("")}</div>${linha(fs, Math.min(larg(1) - 30, 760), i)}<div style="margin-top:10px">${g}</div>`; }
   function lista(fs) { const L = porOcc(fs), us = E.u == null, n = us ? 8 : 7;
@@ -266,7 +271,7 @@ const MURAL = (() => {
   function irA(o) { const u = usinaDaSala(o), dia = V.dia; if (!u) return; abrirUsina(u.g, u.u); const d = dia && dia < HOJE ? dia : null;
     if (o[0] === 1 || o[0] === 2) { ABA = "trk"; TDIA = d; verT(SEL.u); } else { ABA = "str"; DIA = d; if (o[0] === 3 || soNum(o[2])) { const abre = () => { INV = nomeInv(u, o[2]); GRAF.add(u.u + "|" + INV); }; abre(); if (!D.drill[u.u]) quandoUsina(u).then(ok => { if (ok && SEL.u === u.u) { abre(); desenhar(); } }); } }
     desenhar(); scrollTo(0, 0); }
-  function cria(o) { const u = usinaDaSala(o); if (!u || !PODE) return; if (o[0] === 1 || o[0] === 2) { osDosTrackers(u, [o[2]], null, "sala-de-controle-mural"); return; }
+  function cria(o) { const u = usinaDaSala(o); if (!u || !PODE) return; if (o[0] === 1 || o[0] === 2) { osDosTrackers(u, trksDe(o), null, "sala-de-controle-mural"); return; }
     irA(o); quandoUsina(u).then(ok => { if (!ok || SEL.u !== u.u) return; MARC.clear(); MARC.add(nomeInv(u, o[2])); abrirCriarOS(); }); }
   function baixa() { if (!J) return; const c = v => '"' + String(v ?? "").replace(/"/g, '""') + '"', [a, b] = lim(), L = [["Usina", "Cliente", "Perda", "Tipo", "Equipamento", "O que foi", "Começou", "Voltou", "Em aberto", "Dias com perda", "Perda (kWh)", "Estimada", "OS"]], q = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) + s.slice(10, 16) : "";
     porOcc(fatos()).forEach(r => { const o = J.occ[r.k]; L.push([J.us[o[1]][0], J.us[o[1]][1], NM[o[0]], J.sub[o[11]][1], o[13], oque(o), q(o[3]), q(o[4]), o[5] ? "sim" : "não", r.ds.size, nk(r.t, 1).replace(/\./g, ""), o[9] ? "sim" : "não", o[6] || ""]); });
