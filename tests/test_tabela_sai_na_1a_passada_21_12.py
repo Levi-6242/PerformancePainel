@@ -118,6 +118,62 @@ def test_as_novas_tentativas_param_no_prazo_e_quem_ficou_vai_na_frente(mesa, mon
     assert set(ordem) <= ficaram
 
 
+def _muda(pid):
+    return {"usina": f"Usina {pid}", "plant_id": pid, "sem_dados": True, "falha_comunicacao": False, "fonte_sem_resposta": True}
+
+
+@pytest.mark.parametrize("idade_h,espera", [(0.3, True), (1.5, False)])
+def test_quem_ficou_sem_a_vez_nao_vira_sem_comunicacao(mesa, monkeypatch, idade_h, espera):
+    """21/12/2026, 20:35, a 1ª volta com o prazo: 75 usinas sem a 3ª tentativa saíram "sem comunicação". Sem a vez não é sem
+    resposta: a linha do ar fica até a volta seguinte, se a leitura dela é de até 1 h."""
+    monkeypatch.setattr(app, "CACHE_TTL", 0.0)
+    lida = time.time() - idade_h * 3600
+    mesa((1, 2, 3), lambda token, p, timeout=45: _linha(1) if p["id"] == 1 else _muda(p["id"]))
+    monkeypatch.setattr(app, "_cache", {"payload": {"rows": [_linha(1), _linha(2), _linha(3)]}, "ts": lida})
+    app._last_known.update({2: _linha(2), 3: _linha(3)})
+    monkeypatch.setattr(app, "_pv_disj_espera", lambda prazo: False)         # nenhuma nova tentativa teve vez
+    app._refresh_data_cache()
+    r = _por_id(app._cache["payload"])
+    assert app._pv_ficaram_sem_vez == {2, 3} and app._cache["payload"]["rows"]
+    for pid in (2, 3):
+        assert r[pid]["falha_comunicacao"] is (not espera) and ("dado_historico" in r[pid]) is (not espera)
+        assert "sem_vez" not in r[pid] and r[pid]["fonte_sem_resposta"] is True
+        assert r[pid].get("em_espera") == (pytest.approx(lida) if espera else None)
+
+
+def test_quem_foi_tentada_e_nao_respondeu_segue_sem_comunicacao(mesa):
+    mesa((1, 2), lambda token, p, timeout=45: _linha(1) if p["id"] == 1 else _muda(2))
+    app._cache.update(payload={"rows": [_linha(1), _linha(2)]}, ts=time.time())
+    app._last_known[2] = _linha(2)
+    app._refresh_data_cache()
+    r = _por_id(app._cache["payload"])[2]
+    assert r["falha_comunicacao"] is True and r["dado_historico"] is True and "em_espera" not in r
+
+
+def test_a_nova_tentativa_espera_o_disjuntor_fechar(mesa, monkeypatch):
+    """Com o disjuntor aberto a tentativa falha na hora: às 20:27 de 21/12 a 2ª passada gastou 90 usinas e recuperou 1."""
+    monkeypatch.setattr(app, "_pv_disj", {"falhas": 0, "ate": 0.0, "desde": 0.0})
+    feitas = []
+
+    def processa(token, p, timeout=45):
+        if timeout == app.PV_TIMEOUT_1A_PASSADA:
+            app._pv_disj["ate"] = time.time() + 0.4                          # abriu no fim da 1ª passada
+            return _muda(p["id"])
+        feitas.append(app._pv_disj_aberto())
+        return _linha(p["id"])
+    mesa((1, 2, 3), processa)
+    assert not any(r.get("sem_dados") for r in app.fetch_all())
+    assert feitas == [False] * 3
+
+
+def test_com_a_api_pv_fora_a_espera_acaba_no_prazo(monkeypatch):
+    monkeypatch.setattr(app, "_pv_disj", {"falhas": 9, "ate": time.time() + 60, "desde": 1.0})
+    t0 = time.monotonic()
+    assert app._pv_disj_espera(t0 + 0.3) is False and time.monotonic() - t0 < 1.0
+    app._pv_disj["ate"] = 0.0
+    assert app._pv_disj_espera(time.monotonic() + 5) is True and app._pv_disj_espera(time.monotonic() - 1) is False
+
+
 def test_o_prazo_e_o_tempo_da_1a_passada_quando_ela_passa_da_validade(mesa, monkeypatch):
     """A API PV lenta alonga a 1ª passada; as novas tentativas ganham o mesmo tempo, e não os 5 min fixos."""
     monkeypatch.setattr(app, "CACHE_TTL", 0.0)

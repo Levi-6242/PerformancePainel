@@ -104,8 +104,10 @@ outras (24/09: ~2 h; 15/12: 534 s, 196 s e 6.745 s; 21/12, já sem a trava: 1ª 
 às 19:22). Agora a 1ª passada publica na hora (`parcial`, `_publica_a_1a`); a usina que ainda vai ser tentada fica com a
 linha que já estava no ar (`_linhas_em_espera`), sem virar "sem comunicação" antes da hora nem entrar no `_last_known`. A
 marca `em_espera` é a hora em que essa linha foi lida: a tabela sai com a hora nova, e sem ela a leitura antiga virava
-"Telemetria parada" ou "desligada" (a Sala mede a idade pela hora da leitura, `_atraso_e_da_tabela`, `_usina_desligada_de`). A 2ª e a 3ª param no tempo que a 1ª levou (ou no `CACHE_TTL`, o maior); quem fica sem a vez
-(`_pv_ficaram_sem_vez`) vai na frente na volta seguinte. No diário (`voltas`): `parcial_s` = quando a 1ª saiu, `sem_vez` =
+"Telemetria parada" ou "desligada" (a Sala mede a idade pela hora da leitura, `_atraso_e_da_tabela`, `_usina_desligada_de`). A 2ª e a 3ª param no tempo que a 1ª levou (ou no `CACHE_TTL`, o maior) e esperam o
+disjuntor da API PV fechar (`_pv_disj_espera`: com ele aberto a tentativa falha na hora; às 20:27 a 2ª passada gastou 90
+usinas em 125 s e recuperou 1). Quem fica sem a vez (`_pv_ficaram_sem_vez`) vai na frente na volta seguinte e, até lá,
+fica com a linha do ar se ela é de até 1 h: sem a vez não é "sem comunicação". No diário (`voltas`): `parcial_s` = quando a 1ª saiu, `sem_vez` =
 quantas ficaram. Prova: `tests/test_tabela_sai_na_1a_passada_21_12.py`. A `medida` separa agora `rede_s` (até o
 cabeçalho), `corpo_s` e `mb` (o corpo da resposta, que não era contado: Belo Jardim, 690 s com 13 s de "rede") e `cpu_s`:
 `corpo_s` alto com `mb` baixo é a API PV mandando devagar, ou o processo sem a vez de ler: `cpu_proc_s` do pulso perto do

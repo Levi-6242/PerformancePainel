@@ -2535,6 +2535,17 @@ def _pv_disj_aberto() -> bool:
     return time.time() < _pv_disj["ate"]
 
 
+def _pv_disj_espera(prazo) -> bool:
+    """Espera o disjuntor fechar, até `prazo` (time.monotonic()). → True se ainda há prazo para tentar. Para quem tenta de
+    novo: com ele aberto a tentativa falha na hora, sem ir à rede. Em 21/12/2026, 20:27, a 2ª passada da tabela gastou as 90
+    que faltavam em 125 s e recuperou 1."""
+    while time.monotonic() < prazo:
+        if not _pv_disj_aberto():
+            return True
+        time.sleep(max(0.05, min(5.0, _pv_disj["ate"] - time.time(), prazo - time.monotonic())))
+    return False
+
+
 # O tempo de rede da API PV de cada usina da tabela (10/12/2026, ver "O PULSO DO LAÇO"): quem mede põe `s` nesta
 # thread e o adaptador soma nela o tempo de cada chamada à API PV. Sem `s` (todo o resto), nada muda.
 _pv_rede_local = threading.local()
@@ -6123,7 +6134,7 @@ def fetch_all(fonte: str = None, parcial=None) -> list:
         token2 = get_token()
         retry_plants = [plant_map[pid] for pid in sem_dados_ids if pid in plant_map]
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix=_TABELA_PV_THREADS) as ex:
-            futures = {ex.submit(lambda p: _pp(token2, p) if time.monotonic() < prazo else None, p): p
+            futures = {ex.submit(lambda p: _pp(token2, p) if _pv_disj_espera(prazo) else None, p): p
                        for p in retry_plants}
             for f in as_completed(futures):
                 try:
@@ -6147,8 +6158,9 @@ def fetch_all(fonte: str = None, parcial=None) -> list:
         for pid in sorted(ainda_sem, key=lambda i: i not in _pv_ficaram_sem_vez):
             if pid not in plant_map:
                 continue
-            if time.monotonic() >= prazo:
+            if not _pv_disj_espera(prazo):
                 sem_vez.add(pid)
+                rows_by_id[pid] = dict(rows_by_id[pid], sem_vez=True)       # ver `_linhas_em_espera`
                 continue
             try:
                 r = _pp(token3, plant_map[pid], timeout=60)
@@ -7846,24 +7858,29 @@ def _build_data_payload(fonte: str = None, parcial=None):
     `parcial(payload)`: publica a 1ª passada enquanto as que não responderam são tentadas de novo (ver `fetch_all`)."""
     if parcial is None:
         return _data_payload_das(fetch_all(fonte), fonte)
-    return _data_payload_das(fetch_all(fonte, parcial=lambda linhas: parcial(
-        _data_payload_das(_linhas_em_espera(linhas), fonte))), fonte)
+    return _data_payload_das(_linhas_em_espera(fetch_all(fonte, parcial=lambda linhas: parcial(
+        _data_payload_das(_linhas_em_espera(linhas), fonte))), final=True), fonte)
 
 
-def _linhas_em_espera(linhas) -> list:
+def _linhas_em_espera(linhas, final=False) -> list:
     """As linhas da 1ª passada para a publicação parcial (21/12/2026): a usina que ainda vai ser tentada de novo fica com a
     linha que a tabela no ar já tem (com o nome de agora e a marca do erro desta volta), em vez de virar "sem comunicação"
     antes da última tentativa. Sem linha no ar, segue sem dado e o `_data_payload_das` põe a última leitura guardada.
     `em_espera` = quando essa linha foi lida (epoch): a tabela sai com a hora de agora, e a leitura antiga da linha em espera
-    viraria "Telemetria parada" ou "desligada" na Sala. A que espera de novo guarda a hora da leitura de verdade."""
+    viraria "Telemetria parada" ou "desligada" na Sala. A que espera de novo guarda a hora da leitura de verdade.
+    `final` = a publicação do fim da volta: só a que ficou sem a vez (`sem_vez`) espera, e com a leitura de até
+    TABELA_ATRASADA_H; a que foi tentada e não respondeu segue como antes (21/12/2026, 20:35: 75 sem a vez contadas como
+    "sem comunicação")."""
     lida = float(_cache.get("ts") or 0)
     no_ar = {r.get("plant_id"): r for r in (_cache.get("payload") or {}).get("rows") or []}
     out = []
     for r in linhas:
-        a = no_ar.get(r["plant_id"]) if r.get("sem_dados") else None
-        if a and not a.get("sem_dados"):
-            a = dict({k: v for k, v in a.items() if k != "fonte_sem_resposta"},
-                     em_espera=a.get("em_espera") or lida or time.time())
+        a = no_ar.get(r["plant_id"]) if r.get("sem_dados") and (not final or r.get("sem_vez")) else None
+        r = {k: v for k, v in r.items() if k != "sem_vez"}
+        de = (a or {}).get("em_espera") or lida or time.time()
+        if (a and not a.get("sem_dados") and not a.get("dado_historico")
+                and not (final and time.time() - de > TABELA_ATRASADA_H * 3600)):
+            a = dict({k: v for k, v in a.items() if k != "fonte_sem_resposta"}, em_espera=de)
             if r.get("usina"):
                 a["usina"] = r["usina"]
             if r.get("fonte_sem_resposta"):
