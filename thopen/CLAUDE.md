@@ -516,13 +516,24 @@ Prova:
 `tests/test_thopen_saiu_da_operacao.py`.
 
 **Usina que entra na operação do cliente** (25/12/2026, a Paranaíba, assistida desde 18/12; a Thopen quis a usina já no
-relatório de dezembro). São quatro lugares, e faltar um não dá erro, só esconde:
+relatório de dezembro). São sete lugares, e faltar um não dá erro, só esconde ou engana:
 1. a aba dela no BD_Thopen (tabela `T_<Usina>`, uma linha por dia do mês, a coluna `Usina` com o nome do dashboard);
 2. as metas do mês na aba Historico e o cadastro em Dados Gerais Usinas (a potência é a que dá o FC e o PR);
 3. o nome em `CARTEIRAS` (sem ele a usina com a aba cheia não aparece em nenhum botão, o caso da Cambé) e, se a PV
    Operation a chama de outro jeito, em `pvop_relatorio.MANUAL`;
 4. a usina e os inversores na aba Equipamentos do BD_Performance: é por ela que o coletor do PC acha a aba (sem isso o dia
-   novo não entra) e que a plataforma calcula a disponibilidade; até lá o card de disponibilidade sai "—".
+   novo não entra);
+5. a chave, a cabine e os inversores no Nexus (Base > Equipamentos das usinas) e o nome do Fracttal nas Ligações: a
+   plataforma lê SÓ a estrutura do Nexus desde 27/11/2026 (`_equipamentos_df`), não a aba. Até lá o card de
+   disponibilidade sai "—";
+6. o **código do Fracttal na ficha do Registro mestre** ("THPN-ABC100"), publicado no banco: é por ele, e não pelo nome
+   ligado nas Ligações, que a ocorrência da Ronda COS acha a usina (`nexus/cos/normalizacoes_banco.py`). **Vem ANTES de
+   marcar o Full O&M da chave** (item 5): com a estrutura pronta e sem o código, nenhuma ocorrência liga e o dashboard
+   mostra um 100% falso (a Paranaíba em 25/12/2026, com 5 ocorrências de fora). Sem o Full O&M ela só entra na
+   conta quando alguma ocorrência liga a ela: antes disso, o card segue "—". Publicar o cadastro não mexe nas outras usinas do dashboard: ele liga a usina pelo nome do
+   BD_Thopen, e a publicação recusa a que perderia a ligação;
+7. a planta incluída em Base > Fontes do tempo real: a usina que a foto de 11/10/2026 deixou de fora não aparece na Sala
+   de controle, mesmo com a chave ligada no Nexus.
 Prova: `tests/test_thopen_paranaiba.py`.
 
 Nenhuma carteira depende de Excel: Copel, Matrix, Caroá e Piancó moram na aba **Histórico Carteira** do BD_Thopen (a
