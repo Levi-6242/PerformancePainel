@@ -515,6 +515,16 @@ separa é o Registro mestre do Nexus, não esta lista (22/12/2026: `plataforma/C
 Prova:
 `tests/test_thopen_saiu_da_operacao.py`.
 
+**Usina que entra na operação do cliente** (25/12/2026, a Paranaíba, assistida desde 18/12; a Thopen quis a usina já no
+relatório de dezembro). São quatro lugares, e faltar um não dá erro, só esconde:
+1. a aba dela no BD_Thopen (tabela `T_<Usina>`, uma linha por dia do mês, a coluna `Usina` com o nome do dashboard);
+2. as metas do mês na aba Historico e o cadastro em Dados Gerais Usinas (a potência é a que dá o FC e o PR);
+3. o nome em `CARTEIRAS` (sem ele a usina com a aba cheia não aparece em nenhum botão, o caso da Cambé) e, se a PV
+   Operation a chama de outro jeito, em `pvop_relatorio.MANUAL`;
+4. a usina e os inversores na aba Equipamentos do BD_Performance: é por ela que o coletor do PC acha a aba (sem isso o dia
+   novo não entra) e que a plataforma calcula a disponibilidade; até lá o card de disponibilidade sai "—".
+Prova: `tests/test_thopen_paranaiba.py`.
+
 Nenhuma carteira depende de Excel: Copel, Matrix, Caroá e Piancó moram na aba **Histórico Carteira** do BD_Thopen (a
 coluna `Fonte` separa) e a Polaris tem aba diária por usina + a aba **Histórico Polaris**, que é a camada de CORREÇÃO
 MANUAL — o que estiver escrito lá sobrescreve o automático campo a campo, e célula vazia não apaga nada. Sem a aba, a

@@ -1276,6 +1276,9 @@ CARTEIRAS = {
         # set a dez no `Historico` —, faltava só o nome aqui: sem constar na carteira, a usina
         # não aparece no seletor por mais cheia que a aba esteja.
         "Cambé",
+        # Paranaíba (MS), operação assistida desde 18/12/2026: a aba e as metas nasceram no BD_Thopen em 25/12, com
+        # dezembro inteiro (Levi: "Pode fazer"; a Thopen quer a usina já no relatório de dezembro).
+        "Paranaíba",
     ],
     "Copel": [
         "Pharma II", "Pharma III", "Pharma IV", "Santo Antonio do Platina",

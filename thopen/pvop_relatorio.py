@@ -139,6 +139,9 @@ MANUAL = {
     "ouro branco uc03": ("Ouro Branco III", "Ouro Branco 3 (774)"), "ouro branco uc04": ("Ouro Branco IV", "Ouro Branco 4 (773)"),
     "ouro branco uc05": ("Ouro Branco V", "Ouro Branco 5 (775)"),
     "santana": ("Santana do Ipanema", "Santana do Ipanema (552)"), "sao bento": ("São Bento do Una", "São Bento do Una (667)"),
+    # 25/12/2026: a Paranaíba vem "UFV Colares - Paranaíba" no relatório diário e "Paranaíba - Colares (207)" na API
+    "colares paranaiba": ("Paranaíba", "Paranaíba - Colares (207)"),
+    "paranaiba colares": ("Paranaíba", "Paranaíba - Colares (207)"),
 }
 
 
