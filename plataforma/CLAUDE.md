@@ -412,6 +412,15 @@ para sempre; agora o que faltou abre a passada seguinte, e cada medida guarda a 
 `paginas_grandes_mb` (`/proc/self/smaps_rollup`), `livre_mb` e `livre_pedacos` (o tamanho médio do pedaço livre: abaixo de
 4 KB o `malloc_trim` não devolve) e `devolveu_mb` e `apos_devolver_mb` (a memória antes e depois do trim). Prova:
 `tests/test_medida_memoria_25_12.py`.
+**A causa, e a regra que ficou: curva guardada vai num bloco só** (`compacto.py`, 25/12/2026). A linha nova do Raio-X, às
+18:45: bibliotecas 45 MB, páginas grandes 16 MB, 2,8 milhões de pedaços livres de ~2,7 KB, e ~1,8 GB presos depois de um
+trim que tirou 1,8 GB. O cache guarda pontos soltos, e cada um prende a página de 4 KB em que caiu, no meio da resposta que
+foi solta. Trocar o alocador não resolve: no Linux, com dados inventados, os mesmos 778 mil pontos (184 MB em uso) seguravam
+976 (pymalloc), 1.000 (mimalloc) e 1.082 MB (glibc); num bloco por resposta, 76 MB na glibc e 348 no pymalloc. Por isso a
+glibc fica. Nesse formato: `_sg_curvas` (281 MB) e as `curvas` do `_pv_comb_cache` (269 MB com o resto). Quem lê recebe uma
+cópia igual à de antes; abrir a de um inversor com o dia inteiro custa ~17 ms (medido no PC). Cache novo de curva nasce
+assim. Faltam, pela ordem do Raio-X: `_2c_str_dia_cache`, `_sunop_str_hist`, `_PV_SG_REGS`, `_pg_trk_curva_cache`. Prova:
+`tests/test_curvas_num_bloco_25_12.py`.
 
 **O web também se mede (21/10/2026).** Raio-X do Nexus às 14:55 de 21/10: o processo WEB (este `app.py` no waitress)
 foi de 0,8 GB às 14:36 para 3,1 GB e 0,7 GB no swap, 11 a 30 min depois do deploy das 14:25, com a máquina em 0,2 GB

@@ -48,6 +48,7 @@ except Exception:
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 import medida_memoria
+import compacto
 from datas import ler_data
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
@@ -12819,7 +12820,8 @@ def _pv_combiner_usina(plant_id, force=False) -> dict:
         rows = r.json() or []
         por_inv = _pv_comb_parse(rows, devs)
         dia = agora.strftime("%Y-%m-%d")        # a curva do dia vai para a régua da aba de falhas (_falhas_combiner)
-        _pv_comb_cache[plant_id] = {"ts": time.time(), "por_inv": por_inv, "curvas": _pv_comb_curvas(rows, devs, dia),
+        curvas = _pv_comb_curvas(rows, devs, dia)      # num bloco só (compacto.py): em pontos soltos eram ~200 MB no worker
+        _pv_comb_cache[plant_id] = {"ts": time.time(), "por_inv": por_inv, "curvas": compacto.guarda(curvas) if curvas else {},
                                     "dia": dia}
         return por_inv
     except Exception as e:
@@ -31717,6 +31719,7 @@ def _falhas_combiner(plant):
     curvas_id, dia = ent.get("curvas"), ent.get("dia")
     if not curvas_id or not dia or _falhas_comb_reg.get(pid) == ent.get("ts"):
         return
+    curvas_id = compacto.abre(curvas_id)
     nome_api = str(plant.get("nome") or "").strip()
     nomes = {d["device_id"]: str(d.get("device_name", "")).strip()
              for d in _pv_plant_devices(pid) if isinstance(d, dict) and "device_id" in d}

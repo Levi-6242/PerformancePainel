@@ -35,6 +35,8 @@ from datas import ler_data
 
 import requests
 
+import compacto
+
 TZ = timezone(timedelta(hours=-3))
 COM_OK = 192                     # communication_fault da leitura boa (28 = ruim)
 TIMEOUT_S = 60
@@ -730,12 +732,13 @@ def curva_inversor(fonte, pid, equip, dia, apos_ts=None, getter=None) -> dict:
 
 class CurvasDoDia:
     """A curva de hoje de cada inversor, buscada aos pedaços (`apos_ts`): a 1ª busca traz o dia até agora, as
-    seguintes só o que chegou depois. Dia passado é fixo: guardado inteiro por `TTL_PASSADO`."""
+    seguintes só o que chegou depois. Dia passado é fixo: guardado inteiro por `TTL_PASSADO`. Cada curva fica num bloco só
+    da memória (`compacto`, 25/12/2026: eram 281 MB em pontos soltos no worker), e quem lê recebe a de sempre."""
     TTL_HOJE = 300
     TTL_PASSADO = 6 * 3600
 
     def __init__(self):
-        self._d = {}                                         # (fonte, pid, equip, dia) → {"ts", "curva"}
+        self._d = {}                                         # (fonte, pid, equip, dia) → {"ts", "curva": o bloco}
         self._lock = threading.Lock()
 
     def curva(self, fonte, pid, equip, dia, getter=None, agora=None):
@@ -745,12 +748,14 @@ class CurvasDoDia:
             ent = self._d.get(k)
         e_hoje = dia >= hoje()
         if ent and agora - ent["ts"] < (self.TTL_HOJE if e_hoje else self.TTL_PASSADO):
-            return ent["curva"]
-        apos = ent["curva"].get("ultimo_ts") if (ent and e_hoje) else None
+            return compacto.abre(ent["curva"])
+        antes = compacto.abre(ent["curva"]) if (ent and e_hoje) else None
+        apos = antes.get("ultimo_ts") if antes else None
         novo = curva_inversor(fonte, pid, equip, dia, apos_ts=apos, getter=getter)
-        cur = junta(ent["curva"], novo) if apos is not None else novo
+        cur = junta(antes, novo) if apos is not None else novo
+        bloco = compacto.guarda(cur)
         with self._lock:
-            self._d[k] = {"ts": agora, "curva": cur}
+            self._d[k] = {"ts": agora, "curva": bloco}
             for kk in [kk for kk, v in self._d.items() if kk[3] != hoje() and agora - v["ts"] > self.TTL_PASSADO]:
                 self._d.pop(kk, None)
         return cur
@@ -760,4 +765,4 @@ class CurvasDoDia:
         ler (o gêmeo digital, 30/11/2026) não pode gerar pedido ao supervisório, nem com a cópia vencida."""
         with self._lock:
             ent = self._d.get((fonte, str(pid), str(equip), dia))
-        return ent["curva"] if ent else None
+        return compacto.abre(ent["curva"]) if ent else None
