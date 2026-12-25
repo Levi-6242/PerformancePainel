@@ -29,7 +29,6 @@ import calendar
 import collections
 import ctypes
 import io
-import itertools
 import types
 import csv
 import copy
@@ -48,6 +47,7 @@ except Exception:
     psycopg2 = None
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
+import medida_memoria
 from datas import ler_data
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
@@ -16083,8 +16083,12 @@ def _trk_ev_load():
 # disco. E as threads (a ETAPA 1 do prewarm roda PG, Athon e 2C juntas) e o web gravavam pelo MESMO .tmp, com o lock só
 # na montagem do texto: duas gravações cruzadas publicavam um arquivo quebrado, que as Falhas leem como "sem trackers".
 # Agora cada gravação tem o seu .tmp e, no worker, a de hoje grava no máximo a cada TRK_EV_GRAVA_S; o resto fica
-# pendente e o `_persist_loop` o leva ao disco (`_trk_ev_grava_pendente`). O fim do backfill força. O web grava na hora
-# (ele não tem o laço do snapshot). Prova: tests/test_worker_trk_eventos_gravacao.py.
+# pendente e o `_persist_loop` o leva ao disco (`_trk_ev_grava_pendente`). O fim do backfill força. Prova:
+# tests/test_worker_trk_eventos_gravacao.py.
+# O WEB NÃO GRAVA (25/12/2026). Ele carrega o registro só na subida, e gravar a cópia dele punha o arquivo da hora da
+# subida por cima do que o worker escreveu desde então; se o worker reiniciasse antes de regravar, os dias sumiam, e a
+# GreenYellow e a Apolo não têm recoleta. O recálculo no web serve à tela dele e fica na memória; o do registro é do
+# worker, que passa por todas as fontes de hora em hora. Prova: tests/test_web_nao_grava_registro_de_tracker_25_12.py.
 TRK_EV_GRAVA_S = 600
 _trk_ev_gravacao = {"ultima": 0.0, "pendente": False}
 
@@ -16131,9 +16135,11 @@ def _trk_hoje_save() -> None:
 
 
 def _trk_ev_save(forcar: bool = False):
+    if _MODO_WEB:                          # ver O WEB NÃO GRAVA, acima
+        return
     _trk_hoje_save()
     agora = time.time()
-    if not forcar and not _MODO_WEB and agora - _trk_ev_gravacao["ultima"] < TRK_EV_GRAVA_S:
+    if not forcar and agora - _trk_ev_gravacao["ultima"] < TRK_EV_GRAVA_S:
         _trk_ev_gravacao["pendente"] = True
         return
     _trk_ev_gravacao.update(ultima=agora, pendente=False)
@@ -16141,10 +16147,9 @@ def _trk_ev_save(forcar: bool = False):
         with _trk_eventos_lock:
             snap = json.dumps(_trk_eventos, ensure_ascii=False)
         _grava_texto_atomico(_TRK_EV_PATH, snap)
-        if not _MODO_WEB:                  # o índice do fim do dia (regra do dia anterior do piso) é do worker
-            with _trk_eventos_lock:
-                idx = _trk_fim_dia_indice(_trk_eventos, datetime.now().strftime("%Y-%m-%d"))
-            _grava_texto_atomico(_TRK_FIM_DIA_PATH, json.dumps(idx, ensure_ascii=False))
+        with _trk_eventos_lock:            # o índice do fim do dia (regra do dia anterior do piso), que o web relê
+            idx = _trk_fim_dia_indice(_trk_eventos, datetime.now().strftime("%Y-%m-%d"))
+        _grava_texto_atomico(_TRK_FIM_DIA_PATH, json.dumps(idx, ensure_ascii=False))
     except Exception as e:
         _trk_ev_gravacao["pendente"] = True               # o laço do snapshot tenta de novo
         print(f"[trk_ev] falha ao salvar: {e}")
@@ -16157,6 +16162,15 @@ def _trk_ev_grava_pendente() -> None:
         _trk_hoje_save()
     if _trk_ev_gravacao["pendente"] and time.time() - _trk_ev_gravacao["ultima"] >= TRK_EV_GRAVA_S:
         _trk_ev_save(forcar=True)
+
+
+def _so_no_worker(o_que: str):
+    """A resposta das rotas que refazem o registro de trackers quando chegam ao web (None fora dele). No web o trabalho
+    levaria horas, gastaria a cota das fontes e não iria ao disco (25/12/2026): recusar dizendo é melhor que rodar à toa."""
+    if not _MODO_WEB:
+        return None
+    return jsonify({"ok": False, "error": f"{o_que} é trabalho do worker da plataforma: ele refaz sozinho, a cada hora "
+                                          "e no fechamento das 01:30. O site só lê o registro de trackers."}), 409
 
 
 def _trk_min_x(x):
@@ -16959,6 +16973,9 @@ def api_pv_trackers_eventos_gerar():
     # ser a API PV fixa (ver `_pv_trk_dia`), que faz login sozinha — desistir por causa do token da
     # RESERVA trancava a porta de uma casa que tem outra entrada, e trancava mentindo: a tela dizia
     # "sem token" e mandava renovar justamente o que não era o problema.
+    recusa = _so_no_worker("Gerar o histórico de ocorrências de tracker")
+    if recusa:
+        return recusa
     if _trk_ev_prog["running"]:
         return jsonify({"ok": True, "ja_rodando": True, "progresso": dict(_trk_ev_prog)})
     body = flask_request.get_json(silent=True) or {}
@@ -29303,14 +29320,17 @@ def _devolve_memoria() -> None:
 # tests/test_worker_relatorio_memoria.py.
 RELATORIO_MEMORIA_ARQ = "gridco_plataforma_worker.json"
 _RELATORIO_HISTORICO = 18                  # 18 passadas de 10 min = 3 h
-# o relatório nunca segura o processo mais que isso. Eram 3 s até 09/12/2026: no Raio-X desse dia, às 15:03, o do worker
-# (4,6 GB) parou no teto sem nenhuma variável e o do web (3,6 GB) com ~360 MB; a cada 10 min, 8 s de medida é pouco perto
-# de não saber o que enche a máquina
+# o relatório nunca usa mais que isso do processador, a cada 10 min. Até 25/12/2026 o teto era de relógio (3 s, e 8 s desde
+# 09/12), que contava a espera pelas outras threads: com o worker trabalhando a medida parava sem chegar nos grandes. A
+# conta e o rodízio moram no medida_memoria.py, o mesmo arquivo do Nexus
 _RELATORIO_TETO_S = 8.0
+_RELATORIO_ESTADO: dict = {}               # a última medida de cada variável (medida_memoria.medir_variaveis)
+_tamanho_estimado = medida_memoria.tamanho_estimado
 _RELATORIO_MEMORIA: list = []              # as últimas passadas: {quando, rss_mb, swap_mb, caches: {nome: mb}}
 # medidos antes de tudo (os que já foram os maiores do worker: auditoria de 02/11/2026, achado 6)
 _RELATORIO_PRIMEIRO = ("_pv_trk_dia_cache", "_2c_str_dia_cache", "_2c_trk_api_memo", "_trk_eventos", "_spv_hist_recs",
-                       "_sunop_curva_cache", "_cache")
+                       "_sunop_curva_cache", "_cache", "_sg_curvas", "_pv_comb_cache", "_perdas_str", "_paradas_book",
+                       "_FALHAS_MORTAS")
 
 
 def _pasta_relatorio():
@@ -29328,70 +29348,6 @@ def _ler_status_proprio() -> str:
         return ""
 
 
-def _tamanho_estimado(obj, vistos: set, lim: int = 100, amostra: int = 10, prazo: float | None = None) -> float:
-    """Bytes de `obj` e do que ele guarda, por amostra: contêiner com mais de `lim` itens tem `amostra` deles medidos e
-    o resto estimado pela média (medido no worker do PC em 20/10: a estimativa por amostra bate com a medida real)."""
-    total, pilha, passos = 0.0, [(obj, 1.0)], 0
-    while pilha:
-        passos += 1
-        if prazo is not None and passos % 2000 == 0 and time.monotonic() > prazo:
-            break                                       # um objeto enorme não segura o processo além do teto
-        o, peso = pilha.pop()
-        if id(o) in vistos or isinstance(o, (types.ModuleType, types.FunctionType, type)):
-            continue
-        vistos.add(id(o))
-        try:
-            total += _sys.getsizeof(o) * peso
-        except Exception:                               # noqa: BLE001
-            continue
-        if isinstance(o, dict):
-            n = len(o)
-            try:
-                itens = list(itertools.islice(o.items(), amostra)) if n > lim else list(o.items())
-            except RuntimeError:                        # mudou de tamanho no meio (outra thread): fica o que já contou
-                continue
-            f = peso * n / len(itens) if itens and n > lim else peso
-            for k, v in itens:
-                pilha.append((k, f))
-                pilha.append((v, f))
-        elif isinstance(o, (list, tuple, set, frozenset, collections.deque)):
-            n = len(o)
-            try:
-                if n > lim:
-                    itens = ([o[j * n // amostra] for j in range(amostra)] if isinstance(o, (list, tuple))
-                             else list(itertools.islice(o, amostra)))
-                else:
-                    itens = list(o)
-            except (IndexError, RuntimeError):
-                continue
-            f = peso * n / len(itens) if itens and n > lim else peso
-            for x in itens:
-                pilha.append((x, f))
-        elif type(o).__module__.startswith("pandas"):
-            try:
-                mu = o.memory_usage(index=True, deep=False)
-                total += float(mu.sum() if hasattr(mu, "sum") else mu) * peso
-            except Exception:                           # noqa: BLE001
-                pass
-        elif not isinstance(o, (str, bytes, bytearray, int, float, bool, type(None))):
-            # objeto comum (09/12/2026): o que ele guarda nos atributos. Antes só contêiner e pandas contavam, e um
-            # Workbook do openpyxl (o BD_Thopen inteiro, 170 a 290 MB, no `fonte_api`) valia uns bytes: no Raio-X de 09/12
-            # o relatório do web explicava ~360 MB dos 3,6 GB. As células do openpyxl usam __slots__.
-            try:
-                d = getattr(o, "__dict__", None)
-                if isinstance(d, dict):
-                    pilha.append((d, peso))
-                for cls in type(o).__mro__:
-                    for nome in getattr(cls, "__slots__", ()) or ():
-                        if isinstance(nome, str) and nome not in ("__dict__", "__weakref__"):
-                            v = getattr(o, nome, None)
-                            if v is not None:
-                                pilha.append((v, peso))
-            except Exception:                           # noqa: BLE001 - medir nunca derruba
-                pass
-    return total
-
-
 def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
     """Estima quanto cada variável dos módulos da plataforma ocupa e grava o relatório em `pasta` (padrão: /dev/shm no
     Linux), no `arquivo` deste processo (o do worker, ou o do web: `_memoria_web_loop`). Devolve o relatório, ou None
@@ -29399,7 +29355,6 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
     pasta = pasta or _pasta_relatorio()
     if not pasta:
         return None
-    t0, parcial, vistos, caches = time.monotonic(), False, set(), []
     raiz = os.path.normcase(_RAIZ)
     mods = [m for m in list(_sys.modules.values())
             if getattr(m, "__file__", None) and os.path.normcase(os.path.abspath(m.__file__)).startswith(raiz)]
@@ -29413,21 +29368,14 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
         for nome, valor in list(vars(m).items()):
             if nome.startswith("__") or isinstance(valor, (types.ModuleType, types.FunctionType, type)):
                 continue
+            if valor is _RELATORIO_ESTADO:              # a própria medida, que muda enquanto mede
+                continue
             # só contêiner conta itens (um texto longo de JavaScript não é cache)
             n = len(valor) if isinstance(valor, (dict, list, set, frozenset, tuple, collections.deque)) else -1
-            candidatos.append((0 if nome in conhecidos else 1, -n, m.__name__, nome, valor))
-    candidatos.sort(key=lambda c: c[:2])
-    for _ordem, menos_n, modulo, nome, valor in candidatos:
-        if time.monotonic() - t0 > _RELATORIO_TETO_S:
-            parcial = True
-            break
-        mb = _tamanho_estimado(valor, vistos, prazo=t0 + _RELATORIO_TETO_S) / 2**20
-        if mb >= 1:
-            item = {"nome": f"{modulo}.{nome}", "mb": round(mb, 1)}
-            if menos_n <= 0:
-                item["itens"] = -menos_n
-            caches.append(item)
-    caches.sort(key=lambda c: -c["mb"])
+            candidatos.append((f"{m.__name__}.{nome}", valor, (0 if nome in conhecidos else 1, -n)))
+    # quem ficou de fora na passada anterior abre esta (25/12/2026): em duas ou três passadas tudo tem medida
+    med = medida_memoria.medir_variaveis(candidatos, _RELATORIO_ESTADO, tamanho=_tamanho_estimado, cpu_s=_RELATORIO_TETO_S)
+    caches = med["caches"]
     kb = {}
     for linha in _ler_status_proprio().splitlines():
         campo, _, resto = linha.partition(":")
@@ -29435,7 +29383,7 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
             kb[campo] = int(resto.split()[0])
     rel = {"quando": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "pid": os.getpid(),
            "rss_mb": round(kb.get("VmRSS", 0) / 1024), "swap_mb": round(kb.get("VmSwap", 0) / 1024),
-           "caches": caches[:teto], "parcial": parcial, "segundos": round(time.monotonic() - t0, 2)}
+           **med, **medida_memoria.do_alocador(_libc_linux()), "caches": caches[:teto]}
     _RELATORIO_MEMORIA.append({"quando": rel["quando"], "rss_mb": rel["rss_mb"], "swap_mb": rel["swap_mb"],
                                "caches": {c["nome"]: c["mb"] for c in caches[:teto]}})
     del _RELATORIO_MEMORIA[:-_RELATORIO_HISTORICO]
@@ -37923,6 +37871,11 @@ _PARADAS_PATH = _p_dado("paradas_book.json")   # o proprio codigo chama de REGIS
 _paradas_book = {}
 _paradas_book_lock = threading.Lock()
 PARADAS_BOOK_TTL = 3600
+# O livro é do WORKER (25/12/2026). O web o carregava só na subida; passada 1 h, a primeira tela que pedisse recalculava em
+# cima do registro de trackers da subida e gravava por cima do livro do worker. Agora o web só lê: confere a marca do
+# arquivo a cada pedido e relê quando o worker regravou. A fonte que o arquivo ainda não tem ele calcula para a tela
+# (`do_web`), sem gravar: devolver vazio diria "zero paradas".
+_paradas_book_marca = None                 # (mtime_ns, tamanho) do arquivo que o web leu por último
 
 
 def _paradas_book_load():
@@ -37936,7 +37889,26 @@ def _paradas_book_load():
         print(f"[paradas] book ilegível ({e}) — começando vazio")
 
 
+def _paradas_book_rele():
+    """No web: relê o livro se o worker o regravou. Ilegível ou sumido, fica o que já estava na memória."""
+    global _paradas_book, _paradas_book_marca
+    try:
+        st = os.stat(_PARADAS_PATH)
+        marca = (st.st_mtime_ns, st.st_size)
+        if marca == _paradas_book_marca:
+            return
+        with open(_PARADAS_PATH, encoding="utf-8") as f:
+            novo = json.load(f) or {}
+        with _paradas_book_lock:
+            _paradas_book = {**{k: v for k, v in _paradas_book.items() if v.get("do_web")}, **novo}
+            _paradas_book_marca = marca
+    except (OSError, ValueError) as e:
+        print(f"[paradas] releitura do book falhou ({e}) — mantém o da memória")
+
+
 def _paradas_book_save():
+    if _MODO_WEB:                          # o livro é do worker (ver _paradas_book_marca)
+        return
     try:
         with _paradas_book_lock:
             snap = json.dumps(_paradas_book, ensure_ascii=False)
@@ -37961,6 +37933,8 @@ def _paradas_book_refresh(fonte):
         return _paradas_book[fonte]
     ent = {"ts": time.time(), "ini": PERDAS_DATA_INI, "fim": datetime.now().strftime("%Y-%m-%d"),
            "rows": rows, "dias_classificados": len(dias)}
+    if _MODO_WEB:
+        ent["do_web"] = True
     with _paradas_book_lock:
         _paradas_book[fonte] = ent
     _paradas_book_save()
@@ -37968,7 +37942,11 @@ def _paradas_book_refresh(fonte):
 
 
 def _paradas_book_get(fonte, force=False):
+    if _MODO_WEB:
+        _paradas_book_rele()
     ent = _paradas_book.get(fonte)
+    if _MODO_WEB and ent and not ent.get("do_web"):
+        return ent                         # o do worker, que o refaz a cada hora
     if force or not ent or (time.time() - (ent.get("ts") or 0)) > PARADAS_BOOK_TTL:
         novo = _paradas_book_refresh(fonte)
         if novo:
@@ -39826,6 +39804,9 @@ def api_relatorio_potencia_ativa():
 def api_perdas_fechamento():
     """Status do fechamento diário do D-1 (e ?dia=YYYY-MM-DD&run=1 força a consolidação de um dia)."""
     if flask_request.args.get("run") == "1":
+        recusa = _so_no_worker("Fechar o dia dos trackers")
+        if recusa:
+            return recusa
         d = (flask_request.args.get("dia") or "").strip() or None
         threading.Thread(target=_fecha_dia_anterior, args=(d,), daemon=True).start()
     return jsonify({**_fecha_dia_prog,
@@ -40066,6 +40047,9 @@ def api_trk_eventos_rebackfill():
     GET consulta o status. Idempotente — chamada dupla não roda 2× (o job se auto-guarda).
     ?fonte=pv|fontes limita ao lado pedido (dá pra priorizar o PV, que é o mais lento)."""
     if flask_request.method == "POST":
+        recusa = _so_no_worker("Refazer o registro de trackers do mês")
+        if recusa:
+            return recusa
         _so = (flask_request.args.get("fonte") or "").strip().lower() or None
         threading.Thread(target=_trk_ev_rebackfill_mes, args=(_so,), daemon=True).start()
     return jsonify({"reb": _trk_ev_reb_prog,

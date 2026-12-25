@@ -396,12 +396,19 @@ de trackers compacto", acima; as respostas das telas não mudam.
 3,7 para 5,0 GB (com o swap) entre 16:12 e 16:38 de 20/10, rápido demais para o que se mediu no PC: um backfill que só
 roda lá, e a medição de dentro (`sys.remote_exec`) só dava no PC. A cada passada do faxineiro, depois de devolver a
 memória, o worker (`_relatorio_memoria_worker`) estima POR AMOSTRA (`_tamanho_estimado`: contêiner com mais de 100 itens
-tem 10 medidos e o resto pela média; desde 09/12/2026 também o objeto comum, pelos atributos e `__slots__`: o Workbook do openpyxl valia uns bytes) e com teto de 8 s (eram 3 até 09/12, quando o do worker parou sem nenhuma variável) quanto cada variável dos módulos da plataforma ocupa, e grava em
+tem os 10 que parecem maiores medidos um a um e 10 dos outros pela média; também o objeto comum, pelos atributos e
+`__slots__`) e com teto de 8 s de processador quanto cada variável dos módulos da plataforma ocupa, e grava em
 `/dev/shm/gridco_plataforma_worker.json` (`RELATORIO_MEMORIA_ARQ`; a memória compartilhada da máquina, que o Nexus, outro
 usuário, lê sem configuração: por isso 0644) as 12 maiores, a memória do processo e o histórico das últimas 3 h (18
 passadas). Gravado com outro nome e trocado de uma vez: o processo morto no meio deixa o relatório anterior inteiro. Só no
 Linux; não muda nenhum dado. O Raio-X do Nexus (seção "Dentro do worker da plataforma") mostra cada variável agora × ~1 h
 antes e avisa quando o relatório passa de 30 min (o worker parou de anotar). Teste: `tests/test_worker_relatorio_memoria.py`.
+**A conta mora no `medida_memoria.py` desde 25/12/2026**, o mesmo arquivo do Nexus (`nexus/casca/medida_memoria.py`: mudou
+num, leve ao outro). Antes ela media só os 10 PRIMEIROS itens de um dicionário grande (uma variável de 338 MB saía com
+1,7), o teto era de relógio (contava a espera pelas outras threads e parava no meio) e o que não coubesse ficava de fora
+para sempre; agora o que faltou abre a passada seguinte, e cada medida guarda a hora dela (`medida_em`). O relatório traz
+`soma_mb` (tudo, não só as 12 maiores), `faltam` e `em_uso_mb` (o `mallinfo2` da glibc 2.33+). Prova:
+`tests/test_medida_memoria_25_12.py`.
 
 **O web também se mede (21/10/2026).** Raio-X do Nexus às 14:55 de 21/10: o processo WEB (este `app.py` no waitress)
 foi de 0,8 GB às 14:36 para 3,1 GB e 0,7 GB no swap, 11 a 30 min depois do deploy das 14:25, com a máquina em 0,2 GB
@@ -3004,7 +3011,14 @@ reserva das Ocorrências. O web carrega o `trk_eventos.json` (26 MB) só no boot
 os 26 MB, 20 a 30 vezes por hora, e as threads e o web gravavam pelo MESMO `.tmp` (o lock só na montagem do texto): duas
 gravações cruzadas publicavam um arquivo quebrado, que as Falhas leem como "sem trackers". Agora cada gravação tem o seu
 `.tmp` (`_grava_texto_atomico`), e no worker a de hoje grava no máximo a cada `TRK_EV_GRAVA_S` (10 min); a que fica
-pendente o `_persist_loop` leva ao disco (`_trk_ev_grava_pendente`), e o fim do backfill força. O web grava na hora. (O
+pendente o `_persist_loop` leva ao disco (`_trk_ev_grava_pendente`), e o fim do backfill força. **O web não grava nem o
+`trk_eventos.json` nem o `paradas_book.json` (25/12/2026):** ele carregava os dois só na subida e regravava essa cópia
+velha por cima do que o worker tinha escrito; se o worker reiniciasse antes de regravar, os dias sumiam (a GreenYellow e a
+Apolo não têm recoleta). Hoje o web relê o livro de paradas quando o arquivo muda (`_paradas_book_rele`), a fonte que o
+arquivo não tem ele calcula só na memória (`do_web`), e as três rotas que refazem o registro
+(`/api/pv/trackers/eventos/gerar`, `/api/trk/eventos/rebackfill` e `/api/perdas/fechamento?run=1`) respondem 409 no web
+(`_so_no_worker`): o worker já faz isso de hora em hora e às 01:30. Prova:
+`tests/test_web_nao_grava_registro_de_tracker_25_12.py`. (O
 "todos os trackers parados desde", `_trk_parada_reconcilia` e a `/api/pv/trackers/parada`, saiu em 02/12/2026: não tinha
 leitor.) Prova:
 `tests/test_worker_trk_eventos_gravacao.py`.

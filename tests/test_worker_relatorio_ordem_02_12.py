@@ -15,6 +15,7 @@ def test_mede_primeiro_os_conhecidos_e_depois_os_com_mais_itens(monkeypatch, tmp
         return 2 * 2**20
     grande = {i: i for i in range(5000)}
     monkeypatch.setattr(app, "_tamanho_estimado", tamanho)
+    monkeypatch.setattr(app, "_RELATORIO_ESTADO", {})          # sem a medida que outro teste deixou
     monkeypatch.setattr(app, "_zz_grande_de_teste", grande, raising=False)
     monkeypatch.setattr(app, "_sunop_curva_cache", {"a": 1})
     rel = app._relatorio_memoria_worker(pasta=str(tmp_path), teto=10_000, arquivo="rel.json")
@@ -39,11 +40,13 @@ def test_o_teto_de_tempo_corta_depois_dos_conhecidos(monkeypatch, tmp_path):
         relogio["t"] += 0.1
         return 2 * 2**20
     monkeypatch.setattr(app, "_tamanho_estimado", tamanho)
-    monkeypatch.setattr(app.time, "monotonic", lambda: relogio["t"])
+    monkeypatch.setattr(app, "_RELATORIO_ESTADO", {})          # sem a medida que outro teste deixou
+    monkeypatch.setattr(app.time, "thread_time", lambda: relogio["t"])
     monkeypatch.setattr(app, "_RELATORIO_TETO_S", 0.25)
     monkeypatch.setattr(app, "_pv_trk_dia_cache", {"x": 1})
     rel = app._relatorio_memoria_worker(pasta=str(tmp_path), teto=50, arquivo="rel.json")
-    assert rel["parcial"] and len(rel["caches"]) == 3
+    # a 3ª passou do teto no meio: fica para a passada seguinte, e não pela metade (25/12/2026)
+    assert rel["parcial"] and len(rel["caches"]) == 2
     conhecidos = {r[1] for r in app._JANITOR_REG} | set(app._RELATORIO_PRIMEIRO)
     assert all(c["nome"].split(".", 1)[1] in conhecidos for c in rel["caches"])
 

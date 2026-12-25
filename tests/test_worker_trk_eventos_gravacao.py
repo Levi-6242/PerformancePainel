@@ -53,8 +53,9 @@ def test_o_recalculo_de_hoje_grava_no_maximo_a_cada_10_min(registro):
     assert len(_do_registro(registro)) == 2
 
 
-def test_no_web_grava_na_hora(registro, monkeypatch):
-    monkeypatch.setattr(app, "_MODO_WEB", True)                       # o web não tem o laço do snapshot
+def test_no_web_nao_grava(registro, monkeypatch):
+    """Até 25/12/2026 o web gravava na hora, e a cópia dele é a da subida: ia por cima do que o worker escreveu."""
+    monkeypatch.setattr(app, "_MODO_WEB", True)
     app._trk_ev_save()
-    app._trk_ev_save()
-    assert len(_do_registro(registro)) == 2
+    app._trk_ev_save(forcar=True)
+    assert _do_registro(registro) == []
