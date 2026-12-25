@@ -84,7 +84,10 @@ const MURAL = (() => {
         if (q && q in ox) { o.occ[ox[q]] = v; return ox[q]; } if (q) ox[q] = o.occ.length; o.occ.push(v); return o.occ.length - 1; });
       d.f.forEach(x => o.f.push([c[x[0]], x[1] + b, x[2], x[3], x[4]])); });
     J = o; J.ix = Object.fromEntries(o.dias.map((d, i) => [d, i])); J.uix = Object.fromEntries(o.us.map((u, i) => [u[0], i])); J.subk = o.sub.map(x => x.join("|"));
-    const g = {}; D.grupos.forEach(q => q.usinas.forEach(z => [z.u, z.fis, z.rot].forEach(n => { if (n && !(n in g)) g[n] = q.id; }))); J.g = g; J.grupo = o.us.map(u => g[u[0]] || CLI[u[1]] || (u[1] === "Thopen" ? "thopen-pv" : "?"));
+    const g = {}; D.grupos.forEach(q => q.usinas.forEach(z => [z.u, z.fis, z.rot].forEach(n => { if (n && !(n in g)) g[n] = q.id; }))); J.g = g;
+    // a usina da Thopen que não está no tempo real: a da Polaris é do Banco de dados, como as outras dela (Vargem Grande IB, 12/2026)
+    const cn = (D.grupos.find(q => q.id === "thopen-pv") || {}).cartN || {};
+    J.grupo = o.us.map(u => g[u[0]] || CLI[u[1]] || (u[1] !== "Thopen" ? "?" : cn[chaveC(u[0])] === "Polaris" ? "thopen-db" : "thopen-pv"));
     // o [14] do servidor vem no [13] da ocorrência: {rec: dias em que parou no mês, trk: os trackers da frota parada} ou 0
     o.occ.forEach(x => { x[14] = x[13] || 0; });
     // a usina de várias plantas repete o nome do tracker (a Barretos tem 55 nomes nas duas): o nome na tela, o [13], diz a planta
@@ -97,7 +100,7 @@ const MURAL = (() => {
   const lim = () => { const n = J.dias.length - 1, a = J.dias.findIndex(d => d >= (E.de || "")), l = J.dias.filter(d => !E.ate || d <= E.ate).length - 1; return [a < 0 ? n : a, Math.max(0, l < 0 ? n : l)]; };
   const passaTipo = o => !E.tipos.size || E.tipos.has(J.subk[o[11]]);
   function fatos(menos) { const bu = nn(E.bu), bc = nn(E.cli), [a, b] = lim(), iu = E.u != null ? J.uix[E.u] ?? -1 : null, id = E.d != null ? J.ix[E.d] : null;
-    const okU = J.us.map((u, i) => iu != null ? i === iu : (!SEL.g || J.grupo[i] === SEL.g) && (!bu || nn(u[0]).includes(bu)) && (!bc || nn(u[1]).includes(bc)));
+    const okU = J.us.map((u, i) => iu != null ? i === iu : noRec(J.grupo[i], u[0]) && (!bu || nn(u[0]).includes(bu)) && (!bc || nn(u[1]).includes(bc)));
     const okO = J.occ.map(o => okU[o[1]] && (E.e == null || o[13] === E.e) && (menos === "tipo" || passaTipo(o)) && (menos === "ab" || !E.ab || o[5]));
     return J.f.filter(f => okO[f[0]] && f[1] >= a && f[1] <= b && (id == null || menos === "d" || f[1] === id)); }
   const rend = (u, d) => J.us[u][3] || J.yd[d];
@@ -159,7 +162,7 @@ const MURAL = (() => {
     return `<div class="m-rol"><table class="m-oc"><thead><tr>${us ? "<th>Usina</th>" : ""}<th>Equipamento</th><th>O que foi</th><th>Começou</th><th>Voltou</th><th class="r">Dias</th><th class="r">Perda</th><th>OS</th></tr></thead><tbody>` + L.slice(0, V.n).map(r => { const o = J.occ[r.k], on = V.abre === r.k;
       return `<tr class="l" data-mocc="${r.k}" tabindex="0" aria-expanded="${on}">${us ? `<td><b>${esc(J.us[o[1]][0])}</b></td>` : ""}<td style="white-space:nowrap">${pt(o[0])}${esc(o[13])}</td><td>${esc(oque(o))}</td><td style="white-space:nowrap">${dmh(o[3])}</td><td style="white-space:nowrap">${volta(o)}</td><td class="r">${r.ds.size}</td><td class="r">${o[9] ? "≈ " : ""}${en(r.t)}</td><td style="white-space:nowrap">${o[6] ? `<a class="chos" href="/os/os/folio/${o[6]}" target="_blank" rel="noopener">OS ${o[6]}</a>` : '<span class="mais">sem OS</span>'}</td></tr>` + (on ? `<tr><td colspan="${n}" id="muaberta">${abertaHtml(r.k)}</td></tr>` : ""); }).join("") + `</tbody></table></div>${L.length > V.n ? `<button class="btnl" data-mmais="1" style="margin-top:10px">Mostrar mais (${nk(L.length - V.n)})</button>` : ""}`; }
   // a de fora segue a fonte escolhida na lateral e a usina digitada
-  const foras = () => J.fora.filter(x => (!SEL.g || J.g[x.usina] === SEL.g) && (!E.bu || nn(x.usina).includes(nn(E.bu))));
+  const foras = () => J.fora.filter(x => noRec(J.g[x.usina], x.usina) && (!E.bu || nn(x.usina).includes(nn(E.bu))));
   function foraHtml() { const L = foras().sort((a, b) => a.ini < b.ini ? 1 : -1); return `<div class="m-rol" style="margin-top:10px;max-height:300px"><table class="m-oc"><thead><tr><th>Usina</th><th>Por que não conta</th><th>Começou</th><th>Voltou</th><th>OS</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.usina)}</td><td>${esc(x.motivo)}</td><td>${dmh(x.ini)}</td><td>${dmh(x.fim) || "em aberto"}</td><td>${x.os ? `<a class="chos" href="/os/os/folio/${x.os}" target="_blank" rel="noopener">OS ${x.os}</a>` : "—"}</td></tr>`).join("")}</tbody></table></div>`; }
 
   // ── a pintura ──
@@ -184,7 +187,7 @@ const MURAL = (() => {
     fa.forEach(f => { if (J.occ[f[0]][5]) { ab.add(f[0]); abk += f[2]; } });
     const rk = agrupa(fs, o => us ? (V.rk === "u" ? o[1] : J.us[o[1]][1]) : o[13]), nd = E.d == null ? b - a + 1 : 1, top3 = rk.slice(0, 3), maior = ORD.map(c => [c, T[c]]).sort((x, y) => y[1] - x[1])[0];
     let ger = 0; if (!us && J.us[iu][2]) for (let d = a; d <= b; d++) if (E.d == null || J.dias[d] === E.d) ger += J.us[iu][2] * rend(iu, d);
-    parte(".m-cam").innerHTML = [us ? `<b>${esc(SEL.g ? NOME[SEL.g] || SEL.g : "Frota")}</b>` : '<button data-mir="f">Frota</button>', us ? "" : E.e == null ? `<i>›</i><b>${esc(E.u)}</b>` : `<i>›</i><button data-mir="u">${esc(E.u)}</button><i>›</i><b>${esc(E.e)}</b>`, E.d == null ? "" : `<i>›</i><button data-mir="d" title="Tirar o dia">${dm(E.d)} ×</button>`].join(" ") +
+    parte(".m-cam").innerHTML = [us ? `<b>${esc(SEL.g ? (NOME[SEL.g] || SEL.g) + (SEL.c ? " · " + SEL.c : "") : "Frota")}</b>` : '<button data-mir="f">Frota</button>', us ? "" : E.e == null ? `<i>›</i><b>${esc(E.u)}</b>` : `<i>›</i><button data-mir="u">${esc(E.u)}</button><i>›</i><b>${esc(E.e)}</b>`, E.d == null ? "" : `<i>›</i><button data-mir="d" title="Tirar o dia">${dm(E.d)} ×</button>`].join(" ") +
       `<p><b>${en(tot)}</b> perdidos em ${nd === 1 ? "1 dia" : nd + " dias"}, até ${dm(J.dias[b])}${ger ? `: <b>${nk(Math.min(100, tot / ger * 100), 1)}%</b> do que a usina geraria` : ""}${!E.tipos.size && !E.ab && maior[1] ? `; ${NM[maior[0]].toLowerCase()} são <b>${nk(maior[1] / tc * 100)}%</b>` : ""}${us && V.rk === "u" && rk.length > 3 ? `; ${top3.map(r => esc(J.us[r.k][0])).join(", ")} somam <b>${nk(top3.reduce((x, r) => x + r.t, 0) / tot * 100)}%</b>` : ""}</p>`;
     const tipos = `<div class="m-tipos">` + ORD.map(c => { const on = catOn(c), algum = E.tipos.size && (catInteira(c) || []).some(k => E.tipos.has(k)); return `<button class="m-tipo ${on ? "on" : E.tipos.size && !algum || !T[c] ? "off" : ""}" data-mcat="${c}" aria-pressed="${on}"><span>${pt(c)}${NM[c]}</span><b>${en(T[c])} <small>${tc ? nk(T[c] / tc * 100) : 0}%</small></b><em>${c === 2 && J.sem.length && !T[2] ? "sem leitura neste período" : pl(Q[c].size, UNI[c]) + (c === 2 && J.sem.length ? ` · sem leitura em ${J.sem.map(m => m.slice(5) + "/" + m.slice(0, 4)).join(", ")}` : "")}</em></button>`; }).join("") +
       `<button class="m-tipo ${E.ab ? "on" : ""}" data-mab="1" aria-pressed="${E.ab}"><span>Em aberto agora</span><b>${nk(ab.size)}</b><em>${en(abk)} no período</em></button></div>`;
@@ -206,7 +209,7 @@ const MURAL = (() => {
   // a curva que chegou só mexe na ocorrência aberta: os gráficos não piscam
   function curvaChegou() { const c = $("muaberta"); if (c && V.abre != null && J) c.innerHTML = abertaHtml(V.abre); }
   // o desenho da Sala passa por aqui a cada leitura do tempo real (5 min): as abas se refazem; o mural, só se mudou o recorte
-  function desenha(c, abas) { const k = SEL.g || "", R = raiz();
+  function desenha(c, abas) { const k = (SEL.g || "") + (SEL.c ? "|" + SEL.c : ""), R = raiz();
     if (R && R.dataset.k === k) { c.insertAdjacentHTML("afterbegin", abas); if (V.abre != null) curvaChegou(); precisa().forEach(ler); return; }
     c.innerHTML = abas + `<div class="mural" data-k="${esc(k)}">${molde()}</div>`; pinta(); }
 
@@ -215,7 +218,7 @@ const MURAL = (() => {
     if (t === "tipo") { const m = {}; fatos("tipo").forEach(f => { const s = J.occ[f[0]][11]; m[s] = (m[s] || 0) + f[2]; });
       const l = J.sub.map((s, i) => ({i, c: s[0], n: s[1], k: J.subk[i], t: m[i] || 0})).filter(x => !q || nn(x.n).includes(q) || nn(NM[x.c]).includes(q));
       return ORD.flatMap(c => l.filter(x => x.c === c).sort((a, b) => b.t - a.t)).map(x => ({v: x.k, h: `<span class="m-ck">${E.tipos.has(x.k) ? "✓" : ""}</span>${pt(x.c)}<b>${esc(x.n)}</b><span class="mu">${en(x.t)}</span>`})); }
-    const g = J.us.map((u, i) => i).filter(i => !SEL.g || J.grupo[i] === SEL.g), bc = nn(E.cli);
+    const g = J.us.map((u, i) => i).filter(i => noRec(J.grupo[i], J.us[i][0])), bc = nn(E.cli);
     if (t === "cli") return [...new Set(g.map(i => J.us[i][1]))].filter(c => !q || nn(c).includes(q)).sort(natural).map(c => ({v: c, h: `<b>${esc(c)}</b>`}));
     return g.filter(i => (!q || nn(J.us[i][0]).includes(q)) && (!bc || nn(J.us[i][1]).includes(bc))).sort((a, b) => natural(J.us[a][0], J.us[b][0])).map(i => ({v: J.us[i][0], h: `<b>${esc(J.us[i][0])}</b><span class="mu">${esc(J.us[i][1])}</span>`})); }
   function abreLista(x) { LST = {x, t: x.dataset.mcampo, a: -1}; pintaLista(); }

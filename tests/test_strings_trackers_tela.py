@@ -126,7 +126,7 @@ def test_embutida_na_sala_de_controle():
     assert ".embed .lado,.embed .topo .sobre,.embed .topo h1,.embed .topo a.btnl{display:none}" in HTML
     assert 'if (EMBED) { paraSala({gc: "st-toast", texto: t, erro: !!erro}); return; }' in HTML
     assert 'if (EMBED) { paraSala({gc: "st-criar-os", query: p.toString(), usina: u.u, g: u.g}); return; }' in HTML
-    assert 'if (ev.origin !== location.origin || ev.source !== parent || !d) return;' in HTML and 'if (d.gc !== "st-recorte" || !D) return; recorte(d.g, d.pid); tudo(); });' in HTML and "new ResizeObserver(altura).observe(q(\".meio\"));" in HTML
+    assert 'if (ev.origin !== location.origin || ev.source !== parent || !d) return;' in HTML and 'if (d.gc !== "st-recorte" || !D) return; recorte(d.g, d.pid, d.c, d.ps); tudo(); });' in HTML and "new ResizeObserver(altura).observe(q(\".meio\"));" in HTML
     assert 'new MutationObserver(altura).observe(q(".meio"), {childList: true, subtree: true});' in HTML
     assert 'SEL.k = g && pid && US[g + "|" + pid] ? g + "|" + pid : null;' in HTML
 

@@ -181,7 +181,8 @@ function montar(ent, fal) {
     qual: {s: (fal.strings || {}).qualidade || {}, t: (fal.trackers || {}).qualidade || {}}};
 }
 
-function noRecorte(k) { return SEL.k ? k === SEL.k : SEL.g ? US[k].g === SEL.g : true; }
+// `SEL.ps`: a carteira escolhida na Sala (25/12/2026), como a lista das plantas dela
+function noRecorte(k) { return SEL.k ? k === SEL.k : SEL.g ? US[k].g === SEL.g && (!SEL.ps || SEL.ps.has(k)) : true; }
 function usinasDoRecorte() { return Object.values(US).filter(u => noRecorte(u.k)); }
 const semStr = u => !u.naConta, semTrk = u => !u.dt && TRK_SO_NA_SALA.includes(u.g), nuncaTrk = u => !u.dt && !semTrk(u);
 
@@ -415,7 +416,7 @@ async function tiraOuDevolve(id) {
 async function baixar() {
   const {l} = visiveis(), T = (titulo, tipo) => ({titulo, tipo}), num = (v, c) => v == null ? null : Math.round(v * 10 ** c) / 10 ** c;
   const limpo = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const corpoX = {arquivo: [ABA === "t" ? "trackers" : "strings", D.per ? D.per.ini + "_a_" + D.per.fim : D.mes, limpo(SEL.k ? US[SEL.k].u : SEL.g ? NOME[SEL.g] : "")].filter(Boolean).join("_"),
+  const corpoX = {arquivo: [ABA === "t" ? "trackers" : "strings", D.per ? D.per.ini + "_a_" + D.per.fim : D.mes, limpo(SEL.k ? US[SEL.k].u : SEL.g ? NOME[SEL.g] + (SEL.c ? " " + SEL.c : "") : "")].filter(Boolean).join("_"),
     abas: [ABA === "s" ? {nome: "Ocorrências", colunas: [T("Cliente", "texto"), T("Usina", "texto"), T("Fonte", "texto"), T("Inversor", "texto"), T("Strings paradas", "inteiro"), T("Strings", "texto"), T("Parou", "datahora"), T("Voltou", "data"), T("Situação", "texto"), T("Sol parado (h)", "numero"), T("Dias", "inteiro"), T("Perda (kWh)", "numero"), T("OS", "texto"), T("Avisos", "texto")],
         linhas: l.map(o => [o.cliente, US[o.k].u, NOME[US[o.k].g], o.inv, o.strs.length, o.strs.slice().sort(natural).join(", "), o.ini.slice(0, 16), o.fim ? o.fim.slice(0, 10) : null, o.fim ? "voltou" : abO(o) ? aberta(o, "parada agora", "em aberto no fim do mês") : ST_TXT[o.st] || "", num(o.h, 1), o.dias, num(o.perda, 1), o.os ? o.os[0] : "", o.flags.join(" · ")])}
       : {nome: "Paradas", colunas: [T("Cliente", "texto"), T("Usina", "texto"), T("Fonte", "texto"), T("Tracker", "texto"), T("Inversor", "texto"), T("Parou", "datahora"), T("Voltou", "data"), T("Situação", "texto"), T("Sol parado (h)", "numero"), T("Dias", "inteiro"), T("Desvio (graus)", "numero"), T("Perda (kWh)", "numero"), T("Crônico", "texto"), T("Avisos", "texto")],
@@ -461,17 +462,18 @@ $("q").addEventListener("input", e => { BUSCA = e.target.value; if (D) lado(); }
 
 // o recorte que a Sala manda: uma fonte, uma usina (fonte + id) ou nada (todas as fontes)
 let RECORTE_LIDO = false;
-function recorte(g, pid) {
+function recorte(g, pid, c, ps) {
   g = NOME[g] ? g : null;
   SEL.k = g && pid && US[g + "|" + pid] ? g + "|" + pid : null;
   SEL.g = SEL.k ? null : g;
+  SEL.ps = SEL.g && c && ps && ps.length ? new Set(ps.map(p => g + "|" + p)) : null; SEL.c = SEL.ps ? String(c) : "";
   LIM = 60; GAVETA = false;
 }
 if (EMBED) {
   window.addEventListener("message", ev => { const d = ev.data; if (ev.origin !== location.origin || ev.source !== parent || !d) return;
     // a Sala leu de novo: só vale redesenhar aqui se o pacote do mês é outro (ele muda de 30 em 30 min)
     if (d.gc === "st-dados") { if (PER) return; const b = D && daSala(MES); if (b && (b.fal.gerado_em || "") !== D.gerado) carregar(true); return; }
-    if (d.gc !== "st-recorte" || !D) return; recorte(d.g, d.pid); tudo(); });
+    if (d.gc !== "st-recorte" || !D) return; recorte(d.g, d.pid, d.c, d.ps); tudo(); });
   const altura = () => paraSala({gc: "st-altura", h: Math.ceil(q(".tela").getBoundingClientRect().height)});
   new ResizeObserver(altura).observe(q(".meio"));
   // o desenho novo também avisa (o ResizeObserver espera a pintura, e a aba em segundo plano não pinta)
@@ -562,7 +564,7 @@ async function carregar(calada) {
       $("frescor").innerHTML = `<b>${ent.aquecendo ? "O tempo real está aquecendo depois de uma subida" : "O pacote de falhas do mês ainda não foi publicado pelo worker"}</b>: tento de novo em 20 s.`;
       tR = setTimeout(() => carregar(true), 20000); return; }
     D = montar(ent, fal); if (!P) MES = D.mes; D.ciclo = (cic && cic.ciclo) || {}; sincPeriodo();
-    if (EMBED && !RECORTE_LIDO) { RECORTE_LIDO = true; recorte(QS.get("g"), QS.get("pid")); }
+    if (EMBED && !RECORTE_LIDO) { RECORTE_LIDO = true; recorte(QS.get("g"), QS.get("pid"), QS.get("c"), (QS.get("ps") || "").split(",").filter(Boolean)); }
     if (SEL.k && !US[SEL.k]) SEL.k = null;
     tudo();
     tR = setTimeout(() => carregar(true), 10 * 60 * 1000);          // o pacote muda de 30 em 30 min: a tela relê de 10 em 10, sem piscar

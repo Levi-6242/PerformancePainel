@@ -49,7 +49,7 @@ def test_o_dado_nao_vem_embutido_nem_com_a_data_do_mockup():
     # ocorrências "de hoje" onde eram 15; a `ligar` o acerta a cada volta
     assert 'let HOJE = isoDe(new Date());' in html and '  HOJE = isoDe(new Date());' in html
     assert "Date.UTC(2026" not in html and '"2026-11-16"' not in html
-    assert len(html) < 640_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências, e a 597 KB em 22/12, com o Mural de perdas)
+    assert len(html) < 700_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências, a 597 KB em 22/12, com o Mural de perdas, e a 656 KB em 25/12, com o Resumo do dia e o cartão da OS)
 
 
 def test_quem_grava_e_quem_a_plataforma_diz_e_o_gestor_so_le():
@@ -171,7 +171,10 @@ def test_criar_os_consulta_so_no_clique_e_cria_uma_os_no_os_creator():
     assert 'OS_CRIAR = "/os/performance/criar"' in html and 'd.gc !== "os-criada"' in html
     assert "ev.origin !== location.origin" in html             # só a ponte do Nexus, na mesma origem, fecha a janela
     assert not re.search(r'method:\s*"(PUT|DELETE)"', html)
-    assert "/os/api/performance/criar" not in html             # a tela não cria OS sozinha
+    # desde 25/12/2026 o Resumo cria na linha (Levi: "aperta um botão, já cria o OS direto"; "Pode, com o cartão"): um lugar só,
+    # e só no segundo clique, o do cartão. O resto da tela continua abrindo o OS Creator
+    assert html.count('nx("/os/api/performance/criar"') == 1 and html.count(" criar(E.os)") == 1
+    assert 'if (q("[data-dcria]")) { criar(E.os); return; }' in html
 
 
 def test_nada_de_mockup_a_vista():
@@ -579,8 +582,9 @@ def test_os_inversores_em_lista_com_ativas_esperadas_e_o_botao_das_strings():
     assert '(gr || ab ? `<div class="ilx" data-hlbox="1">${gr ? graf(i) : ""}${chips(i)}${osBox(i)}</div>` : "")' in html   # só abertas
     assert 'class="inv ' not in html                                                           # os cartões saíram
     assert 'if ((x = q(".il[data-inv]"))) { const n = x.dataset.inv, k = SEL.u + "|" + n;' in html   # a linha abre a curva
-    # dentro da usina não há os números do alto; nem no Mural (22/12/2026), que é do período e não de agora
-    assert '$("kpis").hidden = !!SEL.u || VG === "mu";' in html and ".kpis[hidden]{display:none}" in html
+    # dentro da usina não há os números do alto; nem no Mural (22/12/2026) e no Resumo (25/12), que são de um
+    # período ou de um dia e não de agora
+    assert '$("kpis").hidden = !!SEL.u || VG === "mu" || VG === "dia";' in html and ".kpis[hidden]{display:none}" in html
 
 
 def test_a_curva_das_strings_em_cinza_com_o_destaque_no_mouse_e_o_dia_inteiro():
@@ -730,7 +734,7 @@ def test_a_rota_do_arranjo_le_para_todos_e_grava_so_para_quem_administra(cli, mo
 def test_a_tela_mostra_o_nome_da_sala_e_junta_os_grupos_sem_somar():
     html = _html()
     assert 'rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",' in html
-    assert "return {u: nome, fis: u.usina, pid," in html and "nome = p ? p.nome : u.usina" in html                                    # a chave da usina segue a da fonte
+    assert 'return {u: nome, fis: u.usina, cart: u.carteira || "", pid,' in html and "nome = p ? p.nome : u.usina" in html                                    # a chave da usina segue a da fonte
     assert 'pega("/api/sala/arranjo", 20000).catch(() => null)' in html and "if (arrL && arrL.nomes) ARR_LIDO.v = arrL;" in html
     assert '<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"}' in html and "(a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr)" in html
     assert 'data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}' in html
@@ -1324,8 +1328,8 @@ def test_as_falhas_do_mes_dentro_da_sala():
     assert '<div id="falmes" hidden><iframe id="falmesq"' in html                                # fora do #corpo, que é refeito a cada desenho
     assert 'data-vg="fal"' in html and '${aba("fal", "Falhas do mês")}' in html                   # na visão geral e na usina
     assert 'const mostra = SEL.u ? ABA === "fal" : VG === "fal"' in html
-    assert 'f.src = "/painel/falhas?embed=1&g=" + encodeURIComponent(g) + "&pid=" + encodeURIComponent(pid)' in html
-    assert 'f.contentWindow.postMessage({gc: "st-recorte", g, pid}, location.origin)' in html     # trocar o recorte não recarrega o quadro
+    assert 'f.src = "/painel/falhas?embed=1&" + new URLSearchParams(Object.assign({g, pid}, c ? {c, ps: ps.join(",")} : {}))' in html   # a carteira vai junto (25/12)
+    assert 'f.contentWindow.postMessage({gc: "st-recorte", g, pid, c, ps}, location.origin)' in html     # trocar o recorte não recarrega o quadro
     assert 'if (ev.source !== f.contentWindow) return;' in html                                   # só o quadro das falhas manda na altura, no aviso e na OS
     assert 'if (d.gc === "st-criar-os") abreJanela(' in html and '!["gp", "dp", "fal"].includes(ABA)' in html
 

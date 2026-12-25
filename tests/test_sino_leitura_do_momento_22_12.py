@@ -194,6 +194,8 @@ def test_o_worker_grava_o_registro_pequeno_e_o_web_nao(plat, monkeypatch):
 
 
 def test_a_nova_roda_na_sombra_ate_a_troca(plat, tmp_path, monkeypatch):
+    assert plat.SALA_AVISOS_REGUA == "nova" and plat._sala_avisos_regua() == "nova"      # de fábrica desde 25/12/2026
+    monkeypatch.setattr(plat, "SALA_AVISOS_REGUA", "antiga")                            # aqui, a troca de uma para a outra
     agora = datetime.now()
     hoje = agora.strftime("%Y-%m-%d")
     pub = tmp_path / "pacote.json"

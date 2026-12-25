@@ -6967,6 +6967,31 @@ def _entrada_do_cos(x) -> dict:
     return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de") if x.get(k)}
 
 
+def _carteiras_aquecer():
+    """A 1ª importação do dashboard_thopen custa perto de 1 s; feita no fim da montagem, atrasava a primeira leitura depois
+    de um reinício (25/12/2026: 4,4 a 4,9 s viraram 5,3). Vai junto com as fontes, que já são lidas em paralelo."""
+    try:
+        import dashboard_thopen                                   # noqa: F401
+    except Exception as e:                                        # noqa: BLE001 — o `_carteira_nas_usinas` tenta e diz
+        print(f"[ENTRADA] dashboard_thopen: {type(e).__name__}: {e}")
+
+
+def _carteira_nas_usinas(us):
+    """A carteira (Thopen, Matrix…) de cada usina da Thopen · API PV, para a Sala separar por carteira (Levi, 25/12/2026).
+    A lista é a dos botões do dashboard do cliente; a usina que não casa vai com "", e a tela diz "Sem carteira".
+    → {nome sem acento nem caixa: carteira}, para o nome que só aparece no pacote de falhas ou no Mural."""
+    try:
+        import carteiras_sala as _cs
+        import dashboard_thopen as _dth
+        ix = _cs.indice(_dth.CARTEIRAS)
+    except Exception as e:                                        # noqa: BLE001 — sem a lista, a Sala segue sem as carteiras
+        print(f"[ENTRADA] carteiras da Thopen: {type(e).__name__}: {e}")
+        return {}
+    for u in us:
+        u["carteira"] = _cs.carteira_da_usina(re.sub(r"\(.*?\)", "", str(u.get("usina") or "")), ix)
+    return _cs.por_nome(ix)
+
+
 def _entrada_tempo_real_build() -> dict:
     """Por cliente x fonte, o que o plantao olha: strings faltando e usinas sem comunicacao (rollup do macro),
     ETMs com problema no mes (etm/problemas, com ticket) e trackers parados agora (as rotas de parados de cada
@@ -7115,6 +7140,8 @@ def _entrada_tempo_real_build() -> dict:
            for f, fn in fontes_trk.items()]
     for th in ths:
         th.start()
+    if "dashboard_thopen" not in _sys.modules:
+        threading.Thread(target=_carteiras_aquecer, name="entrada-carteiras", daemon=True).start()
     limite = time.time() + _ENTRADA_TRK_PRAZO_S
     for th in ths:
         th.join(max(0.0, limite - time.time()))
@@ -7231,6 +7258,8 @@ def _entrada_tempo_real_build() -> dict:
                       f"{x['trk_parados']} tracker(s) parado(s), {x['etm_problema']} ETM")
             continue
         us = list(x.pop("usinas").values())
+        if x.get("fonte_id") == "thopen-pv":
+            x["carteiras"] = _carteira_nas_usinas(us)
         us.sort(key=lambda u: (_sev.get(u["status"], 9), -u["strings_faltando"], u["usina"]))
         x["usinas"] = us
         x["n_usinas"] = len(us)
@@ -36232,7 +36261,7 @@ _sala_avisos_trava = threading.Lock()
 # o Nexus lê, a outra só grava ao lado (`sala_avisos_sombra.json`), para comparar. Trocar não pede deploy:
 # POST /api/painel/falhas/regua/avisos {"regua": "nova" | "antiga"} (só admin).
 _SALA_AVISOS_SOMBRA = _sala.Avisos(_p_dado("sala_avisos_sombra.json"), _replace_atomico)
-SALA_AVISOS_REGUA = "antiga"                 # a de fábrica: a nova roda um dia ao lado antes de valer
+SALA_AVISOS_REGUA = "nova"                   # vale desde 25/12/2026 (Levi: "bota para torar aí"); a antiga ficou ao lado
 
 
 def _sala_avisos_regua_arquivo():
@@ -36391,6 +36420,51 @@ def _sala_avisos_temperatura() -> None:
     v.update(dia=hoje, usinas=frozenset(set(v["usinas"] if v["dia"] == hoje else ()) | set(quentes)))
     if n:
         print(f"[sala] {n} aviso(s) de temperatura (>= {TEMP_AVISO_C:.0f} °C)")
+
+
+@app.route("/api/sala/os/preparo", methods=["POST"])
+def api_sala_os_preparo():
+    """O que o cartão "Criar OS" do Resumo da Sala precisa saber antes de criar, SEM perguntar ao Fracttal (25/12/2026).
+    Corpo: {usina (a física), nome (o da Sala), itens: [{tipo: strings|trackers, fonte, plant_id, usina, equipamento}]}
+    → {ok, uid (o usina_id do Nexus, de onde a tela tira o Supervisor de Campo), varrido_em, dias, itens: [{codes (os códigos do
+    ativo no Fracttal, do mais certo ao menos; [] = não se sabe), motivo, os}]}, na ordem do pedido. `os` = as OS em aberto
+    ou dos últimos 60 dias pela varredura de 30 min; null = a varredura ainda não publicou."""
+    import sala_os as _sos
+    b = flask_request.get_json(silent=True) or {}
+    itens = [x for x in (b.get("itens") or []) if isinstance(x, dict)]
+    if not itens or len(itens) > _sos.ITENS_MAX:
+        return jsonify({"ok": False, "motivo": f"de 1 a {_sos.ITENS_MAX} equipamentos por pedido"}), 400
+    usina, nome = str(b.get("usina") or "").strip(), str(b.get("nome") or "").strip()
+    dados = _frac_disp_dados()
+    desde = (datetime.now() - timedelta(days=_sos.DIAS)).strftime("%Y-%m-%d")
+    por_code = None
+    if dados.get("os_tracker") is not None:
+        por_code = {}
+        for o in dados["os_tracker"]:
+            por_code.setdefault(str(o.get("code") or ""), []).append(o)
+    out = []
+    for x in itens:
+        eq, us = str(x.get("equipamento") or "").strip(), str(x.get("usina") or "").strip()
+        codes, motivo, oss = [], None, None
+        try:
+            if x.get("tipo") == "strings":
+                alvo, motivo = _falhas_os_alvo_inversor(usina or us, eq)
+                if alvo:
+                    codes = [c for c in (alvo["code"], _falhas_os_um_nivel(alvo)) if c]
+                    if dados.get("os_string") is not None:
+                        oss = (_falhas_os_reserva(alvo, None) or {}).get("os") or []
+            else:
+                code, motivo = _falhas_os_code_tracker(str(x.get("fonte") or ""), str(x.get("plant_id") or ""), us or usina, eq)
+                if code:
+                    codes = [code]
+                    oss = None if por_code is None else por_code.get(re.sub(r"\s+", "", code).upper(), [])
+        except Exception as e:                               # noqa: BLE001 — um equipamento não derruba os outros
+            motivo = f"{type(e).__name__}: {str(e)[:120]}"
+        out.append({"codes": codes, "motivo": motivo, "os": _sos.recentes(oss, desde)})
+    uids = _au_uids([n for n in dict.fromkeys((nome, usina)) if n])
+    ts = dados.get("ts")
+    return jsonify({"ok": True, "uid": uids.get(nome) or uids.get(usina), "dias": _sos.DIAS, "itens": out,
+                    "varrido_em": datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if isinstance(ts, (int, float)) else None})
 
 
 @app.route("/api/sala/avisos")

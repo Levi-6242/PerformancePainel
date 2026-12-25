@@ -4842,8 +4842,8 @@ armadilha (1). API PV e SunOp não foram abertas na conferência (fonte paga).
 
 **Para que serve.** Levi: "quero um mural de ocorrências na parte de Sala de controle para eu poder analisar todas as
 perdas. Começa com gráficos e vai aprofundando"; com o esboço na mão (`docs/mockups/mural-de-perdas-22-12/`, só local):
-"gostei do esboço, pega os desligamentos das ocorrências mesmo" e "quero poder filtrar os tipos de perda". É a 1ª aba da
-visão geral da Sala; a que abre sozinha segue a de Strings.
+"gostei do esboço, pega os desligamentos das ocorrências mesmo" e "quero poder filtrar os tipos de perda". É a 2ª aba da
+visão geral da Sala, depois do Resumo do dia (25/12/2026).
 
 **Onde mora.** `mural_perdas.py` (a conta, pura), `_mural_*` no `app.py` (quem lê e grava, tudo no worker), a rota
 `GET /api/painel/falhas/mural?mes=` e `templates/_sala_mural.html` (a tela, incluída no fim da `sala_controle.html`: usa
@@ -4880,6 +4880,45 @@ tracker (a Barretos, em 55): o rótulo diz a planta. O nome do inversor na fonte
 `tirado` = a soma do pacote nos três meses; dezembro = 3,46 GWh (desligamentos 2,39, trackers 0,72, strings 0,28, desvio
 0,07). Contra a geração medida, só 85 dos 1.717 MWh de desligamento com medição caem em dia em que a usina gerou bem mais
 do que a parada permitiria (a maior: Canarana 1, 15 e 17/12): é registro do COS a conferir, o Mural não corrige sozinho.
+
+## Resumo do dia, carteiras da Thopen e a OS criada na linha (25/12/2026)
+
+**Para que serve.** Levi: "a pessoa abre Thopen API PV, aí vai ter as carteiras ali, o resumo das carteiras"; "ter uma visão
+para o que aconteceu no dia, o que aconteceu antes, mas que continua acontecendo"; "a pessoa chega, aperta um botão, já cria
+o OS direto". Com o esboço na mão: "Pode, com o cartão". O Resumo é a 1ª aba da visão geral e a que abre sozinha.
+
+**Onde mora.** `templates/_sala_dia.html` (`DIAR`; incluída no fim da `sala_controle.html`, usa as funções dela, CSS com
+`d-`), `carteiras_sala.py`, `sala_os.py` e, no `app.py`, `_carteira_nas_usinas` e `POST /api/sala/os/preparo`.
+
+**O Resumo.** Nada novo nas fontes: sai do mesmo pacote do mês e do mesmo feed da aba Ocorrências. "Começou" = a parada
+nasceu naquele dia; "Vinha de antes e continua" = começou em outro dia, ou é recorrente. Os números do alto contam
+EQUIPAMENTO (a mesma string em duas linhas é uma), as linhas são por usina. "Parado sem OS" só vale depois de ler as OS: até
+lá a tela diz "lendo as OS…". Sem comunicação não entra na conta de parado; aparece ao lado do título e numa linha própria.
+
+**As carteiras.** Exceção à regra "Cliente = dono da fonte" (04/07/2026): só na Sala, só na fonte Thopen · API PV.
+- A lista é a `CARTEIRAS` do `dashboard_thopen.py`; `carteiras_sala.py` só casa o nome. Quem não casa é "Sem carteira"
+  (25/12: Areia Branca 1 e 2): não se adivinha o dono. 122 usinas = Thopen 108 + Matrix 12 + 2.
+- **Polaris não aparece aqui de propósito:** as usinas dela vivem na fonte Thopen · Banco de dados.
+- `SEL.c` recorta TODAS as abas, com `noRec(fonte, usina)` para as listas que só sabem o nome. Lista nova na Sala tem de
+  passar por ele, senão mostra a fonte inteira com a carteira marcada. "Falhas do mês" é um iframe: recebe `c` e `ps`.
+- A usina que não está no tempo real acha a carteira por `cartN` (`carteiras` do grupo, no `/api/entrada/tempo-real`). A
+  Vargem Grande IB (Polaris) entrava no Mural como API PV: 21 MWh em dezembro, agora no Banco de dados.
+
+**Criar a OS na linha.** O 1º clique abre o cartão preenchido; só o 2º cria, no nome de quem está no Fracttal.
+- Preparar: `POST /api/sala/os/preparo` dá o código do ativo e as OS dos últimos 60 dias pelo índice que o servidor já tem,
+  **sem perguntar ao Fracttal** (teto de 200/min da empresa). Até 4 equipamentos, a tela confere ao vivo; acima disso vale
+  o índice, e o cartão diz de quando é. `os: null` é "não sei", nunca "nenhuma".
+- Criar: `POST /os/api/performance/criar`, a mesma rota do OS Creator. Uma OS por linha (`agrupar` com 2 ou mais), evento =
+  a hora em que parou, responsável = o Supervisor de Campo da usina, `qtd_ticket` = número de strings.
+- **O ativo só casa quando é um só**, pelo fim do código; o que não achou fica de fora e a tela diz qual.
+- **Criação sem resposta (502, prazo) ou "SEM número de OS" TRANCA o botão** e o aviso fica na linha mesmo fechando o
+  cartão: repetir criaria a OS duas vezes. A recusa com motivo deixa corrigir e tentar de novo.
+- Acima de 40 equipamentos a criação passa do prazo do servidor: vai pelo OS Creator, que abre preenchido.
+- Depois de criar: grava o vínculo e o comentário nas rotas de sempre, e a linha mostra a OS sem esperar o próximo pacote.
+
+**Como provar.** `tests/test_sala_resumo_do_dia_25_12.py` (as carteiras, o preparo e o cartão no node; nenhuma OS sai). À
+mão: em cada aba, a soma das carteiras tem de dar a fonte inteira (25/12: 562.559 kWh = 538.389 + 24.170 + 0; 3.744 trackers
+= 3.726 + 18 + 0). **Nunca criar OS real em teste:** a bancada dubla o OS Creator.
 
 ## O COS pelo servidor: a usina que o logger lê não fica "sem comunicação" (18/12/2026)
 
@@ -5531,10 +5570,14 @@ reais, 92 trackers avisados como parados já andavam e o sino nunca disse, e out
   (`volta`: [a 1ª, a última]). Das 16:30 em diante (`_ANOITECEU`) não: o tracker vai para a posição da noite.
 - **A frota parada** (`frota_parada` do pacote) é UM aviso por usina e dia (`frota`: [parados, trackers]), e o recorrente
   leva a marca (`rec`: {n, dias}; `REC_DIAS` = 5, o corte da lista da Sala).
-- **As duas réguas rodam juntas.** `SALA_AVISOS_REGUA` de fábrica é "antiga": o sino segue como era, sem os campos novos,
-  e a nova roda na sombra (`sala_avisos_sombra.json`). `GET /api/painel/falhas/regua/avisos` (só admin) mostra as duas
-  contagens por dia, os avisos da sombra e a idade da leitura; `POST {"regua": "nova"}` troca sem deploy (arquivo
-  `sala_avisos_regua.txt`) e `"antiga"` volta. Depois da troca, a antiga é que fica na sombra.
+- **As duas réguas rodam juntas.** `SALA_AVISOS_REGUA` de fábrica é "nova" desde 25/12/2026 (Levi: "bota para torar"; trocada
+  no ar às 02:15, por `POST`): a antiga é que roda na sombra (`sala_avisos_sombra.json`). `GET /api/painel/falhas/regua/avisos` (só admin) mostra as duas
+  contagens por dia, os avisos da sombra e a idade da leitura; `POST {"regua": "antiga"}` volta sem deploy (arquivo
+  `sala_avisos_regua.txt`) e `"nova"` troca de novo.
+  O dia da decisão, 23/12 inteiro, contra o registro do dia: avisados 413 (antiga) e 403 (nova); certos, 207 e 207;
+  precipitados, 206 e 196, dos quais a antiga não corrigiu nenhum e a nova disse "voltou" em 116.
+- **O sino só é calculado quando alguém pede `/api/sala/avisos`** (o Nexus aberto): sem ninguém, o dia passa sem aviso
+  (24/12: 66 equipamentos pararam e nenhum aviso saiu).
 - O texto mora no Nexus (`performance/sala_avisos.py`, `partes`), que sobe antes; o campo que não veio não muda a frase.
 
 **Uma ocorrência por problema** (a soma em kWh não muda):

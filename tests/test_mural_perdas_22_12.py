@@ -257,5 +257,5 @@ def test_a_aba_entra_na_sala_com_o_filtro_de_tipo_digitavel():
     with app.app.test_request_context("/painel/sala-de-controle"):
         h = app.render_template("sala_controle.html")
     assert h.count('data-vg="mu"') == 1 and h.count("const MURAL = ") == 1 and h.rstrip().endswith("</html>")
-    assert "Tipo de perda (digite)" in h and "<datalist" not in h[h.index("const MURAL"):]
+    assert "Tipo de perda (digite)" in h and "<datalist" not in h[h.index("const MURAL"):h.index("const DIAR = ")]
     assert "{%" not in h[h.index("O MURAL DA SALA"):]

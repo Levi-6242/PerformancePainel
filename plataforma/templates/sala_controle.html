@@ -944,7 +944,7 @@ const MESN = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "ou
 const mesRot = m => MESN[+m.slice(5, 7) - 1] + "/" + m.slice(0, 4);
 // redesenha a tela das ocorrências (o feed ou a aba da usina) quando chega uma curva, uma leitura ou as OS; junta as
 // chegadas de 150 ms num desenho só
-function ocPinta() { clearTimeout(ocPinta.t); ocPinta.t = setTimeout(() => { if (!SEL.u && VG === "mu") MURAL.curvaChegou(); else if (SEL.u ? ABA === "oc" : VG === "oc") redesenhar(); }, 150); }
+function ocPinta() { clearTimeout(ocPinta.t); ocPinta.t = setTimeout(() => { if (!SEL.u && VG === "mu") MURAL.curvaChegou(); else if (SEL.u ? ABA === "oc" : VG === "oc" || VG === "dia") redesenhar(); }, 150); }
 function feedDados() { const m = FEED.mes || mesAtual(); if (m === mesAtual()) return D;
   const x = FEEDM[m]; if (!x) { lerMesFeed(m); return null; } return x.d || null; }
 async function lerMesFeed(m) { if (FEEDM[m]) return; FEEDM[m] = {lendo: true};
@@ -958,7 +958,7 @@ async function lerMesFeed(m) { if (FEEDM[m]) return; FEEDM[m] = {lendo: true};
 // `geral`: todas as usinas (o sino); senão, o recorte da lateral (o feed)
 const FEEDL = [{}, {}];
 function feedTodas(dd, geral) {
-  const tr = typeof TRANCA === "undefined" ? 0 : Object.keys(TRANCA).length, nd = Object.keys(D.drill).length, g = geral ? "*" : (SEL.g || ""), mem = FEEDL[geral ? 1 : 0];
+  const tr = typeof TRANCA === "undefined" ? 0 : Object.keys(TRANCA).length, nd = Object.keys(D.drill).length, g = geral ? "*" : (SEL.g || "") + "|" + (SEL.c || ""), mem = FEEDL[geral ? 1 : 0];
   if (mem.dd === dd && mem.eps === dd.eps && mem.g === g && mem.tr === tr && mem.nd === nd && mem.dv === DESC.v) return mem.l;
   const dono = dd.donoDe || (() => null), vistos = new Set(), l = [];
   (geral ? todas() : usinas()).slice().sort((a, b) => (dono(b.u) === b.g) - (dono(a.u) === a.g)).forEach(u => { if (vistos.has(u.u)) return; vistos.add(u.u);
@@ -1477,7 +1477,7 @@ function kbUsinas() { const dd = feedDados(), dono = (dd && dd.donoDe) || (() =>
 const feedPassaU = u => { const q = semAc(FEED.u).trim(), f = semAc(FEED.f).trim();
   return (!q || semAc(rotN(u.u, u.g)).includes(q) || semAc(u.u).includes(q)) && (!f || semAc(NOME[u.g] || u.g).includes(f)); };
 function kbModelo(dd, dv, m) {
-  const key = [m, FEED.u, FEED.f, FEED.de, FEED.ate, FEED.tipo, FEED.sit, FEED.kmin, SEL.g || "", dd.falhas_em || ""].join("|");
+  const key = [m, FEED.u, FEED.f, FEED.de, FEED.ate, FEED.tipo, FEED.sit, FEED.kmin, SEL.g || "", SEL.c || "", dd.falhas_em || ""].join("|");
   const c = kbModelo.c; if (c && c.dd === dd && c.dv === dv && c.key === key) return c.v;
   const ultD = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), d0m = m + "-01", d1m = m + "-" + String(ultD).padStart(2, "0");
   const dias = []; for (let d = d1m < HOJE ? d1m : HOJE; d >= d0m; d = kbAdd(d, -1)) if ((!FEED.de || d >= FEED.de) && (!FEED.ate || d <= FEED.ate)) dias.push(d);
@@ -1716,10 +1716,10 @@ function montar(ent, fal, idr, vis, arr) {
   const SUBP = {};
   const umaU = (g, u, p) => { const comEtm = !p || String(p.plant_id) === String(u.plant_id), x = p || u, pid = p ? p.plant_id : u.plant_id, nome = p ? p.nome : u.usina;
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
-    return {u: nome, fis: u.usina, pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
+    return {u: nome, fis: u.usina, cart: u.carteira || "", pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
-  const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
+  const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, cartN: g.carteiras || null, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
     ? u.partes.map(p => { SUBP[String(p.plant_id)] = p.nome; return umaU(g, u, p); }) : [umaU(g, u, null)])})).filter(g => naSala(g.id));
   // as linhas do pacote de falhas da planta ganham o nome dela (`fis` guarda o da física: a idade real e as OS do mês são
   // dela); a mesma troca do `sala_controle.novas_por_usina`, para o sino do Nexus falar das mesmas usinas que a tela
@@ -1733,7 +1733,7 @@ function montar(ent, fal, idr, vis, arr) {
   // o cadastro incompleto sai aqui, depois do nome da planta e da fonte fora da Sala: tudo o que vem abaixo já não o vê
   let cad0 = [];
   if (fal && fal.strings) { const x = separaCadastro(fal); fal = x.fal; cad0 = x.cad; }
-  const d = {cad: [], fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, etmG: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
+  const d = {cad: [], fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], serieC: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, etmG: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
     trkc: {usina: null, dias: {}}, trkp: [], trkRows: [], novas: {desde: "", s: [], t: []}, osHist: {}, osHistFalhou: [], osHistMotivo: {}, curva: {usina: null, dia: "", inv: {}}, curvaDias: {}, conf: {usinas: {}, scada_total: 0, scada_nomes: []}, depara: {usina: null}, ger: {usina: null}, pot: {usina: null}, insp: {usina: null, eps: {}, paradas: {}, abertas: []}};
   if (!fal || !fal.strings) return d;
   // a linha que só sabe a usina física (as OS do mês, o abaixo dos demais) vai para a planta pelo inversor, quando só uma
@@ -1744,12 +1744,17 @@ function montar(ent, fal, idr, vis, arr) {
   const grupo = r => r.cliente === "Thopen" ? (r.fonte === "pg" && db.has(r.usina) ? "thopen-db" : (dono[r.usina] === "thopen-db" ? "thopen-pv" : (dono[r.usina] || "thopen-pv"))) : (CLI[r.cliente] || dono[r.usina] || "?");
   d.cad = cad0.map(c => ({g: grupo(c), u: c.usina, i: c.inversor, falta: c.falta, n: c.n, d0: c.d0, kwh: Math.round(c.kwh), pid: c.plant_id == null ? "" : String(c.plant_id)})).sort((a, b) => natural(a.u, b.u) || natural(a.i, b.i));
   const soma = {}, mais = (k, c, n) => { (soma[k] = soma[k] || {ns: 0, fs: 0, nt: 0, ft: 0})[c] += n; };
-  const dias = new Set(), perda = {};
-  (fal.strings.rows || []).forEach(r => { dias.add(r.dia); mais(grupo(r) + "|" + r.dia, "fs", +r.qtd || 0); const k = grupo(r) + "|" + r.usina + "|s"; perda[k] = (perda[k] || 0) + (r.perda_kwh || 0); });
-  (fal.strings.episodios || []).forEach(e => mais(grupo(e) + "|" + e.d0, "ns", 1));
-  (fal.trackers.rows || []).forEach(r => { const g = grupo(r); mais(g + "|" + String(r.inicio).slice(0, 10), "nt", 1); (r.dias || []).forEach(x => mais(g + "|" + x[0], "ft", 1)); const k = g + "|" + r.usina + "|t"; perda[k] = (perda[k] || 0) + (r.perda_kwh || 0); });
+  // a mesma soma por carteira (só a fonte que tem): "fonte|dia|carteira", para as barras por dia com a carteira escolhida
+  const cartU = {}; grupos.forEach(g => { if (g.usinas.some(u => u.cart)) g.usinas.forEach(u => { cartU[g.id + "|" + u.u] = u.cart || "Sem carteira"; }); });
+  const maisU = (g, u, dia, c, n) => { mais(g + "|" + dia, c, n); const ct = cartU[g + "|" + u]; if (ct) mais(g + "|" + dia + "|" + ct, c, n); };
+  const dias = new Set(), perda = {}, perdaDia = d.perdaDia = {};       // perdaDia: "dia|s ou t|usina" -> kWh (o Resumo do dia)
+  const noDia = (dia, tp, u, v) => { if (v) { const k = dia + "|" + tp + "|" + u; perdaDia[k] = (perdaDia[k] || 0) + v; } };
+  (fal.strings.rows || []).forEach(r => { dias.add(r.dia); noDia(r.dia, "s", r.usina, r.perda_kwh); maisU(grupo(r), r.usina, r.dia, "fs", +r.qtd || 0); const k = grupo(r) + "|" + r.usina + "|s"; perda[k] = (perda[k] || 0) + (r.perda_kwh || 0); });
+  (fal.strings.episodios || []).forEach(e => maisU(grupo(e), e.usina, e.d0, "ns", 1));
+  (fal.trackers.rows || []).forEach(r => { const g = grupo(r); maisU(g, r.usina, String(r.inicio).slice(0, 10), "nt", 1); (r.dias || []).forEach(x => { maisU(g, r.usina, x[0], "ft", 1); noDia(x[0], "t", r.usina, +x[4] || 0); }); const k = g + "|" + r.usina + "|t"; perda[k] = (perda[k] || 0) + (r.perda_kwh || 0); });
   d.dias = [...dias].sort(); d.falhas_em = fal.gerado_em || "";
-  d.serie = Object.entries(soma).map(([k, v]) => { const [g, dia] = k.split("|"); return {g, d: dia, ...v}; }).filter(x => d.dias.includes(x.d));
+  const serie = Object.entries(soma).map(([k, v]) => { const [g, dia, c] = k.split("|"); return {g, d: dia, c, ...v}; }).filter(x => d.dias.includes(x.d));
+  d.serie = serie.filter(x => !x.c); d.serieC = serie.filter(x => x.c);
   d.perda = Object.entries(perda).filter(([, v]) => v > 0).map(([k, v]) => { const [g, u, tp] = k.split("|"); return {g, u, t: tp, kwh: Math.round(v)}; });
   // a idade: a string que seguia parada no último dia fechado; quem já vinha parado no 1º dia do mês sai como "desde antes"
   const hoje = isoDe(new Date()), ult = ultimoFechado(d.dias, hoje), d1mes = d.dias[0];
@@ -2011,7 +2016,7 @@ function furtoResumo(F, fonte) {
 // fim das strings em furto
 // a conta na visão geral: fechada, com o total no título (Levi, 12/11/2026: o parecer e os KPIs na frente, o detalhe
 // fechado); a linha abre a usina, quando ela está na lista da Sala
-function furtoSec() { const r = furtoResumo(FURTO, SEL.g); if (!r.n) return "";
+function furtoSec() { const r = furtoResumo(SEL.c ? Object.fromEntries(Object.entries(FURTO).filter(([, x]) => x && noRec(x.fonte, x.usina))) : FURTO, SEL.g); if (!r.n) return "";
   const rot = {}; todas().forEach(u => { rot[u.g + "|" + u.u] = u.rot; });
   return `<div class="sec" data-vgde="str"><details class="rec" data-rec="furto" ${REC.has("furto") ? "open" : ""}><summary>Strings em furto <small>${plu(r.n, "string marcada", "strings marcadas")} em ${plu(r.usinas.length, "usina", "usinas")}</small></summary><div>
     <div class="rol"><table><thead><tr><th>Usina</th><th>Strings em furto</th><th>Inversor e strings</th><th>Marcada desde</th></tr></thead><tbody>` +
@@ -2623,7 +2628,7 @@ async function curvaCos(u, dr, invNome, dia) {
 // comunicação). Nada de limiar inventado: é igual ou não é. O clique no aviso abre as duas leituras lado a lado.
 function cabecalho() { const r = $("recorte"); if (!r) return;
   const dv = SEL.u ? divergeCos({u: SEL.u, g: SEL.g}) : "";
-  r.innerHTML = (SEL.u ? "· " + esc(rotN(SEL.u, SEL.g)) : SEL.g ? "· " + esc(NOME[SEL.g]) : "") + (dv ? `<span class="dvg" data-dvg="1" style="width:18px;height:18px;font-size:12px;vertical-align:middle" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "") + (SEL.u ? prDoMes() : ""); }
+  r.innerHTML = (SEL.u ? "· " + esc(rotN(SEL.u, SEL.g)) : SEL.g ? "· " + esc(NOME[SEL.g]) + (SEL.c ? " · " + esc(SEL.c) : "") : "") + (dv ? `<span class="dvg" data-dvg="1" style="width:18px;height:18px;font-size:12px;vertical-align:middle" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "") + (SEL.u ? prDoMes() : ""); }
 // O PR do mês e a geração contra a meta, ao lado do nome (Levi, 16/11/2026): os números são os da aba Geração e PR (a
 // soma dos inversores nos dias fechados do mês, pelos BDs do banco); sem base no mês, não aparece nada.
 function prDoMes() { const G = D && D.ger; if (!G || G.usina !== SEL.u || !G.tot) return "";
@@ -2818,7 +2823,7 @@ const NOME = {"thopen-pv":"Thopen · API PV","thopen-db":"Thopen · Banco de dad
 const FORA_DA_SALA = new Set(["salenergia"]);
 const naSala = id => !!NOME[id] && !FORA_DA_SALA.has(id);
 const CRIT = {sem_comm: 0, critico: 1, sem_producao: 1, atencao: 2, desligada: 3, ok: 4};
-let BXM = "top", IDF = null, VG = "str";      // a aba da visão geral: Strings, Trackers, ETM ou Geração
+let BXM = "top", IDF = null, VG = "dia";      // a aba da visão geral: Strings, Trackers, ETM ou Geração
 const CLICADAS = new Set();   // o que já foi clicado nesta sessão: só a aba ETM ("e|usina": para de pulsar no clique). As marcas "g|" e "u|" eram do pulso da lateral e saíram com ele em 10/12/2026      // a lista do abaixo: os 10 piores, todos os sem explicação (por usina) ou os explicados
 const SIT = {ok:"Normal",atencao:"Atenção",critico:"Crítico",sem_producao:"Sem produção",sem_comm:"Sem comunicação",desligada:"Desligada"};
 // POR QUE A USINA ESTÁ NESTA COR (Levi, 16/12/2026: "eu gostaria que ao passar o mouse em cima da usina ou em cima daquela
@@ -2915,7 +2920,7 @@ async function conferirVolta(fechou) {
   if (!fechou && ENTRAR_JAN && !ENTRAR_JAN.closed) return;          // ainda entrando na janela: espera
   if (!(await sessaoFracttal())) { const t = $("entrarTxt"); if (t && fechou) t.textContent = "A janela de entrar fechou e a sessão ainda não voltou: clique em Entrar de novo."; return; }
   const d = ENTRAR_DEPOIS; ENTRAR_DEPOIS = null; ENTRAR_JAN = null; clearInterval(abrirEntrar.t); $("modal").innerHTML = ""; atualizaCos(true);
-  if (d) abreJanela(d.p, d.ctx);
+  if (d && d.volta) d.volta(); else if (d) abreJanela(d.p, d.ctx);      // `volta`: o cartão do Resumo do dia, que segue de onde parou
 }
 window.addEventListener("message", ev => { if (ev.origin !== location.origin || !ev.data || ev.data.gc !== "nexus-entrou") return;
   if (ENTRAR_DEPOIS) conferirVolta(true); else { $("modal").innerHTML = ""; atualizaCos(true); } });
@@ -3165,7 +3170,15 @@ const pill = n => n ? `<span class="nv" title="ocorrências novas desde a últim
 function toast(m) { const e = $("toast"); e.textContent = m; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { e.hidden = true; }, 2600); }
 
 const todas = () => D.grupos.flatMap(g => g.usinas.map(u => ({...u, g: g.id})));
-const usinas = () => todas().filter(u => (!SEL.g || u.g === SEL.g) && (!SEL.u || u.u === SEL.u));
+// a carteira escolhida (25/12/2026; só a Thopen · API PV tem): `SEL.c` some quando a fonte ou a usina muda
+// `noRec`: o mesmo recorte para as listas que só sabem o nome da usina (a perda, os furtos, o Mural, o abaixo dos demais)
+let RECC = {d: null, k: "", s: null};
+const chaveC = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();   // a chave de nome do carteiras_sala.py
+function noRec(g, u) { if (SEL.g && g !== SEL.g) return false; if (!SEL.c) return true;
+  const k = SEL.g + "|" + SEL.c; if (RECC.d !== D || RECC.k !== k) { const s = {}; todas().forEach(x => { if (x.g === SEL.g) s[x.u] = s[x.fis] = s[x.rot] = x.cart || "Sem carteira"; }); RECC = {d: D, k, s, n: (D.grupos.find(x => x.id === SEL.g) || {}).cartN || {}}; }
+  // a usina que não está no tempo real (só no pacote ou no Mural): pelo nome na lista das carteiras
+  return (RECC.s[u] || RECC.n[chaveC(u)] || "Sem carteira") === SEL.c; }
+const usinas = () => todas().filter(u => (!SEL.g || u.g === SEL.g) && (!SEL.c || (u.cart || "Sem carteira") === SEL.c) && (!SEL.u || u.u === SEL.u));
 const soma = (l, k) => l.reduce((a, x) => a + (x[k] || 0), 0);
 const par = (a, b) => a ? `<span class="par"><em class="${b ? "s" : "z"}">${b}</em><u>/</u><i>${a}</i></span>` : '<span class="par zero">—</span>';
 const tot = l => par(soma(l, "sf"), soma(l, "sn")) + par(soma(l, "tp"), soma(l, "tp") - soma(l, "to")) +
@@ -3217,11 +3230,14 @@ function arvore() {
       // A ORDEM (Levi, 17/11/2026: "ordenadas por strings em ordem regressiva, as que não batem em cima e as que batem em
       // baixo"): primeiro as usinas em que o acompanhamento NÃO é igual às strings sem corrente, da que tem mais para a que
       // tem menos; depois as que batem; por fim as sem string fora (aí vale a gravidade e os trackers, como antes).
-      us.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
-        (us.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
-        `<div class="u ${u.gr ? "dg" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""}
+      // a fonte com carteira abre nas carteiras, e cada carteira nas usinas dela (25/12/2026)
+      (us.some(u => u.cart) ? DIAR.carteirasDe(us) : [["", us]]).map(([ct, uc]) => { const abc = !ct || !!q || ABERTOS.has(g.id + "|" + ct) || uc.some(u => SEL.g === g.id && SEL.u === u.u);
+      return (ct ? `<div class="g ct ${abc ? "ab" : ""} ${SEL.g === g.id && SEL.c === ct && !SEL.u ? "on" : ""}" data-g="${g.id}" data-c="${esc(ct)}" title="${esc(ct)} · ${uc.length} usinas"><span class="n"><span class="seta">›</span><span class="gn" title="Ver só esta carteira na tela">${esc(ct)}</span> <small>${uc.length}</small></span>${somaL(uc)}</div>` : "") + (!abc ? "" :
+      uc.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
+        (uc.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
+        `<div class="u ${u.gr ? "dg" : ""} ${ct ? "dc" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""}
 ${esc(corDica(u))}
-${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${acEd(u) ? "ed" : ""}" data-ac="1" title="${acTit(u)}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("") + "</div></div>";
+${u.sf} string${u.sf === 1 ? "" : "s"} sem corrente${u.rec ? " (recontadas pelos inversores ao abrir a usina" + (u.sfResumo != null && u.sfResumo !== u.sf ? "; o resumo dizia " + u.sfResumo : "") + ")" : ""}, ${u.sa} em acompanhamento${u.sd ? " · " + u.sd + " com mais de 2 h sem corrente hoje" : ""} · trackers sem OS ${u.tp - u.to} de ${u.tp}"><span class="n"><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><span class="nm">${esc(u.rot)}</span>${(dv => dv ? `<span class="dvg" data-dvg="1" title="As fontes não batem: ${esc(dv)}. Clique para ver lado a lado.">!</span>` : "")(divergeCos({...u, g: g.id}))}${COSU[g.id + "|" + u.u] && ehApiPv(SKEY[g.id], u.pid) ? `<span class="cosm" role="img" aria-label="tem logger no COS" title="Esta usina da API PV tem logger no Monitoramento do COS (${COSU[g.id + "|" + u.u]}): a curva das strings vem de lá nos inversores em que a conferência das strings bate"></span>` : ""}${pill(nNovas([u]))}</span>${cStr([u])}<span class="ac ${acEd(u) ? "ed" : ""}" data-ac="1" title="${acTit(u)}">${u.sa ? u.sa : tr0}</span>${cTrk([u])}${cEtm(u.ea ? 1 : 0)}</div>`).join("")); }).join("") + "</div></div>";
   });
   $("arvore").innerHTML = h;
 }
@@ -3559,7 +3575,7 @@ const faixaDe = x => x.dias <= 2 ? "a" : x.dias <= 7 ? "b" : (x.antes || x.d0 < 
 const FAIXAS = [["a", "Há 1 ou 2 dias"], ["b", "De 3 a 7 dias"], ["c", "Há 8 dias ou mais, neste mês"], ["d", "Desde antes deste mês"]];
 const haDias = x => x.antes ? "desde antes de " + dm(D.idadeAte || D.mesIni) + " (" + x.dias + " dias ou mais)" : "há " + x.dias + " dia" + (x.dias > 1 ? "s" : "") + " (desde " + dm(x.d0) + ")";
 function prioridades(us) {
-  const dentro = x => !SEL.g || x.g === SEL.g, id = D.idade.filter(dentro);
+  const dentro = x => noRec(x.g, x.u), id = D.idade.filter(dentro);
   const ns = novasS().filter(dentro), nt = novasT().filter(dentro), crit = us.filter(u => u.st === "sem_comm" || u.st === "critico" || u.st === "sem_producao").sort((a, b) => (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.sn + b.tp - b.to) - (a.sn + a.tp - a.to));
   const velhas = id.filter(x => !x.os && x.dias >= 8), comOs = id.filter(x => x.os).sort((a, b) => b.os.dias - a.os.dias);
   const it = (g, u, i, tit, sub, aba) => `<button class="pi" data-pu="${esc(u)}" data-pg="${g}" data-pi="${esc(i || "")}" data-pa="${aba || "str"}"><b>${esc(tit)}</b><span>${sub}</span></button>`;
@@ -3596,7 +3612,7 @@ function abasVg(us, bx) {
   const nEtm = us.filter(u => u.ea).length, nBx = bx.filter(b => b.sem > 0).length, ab = (id, rot, n, t) => `<button class="aba ${VG === id ? "on" : ""}" data-vg="${id}"${t ? ` title="${t}"` : ""}>${rot}<em class="${n ? "s" : ""}">${nf(n)}</em></button>`;
   const nHoje = recModelo(feedTodas(D)).fica.filter(i => i.o.dia === HOJE).length;
   // o Mural na frente (22/12/2026, Levi: "quero um mural de ocorrências [...] para eu poder analisar todas as perdas")
-  return `<div class="abas vg"><button class="aba ${VG === "mu" ? "on" : ""}" data-vg="mu" title="Todas as perdas em energia: desligamentos, trackers parados e em desvio e strings, da frota até o equipamento e o dia">Mural</button>${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "cos" ? "on" : ""}" data-vg="cos" title="O logger do COS ao lado da fonte, inversor a inversor, neste recorte: o que bate, o que não bate e quem está sem par">COS × fonte${(n => n == null ? "" : `<em class="${n ? "s" : ""}">${nf(n)}</em>`)(CONFP && !CONFP.erro ? cosPainelModelo(cosPainelUsinas(), CONFP.usinas).tot.nao : null)}</button><button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
+  return `<div class="abas vg"><button class="aba ${VG === "dia" ? "on" : ""}" data-vg="dia" title="O que começou no dia e o que vinha de antes e continua, com a OS na própria linha">Resumo</button><button class="aba ${VG === "mu" ? "on" : ""}" data-vg="mu" title="Todas as perdas em energia: desligamentos, trackers parados e em desvio e strings, da frota até o equipamento e o dia">Mural</button>${ab("oc", "Ocorrências", nHoje, "Cada string sem corrente e cada tracker parado do recorte, uma linha por ocorrência, a mais nova em cima; o número é o das de hoje, sem as que estão em Recorrentes")}${ab("str", "Strings", soma(us, "sn"))}${ab("trk", "Trackers", soma(us, "tp") - soma(us, "to"))}${ab("etm", "ETM", nEtm)}${ab("ger", "Geração", nBx)}<button class="aba ${VG === "cos" ? "on" : ""}" data-vg="cos" title="O logger do COS ao lado da fonte, inversor a inversor, neste recorte: o que bate, o que não bate e quem está sem par">COS × fonte${(n => n == null ? "" : `<em class="${n ? "s" : ""}">${nf(n)}</em>`)(CONFP && !CONFP.erro ? cosPainelModelo(cosPainelUsinas(), CONFP.usinas).tot.nao : null)}</button><button class="aba ${VG === "fal" ? "on" : ""}" data-vg="fal" title="As ocorrências de string e de tracker do mês neste recorte: perda, curva na linha, Criar OS, Tirar da conta e Excel">Falhas do mês</button></div>`;
 }
 // A ABA "COS × FONTE" (Levi, 14/12/2026: "Faz uma tela só para acompanhar o que tá batendo, o que não tá batendo. E aí
 // direcionar melhor, sabe? Porque se for por aí, é tudo às escuras. Todo dia eu vou achar uns 10 que não estão batendo,
@@ -3682,14 +3698,15 @@ function cosPainelCsv() {
   el.download = "logger-cos-x-fonte-" + HOJE + ".csv"; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 5000);
 }
 function visaoGeral(us, bx) {
+  if (VG === "dia") { const c = $("corpo"); c.classList.add("geral"); DIAR.desenha(c, abasVg(us, bx)); return; }      // _sala_dia.html
   if (VG === "mu") { const c = $("corpo"); c.classList.add("geral"); MURAL.desenha(c, abasVg(us, bx)); return; }      // _sala_mural.html
   if (VG === "oc") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + `<div class="sec feed">${feedHtml()}</div>`; return; }
   if (VG === "cos") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + cosPainelHtml(); return; }
   if (VG === "etm") lerEtmGeral();
   if (VG === "trk") { MODO.novo = MODO.fora = "t"; } else { MODO.novo = MODO.fora = "s"; }
-  const ult = D.dias[D.dias.length - 1], ser = D.serie.filter(x => !SEL.g || x.g === SEL.g);
+  const ult = D.dias[D.dias.length - 1], ser = SEL.c ? D.serieC.filter(x => x.g === SEL.g && x.c === SEL.c) : D.serie.filter(x => !SEL.g || x.g === SEL.g);
   const dia = (k, d) => soma(ser.filter(x => x.d === d), k), ontem = D.dias[D.dias.length - 2];
-  const perda = {}; D.perda.filter(p => !SEL.g || p.g === SEL.g).forEach(p => { perda[p.u] = (perda[p.u] || 0) + p.kwh; });
+  const perda = {}; D.perda.filter(p => noRec(p.g, p.u)).forEach(p => { perda[p.u] = (perda[p.u] || 0) + p.kwh; });
   const peso = u => VG === "trk" ? (u.tp - u.to) * 1e6 + u.tp : u.sn * 1e6 + u.sf * 1e3 + u.sd;
   const lu = us.slice().sort((a, b) => peso(b) - peso(a) || (perda[b.u] || 0) - (perda[a.u] || 0)).filter(u => VG === "trk" ? u.tp : (u.sf || u.sn || u.sd));
   const cfg = {s: ["Strings", "ns", "fs"], t: ["Trackers", "nt", "ft"]};
@@ -4199,14 +4216,14 @@ function desenhar() {
   recontaSd();
   if (IR_NOVO && SEL.u === IR_NOVO && ABA === "str") setTimeout(() => { if (IR_NOVO && SEL.u === IR_NOVO) irAoNovo(); }, 0);
   CH.length = 0;
-  const us = usinas(), bx = D.baixos.filter(b => (!SEL.g || b.g === SEL.g) && (!SEL.u || b.u === SEL.u));
+  const us = usinas(), bx = D.baixos.filter(b => (SEL.u ? (!SEL.g || b.g === SEL.g) && b.u === SEL.u : noRec(b.g, b.u)));
   cabecalho();
   const min = Math.round((D.fresco.ttl_s || 300) / 60);
   $("fresco1").textContent = `a cada ${min} min · ${D.fresco.lido}`;
   $("frescor").innerHTML = `Tempo real <b>atualiza a cada ${min} min</b> · última leitura às <b>${esc(D.fresco.lido)}</b>` + falhasDe(D.falhas_em);
   // dentro da usina não há números do alto (Levi, 16/11/2026: "Ao clicar na UFV não precisa de KPI, pode tirar todos!")
   // nem no Mural: ele é do período, e os números do alto são de agora
-  $("kpis").hidden = !!SEL.u || VG === "mu";
+  $("kpis").hidden = !!SEL.u || VG === "mu" || VG === "dia";
   if (!SEL.u) kpis(us, bx);
   $("corpo").classList.remove("geral");
   if (SEL.u && us[0]) detalhe(us[0], bx); else visaoGeral(us, bx);
@@ -4229,9 +4246,9 @@ function falMes(us) {
   const mostra = SEL.u ? ABA === "fal" : VG === "fal", cx = $("falmes"), f = $("falmesq");
   cx.hidden = !mostra;
   if (!mostra) return;
-  const g = SEL.g || "", pid = SEL.u && us[0] ? String(us[0].pid) : "", rec = g + "|" + pid;
-  if (!f.getAttribute("src")) { FALREC = rec; f.src = "/painel/falhas?embed=1&g=" + encodeURIComponent(g) + "&pid=" + encodeURIComponent(pid); return; }
-  if (FALREC !== rec) { FALREC = rec; f.contentWindow.postMessage({gc: "st-recorte", g, pid}, location.origin); }
+  const g = SEL.g || "", pid = SEL.u && us[0] ? String(us[0].pid) : "", c = pid ? "" : SEL.c || "", ps = c ? us.map(u => String(u.pid)) : [], rec = g + "|" + pid + "|" + c;
+  if (!f.getAttribute("src")) { FALREC = rec; f.src = "/painel/falhas?embed=1&" + new URLSearchParams(Object.assign({g, pid}, c ? {c, ps: ps.join(",")} : {})); return; }
+  if (FALREC !== rec) { FALREC = rec; f.contentWindow.postMessage({gc: "st-recorte", g, pid, c, ps}, location.origin); }
 }
 window.addEventListener("message", ev => { const d = ev.data, f = $("falmesq");
   if (ev.origin !== location.origin || !d || !f || !f.getAttribute("src")) return;
@@ -4452,6 +4469,9 @@ document.addEventListener("click", e => {
   if ((x = q(".dvg[data-dvg]"))) { const r = x.closest(".u"); if (r) { abrirUsina(r.dataset.g, r.dataset.u); } ABA = "cf"; desenhar(); scrollTo(0, 0); return; }
   if ((x = q(".u, tr.cl[data-u]"))) { const mesma = SEL.u === x.dataset.u && SEL.g === x.dataset.g; if (mesma) { SEL = {g: x.dataset.g, u: null}; INV = null; IR_NOVO = null; } else { abrirUsina(x.dataset.g, x.dataset.u); ABA = "str"; IR_NOVO = novasS(x.dataset.u).length ? x.dataset.u : null; } desenhar(); scrollTo(0, 0); irAoNovo(); return; }
   if ((x = q("#eng"))) { abrirConfig(); return; }
+  if ((x = q(".g.ct"))) { const k = x.dataset.g + "|" + x.dataset.c;                       // a carteira: a seta abre, o nome recorta a tela
+    if (!q(".gn")) { if (ABERTOS.has(k)) ABERTOS.delete(k); else ABERTOS.add(k); arvore(); return; }
+    ABERTOS.add(k); SEL = {g: x.dataset.g, u: null, c: x.dataset.c}; INV = null; desenhar(); return; }
   if ((x = q(".g"))) { const id = x.dataset.g;
     // a seta só abre e recolhe a lista da fonte, sem sair da usina aberta (Levi, 16/11/2026: "quando eu vou clicar para
     // recolher o cliente e ver outro, ele sai da tela da usina que eu cliquei")
@@ -4515,7 +4535,7 @@ $("corpo").innerHTML = '<div class="carrega">Lendo o tempo real…</div>';
 ligar(true);
 setInterval(() => { if (!document.hidden) ligar(false); }, 300000);
 </script>
-{% endraw %}{% include "_sala_mural.html" %}{% raw %}
+{% endraw %}{% include "_sala_mural.html" %}{% include "_sala_dia.html" %}{% raw %}
 </body>
 </html>
 {% endraw %}
