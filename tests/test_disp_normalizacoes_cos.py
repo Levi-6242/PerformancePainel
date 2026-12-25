@@ -210,9 +210,28 @@ def test_excecoes_do_levi_na_brodowski(monkeypatch):
     assert "só a cabine 1" in r["alinhar"][0]["motivo"]
 
 
+EXPURGO_PARANAIBA = "c46fefa4-edfb-4c82-ad13-024bafea54d8"
+
+
+def test_expurgo_do_inversor_parado_a_pedido_da_distribuidora():
+    # Levi, 25/12/2026: "É expurgo". Vale com a ocorrência ainda aberta e depois de normalizada (o registro é o mesmo), e só
+    # para ela: a outra parada do mesmo inversor segue contando
+    assert dm.COS_EXCECOES[EXPURGO_PARANAIBA][0] == "fora"
+    inv = dict(tipo_falha="DESLIGAMENTO_INVERSOR", equipamentos_codigos="ALF100-INVR1.1", os="")
+    fechada = norm(EXPURGO_PARANAIBA, **inv)
+    aberta, = dm.abertas_como_normalizacao([fechada], [])
+    for linha in (fechada, aberta):
+        r = roda([linha])
+        o = next(x for x in r["oss"] if x.get("fonte") == "cos")
+        assert o["excl"].startswith("fora pela decisão do Levi") and usina(r, "Alfa")["disp"] == 100
+        assert any("expurgo" in a["motivo"] for a in r["alinhar"])             # à vista, nunca calada
+    assert usina(roda([norm("outra", **inv)]), "Alfa")["disp"] < 100
+
+
 def test_vale_o_cos_as_excecoes_da_planilha_sairam():
     # 30/10/2026: o COS corrigiu os registros na Ronda COS e, onde discordou da planilha, o Levi decidiu "Vale o COS"
-    assert set(dm.COS_EXCECOES) == {"os:15632"}
+    # (a 2ª é de 25/12/2026, o expurgo do inversor 1.1 da Paranaíba)
+    assert set(dm.COS_EXCECOES) == {"os:15632", EXPURGO_PARANAIBA}
     assert dm.ESCOPO_COS[17447][0] == ["Boa Esperança do Sul 2"]
 
 

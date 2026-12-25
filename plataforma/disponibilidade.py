@@ -1001,6 +1001,10 @@ COS_EXCECOES = {
     # a falha de comunicação que foi desligamento (Levi, 30/10/2026, a OS 15632 de São Bento 5, sem a resposta "a geração
     # parou?": "essa de são bento considera desligamento"): conta como desligamento da usina
     "os:15632": ("desligamento", None, "São Bento 5: falha de comunicação que foi desligamento (Levi, 30/10/2026)"),
+    # o expurgo (Levi, 25/12/2026: "É expurgo"): o inversor 1.1 da Paranaíba, parado desde 18/12 a pedido da distribuidora.
+    # Pelo registro (a ocorrência não tem OS), que segue o mesmo quando o COS normalizar: sai a parada inteira
+    "c46fefa4-edfb-4c82-ad13-024bafea54d8": ("fora", None, "Paranaíba, inversor 1.1: parado a pedido da distribuidora, "
+                                                           "expurgo (Levi, 25/12/2026)"),
 }
 
 

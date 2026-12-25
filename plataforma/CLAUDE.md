@@ -1942,7 +1942,10 @@ negativas (evento depois do fim) — a data de criação como data do evento"; f
   da planilha saíram, e a fonte é a Ronda COS corrigida**. Ficam a OS 15632 (São Bento 5, falha de comunicação sem
   resposta: "considera desligamento", `desligamento`) e o `ESCOPO_COS` da 16498 (só a AP2) e da 17447 (só a BES2: o
   registro é do cadastro "Boa Esperança do Sul 1 e 2", sem a cabine; sai quando o COS acertar lá). Os mecanismos das
-  exceções ficam no código para a próxima conferência. A conta não lê geração: exceção é decisão escrita do Levi, nunca
+  exceções ficam no código para a próxima conferência. **O expurgo de uma parada da Thopen** é a mesma exceção, "fora", pelo
+  registro da ocorrência (25/12/2026, Levi: "É expurgo", o inversor 1.1 da Paranaíba, parado a pedido da distribuidora):
+  sai do Gerencial e do Dashboard Thopen, aberta ou já normalizada, e o dia volta a 100% sem o relato do COS (o card só traz
+  o relato do dia em que a parada tirou hora). Não há expurgo automático: a falha da concessionária conta como perda aqui. A conta não lê geração: exceção é decisão escrita do Levi, nunca
   um juiz automático; o certo é o COS corrigir na Ronda COS.
   **A usina da Thopen que a Ronda COS monitora entra na conta** mesmo com "Full O&M: Não" ou sem a Usina Fractall na aba
   (30/10/2026: Aruanã, Sapopema e Segredo, com desligamentos registrados pelo COS, e a Coração 2 ficavam fora do parque;
