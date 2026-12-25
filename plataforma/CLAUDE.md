@@ -1480,6 +1480,9 @@ leitores do cadastro que passam a seguir o que o Nexus grava) e, no fim, **as te
   leitura do banco vai numa thread (`LivroEmFundo`, sobre os `vencida`/`sem_rede` do `cobertura.Decisoes`): com cópia, o
   pedido sai na hora; sem nenhuma, espera a 1ª leitura até 20 s; banco fora e sem cópia, não prende os seguintes por 60 s.
   A indexação da foto (22,5 mil membros, ~0,15 s) é uma vez por leitura.
+  **O ativo que trocou de código no Fracttal entra uma vez** (25/12/2026: o PCM trocou 11,5 mil, de 70 usinas): a dimensão
+  guarda o antigo e o de hoje, e a coluna `equipamento_atual_id` diz qual vale; a `Foto` tira o antigo da árvore e dos
+  prefixos, e o `achar` da usina ainda aceita o código que ela já teve (`Foto.antigos`).
 - **A árvore**: o inversor cai na CABN **subindo pelo `pai_id`** (Itajá: INVR1.1 → QGBT1 → SKID1 → CABN1; na Altair os 40
   inversores caem na CABN1, a cabine é uma só); sem pai até uma cabine, pelo número do código (INVR2.x → a CABN2 da usina,
   se houver uma; `cabine_por: "codigo"`); sem os dois, `sem_cabine` (a Qair Cascavel, INVR → PECN → USINA: 187). O nome

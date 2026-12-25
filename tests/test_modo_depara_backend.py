@@ -132,7 +132,27 @@ def _foto_linhas():
     ls += [_m(300 + i, c, f, na_foto=0) for i, (c, f) in enumerate((
         ("THPN-PHS100-CABN2", "CABN"), ("THPN-PHS100-CABN3", "CABN"), ("THPN-PHS100-INVR2.1", "INVR"),
         ("THPN-PHS100-INVR2.2", "INVR"), ("THPN-PHS100-INVR3.1", "INVR"), ("THPN-PHS100-INVR9.1", "INVR")))]
-    return [[x[c] for c in dpf.CAB_EQUIP] for x in ls]          # como o cobertura.Decisoes devolve (listas na ordem)
+    return [[x.get(c) for c in dpf.CAB_EQUIP] for x in ls]      # como o cobertura.Decisoes devolve (listas na ordem)
+
+
+def test_o_ativo_que_trocou_de_codigo_aparece_uma_vez():
+    """25/12/2026: o PCM trocou os códigos (ABC100-INVR1.1 virou THPN-ABC100-INVR1.1). A dimensão guarda os dois, e o antigo
+    aponta para o de hoje: a árvore, as cabines da lista e os prefixos só levam o de hoje."""
+    def linha(eid, cod, fam, pai, atual):
+        return dict(_m(eid, cod, fam, pai, "Thopen - Alfa 1 - SP" if fam == "USINA" else None, 7), equipamento_atual_id=atual)
+    ls = [linha(1, "THOPEN-ABC100", "USINA", None, 11.0), linha(2, "ABC100-CABN1", "CABN", 11, 12.0),
+          linha(3, "ABC100-INVR1.1", "INVR", 12, 13.0), linha(4, "ABC100-INVR1.2", "INVR", 12, 99.0),
+          linha(11, "THPN-ABC100", "USINA", None, 11.0), linha(12, "THPN-ABC100-CABN1", "CABN", 11, 12.0),
+          linha(13, "THPN-ABC100-INVR1.1", "INVR", 12, 13.0)]
+    f = dpf.Foto([[x.get(c) for c in dpf.CAB_EQUIP] for x in ls])
+    assert [(u["codigo"], [c["codigo"] for c in u["cabines"]]) for u in f.usinas()] == [("THPN-ABC100", ["THPN-ABC100-CABN1"])]
+    assert f.achar("THOPEN-ABC100") == f.achar("ABC100") == "THPN-ABC100"
+    a = f.arvore("THPN-ABC100")
+    # o INVR1.2 aponta para um membro que não veio: fica com o código que tem (nada some)
+    assert [i["codigo"] for c in a["cabines"] for i in c["inversores"]] == ["ABC100-INVR1.2", "THPN-ABC100-INVR1.1"]
+    assert "THOPEN-ABC100" not in f.por_codigo and f.antigos["ABC100-INVR1.1"] == "THPN-ABC100-INVR1.1"
+    # a leitura guardada em disco antes da coluna nova: cada linha vale por si, como antes
+    assert len(dpf.Foto([[x.get(c) for c in dpf.CAB_EQUIP[:8]] for x in ls]).membros) == len(ls)
 
 
 def test_a_arvore_da_itaja_pela_foto_sobe_pelo_pai_e_o_nome_vem_do_codigo():

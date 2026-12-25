@@ -37,7 +37,8 @@ from datetime import datetime, timezone
 
 # ── os livros do banco (por nome, nunca pelo id da aba) ───────────────────────────────────────────────────────────────
 LIVRO_EQUIP, ABA_EQUIP = "nexus_equipamentos", "dim_equipamento"
-CAB_EQUIP = ("equipamento_id", "codigo", "descricao", "usina_id", "familia", "pai_id", "na_foto", "foto_em")
+CAB_EQUIP = ("equipamento_id", "codigo", "descricao", "usina_id", "familia", "pai_id", "na_foto", "foto_em",
+             "equipamento_atual_id")
 LIVRO_CADASTRO = "cadastro_nexus"
 ABA_USINAS = "usinas"
 CAB_USINAS = ("usina_id", "codigo", "nome", "status", "cliente_id", "potencia_real", "potencia_contratual", "excluido")
@@ -313,10 +314,15 @@ def _montar(cabines, inversores, cabine_pelo_pai):
 
 class Foto:
     """A dimensão de equipamento indexada UMA vez por leitura do banco (22,5 mil membros; montar a árvore a cada pedido
-    seria trabalho pesado no processo web, que trava todos)."""
+    seria trabalho pesado no processo web, que trava todos).
+
+    O ativo que trocou de código no Fracttal (25/12/2026: o PCM trocou 11,5 mil, de 70 usinas, em 23/12) tem duas linhas na
+    dimensão, e a antiga aponta para a de hoje (`equipamento_atual_id`): a árvore só leva a de hoje, senão cada cabine e cada
+    inversor apareceriam duas vezes. `antigos` = {código antigo: o de hoje}."""
 
     def __init__(self, linhas):
-        self.membros, self.por_codigo, self.filhos = {}, {}, {}
+        self.membros, self.por_codigo, self.filhos, self.antigos = {}, {}, {}, {}
+        atual = {}
         for x in linhas or ():
             d = _como_dict(x, CAB_EQUIP)
             eid, cod = _int(d.get("equipamento_id")), canon(d.get("codigo"))
@@ -327,6 +333,12 @@ class Foto:
                                  "pai_id": _int(d.get("pai_id")), "na_foto": _int(d.get("na_foto")) == 1,
                                  "foto_em": _txt(d.get("foto_em")) or None}
             self.por_codigo[cod] = eid
+            atual[eid] = _int(d.get("equipamento_atual_id"))
+        for eid, hoje in atual.items():
+            if hoje not in (None, eid) and hoje in self.membros:
+                self.antigos[self.membros[eid]["codigo"]] = self.membros[hoje]["codigo"]
+        for cod in self.antigos:
+            del self.membros[self.por_codigo.pop(cod)]
         for m in self.membros.values():
             if m["pai_id"] in self.membros and m["pai_id"] != m["id"]:
                 self.filhos.setdefault(m["pai_id"], []).append(m["id"])
@@ -378,8 +390,9 @@ class Foto:
 
     def achar(self, codigo):
         """O código da usina na foto: o exato e, sem ele, a ÚNICA usina com o mesmo código-base (ITA100 → THOPEN-ITA100;
-        a Athon chama a usina pelo código, "MAB100"). Ambíguo ou ausente: None."""
+        a Athon chama a usina pelo código, "MAB100"). Ambíguo ou ausente: None. O código que a usina já teve vale o de hoje."""
         c = canon(codigo)
+        c = self.antigos.get(c, c)
         if c in self.raizes or c in self.virtuais:
             return c
         base = codigo_base(c)
