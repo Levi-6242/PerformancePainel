@@ -60,14 +60,15 @@ def _texto(v) -> str:
 
 
 def chamados_da_usina(linhas, *, sites=(), codes_tracker=None, codes_depara=None, codes_outras=(), ligacoes=None,
-                      agora: datetime) -> list:
+                      agora: datetime, hoje=None) -> list:
     """Os chamados de tracker em aberto desta usina, cada um com os trackers do gráfico a que está ligado.
 
     `linhas`: as do livro (dicionários pelo cabeçalho). `sites`: os nomes do site no Fracttal desta usina.
     `codes_tracker`: {código: [ids do gráfico]}, o par de cada tracker do gráfico no de-para. `codes_depara`: {código:
     tracker do supervisório} de toda a usina no de-para (inclusive quem não está no gráfico). `codes_outras`: os códigos
     do de-para das outras usinas. `ligacoes`: {os: {"trackers", "por", "em"}} desta usina (`Ligacoes.da_usina`).
-    Os mais antigos primeiro (é quem espera há mais tempo)."""
+    `hoje`: {código antigo: o de hoje} (o PCM troca o código do ativo no Fracttal; o chamado guarda o do dia em que abriu,
+    e o de-para vem com o de hoje). Os mais antigos primeiro (é quem espera há mais tempo)."""
     sites_n = {_dtr.nrm(s) for s in sites or () if s}
     codes_tracker = {cod(k): list(v) for k, v in (codes_tracker or {}).items() if k}
     codes_depara = {cod(k): v for k, v in (codes_depara or {}).items() if k}
@@ -79,6 +80,7 @@ def chamados_da_usina(linhas, *, sites=(), codes_tracker=None, codes_depara=None
         if str(c.get("situacao") or "") not in _dtr.CHAMADO_EM_ABERTO or not de_tracker(c):
             continue
         code = cod(c.get("codigo_ativo"))
+        code = (hoje or {}).get(code, code)
         if code in codes_depara:
             pass
         elif code in outras:

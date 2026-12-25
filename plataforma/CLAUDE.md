@@ -3101,6 +3101,11 @@ endereço público `https://app.gridco.com.br/api/campo/parados` (o Caddy já ma
   66 com o número repetido (Brodowski e as que juntam usinas; no servidor o cadastro resolve parte), 96 fora do de-para
   da usina (os 66 da Athon), 316 em usina sem de-para (GreenYellow 176, Thopen 52, 2C 50, Assis 30). O de-para inteiro:
   4.745 trackers de 104 usinas, 2.883 casados, 1.430 a confirmar, 432 sem par, atualizado em 21/09/2026.
+- **O código do tracker é sempre o de hoje** (25/12/2026): o PCM trocou o código de 11,5 mil ativos em 23/12, e 2.824 das
+  4.843 linhas do `trackers_depara.xlsx` têm o antigo. A planilha não se reescreve: `_frac_cod_de_hoje` traduz na leitura,
+  pela ligação da dimensão de equipamento do Nexus (`_nexus_codigos()["antigos"]`), e vale para o de-para
+  (`_trk_depara_saida`), para o chamado aberto com o código antigo (`chamados_da_usina(hoje=...)`, o azul da Sala) e para a
+  busca do ativo no Fracttal (`_frac_ativo`). Prova: `tests/test_trackers_codigo_de_hoje_25_12.py`.
 - **`chamado` e `chamados`** (09/12/2026, Levi, depois do feed de Ocorrências: "se a performance linkou aquele chamado,
   aquele tracker do supervisório, quando chegar no app de campo, já vai aparecer que tem chamado aberto [...] não vai ter
   a opção dele ficar mexendo [...] bora fazer essa ponte aí, para não ser só uma visualização vazia"): em cada tracker, o

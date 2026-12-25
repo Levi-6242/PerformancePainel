@@ -30216,14 +30216,15 @@ def _frac_ativo_exato(code, falhas=None):
 # prefixo (THPN-APR300, RNGD-CLD200, 2C-IPX100), e a foto dos ativos do Fracttal tem a raiz de quem o Registro ainda não
 # tem (APOL-GVT200). Daqui sai o prefixo de cada base, e o código da usina que a Info Geral não tem (a Nova Iguaçu: a
 # linha sem código; o Registro tem THPN-NVI100). Leitura em fundo, sem esperar o banco; guardada 60 s.
-_NEXUS_COD = {"ts": 0.0, "prefixos": {}, "por_nome": {}}
+# `antigos` (25/12/2026): {código que o ativo já teve: o de hoje}, da mesma foto (o PCM trocou 11,5 mil em 23/12).
+_NEXUS_COD = {"ts": 0.0, "prefixos": {}, "por_nome": {}, "antigos": {}}
 
 
 def _nexus_codigos():
     """{"prefixos": {base: [prefixo, ...]}, "por_nome": {nome_chave: base}} do Registro mestre e da foto do Fracttal."""
     if time.time() - _NEXUS_COD["ts"] < 60 or os.environ.get("PYTEST_CURRENT_TEST"):
         return _NEXUS_COD                                    # nos testes, só o que o teste puser (sem banco)
-    prefixos, por_nome = collections.defaultdict(list), {}
+    prefixos, por_nome, antigos = collections.defaultdict(list), {}, _NEXUS_COD.get("antigos") or {}
     try:
         reg, _c, _l = _dpf_livro("usinas").linhas()
         for d in _dpf.registro(reg or []):
@@ -30238,14 +30239,21 @@ def _nexus_codigos():
         print(f"[nexus-codigos] Registro mestre fora ({type(e).__name__}): vale a Info Geral e os Tickets")
     try:
         foto, _c, _l = _dpf_foto()
+        antigos = foto.antigos if foto is not None else antigos
         for cod in (getattr(foto, "por_codigo", None) or {}):
             m = re.fullmatch(r"([A-Z0-9]+)-([A-Z]{3}\d{3})", str(cod).upper())
             if m and m.group(1) not in prefixos[m.group(2)]:
                 prefixos[m.group(2)].append(m.group(1))
     except Exception as e:                                       # noqa: BLE001
         print(f"[nexus-codigos] foto do Fracttal fora ({type(e).__name__})")
-    _NEXUS_COD.update(ts=time.time(), prefixos=dict(prefixos), por_nome=por_nome)
+    _NEXUS_COD.update(ts=time.time(), prefixos=dict(prefixos), por_nome=por_nome, antigos=antigos)
     return _NEXUS_COD
+
+
+def _frac_cod_de_hoje(code):
+    """O código que o ativo tem HOJE no Fracttal: o PCM troca o código sem trocar o ativo (11,5 mil em 23/12/2026), e o
+    de-para dos trackers, os chamados abertos e o cadastro guardam o do dia em que nasceram. Sem troca, o próprio."""
+    return (_nexus_codigos().get("antigos") or {}).get(_dpf.canon(code)) or code
 
 
 def _prefixo_unico_nexus(base):
@@ -30266,6 +30274,7 @@ def _frac_ativo(code, falhas=None):
     O achado fica no cache do code sem prefixo: a próxima busca sai direto. `code` no retorno é o que existe lá.
     Falhou uma busca: para ali (a do prefixo seguinte não decide nada com o Fracttal fora, e gastaria a cota)."""
     f = []
+    code = _frac_cod_de_hoje(code)
     ativo = _frac_ativo_exato(code, f)
     m = re.match(r"([A-Z]{3}\d{3})-", str(code or ""))
     if ativo is None and m and not f:
@@ -35556,7 +35565,7 @@ _SALA_CH_FONTE = {"semp": "pv", "alveslima": "pv"}
 
 def _sala_ch_todos_codes() -> set:
     """Os códigos de todos os trackers do de-para (o "de outra usina" sai deles menos os desta)."""
-    return {_sala_ch.cod(x.get("code")) for u in (_trk_depara_carregar().get("por_usina") or {}).values()
+    return {_sala_ch.cod(_frac_cod_de_hoje(x["code"])) for u in (_trk_depara_carregar().get("por_usina") or {}).values()
             for x in u.get("trackers") or () if x.get("code")}
 
 
@@ -35632,7 +35641,7 @@ def api_sala_chamados_trk():
         itens = _sala_ch.chamados_da_usina(
             dic, sites=ctx["sites"], codes_tracker=ctx["codes_tracker"], codes_depara=ctx["codes_depara"],
             codes_outras=ctx["codes_outras"], ligacoes=_SALA_CHAMADOS_TRK.da_usina(f"{fonte}|{pid}"),
-            agora=datetime.now())
+            agora=datetime.now(), hoje=_nexus_codigos().get("antigos"))
         out.update(chamados=itens, por_tracker=_sala_ch.por_tracker(itens), lido_em=lido,
                    sites=sorted(ctx["sites"]), usinas_depara=ctx["usinas_depara"])
         return jsonify(out)
@@ -35673,7 +35682,8 @@ def _sala_ch_grupos(grupos: dict, linhas, agora=None) -> dict:
             ctx = _sala_ch_contexto(f, pid, us, sorted(ids), todos=todos, fr=fr)
             itens = _sala_ch.chamados_da_usina(
                 dic, sites=ctx["sites"], codes_tracker=ctx["codes_tracker"], codes_depara=ctx["codes_depara"],
-                codes_outras=ctx["codes_outras"], ligacoes=manual, agora=agora)
+                codes_outras=ctx["codes_outras"], ligacoes=manual, agora=agora,
+                hoje=_nexus_codigos().get("antigos"))
         except Exception as e:                               # noqa: BLE001 — uma usina não derruba as outras
             print(f"[sala] chamados de tracker, {us} ({f}|{pid}): {type(e).__name__}: {e}")
             continue
@@ -37250,11 +37260,14 @@ _trk_depara_carregar._c = None
 
 
 def _trk_depara_saida(us: list) -> dict:
-    trackers = [dict(x, usina=u["usina"]) for u in us for x in u["trackers"]]
+    # o code sai com o de HOJE no Fracttal (25/12/2026): 2.824 das 4.843 linhas da planilha têm o de antes da troca do PCM
+    def _linha(u, x):
+        return dict(x, usina=u["usina"], code=_frac_cod_de_hoje(x["code"]) if x.get("code") else x.get("code"))
+    trackers = [_linha(u, x) for u in us for x in u["trackers"]]
     por_num = {}
     for u in us:
         for n, x in u["por_num"].items():
-            por_num.setdefault(str(n), dict(x, usina=u["usina"]))
+            por_num.setdefault(str(n), _linha(u, x))
     return {"fonte": us[0]["fonte"], "usinas": [u["usina"] for u in us], "usina_fracttal": next((u["usina_fracttal"] for u in us if u["usina_fracttal"]), None),
             "n": len(trackers), "casados": sum(1 for x in trackers if x["situacao"] == "casado"),
             "a_confirmar": sum(1 for x in trackers if x["situacao"] == "a_confirmar"), "sem_par": sum(1 for x in trackers if x["situacao"] == "sem_par"),
