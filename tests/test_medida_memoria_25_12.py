@@ -118,8 +118,9 @@ def test_com_as_outras_threads_ocupadas_mede_tudo():
 def test_o_alocador_diz_o_que_esta_em_uso_e_sem_ele_nada():
     class _Func:
         def __call__(self):
-            return M._Mallinfo2(uordblks=300 * 2**20, hblkhd=200 * 2**20, fordblks=50 * 2**20)
-    assert M.do_alocador(types.SimpleNamespace(mallinfo2=_Func())) == {"em_uso_mb": 500}
+            return M._Mallinfo2(uordblks=300 * 2**20, hblkhd=200 * 2**20, fordblks=50 * 2**20, ordblks=9, smblks=1)
+    assert M.do_alocador(types.SimpleNamespace(mallinfo2=_Func())) == {"em_uso_mb": 500, "livre_mb": 50,
+                                                                               "livre_pedacos": 10}
     assert M.do_alocador(None) == {} and M.do_alocador(types.SimpleNamespace()) == {}
 
 
@@ -127,3 +128,21 @@ def test_o_mesmo_modulo_registrado_duas_vezes_nao_zera_a_medida():
     grande, outra = _linhas(3000), _linhas(3000)
     r = M.medir_variaveis([("m.x", grande, (0,)), ("m.x", grande, (0,)), ("m.x", outra, (0,))], {})
     assert [c["nome"] for c in r["caches"]] in (["m.x", "m.x (2)"], ["m.x (2)", "m.x"]) and r["variaveis"] == 2
+
+
+def test_o_que_o_sistema_diz_separa_biblioteca_de_pagina_grande():
+    kb = {"Rss": 3000 * 1024, "Anonymous": 2800 * 1024, "AnonHugePages": 900 * 1024}
+    assert M.do_sistema(lambda _c: kb) == {"biblioteca_mb": 200, "paginas_grandes_mb": 900}
+    assert M.do_sistema(lambda _c: {}) == {}                        # fora do Linux a tela não mostra a linha
+
+
+def test_os_campos_do_proc(tmp_path):
+    (tmp_path / "s").write_text("55d0-7ffe ---p 0 00:00 0   [rollup]\nRss:   1200 kB\nThreads:\t30\n", encoding="ascii")
+    assert M._campos_kb(str(tmp_path / "s")) == {"Rss": 1200} and M._campos_kb(str(tmp_path / "nao")) == {}
+
+
+def test_a_devolucao_diz_quanto_tirou_e_sempre_acontece():
+    rss, vezes = [3500 * 1024, 3000 * 1024], []
+    assert M.devolver(lambda: vezes.append(1), lambda _c: {"VmRSS": rss[len(vezes)]}) == {"devolveu_mb": 500,
+                                                                                       "apos_devolver_mb": 3000}
+    assert M.devolver(lambda: vezes.append(1), lambda _c: {}) == {} and len(vezes) == 2

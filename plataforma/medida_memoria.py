@@ -197,12 +197,56 @@ class _Mallinfo2(ctypes.Structure):
 
 
 def do_alocador(libc) -> dict:
-    """{"em_uso_mb": o que o processo pediu à glibc e ainda usa}. Vazio sem a glibc 2.33 (ou fora do Linux). O que a
-    memória do processo tem além disso já foi solto pelo Python e está guardado pelo alocador, ou é biblioteca."""
+    """{"em_uso_mb": o que o processo pediu à glibc e ainda usa, "livre_mb" e "livre_pedacos": o que ela guarda livre, e em
+    quantos pedaços}. Vazio sem a glibc 2.33 (ou fora do Linux). O que a memória do processo tem além do em uso já foi
+    solto pelo Python e está guardado pelo alocador, ou é biblioteca (`do_sistema`). O livre conta também a página que já
+    voltou ao Linux: o que importa dele é o tamanho médio do pedaço, porque o `malloc_trim` só devolve página inteira
+    (4 KB) e o pedaço menor que isso fica no processo."""
     try:
         f = libc.mallinfo2
         f.restype, f.argtypes = _Mallinfo2, []
         m = f()
-        return {"em_uso_mb": round((m.uordblks + m.hblkhd) / 2**20)}
+        return {"em_uso_mb": round((m.uordblks + m.hblkhd) / 2**20), "livre_mb": round(m.fordblks / 2**20),
+                "livre_pedacos": m.ordblks + m.smblks}
     except Exception:                                   # noqa: BLE001 — sem a função, a tela não mostra a linha
         return {}
+
+
+def _campos_kb(caminho: str) -> dict:
+    """{campo: kB} de um arquivo do /proc ("Campo:  123 kB"). Vazio fora do Linux."""
+    kb = {}
+    try:
+        with open(caminho, encoding="ascii", errors="replace") as f:
+            for linha in f:
+                campo, _, resto = linha.partition(":")
+                p = resto.split()
+                if len(p) == 2 and p[1] == "kB" and p[0].isdigit():
+                    kb[campo] = int(p[0])
+    except OSError:
+        pass
+    return kb
+
+
+def do_sistema(ler=_campos_kb) -> dict:
+    """{"biblioteca_mb": a parte da memória que vem de arquivo (programa e bibliotecas), "paginas_grandes_mb": a que o Linux
+    juntou em páginas de 2 MB}. Vazio fora do Linux.
+
+    O caso (25/12/2026): às 14:30 o worker tinha 1.990 MB que o programa já soltou, 3 h depois de subir, com o
+    `malloc_trim` a cada 10 min. A tela não separava biblioteca, pedaço pequeno que o trim não devolve e página grande,
+    que o Linux remonta por cima do que o trim devolveu; cada um tem uma correção diferente."""
+    kb = ler("/proc/self/smaps_rollup")
+    if "Rss" not in kb or "Anonymous" not in kb:
+        return {}
+    return {"biblioteca_mb": round(max(0, kb["Rss"] - kb["Anonymous"]) / 1024),
+            "paginas_grandes_mb": round(kb.get("AnonHugePages", 0) / 1024)}
+
+
+def devolver(devolve, ler=_campos_kb) -> dict:
+    """Chama `devolve` (o `malloc_trim`) e diz quanto a memória do processo baixou: {"devolveu_mb", "apos_devolver_mb"}. A
+    diferença entre o "após" e a memória do relatório é o que entrou durante a medida."""
+    antes = ler("/proc/self/status").get("VmRSS")
+    devolve()
+    depois = ler("/proc/self/status").get("VmRSS")
+    if antes is None or depois is None:
+        return {}
+    return {"devolveu_mb": round((antes - depois) / 1024), "apos_devolver_mb": round(depois / 1024)}

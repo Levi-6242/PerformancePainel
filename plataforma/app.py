@@ -29348,7 +29348,7 @@ def _ler_status_proprio() -> str:
         return ""
 
 
-def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
+def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None, devolvido: dict = None):
     """Estima quanto cada variável dos módulos da plataforma ocupa e grava o relatório em `pasta` (padrão: /dev/shm no
     Linux), no `arquivo` deste processo (o do worker, ou o do web: `_memoria_web_loop`). Devolve o relatório, ou None
     sem pasta."""
@@ -29383,7 +29383,8 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None):
             kb[campo] = int(resto.split()[0])
     rel = {"quando": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "pid": os.getpid(),
            "rss_mb": round(kb.get("VmRSS", 0) / 1024), "swap_mb": round(kb.get("VmSwap", 0) / 1024),
-           **med, **medida_memoria.do_alocador(_libc_linux()), "caches": caches[:teto]}
+           **med, **medida_memoria.do_alocador(_libc_linux()), **medida_memoria.do_sistema(), **(devolvido or {}),
+           "caches": caches[:teto]}
     _RELATORIO_MEMORIA.append({"quando": rel["quando"], "rss_mb": rel["rss_mb"], "swap_mb": rel["swap_mb"],
                                "caches": {c["nome"]: c["mb"] for c in caches[:teto]}})
     del _RELATORIO_MEMORIA[:-_RELATORIO_HISTORICO]
@@ -29417,9 +29418,9 @@ def _janitor_loop(intervalo=600):
                 print(f"[janitor] descartado — {nota}")
         except Exception as e:
             print(f"[janitor] falhou: {e}")
-        _devolve_memoria()
+        devolvido = medida_memoria.devolver(_devolve_memoria)      # quanto o malloc_trim tirou de fato (25/12/2026)
         try:
-            _relatorio_memoria_worker()
+            _relatorio_memoria_worker(devolvido=devolvido)
         except Exception as e:                          # noqa: BLE001 — o relatório nunca derruba o faxineiro
             print(f"[janitor] relatório de memória falhou: {e}")
 
@@ -29454,9 +29455,9 @@ def _memoria_web_loop(intervalo=600):
                     print(f"[web] {poda.__name__}: {n} saíram")
             except Exception as e:                      # noqa: BLE001 — a poda nunca derruba o web
                 print(f"[web] {poda.__name__} falhou: {e}")
-        _devolve_memoria()
+        devolvido = medida_memoria.devolver(_devolve_memoria)      # quanto o malloc_trim tirou de fato (25/12/2026)
         try:
-            _relatorio_memoria_worker(arquivo=RELATORIO_MEMORIA_ARQ_WEB)
+            _relatorio_memoria_worker(arquivo=RELATORIO_MEMORIA_ARQ_WEB, devolvido=devolvido)
         except Exception as e:                          # noqa: BLE001 — o relatório nunca derruba o web
             print(f"[web] relatório de memória falhou: {e}")
 

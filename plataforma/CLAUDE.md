@@ -407,7 +407,10 @@ antes e avisa quando o relatório passa de 30 min (o worker parou de anotar). Te
 num, leve ao outro). Antes ela media só os 10 PRIMEIROS itens de um dicionário grande (uma variável de 338 MB saía com
 1,7), o teto era de relógio (contava a espera pelas outras threads e parava no meio) e o que não coubesse ficava de fora
 para sempre; agora o que faltou abre a passada seguinte, e cada medida guarda a hora dela (`medida_em`). O relatório traz
-`soma_mb` (tudo, não só as 12 maiores), `faltam` e `em_uso_mb` (o `mallinfo2` da glibc 2.33+). Prova:
+`soma_mb` (tudo, não só as 12 maiores), `faltam` e `em_uso_mb` (o `mallinfo2` da glibc 2.33+). Na tarde do mesmo dia, com
+1.990 MB já soltos e presos no worker 3 h depois de subir, entraram o que separa as causas: `biblioteca_mb` e
+`paginas_grandes_mb` (`/proc/self/smaps_rollup`), `livre_mb` e `livre_pedacos` (o tamanho médio do pedaço livre: abaixo de
+4 KB o `malloc_trim` não devolve) e `devolveu_mb` e `apos_devolver_mb` (a memória antes e depois do trim). Prova:
 `tests/test_medida_memoria_25_12.py`.
 
 **O web também se mede (21/10/2026).** Raio-X do Nexus às 14:55 de 21/10: o processo WEB (este `app.py` no waitress)
