@@ -5546,8 +5546,8 @@ notícia, a confirmar e sem comunicação aparecem em "Todas" (não há opção 
 **O que NÃO entrou e por quê** (decisão em aberto ou sem como validar fora do servidor): a classe "intervenção/comando" (modo manual, alvo fixo de 15,0°); tirar o sem
 comunicação do "Parados agora" do topo (reverte uma decisão de 08/09); a Ipixuna do Pará contada nas duas fontes (2C e
 API PV: as linhas por inversor-dia somam a perda em dobro, e deduplicar exige refazer essa soma); a usina parada como um
-evento só; a leitura do banco com `flh_com`/`manu_on`; o dia fechado e o livro de correções. O `GET /api/sala/avisos`
-continua disparando a comparação (um só processo escreve o `sala_avisos.json`; ela é idempotente por publicação).
+evento só; a leitura do banco com `flh_com`/`manu_on`; o dia fechado e o livro de correções. Só o processo web escreve o
+`sala_avisos.json` (o laço de 1 min e o `GET /api/sala/avisos`); a comparação é idempotente por publicação.
 
 **Pacote atrasado aparece na tela (21/12/2026):** a linha de frescor da Sala diz de quando são as falhas e, com mais de
 `FALHAS_VELHA_H` (2 h), fica em alerta com "(atrasadas)". O ciclo que começou e não acabou não é erro para o
@@ -5576,8 +5576,15 @@ reais, 92 trackers avisados como parados já andavam e o sino nunca disse, e out
   `sala_avisos_regua.txt`) e `"nova"` troca de novo.
   O dia da decisão, 23/12 inteiro, contra o registro do dia: avisados 413 (antiga) e 403 (nova); certos, 207 e 207;
   precipitados, 206 e 196, dos quais a antiga não corrigiu nenhum e a nova disse "voltou" em 116.
-- **O sino só é calculado quando alguém pede `/api/sala/avisos`** (o Nexus aberto): sem ninguém, o dia passa sem aviso
-  (24/12: 66 equipamentos pararam e nenhum aviso saiu).
+- **O sino anda sozinho (25/12/2026).** Até ali só era calculado quando alguém pedia `/api/sala/avisos` (o Nexus aberto):
+  em 24/12 pararam 66 equipamentos e nenhum aviso saiu. O laço `_sala_avisos_laco_web` roda no processo WEB do servidor (no
+  PC não: `_sala_avisos_sozinho`, `SALA_AVISOS_SOZINHO=1/0` força), uma volta por minuto (`_sala_avisos_volta`), cada conta por
+  si. Ele também manda montar a Entrada, das 05h às 19h, quando ela falta ou passou de 1 h: sem ela o pacote espera. O
+  pedido do Nexus segue fazendo as mesmas contas, sem repetir aviso. Prova de fora: `laco.ultima` e `laco.erros` no
+  `GET /api/painel/falhas/regua/avisos`, que não calcula nada. Testes: `tests/test_sino_anda_sozinho_25_12.py`.
+- **O sino lê um RECORTE do pacote** (`_sala_pacote_do_mes`). Campo novo que a régua do sino use tem de entrar nele: a
+  `frota_parada`, a `regua_ocorr` e o `estado` do tracker ficaram de fora de 19 e 22/12 até 25/12, os testes davam o pacote
+  inteiro na mão, e no ar o aviso único da frota nunca valeu (`test_o_recorte_diz_o_mesmo_que_o_pacote_inteiro` prende).
 - O texto mora no Nexus (`performance/sala_avisos.py`, `partes`), que sobe antes; o campo que não veio não muda a frase.
 
 **Uma ocorrência por problema** (a soma em kWh não muda):

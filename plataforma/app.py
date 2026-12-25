@@ -36215,8 +36215,13 @@ def _sala_pacote_do_mes():
             # ele, o sino seguia com "Barretos" junta depois da separação na Sala)
             # `inversor`, `cronico` e `sem_com_desde` são dos avisos do tempo real (08/12/2026, `_sala_avisos_atualizar`); só
             # quando têm valor, para o pacote seguir enxuto
-            "trackers": {"rows": [dict({k: r.get(k) for k in ("usina", "plant_id", "tracker", "inicio", "fim")},
-                                       **{k: r[k] for k in ("inversor", "cronico", "sem_com_desde") if r.get(k)})
+            # `estado`, a `frota_parada` e a `regua_ocorr` são da régua de 19 e 22/12/2026 e só entraram aqui em 25/12: até
+            # lá o sino lia o recorte sem elas, e no ar o aviso único da frota parada nunca valeu (em 25/12, 17 dos 51
+            # trackers do dia), o dia da frota contava como dia de recorrente, e a parada sem notícia passava por aberta
+            "regua_ocorr": p.get("regua_ocorr"),
+            "trackers": {"frota_parada": (p.get("trackers") or {}).get("frota_parada") or [],
+                         "rows": [dict({k: r.get(k) for k in ("usina", "plant_id", "tracker", "inicio", "fim")},
+                                       **{k: r[k] for k in ("inversor", "cronico", "sem_com_desde", "estado") if r.get(k)})
                                   for r in (p.get("trackers") or {}).get("rows") or []]}})
     return _sala_pacote_mem["dado"]
 
@@ -36253,7 +36258,8 @@ def api_sala_novas():
 # Levi, 08/12/2026: "Ficou muita notificação [...] a minha ideia é mais ter ali o tempo real [...] só ia aparecendo as
 # novas [...] um pop-up [...] tal tracker parou". Só tracker parado e string sem corrente que COMEÇARAM hoje, um aviso por
 # usina a cada publicação do pacote de falhas (o worker publica de 30 em 30 min). A comparação roda aqui, no web, quando a
-# marca do pacote muda; o Nexus pergunta pela ponte (`/api/sala/avisos?desde=`) e guarda até onde cada pessoa viu.
+# marca do pacote muda (de minuto em minuto, `_sala_avisos_laco_web`, com ou sem alguém no Nexus); o Nexus pergunta pela
+# ponte (`/api/sala/avisos?desde=`) e guarda até onde cada pessoa viu.
 _SALA_AVISOS = _sala.Avisos(_p_dado("sala_avisos.json"), _replace_atomico)
 _sala_avisos_trava = threading.Lock()
 # A RÉGUA DO SINO (22/12/2026). "nova" = confere a leitura do momento antes de avisar, corrige o que voltou, um aviso por
@@ -36420,6 +36426,66 @@ def _sala_avisos_temperatura() -> None:
     v.update(dia=hoje, usinas=frozenset(set(v["usinas"] if v["dia"] == hoje else ()) | set(quentes)))
     if n:
         print(f"[sala] {n} aviso(s) de temperatura (>= {TEMP_AVISO_C:.0f} °C)")
+
+
+# O SINO ANDA SOZINHO (25/12/2026). Até aqui as quatro contas só rodavam quando alguém pedia `/api/sala/avisos` (o Nexus
+# aberto): em 24/12 pararam 66 equipamentos e nenhum aviso saiu, e em 25/12 os 12 avisos da manhã saíram todos às 09:47, no
+# primeiro pedido. Levi: "Pode fazer" (a "Faço o sino rodar sozinho, sem depender de alguém com o Nexus aberto?"). O laço
+# roda no WEB (é quem escreve o `sala_avisos.json` e tem a Entrada montada) e só no servidor: no PC ninguém lê o sino, e a
+# Entrada dele gastaria a cota da SunOp à toa. O pedido do Nexus segue fazendo as mesmas contas: elas são idempotentes por
+# publicação e por leitura, e cada uma tem a sua trava.
+SALA_AVISOS_VOLTA_S = 60
+# A Entrada do tempo real só é montada quando alguém abre a Sala ou o App de Campo pede; sem ela o pacote espera (o nome da
+# planta de uma usina agrupada muda a chave). O laço a monta quando falta ou passou de 1 h, das 05h às 19h: fora disso nada
+# para nem volta. Ela sai do que o worker publicou, mais a curva dos trackers da SunOp (a pausa de domingo e o teto do dia
+# valem dentro da chamada).
+SALA_AVISOS_ENTRADA_S = 3600
+SALA_AVISOS_ENTRADA_H = (5, 19)
+SALA_AVISOS_ENTRADA_TENTA_S = 600            # a montagem que falhou é tentada de novo só depois disto
+_sala_avisos_laco = {"ultima": None, "entrada": 0.0, "erros": {}}
+
+
+def _sala_avisos_sozinho(so=None) -> bool:
+    """O laço sobe neste processo? Só no servidor (Linux); SALA_AVISOS_SOZINHO=1/0 força."""
+    v = os.environ.get("SALA_AVISOS_SOZINHO", "").strip()
+    return v == "1" if v in ("0", "1") else (so or os.name) == "posix"
+
+
+def _sala_avisos_entrada(agora=None) -> None:
+    """Manda montar a Entrada quando ela falta ou venceu (ver SALA_AVISOS_ENTRADA_S). Sem o rollup do worker, espera: a
+    montagem sairia sem as usinas."""
+    c, t = _ENTRADA_TR_CACHE, time.time()
+    if not SALA_AVISOS_ENTRADA_H[0] <= (agora or datetime.now()).hour < SALA_AVISOS_ENTRADA_H[1] or _macro_cache.get("data") is None:
+        return
+    if c.get("data") is not None and t - c["ts"] <= SALA_AVISOS_ENTRADA_S:
+        return
+    if t - _sala_avisos_laco["entrada"] < SALA_AVISOS_ENTRADA_TENTA_S:
+        return
+    _sala_avisos_laco["entrada"] = t
+    _entrada_tr_disparar()
+
+
+def _sala_avisos_volta() -> None:
+    """Uma volta do sino. Cada conta por si: a que falha não para as outras, e o mesmo erro só vai uma vez para o log."""
+    erros = _sala_avisos_laco["erros"]
+    for nome, conta in (("entrada", _sala_avisos_entrada), ("pacote", _sala_avisos_atualizar),
+                        ("conferir", _sala_avisos_conferir), ("fonte", _sala_avisos_da_fonte),
+                        ("temperatura", _sala_avisos_temperatura)):
+        try:
+            conta()
+            erros.pop(nome, None)
+        except Exception as e:                               # noqa: BLE001 — o sino não morre por uma conta
+            msg = f"{type(e).__name__}: {e}"[:200]
+            if erros.get(nome) != msg:
+                print(f"[sala] o sino não conseguiu a conta '{nome}': {msg}")
+            erros[nome] = msg
+    _sala_avisos_laco["ultima"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _sala_avisos_laco_web() -> None:
+    while True:
+        time.sleep(SALA_AVISOS_VOLTA_S)                      # a 1ª volta espera: na subida o web ainda lê o snapshot
+        _sala_avisos_volta()
 
 
 @app.route("/api/sala/os/preparo", methods=["POST"])
@@ -36745,6 +36811,8 @@ def api_painel_falhas_regua_avisos():
         return jsonify({"ok": True, "em_vigor": vale, "outra": "antiga" if vale == "nova" else "nova",
                         "vale": _SALA_AVISOS.resumo(), "sombra": _SALA_AVISOS_SOMBRA.resumo(),
                         "avisos_da_sombra": _SALA_AVISOS_SOMBRA.depois_de(None, _sala.AVISOS_MAX)["avisos"],
+                        # a última volta do laço (null = ele não roda neste processo): prova que o sino anda sem pedido
+                        "laco": {"ultima": _sala_avisos_laco["ultima"], "erros": dict(_sala_avisos_laco["erros"])},
                         "leitura": {"dia": vivo.get("dia"), "em": vivo.get("em"), "plantas": len(vivo.get("pl") or {})}})
     except (OSError, ValueError) as e:
         return jsonify({"ok": False, "motivo": f"os avisos não abriram ({type(e).__name__})"}), 500
@@ -40446,6 +40514,8 @@ if __name__ == "__main__":
         threading.Thread(target=_cadastro_watch_loop, daemon=True).start()   # cadastro/tickets mudaram → relê sem clique
         threading.Thread(target=_memoria_web_loop, daemon=True).start()      # o relatório de memória (Raio-X do Nexus)
         threading.Thread(target=_recoleta_plantas, daemon=True, name="recoleta-plantas-boot").start()  # Coletas na hora
+    if _sala_avisos_sozinho():                               # o sino da Sala, mesmo sem ninguém com o Nexus aberto
+        threading.Thread(target=_sala_avisos_laco_web, daemon=True, name="sala-avisos").start()
     try:
         from waitress import serve
         print("[server] waitress em http://0.0.0.0:5050 (threads=16)")
