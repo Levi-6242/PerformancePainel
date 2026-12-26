@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""As duas maiores curvas do worker guardadas num bloco só da memória (25/12/2026; `compacto.py`).
+"""As curvas do worker guardadas num bloco só da memória (25/12/2026; `compacto.py`).
 
 Às 18:45 de 25/12 o worker tinha ~1,8 GB já soltos que o Linux não recolhia: os pontos guardados, milhões de objetos
 pequenos, ficavam espalhados no meio do que foi solto e prendiam as páginas. A curva por inversor do supervisório
-(`_sg_curvas`, 281 MB) e a do dia da combiner (`_pv_comb_cache`, 269 MB) passam a um bloco cada. O que se prova aqui: quem
-lê recebe exatamente os mesmos dados de antes, e no cache não fica ponto solto."""
+(`_sg_curvas`, 281 MB) e a do dia da combiner (`_pv_comb_cache`, 269 MB) passam a um bloco cada; na 2ª parte, no mesmo dia,
+as strings da SunOp, as da 2C pela API PV, as leituras da 2C pelo SCADA e os trackers do PG (~300 MB somadas). O que se
+prova aqui: quem lê recebe exatamente os mesmos dados de antes, e no cache não fica ponto solto."""
+import datetime as dt
 import random
 import time
 
@@ -96,3 +98,93 @@ def test_a_regua_das_strings_recebe_a_mesma_curva_da_combiner(monkeypatch):
 def test_combiner_sem_curva_nao_registra_nada(monkeypatch):
     ent, _devs, registrado = _combiner(monkeypatch, [])
     assert ent["curvas"] == {} and registrado == []
+
+
+# ── a 2ª parte: SunOp, 2C e PG ────────────────────────────────────────────────────────────────────────────────────
+def test_strings_da_sunop_a_mesma_fusao_de_antes(monkeypatch, freeze_now):
+    freeze_now(f"{DIA} 13:00:00")
+    monkeypatch.setattr(app, "_sunop_str_hist", {})
+    a, b, c = (f"U.INV_1.I_PV{n}" for n in (1, 2, 3))
+    h = lambda hhmm: f"{DIA}T{hhmm}:00"                                             # noqa: E731
+    voltas = [{a: [(h("11:00"), 1.25), (h("12:00"), 2.0)], b: [(h("12:10"), 0.0)]},          # a busca cheia; c sem leitura
+              {a: [(h("12:00"), 9.9), (h("12:30"), 3.0)], c: [(h("12:40"), 7.7)]}]          # corrige as 12:00 e traz mais
+    pedidos = []
+    monkeypatch.setattr(app, "_sunop_analog_history", lambda ps, ini, fim, inst="gridco": pedidos.append(ini) or voltas[len(pedidos) - 1])
+    um = app._sunop_str_hist_do_dia("U", DIA, [a, b, c])
+    assert um == {a: voltas[0][a], b: voltas[0][b], c: []}
+    dois = app._sunop_str_hist_do_dia("U", DIA, [a, b, c])
+    certa = {a: [(h("11:00"), 1.25), (h("12:00"), 9.9), (h("12:30"), 3.0)], b: [(h("12:10"), 0.0)], c: [(h("12:40"), 7.7)]}
+    assert repr(dois) == repr(certa) and pedidos == [h("00:00"), h("11:40")]        # 12:10 menos a sobreposição de 30 min
+    ent = app._sunop_str_hist[("U", DIA)]
+    assert isinstance(ent["hist"], bytes) and repr(compacto.abre(ent["hist"])) == repr(certa) and ent["ultimo"] == h("12:40")
+
+
+def _2c(monkeypatch):
+    curva = {18771898: {"Inversor 1.10": {"Ipv3": [("10:00", 5.0), ("09:55", 4.0)], "Ipv4": [("10:00", 0.0)]}},
+             18771929: {"Inversor 2.4": {"Ipv1": [("10:00", 7.5), ("xx:yy", 1.0)]}}}
+    idas = []
+    monkeypatch.setattr(app, "_2c_str_dia_cache", {})
+    monkeypatch.setattr(app, "_cob_entra", lambda fonte, pid: True)
+    monkeypatch.setattr(app, "_pv_token_for", lambda pid: "t")
+    monkeypatch.setattr(app, "_pv_curvas_strings", lambda pid, nome, tok: idas.append(pid) or curva.get(pid, {}))
+    return idas
+
+
+def test_strings_da_2c_da_fonte_e_do_cache_sao_iguais(monkeypatch, freeze_now):
+    freeze_now(f"{DIA} 12:00:00")
+    idas = _2c(monkeypatch)
+    da_fonte = app._2c_strings_dia_api(DIA)
+    n = len(idas)
+    m = lambda hh, mm: dt.datetime(2026, 10, 6, hh, mm)                              # noqa: E731
+    assert da_fonte == {"ARA": {"1.10": {"3": [(m(9, 55), 4.0), (m(10, 0), 5.0)], "4": [(m(10, 0), 0.0)]}},
+                        "IPX": {"2.4": {"1": [(m(10, 0), 7.5)]}}}
+    do_cache = app._2c_strings_dia_api(DIA)
+    assert repr(do_cache) == repr(da_fonte)
+    assert app._2c_strings_dia_api(DIA, so="ARA") == {"ARA": da_fonte["ARA"]} and app._2c_strings_dia_api(DIA, so="TUP") == {}
+    ultimas = {"ARA": {"1.10": {"3": (m(10, 0), 5.0), "4": (m(10, 0), 0.0)}}, "IPX": {"2.4": {"1": (m(10, 0), 7.5)}}}
+    assert app._2c_strings_ultimos() == ultimas and len(idas) == n                    # tudo do cache, sem voltar à API
+    assert [type(b) for b in app._2c_str_dia_cache[DIA][1].values()] == [bytes, bytes]
+    assert app._2c_strings_ultimos(force=True) == ultimas and len(idas) == 2 * n      # o Atualizar volta à API
+
+
+def test_as_ultimas_da_2c_vencem_no_mesmo_prazo_da_curva(monkeypatch, freeze_now):
+    freeze_now(f"{DIA} 12:00:00")
+    idas = _2c(monkeypatch)
+    app._2c_strings_ultimos()
+    n = len(idas)
+    ts, blocos, ultimas = app._2c_str_dia_cache[DIA]
+    app._2c_str_dia_cache[DIA] = (ts - app._2C_STR_DIA_TTL - 1, blocos, ultimas)
+    app._2c_strings_ultimos()
+    assert len(idas) == 2 * n, "dado velho passaria por atual"
+
+
+def test_leituras_da_2c_pelo_scada(monkeypatch):
+    voltas = [_regs(400, 6), [], _regs(406, 3)]
+    certas = _regs(400, 6) + _regs(406, 3)
+    monkeypatch.setattr(app, "_PV_SG_REGS", {})
+    monkeypatch.setattr(app, "PV_SG_RELER_S", 0)
+    monkeypatch.setattr(app._sg, "_paginas", lambda rota, p, g: voltas.pop(0))
+    le = lambda: app._pv_sg_leituras("u", "inverter", "3", DIA)                      # noqa: E731
+    assert repr(le()) == repr(certas[:6]) and repr(le()) == repr(certas[:6]) and repr(le()) == repr(certas)
+    monkeypatch.setattr(app, "PV_SG_RELER_S", 60)
+    assert repr(le()) == repr(certas)                                                # dentro do prazo: a cópia
+    ent, = app._PV_SG_REGS.values()
+    assert isinstance(ent["regs"], bytes) and ent["ts"] == 408.0
+
+
+def test_trackers_do_pg(monkeypatch):
+    t = lambda m: dt.datetime(2026, 10, 6, 10, m)                                    # noqa: E731
+    linhas, buscas = [("TRK 1", t(0), -30.5, -31.0), ("TRK 1", t(5), None, -29.0), ("TRK 2", t(0), 12.0, None)], []
+
+    class Cur:
+        execute = staticmethod(lambda *a: buscas.append(a))
+        fetchall = staticmethod(lambda: linhas)
+    monkeypatch.setattr(app, "_pg_trk_curva_cache", {})
+    monkeypatch.setattr(app, "_pg_conn", lambda: type("C", (), {"cursor": lambda s: Cur, "close": lambda s: None})())
+    certa = {"TRK 1": {"alvo": [(t(0), -31.0), (t(5), -29.0)], "atual": [(t(0), -30.5)]}, "TRK 2": {"alvo": [], "atual": [(t(0), 12.0)]}}
+    assert app._pg_trk_plant_curvas("7", DIA) == certa
+    assert repr(app._pg_trk_plant_curvas("7", DIA)) == repr(certa) and len(buscas) == 1
+    assert isinstance(app._pg_trk_curva_cache[("7", DIA, DIA)]["dados"], bytes)
+    monkeypatch.setattr(app, "_pg_conn", lambda: 1 / 0)                              # o banco fora: vazio, com o motivo
+    assert app._pg_trk_plant_curvas("8", DIA) == {} and app._pg_trk_plant_curvas("8", DIA) == {}
+    assert "ZeroDivisionError" in app._pg_trk_curvas_erro("8", DIA) and app._pg_trk_curvas_erro("7", DIA) is None

@@ -419,8 +419,10 @@ foi solta. Trocar o alocador não resolve: no Linux, com dados inventados, os me
 976 (pymalloc), 1.000 (mimalloc) e 1.082 MB (glibc); num bloco por resposta, 76 MB na glibc e 348 no pymalloc. Por isso a
 glibc fica. Nesse formato: `_sg_curvas` (281 MB) e as `curvas` do `_pv_comb_cache` (269 MB com o resto). Quem lê recebe uma
 cópia igual à de antes; abrir a de um inversor com o dia inteiro custa ~17 ms (medido no PC). Cache novo de curva nasce
-assim. Faltam, pela ordem do Raio-X: `_2c_str_dia_cache`, `_sunop_str_hist`, `_PV_SG_REGS`, `_pg_trk_curva_cache`. Prova:
-`tests/test_curvas_num_bloco_25_12.py`.
+assim. Na 2ª parte, no mesmo dia, mais quatro (~300 MB somadas): `_2c_str_dia_cache` (um bloco por usina; `so=` abre só o
+dela, e as últimas leituras ficam anotadas ao lado), `_sunop_str_hist` e o `_axis_str_hist` (a hora do último ponto em
+`ultimo`, para a janela da busca não abrir a curva), `_PV_SG_REGS` e `_pg_trk_curva_cache`; abrir custa de 5 a 55 ms (no PC).
+Prova: `tests/test_curvas_num_bloco_25_12.py`.
 
 **O web também se mede (21/10/2026).** Raio-X do Nexus às 14:55 de 21/10: o processo WEB (este `app.py` no waitress)
 foi de 0,8 GB às 14:36 para 3,1 GB e 0,7 GB no swap, 11 a 30 min depois do deploy das 14:25, com a máquina em 0,2 GB

@@ -87,7 +87,7 @@ def test_cache_sem_ponto_volta_a_buscar_cheio(monkeypatch):
     app._sunop_str_hist_do_dia("PLT", HOJE, [P])
     ent = app._si("gridco")["str_hist"][("PLT", HOJE)]
     ent["cheio_h"] = dt.datetime.now().hour
-    ent["hist"] = {P: []}
+    ent["hist"], ent["ultimo"] = {P: []}, None
     app._sunop_str_hist_do_dia("PLT", HOJE, [P])
     assert ped[1][0] == f"{HOJE}T00:00:00"
 
@@ -149,7 +149,7 @@ def test_baixa_conjunta_separa_cheio_de_incremental(monkeypatch):
                         {"inv_strings": {"INV_1": ["U2.INV_1.I_PV1"]}})
     # U1 já tem cache desta hora (vai incremental); U2 não tem (precisa do dia cheio)
     app._si("gridco")["str_hist"][("U1", HOJE)] = {
-        "ts": 0.0, "cheio_h": dt.datetime.now().hour,
+        "ts": 0.0, "cheio_h": dt.datetime.now().hour, "ultimo": f"{HOJE}T12:00:00",
         "hist": {"U1.INV_1.I_PV1": [(f"{HOJE}T12:00:00", 1.0)]}}
     app._sunop_str_hist_varias(["U1", "U2"], HOJE)
 

@@ -5924,7 +5924,7 @@ def _largada_pulso(v: dict) -> None:
 # da Automação), guardadas e relidas só no que chegou depois (`apos_ts`), no máximo a cada PV_SG_RELER_S; viram
 # registros do day_inverter e passam pela montagem de sempre (tabela, detalhe por inversor, curvas de string, PR do dia).
 import pv_scada as _pvsg
-_PV_SG_REGS: dict = {}           # (usina no supervisório, equipamento, dia) → {"regs", "ts", "lido"}
+_PV_SG_REGS: dict = {}           # (usina no supervisório, equipamento, dia) → {"regs": o bloco (compacto.py), "ts", "lido"}
 _PV_SG_LOCKS: dict = {}
 PV_SG_RELER_S = 60
 
@@ -5939,11 +5939,12 @@ def _pv_sg_leituras(sid, tipo, equip, dia):
     if ent is None or time.time() - ent["lido"] >= PV_SG_RELER_S:
         novos = _sg._paginas("/api/telemetria", {"usina": sid, "desde": dia, "ate": dia, "tipo": tipo,
                                                  "equipamento": str(equip), "apos_ts": (ent or {}).get("ts")}, _sg.get)
-        regs = list((ent or {}).get("regs") or []) + [r for r in novos if str(r.get("equipamento")) == str(equip)]
-        ent = {"regs": regs, "lido": time.time(),
+        regs = (compacto.abre(ent["regs"]) if ent else []) + [r for r in novos if str(r.get("equipamento")) == str(equip)]
+        ent = {"regs": compacto.guarda(regs), "lido": time.time(),
                "ts": max((r.get("ts") for r in regs if isinstance(r.get("ts"), (int, float))), default=None)}
         _PV_SG_REGS[k] = ent
-    return ent["regs"]
+        return regs
+    return compacto.abre(ent["regs"])
 
 
 def _pv_scada_dia(pid):
@@ -10961,7 +10962,7 @@ def _sunop_trk_ttl() -> int:
 
 _sunop_trk_cache = {"payload": None, "ts": 0.0, "_ttl": _sunop_trk_ttl()}
 _sunop_trk_hist  = {}    # cache {(plant,date): {ts, posat:{name:serie}, posal:{name:serie}}}
-_sunop_str_hist  = {}    # cache {(plant,dia): {ts, cheio_h, hist:{pathname:serie}}} — curva CRUA
+_sunop_str_hist  = {}    # cache {(plant,dia): {ts, cheio_h, ultimo, hist: o bloco (compacto.py) de {pathname:serie}}} — curva CRUA
 #   de corrente por string, insumo de _sunop_strings_curva. Existe para a busca ser INCREMENTAL
 #   (ver _sunop_str_hist_do_dia); guarda o histórico bruto, não o payload já montado — esse
 #   continua no _sunop_curva_cache.
@@ -11811,7 +11812,7 @@ def _sunop_str_janela(plant_name: str, dia: str, inst: str = "gridco"):
     agora = datetime.now()
     cheio = not (ent and dia == agora.strftime("%Y-%m-%d") and ent.get("cheio_h") == agora.hour)
     if not cheio:
-        ultimo = max((s[-1][0] for s in (ent.get("hist") or {}).values() if s), default=None)
+        ultimo = ent.get("ultimo")             # anotado ao gravar: abrir a curva inteira só para achar a hora sairia caro
         if not ultimo:
             return True, f"{dia}T00:00:00"     # cache sem ponto: não há de onde continuar
         try:
@@ -11835,13 +11836,14 @@ def _sunop_str_funde(plant_name: str, dia: str, allp: list, novo: dict, cheio: b
     if cheio or not ent:
         hist = {p: novo.get(p, []) for p in allp}
     else:
-        anterior = ent.get("hist") or {}
+        anterior = compacto.abre(ent["hist"])
         hist = {}
         for p in allp:
             d = dict(anterior.get(p, []))
             d.update(novo.get(p, []))
             hist[p] = sorted(d.items())
-    cache[(plant_name, dia)] = {"ts": time.time(), "hist": hist,
+    cache[(plant_name, dia)] = {"ts": time.time(), "hist": compacto.guarda(hist),
+                                "ultimo": max((s[-1][0] for s in hist.values() if s), default=None),
                                 "cheio_h": datetime.now().hour if cheio else ent.get("cheio_h")}
     return hist
 
@@ -23051,7 +23053,7 @@ def _sunop_series_inversores(plant_name, inst):
 
 def _owen_series_inversores(u):
     try:
-        data = _2c_strings_dia_api(datetime.now().strftime("%Y-%m-%d")).get(u, {})
+        data = _2c_strings_dia_api(datetime.now().strftime("%Y-%m-%d"), so=u).get(u, {})
     except Exception:                                    # noqa: BLE001 — API PV fora: sem correlação agora
         data = {}
     strings_por_inv = {inv: {sid: serie for sid, serie in strs.items()
@@ -24569,7 +24571,7 @@ def _owen_nome(code):
 _2C_STR_PLANTAS = {"ARA": (18771898,), "STL": (18771901,), "TUP": (18750925,), "IPX": (18771915, 18771929, 18771930)}
 _2C_NOME_API = {18771898: "Araputanga", 18771901: "Sete Lagoa", 18750925: "Tupi Paulista",
                 18771915: "Santa Cecilia 1", 18771929: "Santa Cecilia 2", 18771930: "Santa Cecilia 3"}   # chave do EQUIP_NAMES
-_2c_str_dia_cache: dict = {}            # date_iso -> (ts, {código: {inv: {k: [(datetime, A)]}}})
+_2c_str_dia_cache: dict = {}            # date_iso -> (ts, {código: o bloco (compacto.py) de {inv: {k: [(datetime, A)]}}}, as últimas)
 _2C_STR_DIA_TTL = 600                   # hoje: 10 min; dia fechado: até sair do cache
 _2C_STR_DIA_MAX = 3                     # o dia inteiro de ~1.600 strings pesa: guarda no máximo 3 (o do e-mail guardava 2)
 
@@ -24581,15 +24583,16 @@ def _2c_codigos():
     return [c for c in OWEN_UFVS if any(_cob_entra("2capi", pid) for pid in _2C_STR_PLANTAS.get(c, ()))]
 
 
-def _2c_strings_dia_api(date_iso, force=False):
+def _2c_strings_dia_api(date_iso, force=False, so=None):
     """{código: {"U.N": {"k": [(datetime, A)]}}} — as strings da 2C num dia pela API PV, com as chaves do antigo acervo
     do e-mail. Hoje: day_inverter; dia passado: o histórico da API (custom_query). Levanta RuntimeError quando a API não
     respondeu por alguma planta (rede, cota, HTTP): a aba de falhas guarda o dia fechado e não pode guardar um buraco.
-    Planta que a API respondeu sem dado no dia ("sem_dados_api") só fica de fora."""
+    Planta que a API respondeu sem dado no dia ("sem_dados_api") só fica de fora. `so` = um código: abre só o bloco dele
+    (o dia das quatro usinas tem ~1 milhão de pontos)."""
     hoje = datetime.now().strftime("%Y-%m-%d")
     ent = _2c_str_dia_cache.get(date_iso)
     if ent and not force and (date_iso != hoje or time.time() - ent[0] < _2C_STR_DIA_TTL):
-        return ent[1]
+        return {c: compacto.abre(b) for c, b in ent[1].items() if so in (None, c)}
     data_br = ler_data(date_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
     out, falhas = {}, []
     # Um datetime por MINUTO, o mesmo objeto em todas as strings do dia (Desempenho, 20/10/2026): medido dentro do worker
@@ -24635,21 +24638,29 @@ def _2c_strings_dia_api(date_iso, force=False):
                         out.setdefault(code, {}).setdefault(m.group(1), {})[str(int(k))] = sorted(pts)
     if falhas:
         raise RuntimeError("API PV sem as strings da 2C em " + date_iso + ": " + ", ".join(falhas))
-    _2c_str_dia_cache[date_iso] = (time.time(), out)
+    _2c_str_dia_cache[date_iso] = (time.time(), {c: compacto.guarda(invs) for c, invs in out.items()}, _2c_ultimas(out))
     while len(_2c_str_dia_cache) > _2C_STR_DIA_MAX:
         velho = min(_2c_str_dia_cache, key=lambda d: _2c_str_dia_cache[d][0])
         _2c_str_dia_cache.pop(velho, None)
-    return out
+    return out if so is None else {c: invs for c, invs in out.items() if c == so}
+
+
+def _2c_ultimas(dia):
+    return {u: {inv: {k: s[-1] for k, s in strs.items() if s} for inv, strs in invs.items()} for u, invs in dia.items()}
 
 
 def _2c_strings_ultimos(force=False):
     """{código: {inv: {k: (datetime, A)}}} — a última leitura de cada string da 2C hoje (o que o acumulador do e-mail
-    dava para a tabela de strings com problema). API fora: vazio."""
+    dava para a tabela de strings com problema). API fora: vazio. As últimas são anotadas ao gravar o dia: a tabela não
+    abre a curva inteira das quatro usinas para ler um ponto de cada string."""
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    ent = _2c_str_dia_cache.get(hoje)
+    if ent and not force and time.time() - ent[0] < _2C_STR_DIA_TTL:
+        return ent[2]
     try:
-        dia = _2c_strings_dia_api(datetime.now().strftime("%Y-%m-%d"), force=force)
+        return _2c_ultimas(_2c_strings_dia_api(hoje, force=force))
     except Exception:                                    # noqa: BLE001
         return {}
-    return {u: {inv: {k: s[-1] for k, s in strs.items() if s} for inv, strs in invs.items()} for u, invs in dia.items()}
 
 
 def _2c_hist_api(date_iso):
@@ -25154,7 +25165,7 @@ def _strings_curva_longo(fonte, usina, data_iso):
     elif fonte == "pg":
         payload = _pg_strings_curva(int(usina), data_iso, None)
     elif fonte == "owen":
-        invs = _2c_strings_dia_api(data_iso).get(usina, {})
+        invs = _2c_strings_dia_api(data_iso, so=usina).get(usina, {})
         for inv in sorted(invs, key=_inv_key):
             for sn in sorted(invs[inv], key=lambda x: int(x) if str(x).isdigit() else 999):
                 if _str_key(usina, inv, sn) in _trancadas:      # trancadas fora (igual pv/pg/sunop; chave = _owen_series_inversores)
@@ -26294,7 +26305,7 @@ _pg_trk_cache      = {"payload": None, "ts": 0.0}     # overview de todas as usi
 # - Outro dia (`?date=`) e o pedido ao vivo por extenso (`?vivo=1`) seguem calculando na hora.
 _pg_trk_det_cache  = {"payload": None, "ts": 0.0}     # {"date", "plantas": {plant_id: detalhe}}
 PG_TRK_DET_VALE_S  = 900
-_pg_trk_curva_cache = {}                              # (plant_id, date) → {ts, dados}
+_pg_trk_curva_cache = {}                              # (plant_id, ini, fim) → {ts, dados: o bloco (compacto.py)}
 
 
 def _pg_trk_num(name: str) -> int:
@@ -26401,7 +26412,7 @@ def _pg_trk_plant_curvas(plant_id: str, date: str, date_fim: str = None) -> dict
     key = (str(plant_id), date, fim)
     ent = _pg_trk_curva_cache.get(key)
     if ent and time.time() - ent["ts"] < (_PG_TRK_FALHA_S if ent.get("erro") else CACHE_TTL):
-        return ent["dados"]
+        return compacto.abre(ent["dados"])
     dados, erro = {}, None
     try:
         conn = _pg_conn(); cur = conn.cursor()
@@ -26425,7 +26436,7 @@ def _pg_trk_plant_curvas(plant_id: str, date: str, date_fim: str = None) -> dict
     except Exception as e:
         print(f"[PG TRK] erro curvas {plant_id}/{date}..{fim}: {e}")
         dados, erro = {}, f"{type(e).__name__}: {str(e)[:160]}"
-    _pg_trk_curva_cache[key] = {"ts": time.time(), "dados": dados, **({"erro": erro} if erro else {})}
+    _pg_trk_curva_cache[key] = {"ts": time.time(), "dados": compacto.guarda(dados), **({"erro": erro} if erro else {})}
     return dados
 
 
