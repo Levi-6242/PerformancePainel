@@ -660,6 +660,13 @@ unidade: kWh/m² virava KWH/M² e MWh virava MWH. No `gerencial.html`, a unidade
 transform:none}`): o título do recurso solar e as colunas Gerada e Meta P50 da tabela de usinas. Unidade nova num título
 em caixa-alta entra do mesmo jeito.
 
+**A Visão gerencial no celular (25/12/2026**, Levi, vendo o Nexus no telefone: "deixar mais responsivo"). A tabela "Por
+cliente" não tinha a caixa que rola (`.tblwrap`) e empurrava a página (413 px num telefone de 375), e das tabelas de usinas
+só se via a primeira coluna. Até 820 px (onde o Nexus troca de desenho) a linha da usina vira um bloco, com o rótulo de
+cada número no `data-rot` da célula: coluna nova nas tabelas `.tusi` leva o dela. O estilo dos filtros e da cascata saiu do
+`style=""` para a folha (`.filtros`, `.casc-l`), senão o `@media` não o alcança. No computador nada muda. Teste:
+`tests/test_gerencial_no_celular_25_12.py`.
+
 **O mapa** (`porta_nexus.MAPA`, spec 5.6) é a CÓPIA do mapa do Nexus (o dono): 13 telas, ids do Nexus (Performance
 `sala-de-controle`, `analise-das-usinas`, `analise-de-inversores` (16/12/2026), `gerencial`, `monitor-ronda` = "Rondas de Trackers", `comentarios`
 (03/11/2026, `/painel/comentarios`); Relatórios `relatorio`, `relatorio-semanal` e `potencia-ativa`; COS
