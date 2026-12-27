@@ -16,7 +16,7 @@ import pytest
 import app
 import inicio_performance as ip
 import sala_controle as S
-from test_cos_retrato_18_12 import _info, _lg, _rollup
+from test_cos_retrato_18_12 import AL_PAROU, _info, _lg, _rollup
 from test_sunop_teto_domingo import pausa_ligada  # noqa: F401 — a fixture que liga a pausa
 
 TPL = (Path(__file__).resolve().parent.parent / "plataforma" / "templates" / "sala_controle.html").read_text(encoding="utf-8")
@@ -162,8 +162,13 @@ def test_a_noite_do_domingo_nada_se_julga(freeze_now, monkeypatch):
     """Era lilás, "Telemetria parada (última leitura 2026-12-26T23:38:55)", com a frota inteira sem sol."""
     freeze_now(NOITE_DE_DOMINGO)
     dorme = _viva(pot_med=0.0, strings_ativas=0, diferenca=-248, ultima_leitura="2026-12-27T20:01:00")
-    u = _sala(monkeypatch, _segurada(), dorme)["MAB100"]
-    assert u["status"] == "ok" and u["causa"].startswith("Sem sol") and u["strings_faltando"] == 0
+    # a segunda é o logger que dorme com o sol: chega mudo, e seguia lilás com as outras pausadas já em "Sem sol"
+    us = _sala(monkeypatch, _segurada(), _segurada(usina="MTS200", plant_id="MTS200", falha_comunicacao=True,
+                                                       ultima_leitura="2026-12-26T18:05:00"),
+               _segurada(usina="TIM100", plant_id="TIM100", pausa=None, falha_comunicacao=True, ultima_leitura="2026-12-24T09:12:00"), dorme)
+    for p in ("MAB100", "MTS200"):
+        assert us[p]["status"] == "ok" and us[p]["causa"].startswith("Sem sol") and us[p]["strings_faltando"] == 0
+    assert (us["TIM100"]["status"], us["TIM100"]["causa"]) == ("sem_comm", "Sem comunicação")       # muda desde quinta
 
 
 def test_a_usina_do_supervisorio_que_calou_no_domingo_e_telemetria_parada(freeze_now, monkeypatch):
@@ -308,6 +313,24 @@ def test_o_logger_do_cos_segue_valendo_e_a_frase_diz_a_pausa(freeze_now):
     assert "É a leitura de" not in f                                      # já está dito
 
 
+def test_na_usina_dividida_a_cor_do_logger_do_cos_nao_perde_os_parados(freeze_now):
+    """Altair, 18/12 às 14:07: a API PV sem leitura desde 05:50 e o logger lendo 8 de 10 inversores. A hora da fonte trocava
+    "2 inversor(es) parado(s)" por "Sem sol na última leitura", com a usina vermelha."""
+    freeze_now("2026-12-18 14:08:00")
+    for on, sit, status, frase in ((8, "GERANDO", "critico", "2 inversor(es) parado(s)"),
+                                   (0, "PAROU", "sem_producao", "Sem produção · 10/20 inversores parados")):
+        ps = [app._macro_item("API PV", _segurada(usina=f"Altair {n}", plant_id=n, pausa=None, retido=False, falha_comunicacao=True,
+                                                  qtd_inversores=10, ultima_leitura="2026-12-18T05:50:00"),
+                              cos=_info(_lg(f"alt{n}", f"Altair {n}", sit=s, on=o, tot=10,
+                                            alarme=dict(AL_PAROU, inversores_fora=10 - o) if o < 10 else None),
+                                        pid=str(n)))
+              for n, o, s in ((1, on, sit), (2, 10, "GERANDO"))]
+        v = min(ps, key=lambda x: x["sev"])
+        app._somar_partes_da_usina(v, ps)
+        assert (v["status"], v["inv_off"]) == (status, 10 - on), v
+        assert v["causa"] == frase + " · a fonte sem leitura nova; a cor é a do logger do COS (14:05)"
+
+
 # ── a tela ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def _node(js):
     r = subprocess.run([NODE, "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -342,32 +365,118 @@ def test_a_copia_velha_do_detalhe_vale_como_segurada_e_diz_a_hora():
     """A primeira abertura traz a cópia guardada, às vezes de outro dia, e só então o servidor busca outra."""
     linha = re.search(r"dr\.inv = inv; delete dr\.cos;.*?\n.*?\n.*?\n", TPL).group(0)
     casos = [{"idade_s": 73974, "retido": True}, {"idade_s": 129600}, {"idade_s": 200}, {}, {"da_tabela": True, "idade_s": 2400, "lido_em": "09:10"}]
-    r = _node("""const u = {u: 'MAB100', g: 'athon', pausa: ''}, SEL = {u: 'MAB100'}; let marcadas = 0;
-const setTimeout = () => { marcadas++; }, lerUsina = () => {};
+    r = _node("""const u = {u: 'MAB100', g: 'athon', pausa: ''}; let marcadas = 0;
+const esperaNova = () => { marcadas++; };
 const sai = (pl, calada) => { const dr = {}, inv = []; marcadas = 0; """ + linha + """
   return [dr.retido, Math.round((Date.now() - dr.em) / 1000), marcadas]; };
 console.log(JSON.stringify([...""" + json.dumps(casos) + """.map(p => sai(p, false)), sai({idade_s: 129600}, true)]));""")
     assert [x[0] for x in r] == [True, True, False, False, False, True]
     assert [x[1] for x in r] == [73974, 129600, 200, 0, 2400, 129600]
-    assert [x[2] for x in r] == [1, 1, 0, 0, 0, 0]                         # relê uma vez por baixo; a releitura não se repete
-    assert "dr.retido && !dr.cos ? `<span" in TPL and ">leitura de ${new Date(dr.em).toLocaleString(" in TPL
+    assert [x[2] for x in r] == [1, 1, 0, 0, 0, 0]                         # só a abertura espera a nova; a releitura não arma outra espera
+    assert "(dr.retido && !dr.cos) || deOutroDia(dr) ? `<span" in TPL and ">leitura de ${new Date(dr.em).toLocaleString(" in TPL
+
+
+def _segunda(js, hora=8):
+    """O bloco da Sala que solta o detalhe segurado, na segunda 28/12/2026 às `hora`, com o relógio e a leitura de mentira."""
+    i = TPL.index("const deOutroDia = dr =>")
+    return _node("""const RD = Date, lidas = []; let relogio = [], hora = %d;
+globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 28, hora, 0, 0); } };
+const setTimeout = (f, ms) => relogio.push([f, ms]), passa = () => { const r = relogio; relogio = []; r.forEach(x => x[0]()); };
+const lerUsina = (u, c) => lidas.push([u.u, c]), HOJE = '2026-12-28', FALHOU = {};
+let SEL = {u: 'MAB100'};
+const us = [], todas = () => us, D = {drill: {}};
+const poe = (u, pausa, dr) => { us.push({u, g: 'athon', pausa}); if (dr) D.drill[u] = Object.assign({g: 'athon', em: +new RD(2026, 11, 28, 7, 55)}, dr); };
+""" % hora + re.search(r"const isoDe = .*;\n", TPL).group(0) + TPL[i:TPL.index("\n// O QUE A PAUSA SEGURA NAS OUTRAS ABAS", i)] + "\n" + js)
 
 
 @pytest.mark.skipif(not NODE, reason="node ausente")
 def test_quando_a_pausa_acaba_o_detalhe_segurado_sai():
-    i = TPL.index("function releSegurada(u)")
-    js = """const lidas = [], esperas = []; const lerUsina = (u, c) => lidas.push([u.u, c]), setTimeout = f => esperas.push(f);
-let SEL = {u: 'MAB100'};
-const us = [['MAB100', ''], ['MTS100', ''], ['SMT100', 'SunOp pausada (domingo)'], ['CPP100', '']].map(([u, pausa]) => ({u, g: 'athon', pausa}));
-const todas = () => us, D = {drill: Object.fromEntries(us.map(x => [x.u, {g: 'athon', retido: x.u !== 'CPP100'}]))};
-""" + TPL[i:TPL.index("\nconst AOVIVO", i)] + """
-soltaSeguradas(); const ficou = Object.keys(D.drill);
-esperas.forEach(f => f()); const depois = lidas.length;                       // ainda segurada em 6 s: relê
-D.drill.MAB100.retido = false; esperas.forEach(f => f());
-console.log(JSON.stringify([ficou, lidas[0], depois, lidas.length]));"""
+    r = _segunda("""
+poe('MAB100', '', {retido: true}); poe('MTS100', '', {retido: true}); poe('SMT100', 'SunOp pausada (domingo)', {retido: true}); poe('CPP100', '', {});
+soltaSeguradas(); const ficou = Object.keys(D.drill), primeira = lidas.slice();
+passa(); const depois = lidas.length;                                       // ainda segurada em 6 s: relê
+D.drill.MAB100.retido = false; passa(); passa();
+console.log(JSON.stringify([ficou, primeira, depois, lidas.length, relogio.length]));""")
     # a aberta é relida, a outra sem pausa sai, a pausada fica como está e a de agora não se mexe
-    assert _node(js) == [["MAB100", "SMT100", "CPP100"], ["MAB100", True], 2, 2]
+    assert r == [["MAB100", "SMT100", "CPP100"], [["MAB100", True]], 2, 2, 0]
     assert "recontaStrings(nome, dr.g, dr.inv); });\n    soltaSeguradas();\n" in TPL.replace("\r\n", "\n")
+
+
+@pytest.mark.skipif(not NODE, reason="node ausente")
+def test_a_espera_da_copia_nova_tem_fim_e_sai_com_a_usina_fechada():
+    """Uma tentativa só, aos 6 s, se perdia quando os trackers da usina ainda não tinham respondido ou o servidor demorava mais
+    para renovar: a cópia do sábado ficava até a volta de 5 min. E perguntar sem fim custaria a quem deixa a Sala aberta."""
+    r = _segunda("""
+poe('MAB100', '', {retido: true}); esperaNova(us[0]); const ms = relogio[0][1];
+for (let k = 0; k < 12; k++) passa();
+const teto = lidas.length; lidas.length = 0;
+esperaNova(us[0]); passa(); SEL = {u: 'CPP100'}; passa();                   // foi a outra usina: a cópia velha sai
+console.log(JSON.stringify([ms, teto, lidas.length, Object.keys(D.drill), relogio.length]));""")
+    assert r == [6000, 5, 1, [], 0]
+
+
+@pytest.mark.parametrize("hora,ficam,relidas", [(8, ["CPP100", "MAB100"], [["MAB100", True]]), (3, ["CPP100", "JCD100", "MAB100"], [])])
+@pytest.mark.skipif(not NODE, reason="node ausente")
+def test_o_detalhe_lido_ao_vivo_no_sabado_nao_passa_por_leitura_da_segunda(hora, ficam, relidas):
+    """A Sala fica aberta de um dia para o outro. O que foi lido ao vivo no sábado não vem marcado como segurado: na segunda diz
+    a hora e, com sol, é relido. O da leitura do logger do COS tem o caminho dele."""
+    r = _segunda("""
+const sabado = +new RD(2026, 11, 26, 10, 0);
+poe('MAB100', '', {em: sabado}); poe('JCD100', '', {em: sabado}); poe('CPP100', '', {});
+const velhos = us.map(u => deOutroDia(D.drill[u.u])).concat(deOutroDia({em: sabado, cos: {}}), deOutroDia({}));
+soltaSeguradas(); console.log(JSON.stringify([velhos, Object.keys(D.drill).sort(), lidas]));""", hora)
+    assert r == [[True, True, False, False, False], ficam, relidas]
+
+
+@pytest.mark.skipif(not NODE, reason="node ausente")
+def test_a_falha_da_pausa_nao_fica_no_lugar_da_leitura():
+    r = _segunda("""
+poe('MAB100', ''); poe('MRO100', 'SunOp pausada (domingo)'); poe('TIM100', '');
+FALHOU.MAB100 = FALHOU.MRO100 = '2 lote(s) do last_values sem resposta: SunOp pausada (domingo)'; FALHOU.TIM100 = 'a fonte respondeu 500';
+soltaSeguradas(); console.log(JSON.stringify(Object.keys(FALHOU)));""")
+    assert r == ["MRO100", "TIM100"]
+    assert "if (!dr && !FALHOU[u.u]) lerUsina(u);" in TPL                 # sem a falha, a aba lê sozinha
+
+
+def _outras_abas(js):
+    i = TPL.index("const trkAgora = (t, u) =>")
+    return _node("const HOJE = '2026-12-27', esc = s => String(s), dm = d => d.slice(8) + '/' + d.slice(5, 7);\n"
+                 + TPL[i:TPL.index("\nconst AOVIVO", i)] + "\n" + js)
+
+
+@pytest.mark.skipif(not NODE, reason="node ausente")
+def test_sem_leitura_no_dia_a_aba_trackers_nao_diz_que_todos_seguem_o_alvo():
+    """Jacundá 1 no domingo, 119 trackers que só a SunOp lê: a rota responde a curva vazia, e a aba dizia "0 parados" e
+    "Todos os trackers seguindo o alvo"."""
+    monta = re.search(r"if \(tk && tk\.tem_trackers !== false.*?else dr\.trk = \{fora: true, l: \[\]\};", TPL, re.S).group(0)
+    t = {"id": "Tracker 1", "status": "normal", "atual": None}
+    casos = [{"total": 119, "parados": 0, "parados_com": 0, "parados_sem": 0, "severos": 0, "sem_comunicacao": True, "ultima_leitura": None, "trackers": [t]},
+             {"total": 40, "parados": 2, "parados_com": 1, "parados_sem": 1, "severos": 3, "sem_comunicacao": False, "ultima_leitura": "2026-12-27 14:50", "trackers": [dict(t, atual=12.5)]},
+             # o supervisório sem o histórico do dia diz "sem comunicação" na usina, mas mandou o ângulo de agora
+             {"total": 8, "parados": 0, "parados_com": 0, "parados_sem": 0, "severos": 0, "sem_comunicacao": True, "ultima_leitura": "2026-12-27 14:50", "trackers": [dict(t, atual=3.0)]}]
+    r = _outras_abas("const le = tk => { const dr = {}; " + monta + " return dr.trk; };\nconsole.log(JSON.stringify("
+                     + json.dumps(casos) + ".map((tk, k) => trkAgora(le(tk), {pausa: k ? '' : 'SunOp pausada (domingo)'}))));")
+    assert r == ["nenhuma leitura hoje · SunOp pausada (domingo) · 119 trackers",
+                 "2 parados (1 com ticket, 1 sem) · 3 com desvio severo · de 40 trackers · lido às 14:50",
+                 "0 parados (0 com ticket, 0 sem) · 0 com desvio severo · de 8 trackers · lido às 14:50"]
+    assert 'rec("agora", "Agora", trkAgora(dr.trk, u),' in TPL
+    assert '${dr.trk.mudo ? "Nenhum tracker desta usina mandou leitura hoje." : "Todos os trackers seguindo o alvo."}' in TPL
+    # e os cartões abaixo do gráfico saíam verdes, com "sem leitura no dia (sem comunicação)" no passar do mouse
+    assert 'cor = COR_T[vazio && x.st === "normal" ? "sem_comunicacao" : x.st] || COR_T.normal;' in TPL
+
+
+@pytest.mark.skipif(not NODE, reason="node ausente")
+def test_a_estacao_do_sabado_nao_e_o_pico_de_hoje():
+    lida = {"flags": [{"sensor": "GHI", "t": "zerado", "tipo": "crit"}], "sensores": {"poa": {"status": "ok", "pico": 987}},
+            "spark": {"labels": ["12:00"], "poa": [987], "ghi": [900]}}
+    r = _outras_abas("const l = " + json.dumps(lida) + """, de = (p, q) => etmDe({sunop_pausa: p}, Object.assign({ultima_leitura: q}, l));
+console.log(JSON.stringify([de('domingo', '2026-12-26 23:55'), de('domingo', null), de('domingo', '2026-12-27 14:50'), de(null, '2026-12-24 09:00')]));""")
+    vazia = {"flags": [], "sens": {}, "x": [], "ghi": [], "poa": [], "tm": None}
+    assert r[0] == dict(vazia, velha="26/12 às 23:55") and r[1] == dict(vazia, velha="sem data")
+    # a que o supervisório leu hoje, e a muda há dias num dia comum (o sinal dela é "sem comunicação"), seguem como sempre
+    assert all("velha" not in x and x["sens"]["poa"]["pico"] == 987 and len(x["flags"]) == 1 for x in r[2:])
+    assert "if (dr.etm.velha) delete ETMS[sk];" in TPL and "ETMG_LIDO[g] = velha ? 3 : 2;" in TPL       # pergunta de novo quando a pausa acabar
+    assert "else if (e.velha) h += `<div class=\"painel\"><h3>Estação solarimétrica · sem leitura hoje</h3>" in TPL
 
 
 @pytest.mark.skipif(not NODE, reason="node ausente")

@@ -236,8 +236,9 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
   prova usina parada, inversor parado nem string sem corrente; na pausa, a de outro dia também não, mesmo com sol.** Na
   pausa a usina sai `sem_comm` com `fonte_pausada` ("SunOp pausada (domingo)", "SunOp pausada (teto do dia)") e a causa com a
   hora ("… · última leitura 26/12 23:38"); nas outras fontes fica "ok" com "Sem sol na última leitura (…)" até as 2 h da
-  Telemetria parada. A usina parada DE VERDADE, com leitura de hoje com sol, segue vermelha, também na pausa. Antes das 7h
-  a hora da leitura se mede pela altura do sol (a das 06:55 de dezembro vale); sem o estado no cadastro, pela janela fixa.
+  Telemetria parada (com a tabela da fonte atrasada, até ela sair: a frase da cor diz a hora da tabela). A usina parada DE
+  VERDADE, com leitura de hoje com sol, segue vermelha, também na pausa. Antes das 7h a hora da leitura se mede pela altura
+  do sol (a das 06:55 de dezembro vale); sem o estado no cadastro, pela janela fixa.
   - A linha segurada leva `retido` e `pausa` (`_sunop_linha_retida`), refeitos a cada volta. **Não levam `pausa`** a que o
     scadaGridco lê (`fonte_strings`; se calou no domingo, é telemetria parada) e a que já estava muda antes
     (`falha_comunicacao`): essa segue "Sem comunicação", no "Crítico agora" e no Início. O logger que dorme todo fim de tarde
@@ -247,13 +248,21 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
   - `fonte_pausada` vai no rollup, na Entrada (`/api/entrada/tempo-real`) e nas partes da usina dividida. Quem conta: na
     Sala ela é lilás, com o texto na coluna Situação, **fora do "Crítico agora"** e, na lista, abaixo de quem tem problema
     de verdade (`pesoSit`); no Início não soma em "sem comunicação"; no quadro de Comunicação o detalhe da célula é a causa.
-    Sem sol, nada muda (a frota dorme).
+    Sem sol, nada muda (a frota dorme), nem para o logger que dorme com ela (`_calada_sem_falha`).
   - Na usina de várias plantas, a soma só refaz a causa que fala de número (`critico`, `atencao`, `sem_producao`): na "ok" e
-    na `sem_comm` fica a da planta que decidiu. Refeita, a usina verde dizia "2 inversor(es) parado(s)".
+    na `sem_comm` fica a da planta que decidiu. Refeita, a usina verde dizia "2 inversor(es) parado(s)". Com a cor do logger
+    do COS (`via_cos`), a hora da fonte não entra na conta: ela é velha por definição.
   - O detalhe (`/api/sunop/plant`) leva `idade_s` sempre, e `retido` já na primeira resposta, que sai antes de a releitura em
     fundo registrar a falha. Na Sala, a cópia segurada (ou com mais de 15 min) não reconta as strings da linha, diz "leitura
-    de 26/12 às 19:30" e é relida por baixo em 6 s; com a SunOp pausada, só na volta de 5 min em que a pausa já acabou
-    (`soltaSeguradas`). Antes, a tela aberta de domingo para segunda ficava com os inversores do sábado.
+    de 26/12 às 19:30" e é relida por baixo de 6 em 6 s, no máximo cinco vezes (`esperaNova`: a cópia nova pode demorar, e
+    os trackers da usina seguram a leitura). Com a SunOp pausada, só na volta de 5 min em que a pausa já acabou
+    (`soltaSeguradas`), que também relê o detalhe lido ao vivo em outro dia (depois das 7h) e esquece a falha que a pausa
+    causou. Antes, a tela aberta de domingo para segunda ficava com os inversores do sábado.
+  - **As outras abas da usina na pausa.** Trackers sem nenhuma leitura no dia: "nenhuma leitura hoje", e não "0 parados" com
+    "Todos os trackers seguindo o alvo" (`trkAgora`; Jacundá 1, 119 trackers que só a SunOp lê), e o cartão do tracker sem
+    leitura no dia é lilás, não verde. Estação: a análise que o servidor segura é a de sábado, e a aba a mostrava como "pico
+    de hoje"; agora diz "sem leitura hoje" e a hora da última, e a visão geral não a lista (`etmDe`). A estação muda há dias
+    num dia comum segue com o sinal "sem comunicação".
   - Teste: `tests/test_sala_sunop_pausada_27_12.py`.
 - **Para não repetir (cota da SunOp):** dia fechado sem dado na fonte é resultado, não pendência; laço que refaz
   dia passado tem teto de tentativas; curva da SunOp vai em lote, nunca usina por usina num laço de dias; credencial

@@ -19883,6 +19883,13 @@ def _calou_com_o_sol(r, agora=None) -> bool:
     return ult >= _sol_baixou_em(r, agora) - timedelta(hours=CALOU_COM_O_SOL_H)
 
 
+def _calada_sem_falha(r, agora=None) -> bool:
+    """A linha calada que, sem sol, não é falha de comunicação: calou com o sol, ou é a SunOp pausada que não a lê. Na pausa,
+    o `_calou_com_o_sol` compara a leitura de sábado com o pôr do sol de domingo, e o logger que dorme toda noite seguia
+    "SunOp pausada" às 20h, com as outras pausadas já em "Sem sol" (27/12/2026)."""
+    return _calou_com_o_sol(r, agora) or bool((r.get("pausa") or r.get("fonte_pausada")) and _macro_sol_baixo(r, agora))
+
+
 def _leitura_sem_sol(r, agora=None) -> bool:
     """A última leitura foi feita SEM sol na usina (de noite, ou antes de ele subir). Com sol agora, ela não prova usina
     parada, inversor parado nem string sem corrente: o zero dela é o da noite. 27/12/2026, domingo, a SunOp pausada: seis
@@ -19972,7 +19979,7 @@ def _servir_com_sol(payload, conta, agora=None):
     marcadas = []
     for r in rows:
         sb = _macro_sol_baixo(r, agora)
-        marcadas.append(dict(r, sol_baixo=sb, calou_com_o_sol=bool(sb and _calou_com_o_sol(r, agora))))
+        marcadas.append(dict(r, sol_baixo=sb, calou_com_o_sol=bool(sb and _calada_sem_falha(r, agora))))
     out = dict(payload, rows=marcadas)
     sem_sol = [r for r in marcadas if r["sol_baixo"]]
     if not sem_sol:
@@ -20024,7 +20031,7 @@ def _macro_status(r) -> str:
     if r.get("desligada"):
         return "desligada"                             # usina desligada, com motivo (28/09/2026): não é falha de comunicação
     if r.get("sem_dados") or r.get("falha_comunicacao"):
-        if not _calou_com_o_sol(r):
+        if not _calada_sem_falha(r):
             return "sem_comm"
         return _inv_padrao_status_de(r) or "ok"       # calou com o sol (05/11/2026): sem sol, nada a julgar ao vivo
     _ipst = _inv_padrao_status_de(r)                   # padrão por inversor: a única régua de quem não vê string
@@ -20095,7 +20102,7 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
     """A linha da usina no macro: status, severidade, causa e os números. `cos` = o que o logger do COS diz dela agora
     (`_cos_contexto`; None para a usina sem logger e para a do SCADA da Grid): a usina "sem comunicação" pela fonte que o
     logger lê ao vivo sai pela régua do `cos_retrato.sobre_sem_comm` (18/12/2026)."""
-    if (r.get("sem_dados") or r.get("falha_comunicacao")) and _calou_com_o_sol(r):
+    if (r.get("sem_dados") or r.get("falha_comunicacao")) and _calada_sem_falha(r):
         r = dict(r, sem_dados=False, falha_comunicacao=False)   # calou com o sol: a comunicação não se julga à noite
     status = _macro_status(r)
     sev = 0 if status == "sem_producao" else (2 if status == "desligada" else severidade(r))   # parada é crítica no ranking; desligada tem motivo
@@ -20194,9 +20201,6 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
     parada"; sem sol, nada muda (a noite do domingo saía lilás com a frota inteira dormindo)."""
     tabelas = tabelas or {}
 
-    def dorme(x):
-        return _calou_com_o_sol(x) or bool(x.get("fonte_pausada") and _macro_sol_baixo(x))
-
     def causa(x):
         return (_pausa_causa(x["fonte_pausada"], x.get("ultima_leitura")) if x.get("fonte_pausada")
                 else f"Telemetria parada (última leitura {x.get('ultima_leitura')})")
@@ -20211,7 +20215,7 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
         # não a desfaz. A que este guarda põe em "sem comunicação" passa pela mesma régua do COS (`cos`: as plantas que
         # o rollup ligou a um logger, fora as do SCADA da Grid).
         if (a is not None and a > 2 and u["status"] not in ("sem_comm", "sem_producao", "desligada")
-                and not dorme(u) and not u.get("via_cos")
+                and not _calada_sem_falha(u) and not u.get("via_cos")
                 and not _atraso_e_da_tabela(u, a, tabelas.get(u.get("fonte")))):
             u["status"] = "sem_comm"
             u["sev"] = 3
@@ -20224,7 +20228,7 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
         for p in u.get("partes") or []:
             ap = _macro_idade_h(p.get("ultima_leitura"))
             if (ap is not None and ap > 2 and p.get("status") not in ("sem_comm", "sem_producao", "desligada")
-                    and not dorme(p) and not p.get("via_cos")
+                    and not _calada_sem_falha(p) and not p.get("via_cos")
                     and not _atraso_e_da_tabela(p, ap, tabelas.get(u.get("fonte")))):
                 p.update(status="sem_comm", causa=causa(p), strings_faltando=0)
                 _cos_no_guarda(p, (cos or {}).get(str(p.get("plant_id"))), u.get("fonte"))
@@ -20405,7 +20409,8 @@ def _somar_partes_da_usina(item, irmas):
         item["causa"] = _macro_causa({"inv_off": item["inv_off"], "qtd_inversores": item["qtd_inversores"],
                                       "diferenca": item["diferenca"], "sem_visao": item.get("sem_visao"),
                                       "inv_padrao": item.get("inv_padrao"), "usina": item.get("usina"),
-                                      "ultima_leitura": item.get("ultima_leitura")},
+                                      # com a cor do logger do COS, a hora da fonte é velha por definição: não é ela que julga
+                                      "ultima_leitura": None if item.get("via_cos") else item.get("ultima_leitura")},
                                      item["status"])
         if item.get("via_cos"):               # a cor da fatia vencedora é a do logger do COS (18/12/2026): a soma diz
             item["causa"] += f" · a fonte sem leitura nova; a cor é a do logger do COS ({item['via_cos'].get('lido')})"
