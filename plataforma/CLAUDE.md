@@ -248,7 +248,8 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
   - `fonte_pausada` vai no rollup, na Entrada (`/api/entrada/tempo-real`) e nas partes da usina dividida. Quem conta: na
     Sala ela é lilás, com o texto na coluna Situação, **fora do "Crítico agora"** e, na lista, abaixo de quem tem problema
     de verdade (`pesoSit`); no Início não soma em "sem comunicação"; no quadro de Comunicação o detalhe da célula é a causa.
-    Sem sol, nada muda (a frota dorme), nem para o logger que dorme com ela (`_calada_sem_falha`).
+    Sem sol, nada muda (a frota dorme), nem para o logger que dorme com ela (`_calada_sem_falha`); a usina aberta sem cópia
+    guardada do detalhe diz a pausa também à noite, e não o erro da fonte (`semNova`).
   - Na usina de várias plantas, a soma só refaz a causa que fala de número (`critico`, `atencao`, `sem_producao`): na "ok" e
     na `sem_comm` fica a da planta que decidiu. Refeita, a usina verde dizia "2 inversor(es) parado(s)". Com a cor do logger
     do COS (`via_cos`), a hora da fonte não entra na conta: ela é velha por definição.
@@ -2998,13 +2999,14 @@ Na Sala, o chip do mudo é roxo ("sem leitura no dia") e o cabeçalho diz "N sem
 29/11 não foi reprocessado (sem episódio aberto no Jacundá; o REGUA_VER não mudou). Conferido nas 9 usinas da SunOp em
 27 e 30/11: só o Jacundá tem mudos. Teste: `tests/test_trackers_mudos_30_11.py`.
 
-**O ângulo que não é ângulo (27/12/2026).** O supervisório mandou −1,9e43 graus para 32 dos 128 trackers da Castelo do Piauí
-(169 de 23 mil leituras no dia, todas de tracker sem comunicação) e a escala do gráfico ia inteira para esse número: as
-128 curvas viravam uma reta. Regra única, `scadagridco.angulo(v)`: **fora de ±90° (ou NaN, infinito) a leitura não veio**,
-nunca zero nem o limite. O corte é o do ângulo possível, não o do batente: há leitura de verdade além dos 60° (81,3° num
-tracker travado da Alto Paraná 2).
+**O ângulo que não é ângulo (27/12/2026).** O supervisório mandou −1,9e43 graus para 23 dos 128 trackers da Castelo do Piauí
+(317 leituras no dia, todas de tracker sem comunicação) e a escala do gráfico ia inteira para esse número: as 128 curvas
+viravam uma reta. Os 23 são dos 104 que leem zero o dia todo (103 já em 03/11): só respondem os endereços 1, 3, 12, 14, 23,
+25, 34, 36, 45, 47, 56 e 58 de cada NCU, de 11 em 11, o que parece o mapa de registradores do gateway. Regra única,
+`scadagridco.angulo(v)`: **fora de ±90° (ou NaN, infinito) a leitura não veio**, nunca zero nem o limite. O corte é o do
+ângulo possível, não o do batente: há leitura de verdade além dos 60° (81,3° num tracker travado da Alto Paraná 2).
 - **No scadaGridco vale na entrada**: o agora, o histórico, a curva própria já guardada e a lista "Trackers no SCADA da
-  Grid" (`trackers_de_agora`). O tracker que só manda lixo segue na conta, como o mudo ("128 de 128 · 32 sem leitura no dia").
+  Grid" (`trackers_de_agora`). O tracker que só manda lixo segue na conta, como o mudo ("128 de 128 · N sem leitura no dia").
 - **Nas outras fontes só o DESENHO perde o ponto** (`_trk_chart_aplica_status`, por onde passam as cinco rotas de gráfico: o
   valor sai nulo e a hora fica). A régua segue com a curva como veio, a mesma dos cartões: o tracker travado que salta para
   172° (Barretos 2, API PV) é "parado" justamente pelo salto (`travado_glitch`); sem ele o gráfico dizia "severo" ao lado do

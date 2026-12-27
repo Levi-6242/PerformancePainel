@@ -509,9 +509,17 @@ def test_a_primeira_resposta_do_detalhe_ja_diz_a_idade_e_a_pausa(monkeypatch, mo
     assert (PAUSA in j["erro_releitura"]) if motivo == "domingo" and retido else (retido or "erro_releitura" not in j)
 
 
+@pytest.mark.skipif(not NODE, reason="node ausente")
 def test_a_ficha_da_usina_pausada_avisa_em_vez_de_dar_erro():
+    """No ar, às 18:20 do domingo e logo depois de um reinício, a MAB100 dizia "Não consegui ler esta usina. 2 lote(s) do
+    last_values sem resposta": sem sol a pausada é "ok", e o aviso só conhecia a de dia."""
     assert 'pausa: x.fonte_pausada || ""' in TPL
-    assert 'pausada(u) || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>' in TPL
+    assert '(u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.' in TPL
+    r = _node("const esc = s => s;\n" + "".join(re.search(rx, TPL).group(0) for rx in (r"const pausada = .*;\n", r"const semNova = .*;\n")) + """
+const p = "SunOp pausada (domingo)", sem = "Sem sol na usina (fora da janela solar)";
+console.log(JSON.stringify([semNova({st: "sem_comm", pausa: p, causa: p + " · última leitura 26/12 23:38"}), semNova({st: "ok", pausa: p, causa: sem}),
+  semNova({st: "sem_comm", pausa: "", causa: "A fonte deixou de listar a usina"}), semNova({st: "sem_comm", pausa: "", causa: ""})]));""")
+    assert r == [f" · {PAUSA} · última leitura 26/12 23:38", f" · {PAUSA}", " · A fonte deixou de listar a usina", ""]
 
 
 def test_o_texto_da_pausa_nao_promete_a_ronda():
