@@ -423,6 +423,18 @@ assim. Na 2ª parte, no mesmo dia, mais quatro (~300 MB somadas): `_2c_str_dia_c
 dela, e as últimas leituras ficam anotadas ao lado), `_sunop_str_hist` e o `_axis_str_hist` (a hora do último ponto em
 `ultimo`, para a janela da busca não abrir a curva), `_PV_SG_REGS` e `_pg_trk_curva_cache`; abrir custa de 5 a 55 ms (no PC).
 Prova: `tests/test_curvas_num_bloco_25_12.py`.
+**Os blocos encolheram as curvas, mas não o preso** (27/12/2026): com tudo parado às 00:50, 1.096 MB em uso e 1.872 presos.
+O tamanho de uma variável não diz quanto ela prende, então o worker passou a contar as páginas de 4 KB que cada uma toca
+(`medida_memoria.paginas_presas`, `_presas_passada`): com 1 h e com 4 h no ar, e só com folga de memória, porque percorre os
+objetos um a um. Sai no relatório (`presas`) e no Raio-X, "Quem prende a memória já liberada". **Nunca pelo
+`gc.get_objects()`**: ele devolve lista e tupla ainda pela metade, e ler uma derrubou o processo no teste; o que as funções
+seguram vem das variáveis delas (`sys._current_frames`). Prova: `tests/test_paginas_presas_27_12.py`.
+**O registro das falhas de strings não se abre inteiro** (`dias_em_bloco.py`, 27/12/2026). `falhas_strings.json` crescia
+~235 MB de memória por mês e a conta das falhas e os backfills o seguravam até o fim. `_falhas_persistir_mortas` devolve um
+`DiasEmBloco`: lê-se como o dicionário, um dia aberto por vez, e a gravação copia o texto dos dias que não mudaram (arquivo
+idêntico; de 6,1 para 0,3 s no PC). No `falhas_job.montar`, não junte os dias todos numa lista nem ordene os `items()`: abre
+tudo de novo. Novembro remontado nas duas formas: pacote idêntico, pico 347 MB menor e ~25 s a mais por montagem (no PC).
+Prova: `tests/test_falhas_dias_em_bloco_27_12.py` e `tests/ferramentas/remonta_pacote.py`.
 
 **O web também se mede (21/10/2026).** Raio-X do Nexus às 14:55 de 21/10: o processo WEB (este `app.py` no waitress)
 foi de 0,8 GB às 14:36 para 3,1 GB e 0,7 GB no swap, 11 a 30 min depois do deploy das 14:25, com a máquina em 0,2 GB

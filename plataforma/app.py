@@ -49,6 +49,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 import medida_memoria
 import compacto
+import dias_em_bloco
 from datas import ler_data
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
@@ -29371,6 +29372,37 @@ def _ler_status_proprio() -> str:
         return ""
 
 
+# Quem prende a memória já solta (27/12/2026): quantas páginas de 4 KB cada uma das maiores variáveis toca
+# (`medida_memoria.paginas_presas`). Percorre os objetos um a um (de 20 a 60 s de processador) e traz do swap o que
+# estiver lá, então só duas vezes por subida, com 1 h e com 4 h no ar, e só com folga: longe da válvula de 6,5 GB e com
+# memória livre na máquina. O relatório leva a última, com a hora dela. Só no worker.
+PRESAS_PASSADAS = (6, 24)                  # passadas de 10 min do faxineiro
+PRESAS_VARIAVEIS = 30
+PRESAS_TETO_MB, PRESAS_LIVRE_MB = 4500, 2500
+_PRESAS = {"passada": 0, "ultima": None}
+
+
+def _presas_passada():
+    """WORKER, depois de cada passada do faxineiro. Devolve a medida nova, ou None quando não é a vez."""
+    _PRESAS["passada"] += 1
+    if _PRESAS["passada"] not in PRESAS_PASSADAS:
+        return None
+    eu, maquina = medida_memoria._campos_kb("/proc/self/status"), medida_memoria._campos_kb("/proc/meminfo")
+    ocupa, livre = (eu.get("VmRSS", 0) + eu.get("VmSwap", 0)) / 1024, maquina.get("MemAvailable", 0) / 1024
+    if not ocupa or ocupa > PRESAS_TETO_MB or livre < PRESAS_LIVRE_MB:
+        print(f"[janitor] medida das páginas pulada: worker em {ocupa:.0f} MB, {livre:.0f} MB livres na máquina")
+        return None
+    medidas = _RELATORIO_ESTADO.get("medidas") or {}
+    alvo = []
+    for nome in sorted(medidas, key=lambda n: -medidas[n]["mb"])[:PRESAS_VARIAVEIS]:
+        modulo, _, variavel = nome.rpartition(".")
+        valor = getattr(_sys.modules.get(modulo), variavel, None)
+        if valor is not None:
+            alvo.append((nome, valor))
+    _PRESAS["ultima"] = dict(medida_memoria.paginas_presas(alvo), total_mb=round(ocupa))
+    return _PRESAS["ultima"]
+
+
 def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None, devolvido: dict = None):
     """Estima quanto cada variável dos módulos da plataforma ocupa e grava o relatório em `pasta` (padrão: /dev/shm no
     Linux), no `arquivo` deste processo (o do worker, ou o do web: `_memoria_web_loop`). Devolve o relatório, ou None
@@ -29407,7 +29439,7 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None, d
     rel = {"quando": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "pid": os.getpid(),
            "rss_mb": round(kb.get("VmRSS", 0) / 1024), "swap_mb": round(kb.get("VmSwap", 0) / 1024),
            **med, **medida_memoria.do_alocador(_libc_linux()), **medida_memoria.do_sistema(), **(devolvido or {}),
-           "caches": caches[:teto]}
+           "caches": caches[:teto], "presas": _PRESAS["ultima"]}
     _RELATORIO_MEMORIA.append({"quando": rel["quando"], "rss_mb": rel["rss_mb"], "swap_mb": rel["swap_mb"],
                                "caches": {c["nome"]: c["mb"] for c in caches[:teto]}})
     del _RELATORIO_MEMORIA[:-_RELATORIO_HISTORICO]
@@ -29446,6 +29478,10 @@ def _janitor_loop(intervalo=600):
             _relatorio_memoria_worker(devolvido=devolvido)
         except Exception as e:                          # noqa: BLE001 — o relatório nunca derruba o faxineiro
             print(f"[janitor] relatório de memória falhou: {e}")
+        try:
+            _presas_passada()                           # logo depois do trim: o que ficou é o que está preso
+        except Exception as e:                          # noqa: BLE001 — a medida nunca derruba o faxineiro
+            print(f"[janitor] medida das páginas falhou: {e}")
 
 
 # ── O web também se mede (Desempenho, 21/10/2026) ──────────────────────────────────────────────────────────────────────
@@ -32393,18 +32429,21 @@ _falhas_persist_lock = threading.Lock()   # o laço do mês e o backfill da SunO
 
 
 def _falhas_persistir_mortas():
-    """WORKER: junta ao arquivo o que a régua nova achou nas curvas deste processo. → o arquivo inteiro."""
+    """WORKER: junta ao arquivo o que a régua nova achou nas curvas deste processo. → o arquivo inteiro, com um bloco por
+    dia (`dias_em_bloco`, 27/12/2026: aberto inteiro eram centenas de MB segurados até o fim da conta das falhas e dos
+    backfills, e 6 s de processador a cada gravação)."""
     with _falhas_persist_lock:
-        base = _falhas_ler(_FALHAS_STR_PATH) or {}
+        base = dias_em_bloco.DiasEmBloco.ler(_FALHAS_STR_PATH) or dias_em_bloco.DiasEmBloco()
         with _falhas_mortas_lock:
             novos = {k: dict(v) for k, v in _FALHAS_MORTAS.items()}
         mudou = False
         for (fonte, dia), usinas in novos.items():
             if dia >= FALHAS_INI:
-                base.setdefault(dia, {}).setdefault(fonte, {}).update(usinas)
+                base.junta(dia, fonte, usinas)
                 mudou = True
         if mudou:
-            _falhas_gravar(_FALHAS_STR_PATH, base)
+            base.gravar(_FALHAS_STR_PATH + ".tmp")
+            _replace_atomico(_FALHAS_STR_PATH + ".tmp", _FALHAS_STR_PATH)
         return base
 
 
@@ -32840,7 +32879,8 @@ def _falhas_insumos_guardar(mes, ini, fim, kw, forcar=False):
             d["equipamentos_erro"] = f"{type(e).__name__}: {e}"
         tmp = arq + ".tmp"
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=5) as f:
-            json.dump(d, f, ensure_ascii=False, default=lambda o: sorted(o) if isinstance(o, (set, frozenset)) else str(o))
+            json.dump(d, f, ensure_ascii=False, default=lambda o: dias_em_bloco.json_default(
+                o, lambda x: sorted(x) if isinstance(x, (set, frozenset)) else str(x)))
         _replace_atomico(tmp, arq)
         try:
             os.remove(pedido)

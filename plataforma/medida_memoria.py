@@ -22,6 +22,7 @@ import ctypes
 import heapq
 import itertools
 import sys
+import threading
 import time
 import types
 from datetime import datetime
@@ -250,3 +251,192 @@ def devolver(devolve, ler=_campos_kb) -> dict:
     if antes is None or depois is None:
         return {}
     return {"devolveu_mb": round((antes - depois) / 1024), "apos_devolver_mb": round(depois / 1024)}
+
+
+# ── Quem prende a memória já solta (27/12/2026) ──────────────────────────────────────────────────────────────────────
+# O worker guardava ~1,9 GB já soltos pelo programa com ele parado ou não, e seis curvas num bloco só não mudaram isso. O
+# Linux só recolhe página inteira (4 KB): basta um objeto vivo nela. O tamanho de uma variável não diz quanto ela prende:
+# 70 MB em objetos espalhados podem prender mais que 300 MB seguidos. Aqui se conta em quantas páginas cada variável toca.
+# O endereço é o `id()` do objeto, então só vale no processo com PYTHONMALLOC=malloc (o worker e o web, no servidor).
+PAGINA = 4096
+_PULA_DIC = {id(sys.modules)}
+_CURTOS = frozenset(_SIMPLES) | {tuple}
+
+
+def _blocos_de(o):
+    """[(endereço, bytes)] do que o objeto ocupa: ele e, na lista, no dicionário, no conjunto e na tabela do numpy, a área
+    à parte. O ponteiro dela é lido de dentro do próprio objeto (posição do CPython de 64 bits); fora dele, só o objeto."""
+    t, n = type(o), sys.getsizeof(o)
+    if t in _AREA:
+        pos, cab = _AREA[t]
+        resto = n - cab
+        ini = ctypes.c_void_p.from_address(id(o) + pos).value if resto > 0 else None
+        return [(id(o) - 16, cab), (ini, resto)] if ini else [(id(o) - 16, cab)]
+    if t.__module__ == "numpy" and hasattr(o, "nbytes") and hasattr(o, "ctypes"):
+        return [(id(o), 112)] + ([(o.ctypes.data, o.nbytes)] if o.nbytes else [])
+    return [(id(o), n)]
+
+
+# tipo → (posição do ponteiro da área à parte, tamanho do objeto sem ela, com os 16 bytes do coletor)
+_AREA = ({list: (24, 56), dict: (32, 64), set: (40, 216), frozenset: (40, 216)}
+         if sys.implementation.name == "cpython" and sys.maxsize > 2**32 else {})
+
+
+def _filhos_de(o):
+    t = type(o)
+    if t in _SIMPLES:
+        return ()
+    if isinstance(o, dict):
+        return list(dict.keys(o)) + list(dict.values(o))
+    if isinstance(o, _CONTEINER):
+        return list(o)
+    if t.__module__ == "numpy":
+        return o.ravel().tolist() if getattr(getattr(o, "dtype", None), "hasobject", False) else ()
+    if t.__module__.startswith("pandas"):
+        mgr = getattr(o, "_mgr", None)                  # a tabela e a coluna; o resto é índice ou tipo próprio do pandas
+        if mgr is not None:
+            return list(mgr.arrays) + list(mgr.axes)
+        return [x for x in (getattr(o, "_ndarray", None), getattr(o, "_data", None)) if x is not None]
+    filhos = []
+    d = getattr(o, "__dict__", None)
+    if isinstance(d, dict):
+        filhos.append(d)
+    for cls in t.__mro__:
+        slots = cls.__dict__.get("__slots__", ())
+        for nome in (slots,) if isinstance(slots, str) else slots or ():
+            if isinstance(nome, str) and nome not in ("__dict__", "__weakref__"):
+                v = getattr(o, nome, None)
+                if v is not None:
+                    filhos.append(v)
+    return filhos
+
+
+def _marca(mapa, ende, n):
+    """As páginas de [ende, ende+n) em `mapa`: {pedaço de 1 MB: máscara das 256 páginas dele}."""
+    p, fim = ende >> 12, (ende + n - 1) >> 12
+    while p <= fim:
+        c, i = p >> 8, p & 255
+        q = min(fim - p + 1, 256 - i)
+        mapa[c] = mapa.get(c, 0) | (((1 << q) - 1) << i)
+        p += q
+
+
+def _variaveis_da_funcao(quadro):
+    """[(nome, valor)] de uma função em execução. Até o Python 3.12 o `f_locals` deixa uma CÓPIA das variáveis presa ao
+    quadro até a função acabar: num laço que nunca acaba, a própria medida seguraria a memória. A cópia é esvaziada aqui.
+    No módulo o `f_locals` são as variáveis dele de verdade (já medidas), então só função entra."""
+    if not quadro.f_code.co_flags & 1:                      # CO_OPTIMIZED: função
+        return []
+    copia = quadro.f_locals
+    itens = list(copia.items())
+    if type(copia) is dict:                                 # do 3.13 em diante é uma vista, sem cópia
+        copia.clear()
+    return itens
+
+
+def _mb_paginas(mapa) -> float:
+    return sum(m.bit_count() for m in mapa.values()) * PAGINA / 2**20
+
+
+def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fora: bool = True) -> dict:
+    """Quanto cada variável `[(nome, valor)]` segura em páginas, da primeira para a última (o objeto de duas fica com a
+    primeira). {"variaveis": [{"nome", "objetos", "dado_mb", "paginas_mb", "so_dela_mb"}], "tocadas_mb": as páginas com
+    algo vivo achado, "fora": o que as funções em execução nas outras threads seguram, com as que mais pesam,
+    "parcial", "cpu_s"}. `so_dela_mb` menos o dado é o que voltaria ao
+    sistema se ela coubesse num bloco só. Percorre tudo, sem amostra: é para rodar poucas vezes por dia."""
+    c0, t0 = time.thread_time(), time.monotonic()
+    # o que já foi visto, um bit a cada 16 bytes: um conjunto com o id() de milhões de objetos ocuparia centenas de MB
+    visto: dict = {}
+    estado = {"parou": False}
+    mapas, linhas = [], []
+
+    def acabou():
+        if time.thread_time() - c0 >= cpu_s or time.monotonic() - t0 >= relogio_s:
+            estado["parou"] = True
+        time.sleep(0.001)                                   # deixa os outros laços passarem
+        return estado["parou"]
+
+    def percorre(raiz, mapa):
+        # o caminho curto (texto, número, tupla: quase tudo) vai por extenso: são milhões de objetos
+        n, b, pilha, ja, tam_de, faltam = 0, 0, [raiz], visto, sys.getsizeof, VOLTA
+        while pilha:
+            faltam -= 1
+            if not faltam:
+                faltam = VOLTA
+                if acabou():
+                    break
+            o = pilha.pop()
+            t, e = type(o), id(o)
+            c = ja.get(e >> 20)
+            if c is None:
+                c = ja[e >> 20] = bytearray(8192)
+            i, bit = (e >> 7) & 8191, 1 << ((e >> 4) & 7)
+            if c[i] & bit:
+                continue
+            c[i] |= bit
+            if t in _CURTOS:
+                tam = tam_de(o)
+                fim = e + tam - 1
+                if e >> 12 == fim >> 12:
+                    k, m = e >> 20, 1 << ((e >> 12) & 255)
+                    velho = mapa.get(k, 0)
+                    if not velho & m:
+                        mapa[k] = velho | m
+                else:
+                    _marca(mapa, e, tam)
+                bloco = (tam + 23) // 16 * 16 if tam > 24 else 32   # o que o malloc do Linux gasta para guardar `tam`
+                b, n = b + bloco, n + 1
+                if t is tuple:
+                    pilha.extend(o)
+                continue
+            if issubclass(t, PULAR) or e in _PULA_DIC:
+                continue
+            try:
+                for ende, tam in _blocos_de(o):
+                    _marca(mapa, ende, tam)
+                    bloco = max(32, (tam + 23) // 16 * 16)
+                    b += bloco
+                n += 1
+                pilha.extend(_filhos_de(o))
+            except Exception:                               # noqa: BLE001 — mudou no meio (outra thread) ou objeto estranho
+                continue
+        return n, b
+
+    for nome, valor in candidatos:
+        if estado["parou"]:
+            break
+        mapa: dict = {}
+        n, b = percorre(valor, mapa)
+        mapas.append(mapa)
+        linhas.append({"nome": nome, "objetos": n, "dado_mb": round(b / 2**20, 1), "paginas_mb": round(_mb_paginas(mapa), 1),
+                       "ao_menos": estado["parou"]})
+    # O que as funções em execução seguram nas outras threads (não é variável de módulo, e o relatório nunca via). Pelas
+    # variáveis delas, e NUNCA pelo `gc.get_objects()`: ele devolve lista e tupla ainda pela metade, e ler uma delas
+    # derruba o processo (aconteceu no teste, 27/12/2026)
+    resto = None
+    if fora and not estado["parou"]:
+        quem, mapa, n, b = [], {}, 0, 0
+        eu = threading.get_ident()
+        for thread, quadro in list(sys._current_frames().items()):
+            while thread != eu and quadro is not None and not estado["parou"]:
+                for nome, valor in _variaveis_da_funcao(quadro):
+                    n1, b1 = percorre(valor, mapa)
+                    n, b = n + n1, b + b1
+                    if b1 >= 2**20:
+                        quem.append({"nome": f"{quadro.f_code.co_name}: {nome}", "mb": round(b1 / 2**20, 1)})
+                quadro = quadro.f_back
+        quadro = None
+        mapas.append(mapa)
+        resto = {"objetos": n, "dado_mb": round(b / 2**20, 1), "paginas_mb": round(_mb_paginas(mapa), 1),
+                 "quem": sorted(quem, key=lambda q: -q["mb"])[:6]}
+    uma, mais = {}, {}
+    for mapa in mapas:
+        for c, m in mapa.items():
+            u = uma.get(c, 0)
+            mais[c] = mais.get(c, 0) | (u & m)
+            uma[c] = u | m
+    for linha, mapa in zip(linhas + ([resto] if resto else []), mapas):
+        linha["so_dela_mb"] = round(_mb_paginas({c: m & ~mais[c] for c, m in mapa.items()}), 1)
+    return {"quando": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "variaveis": linhas, "fora": resto,
+            "tocadas_mb": round(_mb_paginas(uma)), "parcial": estado["parou"], "cpu_s": round(time.thread_time() - c0, 1),
+            "segundos": round(time.monotonic() - t0, 1)}

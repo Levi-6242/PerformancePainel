@@ -23,6 +23,7 @@ Réguas (pedidos do Levi, 24/09):
   sol) ou das horas solares (trackers, × 1 − cos do desvio de pico).
 """
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -1428,7 +1429,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         # código Fractal → usina. Primeiro as usinas que a plataforma leu (o nome canônico das outras abas); a Info
         # Geral só cobre o código que nenhuma delas tem (usina sem string lida)
         vistas = {canon(ent_v.get("usina") or pid_v)
-                  for fontes_v in list(mortas_curva.values()) + list(str_store.values())
+                  for fontes_v in itertools.chain(mortas_curva.values(), str_store.values())
                   for usinas_v in (fontes_v or {}).values() for pid_v, ent_v in (usinas_v or {}).items()}
         vistas |= {canon(us_) for lst_ in dias_2c.values() for _u, us_, _r in lst_}
         us_cod, ig_cod = defaultdict(set), defaultdict(set)
@@ -1456,7 +1457,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 INV_NUM[usn_].add(m_.group())
         PIDS_INV = defaultdict(set)             # (nrm(usina), nrm(inversor do cadastro)) → {plant_id}
         PIDS_USINA = defaultdict(set)           # nrm(usina) → {plant_id}: o que a usina tem em qualquer fonte lida
-        for fontes_v in list(mortas_curva.values()) + list(str_store.values()):
+        for fontes_v in itertools.chain(mortas_curva.values(), str_store.values()):
             for usinas_v in (fontes_v or {}).values():
                 for pid_v, ent_v in (usinas_v or {}).items():
                     PIDS_USINA[nrm(canon(ent_v.get("usina") or pid_v))].add(str(pid_v))
@@ -1619,7 +1620,7 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
         for _pid, _e in (trk_store[_dia] or {}).items():
             if (_e or {}).get("fonte") in FONTES_TRK:
                 fonte_gravada[str(_pid)] = _e["fonte"]
-    for _fontes in list(mortas_curva.values()) + list(str_store.values()):
+    for _fontes in itertools.chain(mortas_curva.values(), str_store.values()):
         for _f, _us in (_fontes or {}).items():
             _f = FONTE_SISTEMA.get(_f, _f)
             if _f in FONTES_TRK:
@@ -2165,9 +2166,10 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
     # SOMBRA (29/09/2026): o trecho que entrou ou saiu em rampa não é falha (falhas.avaliar_dia, MAB100 ST07 em 02 e
     # 12/09, o Fusion mostrava a string boa) — fica listado para quem quiser conferir, fora dos episódios e do kWh
     sombras_info = []
-    for dia_s, fontes_s in sorted(mortas_curva.items()):
+    # um dia aberto por vez (`dias_em_bloco`): o sorted() dos itens abriria o registro inteiro de uma vez
+    for dia_s in sorted(mortas_curva):
         if ini <= dia_s <= fim:
-            for fonte_s, usinas_s in fontes_s.items():
+            for fonte_s, usinas_s in mortas_curva[dia_s].items():
                 for pid_s, ent_s in usinas_s.items():
                     for x in ent_s.get("sombras") or []:
                         if (fonte_s, str(pid_s), dia_s, x.get("inversor"), x.get("string"), x.get("saiu")) in sombra_falha:
