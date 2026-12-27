@@ -469,6 +469,18 @@ def hoje() -> str:
 # manda os 96 trackers do campo, e o equipamento "1" agora é o tracker 1.
 TIPOS_TRACKER = ("tracker", "tracker_ncu", "tcu", "rsu")
 TRK_PASSO_MIN = 5
+# O ÂNGULO QUE NÃO É ÂNGULO (27/12/2026). O supervisório mandou −1,9e43 graus para alguns trackers da Castelo do Piauí (169 de
+# 23 mil leituras no dia, todas de tracker sem comunicação): a escala do gráfico da Sala ia inteira para esse número e as
+# 128 curvas viravam uma linha reta; na conta, o lixo escondia tracker parado e entrava na média. Fora de ±90° a leitura não
+# veio (None), nunca zero nem o limite. O corte é o do ângulo possível, e não o do batente (±55° ou ±60°): há leitura de
+# verdade além dele (59,9° na Tucano 2; 81,3° num tracker travado da Alto Paraná 2).
+ANG_MAX = 90.0
+
+
+def angulo(v):
+    """O ângulo de um tracker em graus, ou None quando não veio ou não cabe num tracker (fora de ±90°, NaN, infinito)."""
+    v = _num(v)
+    return v if v is not None and -ANG_MAX <= v <= ANG_MAX else None
 
 
 def _dt_local(ts):
@@ -484,7 +496,7 @@ def trackers_agora(fonte, pid, getter=None) -> list:
     out = []
     for t in d.get("trackers") or []:
         out.append({"equip": str(t.get("equipamento") or t.get("indice")),
-                    "atual": _num(t.get("posicao_atual")), "alvo": _num(t.get("posicao_alvo")),
+                    "atual": angulo(t.get("posicao_atual")), "alvo": angulo(t.get("posicao_alvo")),
                     "sem_comunicacao": bool(t.get("sem_comunicacao") or t.get("stale")),
                     "alarmes": [str(a) for a in (t.get("alarmes") or [])], "ts": _num(t.get("ts"))})
     return out
@@ -502,11 +514,11 @@ def curvas_historico(d, passo=TRK_PASSO_MIN, ate=None) -> dict:
         ini, fim = _dt_local(ts), _dt_local(min(ts + passo_s, ate) if ate is not None else ts + passo_s)
         return fim if fim.date() == ini.date() else ini.replace(hour=23, minute=59, second=0, microsecond=0)
     tempos = [quando(ts) if isinstance(ts, (int, float)) else None for ts in inst]
-    alvo = [(t, _num(v)) for t, v in zip(tempos, (d or {}).get("alvo") or []) if t is not None and _num(v) is not None]
+    alvo = [(t, angulo(v)) for t, v in zip(tempos, (d or {}).get("alvo") or []) if t is not None and angulo(v) is not None]
     out = {}
     for x in (d or {}).get("trackers") or []:
         eq = str(x.get("equipamento") or x.get("indice"))
-        atual = [(t, _num(v)) for t, v in zip(tempos, x.get("posicao") or []) if t is not None and _num(v) is not None]
+        atual = [(t, angulo(v)) for t, v in zip(tempos, x.get("posicao") or []) if t is not None and angulo(v) is not None]
         out[eq] = {"atual": atual, "alvo": alvo}
     return out
 

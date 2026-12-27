@@ -333,7 +333,7 @@ def comunicacao(tempo_real) -> dict:
     sem, por = [], Counter()
     for g in grupos:
         for u in g.get("usinas") or []:
-            if u.get("status") == "sem_comm":
+            if u.get("status") == "sem_comm" and not u.get("fonte_pausada"):     # a pausa da SunOp é nossa, não é a usina calada
                 sem.append({"usina": u.get("usina"), "cliente": g.get("cliente") or "Sem cliente",
                             "ultima": u.get("ultima_leitura") or ""})
                 por[g.get("cliente") or "Sem cliente"] += 1

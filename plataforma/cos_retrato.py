@@ -554,6 +554,8 @@ def _da_fonte(item, agora, fonte_txt) -> str:
     ult = _quando_txt(item.get("ultima_leitura"), agora)
     if item.get("fora_da_fonte"):
         return f"{fonte_txt} deixou de listar esta usina"
+    if item.get("fonte_pausada"):                 # a SunOp pausada (domingo, teto do dia; 27/12/2026)
+        return item["fonte_pausada"] + (f", última leitura {ult}" if ult else "")
     s = f"{fonte_txt} sem resposta agora" if item.get("fonte_sem_resposta") else f"{fonte_txt} sem leitura nova"
     return s + (f" (última leitura {ult})" if ult else "")
 

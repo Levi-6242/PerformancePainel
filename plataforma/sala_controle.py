@@ -17,6 +17,9 @@ import threading
 import unicodedata
 from datetime import date, datetime, timedelta
 
+from scadagridco import angulo
+from sol import FUSO_BRASILIA_H
+
 # ── 1. A idade real ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def _chave_str(e) -> str:
@@ -328,14 +331,16 @@ def _n(v):
 
 def trackers_de_agora(d) -> dict:
     """A resposta do `/api/trackers/<usina>` → {total, fora_do_alvo, sem_comunicacao, com_alarme, lista: [{eq, atual,
-    alvo, desvio, fora, sem_com, alarmes}]} na ordem natural. Sem comunicação (ou leitura velha) não tem ângulo de agora."""
+    alvo, desvio, fora, sem_com, alarmes}]} na ordem natural. Sem comunicação (ou leitura velha) não tem ângulo de agora. O
+    ângulo que não cabe num tracker (`scadagridco.angulo`, 27/12/2026) é leitura que não veio, e o desvio dele também."""
     lista = []
     for t in sorted((d or {}).get("trackers") or [], key=lambda x: _ordem_natural(x.get("equipamento") or x.get("indice"))):
-        mudo = bool(t.get("sem_comunicacao") or t.get("stale"))
+        pos, alvo = angulo(t.get("posicao_atual")), angulo(t.get("posicao_alvo"))
+        mudo = bool(t.get("sem_comunicacao") or t.get("stale") or (pos is None and _n(t.get("posicao_atual")) is not None))
         al = t.get("alarmes")
-        lista.append({"eq": str(t.get("equipamento") or t.get("indice")), "atual": None if mudo else _n(t.get("posicao_atual")),
-                      "alvo": _n(t.get("posicao_alvo")), "desvio": None if mudo else _n(t.get("desvio")),
-                      "fora": bool(t.get("fora_do_alvo")) and not mudo, "sem_com": mudo,
+        lista.append({"eq": str(t.get("equipamento") or t.get("indice")), "atual": None if mudo else pos,
+                      "alvo": alvo, "desvio": None if mudo or alvo is None else _n(t.get("desvio")),
+                      "fora": bool(t.get("fora_do_alvo")) and not mudo and alvo is not None, "sem_com": mudo,
                       "alarmes": len(al) if isinstance(al, list) else int(al or 0)})
     return {"total": len(lista), "fora_do_alvo": sum(1 for x in lista if x["fora"]), "sem_comunicacao": sum(1 for x in lista if x["sem_com"]),
             "com_alarme": sum(1 for x in lista if x["alarmes"]), "lista": lista}
@@ -1153,8 +1158,13 @@ def _pl(n, um, varios) -> str:
 
 
 def _quando(ts) -> str:
-    """'2026-12-16 06:10:00' → '16/12 às 06:10'."""
+    """'2026-12-16 06:10:00' → '16/12 às 06:10'. O sufixo Z é UTC (a RenoGrid): sai na hora de Brasília (27/12/2026)."""
     t = str(ts or "")
+    if t.endswith("Z"):
+        try:
+            t = str(datetime.fromisoformat(t[:-1]) + timedelta(hours=FUSO_BRASILIA_H))
+        except ValueError:
+            return ""
     return f"{t[8:10]}/{t[5:7]} às {t[11:16]}" if len(t) >= 16 else ""
 
 
@@ -1201,8 +1211,11 @@ def _cor_pelo_cos(cor, st, u, vc) -> str:
     """A cor que o logger do COS decidiu (`via_cos`, 18/12/2026): a fonte da usina sem leitura nova e o logger lendo ao
     vivo. A frase diz as duas coisas, para ninguém achar que a API PV voltou."""
     q = _quando(u.get("ultima_leitura"))
-    fonte = ("a API PV não respondeu agora" if u.get("fonte_sem_resposta") else
-             "a fonte não manda leitura nova desta usina") + (f" (a última chegou em {q})" if q else "")
+    if u.get("fonte_pausada"):                    # a SunOp pausada por nós (27/12/2026): não é a fonte que falhou
+        fonte = u["fonte_pausada"] + (f", com a última leitura em {q}" if q else "")
+    else:
+        fonte = ("a API PV não respondeu agora" if u.get("fonte_sem_resposta") else
+                 "a fonte não manda leitura nova desta usina") + (f" (a última chegou em {q})" if q else "")
     on, tot, lido = vc.get("inv_on"), vc.get("inv_tot"), vc.get("lido") or "—"
     # a conta desconhecida (None) não vira "None de 10" nem zero (revisão de 19/12/2026): a frase fica sem ela
     conta = f"{on} de {tot} inversores, " if isinstance(on, int) and isinstance(tot, int) else ""
@@ -1221,10 +1234,15 @@ def _cor_pelo_cos(cor, st, u, vc) -> str:
 
 def cor_porque(u, str_critico=5) -> str:
     """A frase do passar o mouse na bolinha da usina (ou da planta da usina agrupada): a cor e o que a decidiu. Com a tabela
-    da fonte atrasada na plataforma (`tabela_de`, 21/12/2026), a hora em que ela foi lida vai no fim."""
-    frase = _cor_porque(u, str_critico)
-    de = (u or {}).get("tabela_de")
-    return f"{frase} É a leitura das {de}: a tabela desta fonte está atrasada na plataforma." if frase and de else frase
+    da fonte atrasada na plataforma (`tabela_de`, 21/12/2026) ou a SunOp pausada (`fonte_pausada`, 27/12/2026), a hora em que
+    ela foi lida vai no fim."""
+    frase, u = _cor_porque(u, str_critico), u or {}
+    de, pausa, q = u.get("tabela_de"), u.get("fonte_pausada"), _quando(u.get("ultima_leitura"))
+    if frase and de:
+        return f"{frase} É a leitura das {de}: a tabela desta fonte está atrasada na plataforma."
+    if frase and pausa and q and u.get("status") != "sem_comm" and not u.get("via_cos"):     # nesses dois a frase já diz
+        return f"{frase} É a leitura de {q}: {pausa}."
+    return frase
 
 
 def _cor_porque(u, str_critico=5) -> str:
@@ -1244,6 +1262,9 @@ def _cor_porque(u, str_critico=5) -> str:
                     " e nenhum está fora do padrão.")
         if causa.startswith("Baixa irradiância"):
             return f"{cor}: pouca luz agora (nuvem, começo ou fim do dia); com pouca luz não se julga string nem inversor."
+        if causa.startswith("Sem sol na última leitura"):          # o sol já subiu e a leitura ainda é a da noite (27/12/2026)
+            return (f"{cor}: a última leitura, de {_quando(u.get('ultima_leitura'))}, foi feita sem sol na usina; nada se "
+                    "julga até chegar outra.")
         if causa.startswith("Sem sol"):
             return f"{cor}: sem sol na usina agora; nada se julga ao vivo."
         if causa in ("", "Normal"):
@@ -1263,6 +1284,9 @@ def _cor_porque(u, str_critico=5) -> str:
         # o que o logger do COS disse dela (18/12/2026): sem leitura nova também, ou sem par certo; vai no fim da frase
         cos = _do_cos(causa)
         cos = f" No COS: {cos}." if cos else ""
+        if u.get("fonte_pausada"):                # a pausa é nossa: a usina não calou, ninguém a leu (27/12/2026)
+            return (f"Lilás (sem leitura nova): {u['fonte_pausada']}."
+                    + (f" A última leitura chegou em {q} e não diz se a usina está gerando agora." if q else "") + cos)
         if causa.startswith("Telemetria parada"):
             return (f"{cor}: a última leitura chegou {'em ' + q if q else 'há mais de 2 h'}, e passou de 2 h sem leitura nova"
                     " enquanto as outras usinas seguem mandando." + cos)

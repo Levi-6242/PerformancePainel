@@ -127,27 +127,28 @@ Desde 01/10 o `conftest.py` isola todos os arquivos de estado que a plataforma g
 desliga o despejo do contador da SunOp nos testes. `tests/test_isolamento_estado.py` confere a lista contra o
 `app.py`.
 
-## Teto de 3.000 por dia e domingo sem SunOp (04/10/2026)
+## Teto do dia e domingo sem SunOp (04/10/2026; o teto subiu de 3 mil para 30 mil em 08/12/2026)
 
-Levi: "temos como limitar em 3000 requisições por dia e domingo não faz requisições?". Respostas dele: domingo, só a
-ronda busca; a Axis entra no teto; passou do teto, só a ronda.
+Levi: "temos como limitar em 3000 requisições por dia e domingo não faz requisições?". Respostas dele: a Axis entra no
+teto; no domingo e passado o teto, só a ronda busca. A ronda do WhatsApp saiu em 02/12/2026: hoje, nesses dois casos,
+ninguém busca.
 
-- **Domingo**: nenhuma requisição à SunOp, Athon e Axis. A ronda do WhatsApp (08:25 e 13:00) busca.
-- **Teto do dia, por máquina**: 2.700 no servidor e 300 no PC (`SUNOP_TETO_DIA`; o padrão sai do `SUNOP_COLETA`).
+- **Domingo**: nenhuma requisição à SunOp, Athon e Axis.
+- **Teto do dia, por máquina**: 29.700 no servidor e 300 no PC (`SUNOP_TETO_DIA`; o padrão sai do `SUNOP_COLETA`).
   Cada máquina só enxerga o próprio contador, então a divisão é fixa. O dia é o de Brasília. O extrato oficial conta em
   UTC (o dia começa às 21:00), então um dia deles não bate exato com o nosso.
-- **Passou do teto**: só a ronda busca até a meia-noite.
+- **Passou do teto**: ninguém busca até a meia-noite.
 - **O que conta**: tudo o que o `/api/sunop/uso` conta na máquina (os dois processos e o processo anterior ao último
   reinício), com a Axis e o serviço de configuração.
 - **Como a pausa age**: `_sunop_pausa()` diz `None`, `"domingo"` ou `"teto"`. Ela fecha o `_sunop_req` (todo o serviço
   de dados), a validação do token, o `/plants` e o livro de trackers (que vai só pelo banco). O prewarm nem monta as
-  abas da SunOp. A ronda abre uma janela (`_sunop_libera_ronda`) enquanto coleta, e a retentativa do mesmo horário
-  reaproveita a coleta por 10 min.
-- **A pausa não apaga dado**: a tela segura o último dado bom sem prazo (`_sunop_guarda_vazio`), e o topo do
-  Monitoramento troca o "ao vivo" por "SunOp pausada · domingo · dado de HH:MM". A Entrada fica com a última contagem.
+  abas da SunOp. A janela da ronda (`_sunop_libera_ronda`) ficou, sem quem a abra.
+- **A pausa não apaga dado**: a tela segura o último dado bom sem prazo (`_sunop_guarda_vazio`). Esse dado não diz como a
+  usina está agora: com sol, a da véspera sai lilás na Sala, "SunOp pausada (domingo) · última leitura 26/12 23:38", e não
+  "Usina sem produção" (27/12/2026; `plataforma/CLAUDE.md`, "A leitura que a pausa segura").
 - **Desligar**: `SUNOP_PAUSA=0` no ambiente. Trocar o teto: `SUNOP_TETO_DIA`.
-- **Consequência conhecida**: o registro de trackers de domingo da Athon só tem o que a ronda viu. Os backfills da aba
-  de falhas pegam o domingo na segunda.
+- **Consequência conhecida**: o registro de trackers de domingo das usinas da Athon que só a SunOp lê fica vazio até os
+  backfills da aba de falhas pegarem o domingo, na segunda.
 
 ### Token vencido fora da rede
 

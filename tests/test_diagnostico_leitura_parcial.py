@@ -121,6 +121,7 @@ def test_sunop_lote_sem_resposta_e_502_e_o_drill_retido_diz_a_hora_dele(cli, mon
     assert r.status_code == 200
     j = r.get_json()
     assert j["inversores"] == bom and j["retido"] is True and "last_values" in j["erro_releitura"]
+    assert 3595 <= j["idade_s"] <= 3700, "a Sala conta a idade da leitura, e não a do pedido"
     assert j["cache_ts"] == time.strftime("%H:%M:%S", time.localtime(lido)), "a hora é a da leitura, não a de agora"
 
 

@@ -17,7 +17,8 @@ novo. Ele pediu a partir do "Control room" de um portal de fora, sem o mapa, o d
   mesmas colunas: Str. (strings sem corrente), Ac. (em acompanhamento), Trk. (trackers sem OS / parados) e ETM (estações
   com alarme); a fonte é a soma das usinas dela. O número é dado, em letra clara: laranja só nas strings em que o
   acompanhamento não é igual às sem corrente. A seta abre as usinas embaixo da fonte, com o ponto da situação: sem
-  comunicação (roxo), crítica (vermelho), atenção (laranja), [desligada], normal (verde). Busca no padrão do Nexus (lupa,
+  comunicação (roxo; a da SunOp pausada também, com o motivo ao passar o mouse), crítica (vermelho), atenção (laranja),
+  [desligada], normal (verde). Busca no padrão do Nexus (lupa,
   sem sugestão do navegador). O frescor à vista ("a cada 5 min · 11:01"). "Todas as fontes" é a primeira linha, preta.
 - **Quatro cartões de número no alto** (fundo e canto, SEM borda colorida, os números na mesma linha): strings sem
   acompanhamento, trackers sem OS, estações com alarme sem OS, inversores abaixo sem parada que explique. Clicáveis.

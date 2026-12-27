@@ -1716,7 +1716,7 @@ function montar(ent, fal, idr, vis, arr) {
   const SUBP = {};
   const umaU = (g, u, p) => { const comEtm = !p || String(p.plant_id) === String(u.plant_id), x = p || u, pid = p ? p.plant_id : u.plant_id, nome = p ? p.nome : u.usina;
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
-    return {u: nome, fis: u.usina, cart: u.carteira || "", pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
+    return {u: nome, fis: u.usina, cart: u.carteira || "", pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, pausa: x.fonte_pausada || "", vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, cartN: g.carteiras || null, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
@@ -2045,7 +2045,19 @@ function recontaStrings(nome, g, inv) {
   // fonte só fora do ar por um tempo isso passa quando ela volta; aqui ficaria dias. O detalhe mostra o que o logger lê,
   // com o aviso; a linha da lista segue como a de toda usina sem comunicação.
   if (D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && x.fora)) && (D.drill[nome] || {}).cos) return;
+  // a leitura segurada (`retido`) e a da usina com a SunOp pausada não são de agora: não recontam a linha (27/12/2026)
+  if (((D.drill || {})[nome] || {}).retido || D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && x.pausa))) return;
   D.grupos.forEach(gr => gr.usinas.forEach(x => { if (gr.id === g && x.u === nome) { if (x.sf !== n) { x.sfResumo = x.sfResumo ?? x.sf; x.sf = n; x.sn = Math.max(0, n - x.sa); } x.rec = true; } }));
+}
+// O DETALHE SEGURADO SAI QUANDO A LEITURA VOLTA (27/12/2026). Com a SunOp pausada, ou na primeira abertura do dia, o servidor
+// entrega a última cópia do detalhe e busca outra por trás; a tela guardava essa cópia até alguém recarregar a página, e na
+// segunda a usina verde seguia com os inversores do sábado. A cada volta da Sala, a usina aberta é relida por baixo (e de
+// novo em 6 s, quando a cópia nova já chegou) e o detalhe das outras sai, para ser lido na próxima abertura.
+function releSegurada(u) { lerUsina(u, true); setTimeout(() => { if (SEL.u === u.u && (D.drill[u.u] || {}).retido) lerUsina(u, true); }, 6000); }
+function soltaSeguradas() {
+  Object.keys(D.drill).forEach(nome => { const dr = D.drill[nome]; if (!dr || !dr.retido) return;
+    const u = todas().find(x => x.g === dr.g && x.u === nome); if (!u || u.pausa) return;
+    if (SEL.u === nome) releSegurada(u); else delete D.drill[nome]; });
 }
 const AOVIVO = {};          // a usina da API PV que a pessoa pediu para ler AGORA na fonte (o botão "Ler agora")
 const PRE = {};             // a usina cuja leitura de strings ainda não voltou: os trackers e a estação dela já podem estar aqui
@@ -2085,7 +2097,9 @@ async function lerUsina(u, calada) {
     // demoram tanto para carregar as strings?"). Medido no servidor: a usina responde em 0,1 a 1,5 s; quem levava de 9 a
     // 30 s era a leitura dos trackers da mesma usina, e a tela esperava por ela (e pela estação) para mostrar qualquer
     // coisa. Agora cada um chega na sua hora: a aba dele diz "lendo" e o resto já está na tela.
-    dr.inv = inv; delete dr.cos; dr.em = Date.now() - (pl.da_tabela ? (pl.idade_s || 0) * 1000 : 0); dr.g = u.g; dr.tabela = pl.da_tabela ? (pl.lido_em || "") : "";
+    dr.inv = inv; delete dr.cos; dr.em = Date.now() - (pl.idade_s || 0) * 1000; dr.g = u.g; dr.tabela = pl.da_tabela ? (pl.lido_em || "") : "";
+    // a cópia da SunOp que o servidor segurou, ou com mais de 15 min (a renovação sai por trás deste pedido): não é de agora
+    dr.retido = !!pl.retido || (!pl.da_tabela && (pl.idade_s || 0) > 900); if (dr.retido && !calada && !u.pausa) setTimeout(() => { if (SEL.u === u.u) lerUsina(u, true); }, 6000);
     // a leitura do banco da Thopen que o servidor ainda não renovou (17/12/2026: às 10:58 o servidor perdeu o caminho até
     // o banco, e a Ipixuna 1 seguia mostrando as strings das 10:50 como se fossem de agora). Acima de 30 min o servidor
     // marca `snapshot_velho`, e a tela diz de quando é.
@@ -2829,6 +2843,11 @@ const SIT = {ok:"Normal",atencao:"Atenção",critico:"Crítico",sem_producao:"Se
 // POR QUE A USINA ESTÁ NESTA COR (Levi, 16/12/2026: "eu gostaria que ao passar o mouse em cima da usina ou em cima daquela
 // bolinha, explicasse exatamente por que está naquela cor"): a frase vem pronta da Entrada (`cor_porque`, a régua do
 // macro com os números da linha, `sala_controle.cor_porque`); sem ela (servidor de antes), a situação e a causa.
+// A SUNOP PAUSADA (domingo, teto do dia; 27/12/2026): ninguém leu a usina, então ela não é "sem comunicação" nem entra em
+// "Crítico agora". A pausa é nossa, e o servidor manda o texto (`fonte_pausada`).
+const pausada = u => u.st === "sem_comm" && !!u.pausa;
+const eCritica = u => (u.st === "sem_comm" && !u.pausa) || u.st === "critico" || u.st === "sem_producao";
+const pesoSit = u => pausada(u) ? 3.5 : CRIT[u.st] ?? 5;          // a ordem na lista: a pausada vem depois de quem tem problema de verdade
 const corDica = u => u.porque || ((SIT[u.st] || "") + (u.causa ? " · " + u.causa : ""));
 const CORES = ["#7cb7ff","#a3d900","#ff8f3c","#b497ff","#4ade80","#ffd83d","#ff5b6e","#38d6c4","#f472b6","#94a3b8","#c084fc","#fbbf24","#60a5fa","#34d399","#fb7185","#e879f9","#a5b4fc","#fdba74","#86efac","#67e8f9"];
 const $ = id => document.getElementById(id);
@@ -3233,7 +3252,7 @@ function arvore() {
       // a fonte com carteira abre nas carteiras, e cada carteira nas usinas dela (25/12/2026)
       (us.some(u => u.cart) ? DIAR.carteirasDe(us) : [["", us]]).map(([ct, uc]) => { const abc = !ct || !!q || ABERTOS.has(g.id + "|" + ct) || uc.some(u => SEL.g === g.id && SEL.u === u.u);
       return (ct ? `<div class="g ct ${abc ? "ab" : ""} ${SEL.g === g.id && SEL.c === ct && !SEL.u ? "on" : ""}" data-g="${g.id}" data-c="${esc(ct)}" title="${esc(ct)} · ${uc.length} usinas"><span class="n"><span class="seta">›</span><span class="gn" title="Ver só esta carteira na tela">${esc(ct)}</span> <small>${uc.length}</small></span>${somaL(uc)}</div>` : "") + (!abc ? "" :
-      uc.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
+      uc.slice().sort((a, b) => (a.gr ? 0 : 1) - (b.gr ? 0 : 1) || natural(a.gr, b.gr) || rkS(a) - rkS(b) || totS(b) - totS(a) || pesoSit(a) - pesoSit(b) || (b.tp - b.to) - (a.tp - a.to) || a.rot.localeCompare(b.rot)).map((u, k, l) =>
         (uc.some(z => z.gr) && (!k || l[k - 1].gr !== u.gr) ? `<div class="ug">${u.gr ? esc(u.gr) : "Sem grupo"} <small>${l.filter(z => z.gr === u.gr).length}</small></div>` : "") +
         `<div class="u ${u.gr ? "dg" : ""} ${ct ? "dc" : ""} ${SEL.g === g.id && SEL.u === u.u ? "on" : ""}" data-g="${g.id}" data-u="${esc(u.u)}" title="${esc(u.rot)}${u.rot !== u.u ? " (na fonte: " + esc(u.u) + ")" : ""}${u.gr ? " · grupo " + esc(u.gr) : ""}
 ${esc(corDica(u))}
@@ -3257,13 +3276,17 @@ const CH = [];
 // conseguir ver [...] bota ponto 1"): toda linha com 1 de espessura, a destacada só pela cor; o mouse no nome ainda engrossa
 // a dele (3). A potência (`fino: false`) segue com as larguras de antes.
 const LARG_FINA = 1;
+// O gráfico de ângulo tem escala fixa (27/12/2026, a mesma do Nexus Pocket): ±60°, ou ±90° quando um ponto passa dos 60. A
+// leitura fora de ±90° não é ângulo e some, como a nula: a Castelo do Piauí mandou −1,9e43 e as 128 curvas viraram uma reta.
 function linhas(series, rot, un, o) {
   o = o || {};
+  const ang = un === "Ângulo (°)";
+  if (ang) series = series.map(s => Object.assign({}, s, {y: s.y.map(v => v != null && Math.abs(v) <= 90 ? v : null)}));
   const W = 900, H = o.alto || 250, L = 38, B = 22, T = 22, R = 22;
   const pts = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]]).filter(p => p[1] != null && (o.x0 == null || (p[0] >= o.x0 && p[0] <= o.x1))));
   if (!pts.length) return '<div class="zero" style="padding:20px 0">Sem leitura neste dia.</div>';
   const x0 = o.x0 != null ? o.x0 : Math.min(...pts.map(p => p[0])), x1 = o.x1 != null ? o.x1 : Math.max(...pts.map(p => p[0]), x0 + 1);
-  const lo = Math.min(0, ...pts.map(p => p[1])), hi = Math.max(1, ...pts.map(p => p[1]));
+  const lim = pts.some(p => Math.abs(p[1]) > 60) ? 90 : 60, lo = ang ? -lim : Math.min(0, ...pts.map(p => p[1])), hi = ang ? lim : Math.max(1, ...pts.map(p => p[1]));
   const X = x => L + (W - L - R) * (x - x0) / (x1 - x0), Y = v => T + (H - B - T) * (1 - (v - lo) / (hi - lo));
   const gr = [0, .25, .5, .75, 1].map(f => { const v = lo + (hi - lo) * f; return `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grade)"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${nf(v, 1)}</text>`; }).join("");
   let eixo = "";
@@ -3576,7 +3599,7 @@ const FAIXAS = [["a", "Há 1 ou 2 dias"], ["b", "De 3 a 7 dias"], ["c", "Há 8 d
 const haDias = x => x.antes ? "desde antes de " + dm(D.idadeAte || D.mesIni) + " (" + x.dias + " dias ou mais)" : "há " + x.dias + " dia" + (x.dias > 1 ? "s" : "") + " (desde " + dm(x.d0) + ")";
 function prioridades(us) {
   const dentro = x => noRec(x.g, x.u), id = D.idade.filter(dentro);
-  const ns = novasS().filter(dentro), nt = novasT().filter(dentro), crit = us.filter(u => u.st === "sem_comm" || u.st === "critico" || u.st === "sem_producao").sort((a, b) => (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.sn + b.tp - b.to) - (a.sn + a.tp - a.to));
+  const ns = novasS().filter(dentro), nt = novasT().filter(dentro), crit = us.filter(eCritica).sort((a, b) => (CRIT[a.st] ?? 5) - (CRIT[b.st] ?? 5) || (b.sn + b.tp - b.to) - (a.sn + a.tp - a.to));
   const velhas = id.filter(x => !x.os && x.dias >= 8), comOs = id.filter(x => x.os).sort((a, b) => b.os.dias - a.os.dias);
   const it = (g, u, i, tit, sub, aba) => `<button class="pi" data-pu="${esc(u)}" data-pg="${g}" data-pi="${esc(i || "")}" data-pa="${aba || "str"}"><b>${esc(tit)}</b><span>${sub}</span></button>`;
   const nsG = Object.values(ns.reduce((a, x) => { const o = a[x.u + "|" + x.i] = a[x.u + "|" + x.i] || {g: x.g, u: x.u, i: x.i, n: 0, d: x.d}; o.n++; if (x.d < o.d) o.d = x.d; return a; }, {})).sort((a, b) => b.n - a.n);
@@ -3718,7 +3741,7 @@ function visaoGeral(us, bx) {
     <div class="sec"><h2>Por usina</h2><p>Clique na usina para abrir os inversores, as strings, os trackers e a estação dela.</p>
       <div class="rol"><table><thead><tr><th>Usina</th><th>Situação</th><th>Strings fora</th><th>Sem acompanhamento</th><th>Trackers parados</th><th>Sem OS</th><th>ETM</th><th>Inversores abaixo</th><th>Perda no mês</th></tr></thead><tbody>` +
       lu.map(u => { const nb = D.baixos.filter(b => b.u === u.u && b.sem > 0).length;
-        return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><b>${esc(u.rot)}</b></td><td>${esc(SIT[u.st] || "—")}</td><td>${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td>${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td>${u.tp || Z}</td><td>${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td>${nb || Z}</td><td>${perda[u.u] ? nf(perda[u.u] / 1000, 1) + " MWh" : T}</td></tr>`; }).join("") +
+        return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><b>${esc(u.rot)}</b></td><td>${esc(pausada(u) ? u.pausa : SIT[u.st] || "—")}</td><td>${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td>${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td>${u.tp || Z}</td><td>${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td>${nb || Z}</td><td>${perda[u.u] ? nf(perda[u.u] / 1000, 1) + " MWh" : T}</td></tr>`; }).join("") +
       `</tbody></table></div><div class="mais">${lu.length} de ${us.length} usinas têm ${VG === "trk" ? "tracker parado" : "string fora"}; as com mais ${VG === "trk" ? "trackers sem OS" : "strings sem acompanhamento"} primeiro.</div></div>
     ${furtoSec()}
     ${(() => { const es = us.filter(u => D.etmG[u.g + "|" + u.u]).map(u => ({u, e: D.etmG[u.g + "|" + u.u]})); if (!es.length) return "";
@@ -3883,7 +3906,7 @@ function detalhe(u, bx) {
   // o COS já lido. Na usina aberta pelo link do sino, ou na que a fonte deixou de listar (a falha vem na hora), ele nunca
   // era tentado e ficava só o quadro do logger. Tenta aqui, uma vez (`COST`).
   if (!dr && ABA === "str" && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {pid: u.pid, inv: [], trk: {fora: true, l: []}, etm: null, etmLendo: false});
-  if (!dr && !["gp", "dp", "fal"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? (u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${prov ? " Abaixo, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + "." : ""}</div>` : `<div class="erro"><b>Não consegui ler esta usina.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>`) + (ABA === "trk" || ABA === "etm" ? scadaBloco(u, ABA) : `<div class="aviso">Se o SCADA da Grid tiver esta usina, os trackers e a estação dela aparecem nas abas Trackers e ETM mesmo com a fonte fora.</div>`) : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
+  if (!dr && !["gp", "dp", "fal"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? (pausada(u) || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${prov ? " Abaixo, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + "." : ""}</div>` : `<div class="erro"><b>Não consegui ler esta usina.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>`) + (ABA === "trk" || ABA === "etm" ? scadaBloco(u, ABA) : `<div class="aviso">Se o SCADA da Grid tiver esta usina, os trackers e a estação dela aparecem nas abas Trackers e ETM mesmo com a fonte fora.</div>`) : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
   if (ABA === "str") {
     // o que o Tempo real já guarda da usina: a quantidade em acompanhamento (digitada) e as OS de performance
     const ac = D.estado.acomp[u.u] || 0;
@@ -3928,13 +3951,14 @@ function detalhe(u, bx) {
     // a cor que o logger do COS decidiu (18/12/2026): a fonte segue sem leitura nova, e as strings abaixo são as da última
     // leitura dela; o logger não soma strings (decisão de 15/12/2026), então elas ficam fora da conta
     if (u.vc && u.st !== "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--info)"><b>A cor é a do logger do COS</b>${u.causa ? " · " + esc(u.causa) : ""}.${dr.cos ? "" : " As strings abaixo são as da última leitura da fonte e não entram na conta enquanto ela não voltar."}</div>`;
-    if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${dr.cos ? (u.fora ? " O logger lê menos entradas que a API PV em parte das usinas: a diferença abaixo não soma na lista enquanto a fonte não voltar." : "") : " As strings abaixo são as da última leitura que chegou e não entram na conta enquanto a fonte não voltar."}</div>`;
+    if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--${pausada(u) ? "info" : "critico"})"><b>Sem leitura nova da fonte</b>${u.causa ? " · " + esc(u.causa) : ""}.${dr.cos ? (u.fora ? " O logger lê menos entradas que a API PV em parte das usinas: a diferença abaixo não soma na lista enquanto a fonte não voltar." : "") : " As strings abaixo são as da última leitura que chegou e não entram na conta enquanto a fonte não voltar."}</div>`;
     h += `<div class="diasel barrafix" style="gap:8px"><span>Dia</span><button class="btnl" data-navdia="sdia" data-passo="-1" title="Dia anterior" aria-label="Dia anterior">‹</button><input type="date" class="campo" style="background:var(--sup);padding:4px 8px" data-sdia-campo="1" value="${dia}" max="${hoje}" aria-label="Dia da curva das strings"><button class="btnl" data-navdia="sdia" data-passo="1" title="Próximo dia" aria-label="Próximo dia" ${dia >= hoje ? "disabled" : ""}>›</button><button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
       <span style="color:var(--mudo);font-size:12.5px;margin-left:8px" title="Clique no inversor para abrir a curva dele embaixo da linha; dá para abrir vários">OS de performance <b style="color:var(--tinta)">${osAgrupadas(oss).length}</b> ${oss.length ? esc(osAgrupadas(oss).join(" · ")) : D.estado.osErro[u.u] ? "· não consegui ler agora" : !(u.u in D.estado.os) ? "· lendo…" : "· nenhuma em aberto"}</span>
       ${(() => { if (!COSU[u.g + "|" + u.u] || !ehApiPv(SKEY[u.g], u.pid) || dr.cos) return ""; const pr = paresCos(u, dr), l = pr && pr.pares ? pr.pares.map(p => ({n: p.iv.n, v: confereCos(p)})) : [], ok = l.filter(x => x.v.ok).length;
         return `<span class="tag ${ok ? "i" : "n"}" style="margin-left:8px" title="${!COSI ? "Lendo os inversores no logger do COS…" : !pr || !pr.pares ? "Nenhum inversor do logger do COS tem o nome de um inversor desta usina" : esc([l.filter(x => !x.v.ok).map(x => x.n + ": " + x.v.motivo).join(" · "), dr.inv.length > l.length ? (dr.inv.length - l.length) + " sem inversor de mesmo nome no logger" : "",
             (z => z ? z + " com string parada igual nas duas leituras (numeração provada)" : "")(l.filter(x => x.v.ok && x.v.zer).length)].filter(Boolean).join(" · ") || "Todos conferidos")}">COS: ${ok} de ${dr.inv.length} inversores conferidos</span>`; })()}
       ${dr.banco ? `<span style="color:var(--alerta);font-size:12.5px;margin-left:8px" title="O servidor não renovou a leitura do banco da Thopen desde as ${esc(dr.banco)} (o banco fora do alcance dele, ou a leitura parada): estes inversores e strings são dessa hora">leitura do banco das ${esc(dr.banco.slice(0, 5))}, há ${Math.max(0, Math.round((Date.now() - dr.bancoEm) / 60000))} min</span>` : ""}
+      ${dr.retido && !dr.cos ? `<span style="color:var(--alerta);font-size:12.5px;margin-left:8px" title="Estes inversores e strings são da última leitura guardada desta usina. A tela troca sozinha quando chegar outra.">leitura de ${new Date(dr.em).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).replace(",", " às")}</span>` : ""}
       ${(() => { if (!dr.tabela) return "";
         // A LEITURA GUARDADA PODE SER VELHA (19/11/2026): depois de um reinício, ou com a API PV lenta, o servidor segue
         // servindo o detalhe da última volta da tabela (até 2 h) em vez de mandar cada abertura à fonte. Com mais de
@@ -4520,6 +4544,7 @@ async function ligar(primeira) {
     // "tabela nova vence")
     const hh = /^(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(D.fresco.lido || "")), tRes = hh ? new Date().setHours(+hh[1], +hh[2], +(hh[3] || 0), 0) : 0;
     Object.keys(D.drill).forEach(nome => { const dr = D.drill[nome]; if (dr && dr.em && dr.g && dr.em > tRes) recontaStrings(nome, dr.g, dr.inv); });
+    soltaSeguradas();
     calcDvg();
     // sem lista no link (não coube no limite da porta), o novo da usina pela mesma regra
     if (PEDIDO && !PEDIDO.feito) { PEDIDO.feito = true; const P = PEDIDO, sem = !P.inv.length && !P.trk.length;

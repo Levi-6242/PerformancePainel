@@ -6878,7 +6878,7 @@ def _entrada_trk_fonte(fonte: str):
             return rows
         pausa = _sunop_pausa()                   # domingo / teto do dia: fica a última contagem, "de tal hora"
         if pausa:
-            raise RuntimeError(f"SunOp pausada ({_SUNOP_PAUSA_TXT[pausa]})")
+            raise RuntimeError(_sunop_pausa_rotulo(pausa))
         return _sunop_parados_rows(inst, com_sem_com=True)
     return _fn
 
@@ -6975,9 +6975,10 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
 
 
 def _entrada_do_cos(x) -> dict:
-    """O logger do COS (`via_cos`), o erro da API PV (`fonte_sem_resposta`) e a tabela atrasada (`tabela_de`, 21/12/2026) da
-    linha do rollup, para a Sala (18/12/2026): só quando há, e a Entrada de antes não muda."""
-    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de") if x.get(k)}
+    """O logger do COS (`via_cos`), o erro da API PV (`fonte_sem_resposta`), a tabela atrasada (`tabela_de`, 21/12/2026) e a
+    SunOp pausada (`fonte_pausada`, 27/12/2026) da linha do rollup, para a Sala (18/12/2026): só quando há, e a Entrada de
+    antes não muda."""
+    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de", "fonte_pausada") if x.get(k)}
 
 
 def _carteiras_aquecer():
@@ -7407,6 +7408,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                     u.update(qtd_inversores=r.get("qtd_inversores"), inv_off=r.get("inv_off"))
                 u.pop("fonte_sem_resposta", None)
                 u.pop("tabela_de", None)
+                u.pop("fonte_pausada", None)
                 u.update(_entrada_tr_strings_de(r))
             u["strings_acomp"] = _ac(pref, u.get("plant_id"))
             u["strings_nao_rec"] = max(0, int(u.get("strings_faltando") or 0) - u["strings_acomp"])
@@ -7423,6 +7425,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                         p.pop("via_cos", None)
                         p.pop("fonte_sem_resposta", None)
                         p.pop("tabela_de", None)
+                        p.pop("fonte_pausada", None)
                         p.update(_entrada_do_cos(f))
                     p["strings_acomp"] = _ac(pref, p.get("plant_id"))
                     p["strings_nao_rec"] = max(0, int(p.get("strings_faltando") or 0) - p["strings_acomp"])
@@ -7778,7 +7781,7 @@ def _comm_status_ufv(r, agora=None) -> dict:
     off = r.get("inv_off")
     if st == "sem_comm":
         k = "sem_comm"
-        det = causa if causa.startswith("Telemetria parada") else ""
+        det = causa if causa.startswith("Telemetria parada") or r.get("fonte_pausada") else ""
     elif st in ("desligada", "sem_producao"):
         k, det = "desligada", causa
     elif st in ("critico", "atencao"):
@@ -7787,7 +7790,7 @@ def _comm_status_ufv(r, agora=None) -> dict:
         else:
             k = "string"
         det = causa
-    elif _macro_sol_baixo(r, agora):
+    elif _macro_sol_baixo(r, agora) or causa.startswith("Sem sol"):    # o sol já subiu e a leitura ainda é a da noite
         k, det = "sem_sol", "nada a julgar ao vivo"
     else:
         k, det = "funcionando", ("" if causa in ("", "Normal") else causa)
@@ -7798,7 +7801,7 @@ def _comm_strings(r) -> dict:
     """Strings: a fonte manda a corrente por string desta usina e chegou leitura (a linha do rollup)."""
     st = r.get("status")
     if st == "sem_comm":
-        return _comm("sem", "usina sem comunicação")
+        return _comm("sem", (r.get("fonte_pausada") and r.get("causa")) or "usina sem comunicação")
     if r.get("sem_visao"):
         return _comm("nao", "sem visão por string: a fonte não manda a corrente de cada string desta usina")
     ult = r.get("ultima_leitura")
@@ -9059,7 +9062,25 @@ def _sunop_guarda_vazio(cache: dict, rows: list, inst: str, aba: str):
               else "borda bloqueada" if _sunop_edge_aberto() else "falha no /data")
     print(f"[SUNOP:{inst}] {aba}: {len(rows)} linha(s) e nenhuma com leitura ({motivo}) — "
           f"mantendo o último bom, de {idade / 60:.0f} min atrás")
-    return dict(ant, retido=True, pausa=pausa)
+    return dict(ant, retido=True, pausa=pausa,
+                rows=[r if r.get("sem_dados") else _sunop_linha_retida(r, pausa) for r in ant["rows"]])
+
+
+def _sunop_linha_retida(r: dict, pausa) -> dict:
+    """A última linha boa da usina, segurada: `retido` e, quando quem a deixou velha foi a pausa, `pausa` ("domingo" ou
+    "teto"; None quando não). A marca é sempre a de agora, nunca a da volta anterior. Não levam a pausa (27/12/2026,
+    `_macro_status`): a usina que o scadaGridco lê (a SunOp não a lê; se calou no domingo é telemetria parada) e a que já
+    estava muda antes, que segue "sem comunicação". O logger que dorme todo fim de tarde também chega mudo aqui: esse calou
+    com o sol, medido na hora em que a pausa começou (a meia-noite do domingo; no teto do dia, agora)."""
+    if r.get("fonte_strings") == "scadaGridco":
+        pausa = None
+    elif pausa and r.get("falha_comunicacao"):
+        comeco = datetime.now()
+        if pausa == "domingo":
+            comeco = comeco.replace(hour=0, minute=0, second=0, microsecond=0)
+        if not _calou_com_o_sol(r, comeco):
+            pausa = None
+    return dict(r, retido=True, pausa=pausa)
 
 
 def _sunop_edge_aberto() -> bool:
@@ -9264,7 +9285,12 @@ SUNOP_TETO_DIA = _sunop_teto_de(SUNOP_COLETA, os.environ.get("SUNOP_TETO_DIA"))
 _sunop_ronda = {"ate": 0.0}
 _sunop_uso_outro = {"t": 0.0, "dia": None, "n": 0}     # o outro processo da máquina (web/worker), relido a cada 60 s
 _sunop_pausa_aviso = {"motivo": None}
-_SUNOP_PAUSA_TXT = {"domingo": "domingo, só a ronda busca", "teto": "teto do dia atingido, só a ronda busca"}
+_SUNOP_PAUSA_TXT = {"domingo": "domingo", "teto": "teto do dia"}
+
+
+def _sunop_pausa_rotulo(p) -> str:
+    """"domingo" ou "teto" → "SunOp pausada (domingo)", o texto que as telas mostram; sem pausa, ""."""
+    return f"SunOp pausada ({_SUNOP_PAUSA_TXT.get(p, p)})" if p else ""
 
 
 @contextmanager
@@ -10265,7 +10291,7 @@ def _athon_retem_linhas(rows: list, cache: dict, inst: str = "gridco") -> list:
             except ValueError:
                 idade = None
             if pausa or (idade is not None and idade < SUNOP_RETENCAO_MAX_S):
-                out.append(dict(a, retido=True))
+                out.append(_sunop_linha_retida(a, pausa))
                 continue
         out.append(r)
     return out
@@ -10377,7 +10403,7 @@ def _sunop_motivo_sem_leitura(inst: str = "gridco") -> str:
         return "a borda da SunOp está bloqueando (limite da conta)"
     p = _sunop_sem_rede(inst)
     if p in _SUNOP_PAUSA_TXT:
-        return f"SunOp pausada ({_SUNOP_PAUSA_TXT[p]})"
+        return _sunop_pausa_rotulo(p)
     if p:
         return f"SunOp {p}"
     return "a SunOp não respondeu"
@@ -10587,9 +10613,15 @@ def api_sunop_plant(plant_name):
     if inversores and ent and ent.get("inversores") is inversores:
         # o SWR serve o último drill bom: a hora dele vai junto, e, se a última releitura falhou, o porquê (a tela mostra
         # "não atualizou ... números da leitura das HH:MM" em vez de apresentar o drill retido como de agora)
-        out["cache_ts"] = datetime.fromtimestamp(ent.get("lido", ent["ts"])).strftime("%H:%M:%S")
-        if falha:
-            out.update(retido=True, erro_releitura=falha[1])
+        lido = ent.get("lido", ent["ts"])
+        out["cache_ts"] = datetime.fromtimestamp(lido).strftime("%H:%M:%S")
+        # `idade_s` vai sempre (27/12/2026): o drill de outro dia aparecia na Sala como lido agora. E a primeira resposta sai
+        # antes de a releitura em fundo registrar a falha: com a SunOp pausada (ou sem credencial) já se sabe que ela não vem
+        out["idade_s"] = max(0, int(time.time() - lido))
+        motivo = falha[1] if falha else _sunop_motivo_sem_leitura(inst) \
+            if out["fonte_strings"] != "scadaGridco" and _sunop_sem_rede(inst) else None
+        if motivo:
+            out.update(retido=True, erro_releitura=motivo)
     return jsonify(out)
 
 
@@ -13916,7 +13948,7 @@ def _usina_desligada_de(r, marcas, rel, etm, agora=None, lida=None):
     if m and not _usina_gerando(r, agora):
         return {"por": "manual", "texto": m.get("texto") or "", "desde": m.get("desde"), "nick": m.get("nick"),
                 "ts": m.get("ts")}
-    if not _usina_calada(r, lida):
+    if r.get("pausa") or not _usina_calada(r, lida):  # pausada, a usina não calou: ninguém a leu (27/12/2026)
         return None
     o = rel.get(_nrm(_macro_usina_nome(r.get("usina") or "") or ""))
     if o:
@@ -15488,6 +15520,12 @@ def _trk_chart_aplica_status(trackers, g_full, payload, alvos=None, pid=None):
     "76 parado" na legenda do gráfico enquanto os cards, na mesma tela, mostravam 8 parados, 36 sem
     comunicação e 101 normais — 32 dos 76 eram trackers que a régua consolidada rebaixa. "O certo é o dos
     cards" (Levi): régua de status é UMA, e é esta. Mutação in-place; devolve o payload."""
+    # A leitura que não cabe num tracker (fora de ±90°, 27/12/2026: `scadagridco.angulo`) sai nula do DESENHO, em qualquer
+    # fonte: as cinco rotas de gráfico passam por aqui. A régua segue com a curva como veio, a mesma dos cartões: o salto
+    # para 172° (Barretos 2, API PV) é a prova do "travado_glitch". No scadaGridco o corte já vem da leitura.
+    for s in trackers + [payload.get("alvo") or {}]:
+        if s.get("y"):
+            s["y"] = [_sg.angulo(v) for v in s["y"]]
     gd = _trk_g_ultimo_dia(g_full or {})          # o gráfico pode cobrir vários dias: classifica o ÚLTIMO
     lst = []
     for t in trackers:
@@ -18714,7 +18752,8 @@ def _sg_trk_acum_curvas(chave, dia):
     u = _sg_trk_acum_usina(chave, dia)
     if not u:
         return None
-    pts = lambda l: [(ler_data(f"{dia} {h}", "%Y-%m-%d %H:%M"), v) for h, v in (l or [])]   # noqa: E731
+    pts = lambda l: [(ler_data(f"{dia} {h}", "%Y-%m-%d %H:%M"), v) for h, v in (l or [])    # noqa: E731
+                     if _sg.angulo(v) is not None]           # a guardada antes de 27/12/2026 pode ter o lixo
     alvo = pts(u.get("alvo"))
     return {t: {"atual": pts(l), "alvo": list(alvo)} for t, l in (u.get("t") or {}).items()}
 
@@ -18968,12 +19007,15 @@ def api_sg_trackers_chart(fonte, pid):
         return s[::max(1, len(s) // _alvo_max)]
     out, alvo = [], None
     for n in sorted(merged, key=lambda n: _trk_num_tracker({"id": n})):
+        # o tracker SEM ponto no dia entra sem curva, como na SunOp (30/11/2026): a régua o marca sem comunicação. Sem isto,
+        # o que só manda ângulo impossível (27/12/2026, a Castelo do Piauí) sairia da contagem dos 128 da usina
         s = _down(merged[n]["atual"])
-        if s:
-            out.append({"id": n, "x": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t, _ in s], "y": [round(v, 2) for _, v in s]})
+        out.append({"id": n, "x": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t, _ in s], "y": [round(v, 2) for _, v in s]})
         sa = _down(merged[n]["alvo"])
         if sa and alvo is None:
             alvo = {"x": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t, _ in sa], "y": [round(v, 2) for _, v in sa]}
+    if not any(t["x"] for t in out):
+        out = []                                     # ninguém leu no dia: é usina sem curva, e a tela diz isso
     payload = {"plant": _sg_trk_nome(fonte, cfg), "date": ini, "ini": ini, "fim": fim, "ndias": ndias, "trackers": out,
                "alvo": alvo}
     g_full = {n: [{"x": t.strftime("%Y-%m-%dT%H:%M:%S"), "y": v} for t, v in merged[n]["atual"]]
@@ -19841,6 +19883,35 @@ def _calou_com_o_sol(r, agora=None) -> bool:
     return ult >= _sol_baixou_em(r, agora) - timedelta(hours=CALOU_COM_O_SOL_H)
 
 
+def _leitura_sem_sol(r, agora=None) -> bool:
+    """A última leitura foi feita SEM sol na usina (de noite, ou antes de ele subir). Com sol agora, ela não prova usina
+    parada, inversor parado nem string sem corrente: o zero dela é o da noite. 27/12/2026, domingo, a SunOp pausada: seis
+    usinas da Athon passaram a tarde como "Usina sem produção", em vermelho, pela leitura das 23h38 da véspera, que a pausa
+    segura. Na pausa, a leitura de outro dia também não vale, mesmo com sol: hoje ninguém leu a usina. Sem a hora, ou com a
+    hora à frente do relógio, False (a régua de sempre). Antes das 7h quem decide é a altura do sol no estado: a janela fixa
+    do `_macro_sol_baixo` foi feita para o agora, e em dezembro a leitura das 06:55 já é com o sol a 16 graus."""
+    ult = _macro_leitura_local(r.get("ultima_leitura"))
+    agora = agora or datetime.now()
+    if ult is None or ult > agora:
+        return False
+    if r.get("pausa") and ult.date() != agora.date():
+        return True
+    estado = _estado_da_usina(r.get("usina"))
+    return _sol.sol_baixo(estado, ult) if ult.hour < 7 and _sol.coordenadas(estado) else _macro_sol_baixo(r, ult)
+
+
+def _macro_quando_txt(ultima) -> str:
+    """A hora da última leitura para a causa: "13:40" (a de hoje) ou "26/12 23:38"; sem hora, ""."""
+    ult = _macro_leitura_local(ultima)
+    return "" if ult is None else f"{ult:%H:%M}" if ult.date() == datetime.now().date() else f"{ult:%d/%m %H:%M}"
+
+
+def _pausa_causa(rotulo, ultima) -> str:
+    """"SunOp pausada (domingo) · última leitura 26/12 23:38"."""
+    q = _macro_quando_txt(ultima)
+    return rotulo + (f" · última leitura {q}" if q else "")
+
+
 def _macro_eh_dia(r) -> bool:
     """De dia — a régua de 'sem produção'/inversor-parado só vale com sol. Janela 07–18h (Brasília) E sol acima
     de SOL_BAIXO_GRAUS no estado da usina (quando o cadastro tem estado).
@@ -19959,6 +20030,8 @@ def _macro_status(r) -> str:
     _ipst = _inv_padrao_status_de(r)                   # padrão por inversor: a única régua de quem não vê string
     if _macro_sol_baixo(r):
         return _ipst or "ok"                           # sem sol nada se julga ao vivo; o D-1 do padrão continua valendo
+    if _leitura_sem_sol(r):                            # há sol agora e a leitura é da noite (27/12/2026): não prova parada
+        return "sem_comm" if r.get("pausa") else _ipst or "ok"   # na pausa da SunOp ninguém sabe; nas outras, o guarda vê a idade
     if r.get("rampa"):                                 # pouca luz (29/09/2026): não é usina parada nem inversor parado
         return _ipst or ("critico" if (r.get("inv_desligados") or 0) > 0 else "ok")   # pelo piso de 2 kW; o desligado vale
     if _macro_sem_producao(r):
@@ -19987,13 +20060,17 @@ def _macro_causa(r, status: str) -> str:
         # a API PV deu erro nesta volta (18/12/2026, lenta desde ~09:30 com o disjuntor abrindo): também não é o link da
         # usina, e a Sala dizia "Sem comunicação" em 94 das 142 usinas da Thopen · API PV
         if r.get("fonte_sem_resposta"):
-            ult = _macro_leitura_local(r.get("ultima_leitura"))
-            q = "" if ult is None else (f"{ult:%H:%M}" if ult.date() == datetime.now().date() else f"{ult:%d/%m %H:%M}")
+            q = _macro_quando_txt(r.get("ultima_leitura"))
             return "A API PV não respondeu agora" + (f" · última leitura {q}" if q else "")
+        if r.get("pausa"):                             # a pausa da SunOp é nossa (27/12/2026): a usina não parou de mandar
+            return _pausa_causa(_sunop_pausa_rotulo(r["pausa"]), r.get("ultima_leitura"))
         return "Sem comunicação"
     if _macro_sol_baixo(r):                            # sem sol só o D-1 do padrão fala; inversor parado é a noite
         return _inv_padrao_causa(r) if _inv_padrao_status_de(r) else \
             "Sem sol na usina (fora da janela solar) — nada a julgar ao vivo"
+    if _leitura_sem_sol(r):                            # nem inversor parado nem string: o zero dela é o da noite
+        return _inv_padrao_causa(r) if _inv_padrao_status_de(r) else \
+            f"Sem sol na última leitura ({_macro_quando_txt(r.get('ultima_leitura'))}) — nada a julgar ao vivo"
     if r.get("sem_visao") and not _inv_padrao_status_de(r):
         return "Sem visão por string (combiner não exposta)"
     if r.get("rampa") and not _inv_padrao_status_de(r):   # pouca luz: o inv_off dela é o piso de 2 kW, não parada
@@ -20022,7 +20099,10 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
         r = dict(r, sem_dados=False, falha_comunicacao=False)   # calou com o sol: a comunicação não se julga à noite
     status = _macro_status(r)
     sev = 0 if status == "sem_producao" else (2 if status == "desligada" else severidade(r))   # parada é crítica no ranking; desligada tem motivo
-    if status in ("ok", "critico", "atencao") and (r.get("sem_visao") or r.get("rampa") or _macro_sol_baixo(r)):
+    sem_sol = _macro_sol_baixo(r) or _leitura_sem_sol(r)
+    if status == "sem_comm" and r.get("pausa"):
+        sev = 3                                        # o 0 string ativa da noite não é "sem geração": o degrau é o da comunicação
+    if status in ("ok", "critico", "atencao") and (r.get("sem_visao") or r.get("rampa") or sem_sol):
         # A régua de strings cala aqui (sem visão por string, pouca luz, sem sol): 0 ativas é o normal da linha, e a
         # severidade dela ("sem geração" com 0 ativas) não vale. Com ela, a fatia sem visão vencia a disputa da usina física
         # e escondia a fatia com problema — às 12:40 de 29/09 a Ceilândia 1 estava "ok · Sem visão por string" com a 1.1 e
@@ -20040,8 +20120,7 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
         sev = min(sev, 1 if status == "critico" else 2)
     dif = _macro_dif(r)
     faltando = max(0, -dif) if isinstance(dif, (int, float)) else 0
-    if (status in ("sem_producao", "sem_comm", "desligada") or r.get("sem_visao") or r.get("rampa")
-            or _macro_sol_baixo(r)):
+    if status in ("sem_producao", "sem_comm", "desligada") or r.get("sem_visao") or r.get("rampa") or sem_sol:
         faltando = 0                                   # sai do ranking de "strings abaixo" (sem sol ou pouca luz, zero é o normal)
     item = {
         "fonte": fonte, "usina": r.get("usina"), "plant_id": r.get("plant_id"),
@@ -20065,6 +20144,8 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
         item["fonte_sem_resposta"] = True     # a API PV deu erro nesta volta (18/12/2026); só quando há: a saída de antes não muda
     if r.get("em_espera"):
         item["em_espera"] = r["em_espera"]    # a linha da volta anterior, enquanto a usina é tentada de novo (21/12/2026)
+    if r.get("pausa"):
+        item["fonte_pausada"] = _sunop_pausa_rotulo(r["pausa"])   # a leitura é a que a pausa da SunOp segurou (27/12/2026)
     # o logger do COS lendo ao vivo (18/12/2026): só a "sem comunicação" de dia; a noite (sol baixo) e a desligada vencem
     if cos and status == "sem_comm" and not _macro_sol_baixo(r):
         item = _cos.sobre_sem_comm(item, cos, datetime.now(), _COS_FONTE_TXT.get(fonte, "API PV"))
@@ -20108,8 +20189,17 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
     de 2 h enquanto outras fontes seguem mandando de noite.
     `tabelas` (`_macro_atraso_tabelas`, 21/12/2026): a fonte cuja tabela o worker não conseguiu refazer. Às 18:15 desse dia
     a da API PV era das 13:15 e o guarda pôs 64 usinas em "Telemetria parada", todas com leitura fresca na hora da tabela.
-    É o mesmo princípio do "sistema fora": a idade que vale é a de quando a tabela foi montada."""
+    É o mesmo princípio do "sistema fora": a idade que vale é a de quando a tabela foi montada.
+    Com a SunOp pausada (`fonte_pausada`, 27/12/2026) a leitura velha é da pausa: de dia a causa diz isso, e não "Telemetria
+    parada"; sem sol, nada muda (a noite do domingo saía lilás com a frota inteira dormindo)."""
     tabelas = tabelas or {}
+
+    def dorme(x):
+        return _calou_com_o_sol(x) or bool(x.get("fonte_pausada") and _macro_sol_baixo(x))
+
+    def causa(x):
+        return (_pausa_causa(x["fonte_pausada"], x.get("ultima_leitura")) if x.get("fonte_pausada")
+                else f"Telemetria parada (última leitura {x.get('ultima_leitura')})")
     idades = [_macro_idade_h(u.get("ultima_leitura")) for u in usinas]
     fresca = min([a for a in idades if a is not None], default=None)
     if fresca is None or fresca >= 1.0:
@@ -20121,11 +20211,11 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
         # não a desfaz. A que este guarda põe em "sem comunicação" passa pela mesma régua do COS (`cos`: as plantas que
         # o rollup ligou a um logger, fora as do SCADA da Grid).
         if (a is not None and a > 2 and u["status"] not in ("sem_comm", "sem_producao", "desligada")
-                and not _calou_com_o_sol(u) and not u.get("via_cos")
+                and not dorme(u) and not u.get("via_cos")
                 and not _atraso_e_da_tabela(u, a, tabelas.get(u.get("fonte")))):
             u["status"] = "sem_comm"
             u["sev"] = 3
-            u["causa"] = f"Telemetria parada (última leitura {u.get('ultima_leitura')})"
+            u["causa"] = causa(u)
             u["strings_faltando"] = 0
             if not u.get("partes"):            # a agrupada vai planta a planta, abaixo: o logger é de uma planta só
                 _cos_no_guarda(u, (cos or {}).get(str(u.get("plant_id"))))
@@ -20134,10 +20224,9 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
         for p in u.get("partes") or []:
             ap = _macro_idade_h(p.get("ultima_leitura"))
             if (ap is not None and ap > 2 and p.get("status") not in ("sem_comm", "sem_producao", "desligada")
-                    and not _calou_com_o_sol(p) and not p.get("via_cos")
+                    and not dorme(p) and not p.get("via_cos")
                     and not _atraso_e_da_tabela(p, ap, tabelas.get(u.get("fonte")))):
-                p.update(status="sem_comm", causa=f"Telemetria parada (última leitura {p.get('ultima_leitura')})",
-                         strings_faltando=0)
+                p.update(status="sem_comm", causa=causa(p), strings_faltando=0)
                 _cos_no_guarda(p, (cos or {}).get(str(p.get("plant_id"))), u.get("fonte"))
 
 
@@ -20283,7 +20372,8 @@ def _somar_partes_da_usina(item, irmas):
                        "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
                        "fora_da_fonte": bool(x.get("fora_da_fonte")),
                        # o logger do COS e o erro da API PV de cada planta (18/12/2026), só quando há
-                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera") if x.get(k)}} for x in irmas]
+                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera", "fonte_pausada") if x.get(k)}}
+                      for x in irmas]
     item["qtd_inversores"] = _soma("qtd_inversores")
     item["inv_off"] = _soma("inv_off")
     item["strings_ativas"] = _soma("strings_ativas")
@@ -20309,10 +20399,13 @@ def _somar_partes_da_usina(item, irmas):
     # Somas sem nada a dizer (nenhuma string contada, nenhum inversor parado, sem padrão) deixam a causa da fatia
     # vencedora ("Baixa irradiância", "Sem visão por string", "Sem sol…"): até 29/09 a diferença crua da fatia calada
     # ficava aqui e a Diamantino, com uma fatia em pouca luz, saía "ok" com "204 string(s) abaixo do esperado".
-    if falt or item["inv_off"] or _inv_padrao_status_de(item):
+    # Só o veredito que fala de número é refeito: na usina "ok" a soma dizia "2 inversor(es) parado(s)" com a bolinha verde,
+    # e na "sem_comm" perdia a pausa da SunOp e o erro da API PV (27/12/2026).
+    if item["status"] in ("critico", "atencao", "sem_producao") and (falt or item["inv_off"] or _inv_padrao_status_de(item)):
         item["causa"] = _macro_causa({"inv_off": item["inv_off"], "qtd_inversores": item["qtd_inversores"],
                                       "diferenca": item["diferenca"], "sem_visao": item.get("sem_visao"),
-                                      "inv_padrao": item.get("inv_padrao")},
+                                      "inv_padrao": item.get("inv_padrao"), "usina": item.get("usina"),
+                                      "ultima_leitura": item.get("ultima_leitura")},
                                      item["status"])
         if item.get("via_cos"):               # a cor da fatia vencedora é a do logger do COS (18/12/2026): a soma diz
             item["causa"] += f" · a fonte sem leitura nova; a cor é a do logger do COS ({item['via_cos'].get('lido')})"

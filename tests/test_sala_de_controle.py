@@ -1510,7 +1510,7 @@ def test_a_leitura_guardada_da_api_pv_diz_quando_e_velha():
     assert 'const min = Math.max(0, Math.round((Date.now() - dr.em) / 60000)), velha = min > 15;' in html
     assert 'leitura das ${esc(dr.tabela)}${velha ? ", há " + min + " min" : ""}</span><button class="btnl" data-aovivo="1"' in html
     assert 'color:var(--${velha ? "alerta" : "mudo"})' in html
-    assert "dr.em = Date.now() - (pl.da_tabela ? (pl.idade_s || 0) * 1000 : 0);" in html       # a idade vem do servidor
+    assert "dr.em = Date.now() - (pl.idade_s || 0) * 1000;" in html       # a idade vem do servidor (a SunOp também a manda desde 27/12/2026)
 
 
 def test_os_cabecalhos_ficam_fixos_no_alto():
@@ -1677,7 +1677,8 @@ def test_a_fonte_calada_nao_diz_todas_gerando():
     """23/11/2026, a Cipó-Guaçu (API PV calada desde as 11:01): a linha do inversor sem contagem de strings dizia "Todas
     gerando". Agora a aba Strings avisa que a fonte não manda leitura nova e a linha diz o que é."""
     html = _html()
-    assert 'if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--critico)"><b>Sem leitura nova da fonte</b>' in html
+    assert ('if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--${pausada(u) ? "info" : "critico"})">'
+            '<b>Sem leitura nova da fonte</b>') in html           # em azul quando é a pausa da SunOp (27/12/2026)
     assert 'i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando"' in html
 
 

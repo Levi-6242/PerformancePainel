@@ -225,11 +225,36 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
   poderá"). `_sunop_pausa()` → `None`/`"domingo"`/`"teto"`; teto por máquina (`SUNOP_TETO_DIA`: 29.700 servidor, 300 PC),
   contando a Axis e o serviço de configuração. Fecha `_sunop_req`, validação do token, `/plants` e o livro de trackers (só
   banco); o prewarm tira as tarefas da SunOp. A ronda abre a janela (`_sunop_libera_ronda`, em `_ronda_coleta_do_slot`) e
-  a retentativa do mesmo horário reaproveita a coleta por 10 min. A retenção segura o último dado bom sem prazo e o topo
-  da tela diz "SunOp pausada". O `conftest` desliga a pausa (`SUNOP_PAUSA_LIGADA`); `SUNOP_PAUSA=0` desliga em produção.
+  a retentativa do mesmo horário reaproveita a coleta por 10 min. A retenção segura o último dado bom sem prazo; o que a
+  tela diz dele está logo abaixo. O `conftest` desliga a pausa (`SUNOP_PAUSA_LIGADA`); `SUNOP_PAUSA=0` desliga em produção.
   **Token web vencido não vai à rede** (`_sunop_web_vencido`): o da Athon (23/07) e o da Axis (17/07) custavam ~2.850
   recusas por dia no servidor. A Axis está sem dado desde julho: falta o `AXIS_API_TOKEN`. Teste:
   `tests/test_sunop_teto_domingo.py`.
+- **A leitura que a pausa segura não diz como a usina está agora (27/12/2026).** Domingo à tarde, seis usinas da Athon em
+  vermelho, "Usina sem produção": a linha segurada era a das 23h38 da véspera, potência zero porque era noite, e a régua a
+  lia como de agora, com sol. Regra (`_leitura_sem_sol`, no `_macro_status`): **com sol agora, a leitura feita sem sol não
+  prova usina parada, inversor parado nem string sem corrente; na pausa, a de outro dia também não, mesmo com sol.** Na
+  pausa a usina sai `sem_comm` com `fonte_pausada` ("SunOp pausada (domingo)", "SunOp pausada (teto do dia)") e a causa com a
+  hora ("… · última leitura 26/12 23:38"); nas outras fontes fica "ok" com "Sem sol na última leitura (…)" até as 2 h da
+  Telemetria parada. A usina parada DE VERDADE, com leitura de hoje com sol, segue vermelha, também na pausa. Antes das 7h
+  a hora da leitura se mede pela altura do sol (a das 06:55 de dezembro vale); sem o estado no cadastro, pela janela fixa.
+  - A linha segurada leva `retido` e `pausa` (`_sunop_linha_retida`), refeitos a cada volta. **Não levam `pausa`** a que o
+    scadaGridco lê (`fonte_strings`; se calou no domingo, é telemetria parada) e a que já estava muda antes
+    (`falha_comunicacao`): essa segue "Sem comunicação", no "Crítico agora" e no Início. O logger que dorme todo fim de tarde
+    também chega mudo, e leva: calou com o sol, medido quando a pausa começou (a meia-noite do domingo; no teto, agora).
+  - A OS de religamento aberta não faz da pausada uma "Usina desligada" (`_usina_desligada_de`): ela não calou, ninguém a
+    leu. A marca do analista segue valendo.
+  - `fonte_pausada` vai no rollup, na Entrada (`/api/entrada/tempo-real`) e nas partes da usina dividida. Quem conta: na
+    Sala ela é lilás, com o texto na coluna Situação, **fora do "Crítico agora"** e, na lista, abaixo de quem tem problema
+    de verdade (`pesoSit`); no Início não soma em "sem comunicação"; no quadro de Comunicação o detalhe da célula é a causa.
+    Sem sol, nada muda (a frota dorme).
+  - Na usina de várias plantas, a soma só refaz a causa que fala de número (`critico`, `atencao`, `sem_producao`): na "ok" e
+    na `sem_comm` fica a da planta que decidiu. Refeita, a usina verde dizia "2 inversor(es) parado(s)".
+  - O detalhe (`/api/sunop/plant`) leva `idade_s` sempre, e `retido` já na primeira resposta, que sai antes de a releitura em
+    fundo registrar a falha. Na Sala, a cópia segurada (ou com mais de 15 min) não reconta as strings da linha, diz "leitura
+    de 26/12 às 19:30" e é relida por baixo em 6 s; com a SunOp pausada, só na volta de 5 min em que a pausa já acabou
+    (`soltaSeguradas`). Antes, a tela aberta de domingo para segunda ficava com os inversores do sábado.
+  - Teste: `tests/test_sala_sunop_pausada_27_12.py`.
 - **Para não repetir (cota da SunOp):** dia fechado sem dado na fonte é resultado, não pendência; laço que refaz
   dia passado tem teto de tentativas; curva da SunOp vai em lote, nunca usina por usina num laço de dias; credencial
   vencida não vai à rede; depois de cada mudança que toca a SunOp, medir o `/api/sunop/uso` das duas máquinas por 1 h
@@ -837,7 +862,7 @@ fica sem leitura, mesmo que a rota dele tenha respondido.**
   `_sunop_plant_build` devolvia `[]` e o `/api/sunop/plant` respondia 200 com a lista vazia ("Inversores 0", "Hoje 0
   kWh"). O motivo fica em `_so_plant_falha` (`_sunop_motivo_sem_leitura` diz qual: pausa, borda, credencial) e a rota
   responde **502**; com um drill bom guardado, serve o retido com `retido: true`, `erro_releitura` e `cache_ts` = hora da
-  leitura (`lido` na entrada do cache, porque o `ts` é renovado para não reconstruir a cada pedido). O
+  leitura (`lido` na entrada do cache, porque o `ts` é renovado para não reconstruir a cada pedido); `idade_s` vai sempre. O
   `/api/sunop/trackers/<usina>` (e Axis) com a usina fora do metadata responde **503** (não pede o metadata: é chamada
   paga); usina no metadata sem tracker segue 200 com `tem_trackers: false`, que é o zero de verdade.
 - **De-para do Fracttal sem leitura não é "usina fora do Fracttal".** O `_frac_codebase_index` lia a página que pegou 429
@@ -2964,6 +2989,21 @@ Na Sala, o chip do mudo é roxo ("sem leitura no dia") e o cabeçalho diz "N sem
 29/11 não foi reprocessado (sem episódio aberto no Jacundá; o REGUA_VER não mudou). Conferido nas 9 usinas da SunOp em
 27 e 30/11: só o Jacundá tem mudos. Teste: `tests/test_trackers_mudos_30_11.py`.
 
+**O ângulo que não é ângulo (27/12/2026).** O supervisório mandou −1,9e43 graus para 32 dos 128 trackers da Castelo do Piauí
+(169 de 23 mil leituras no dia, todas de tracker sem comunicação) e a escala do gráfico ia inteira para esse número: as
+128 curvas viravam uma reta. Regra única, `scadagridco.angulo(v)`: **fora de ±90° (ou NaN, infinito) a leitura não veio**,
+nunca zero nem o limite. O corte é o do ângulo possível, não o do batente: há leitura de verdade além dos 60° (81,3° num
+tracker travado da Alto Paraná 2).
+- **No scadaGridco vale na entrada**: o agora, o histórico, a curva própria já guardada e a lista "Trackers no SCADA da
+  Grid" (`trackers_de_agora`). O tracker que só manda lixo segue na conta, como o mudo ("128 de 128 · 32 sem leitura no dia").
+- **Nas outras fontes só o DESENHO perde o ponto** (`_trk_chart_aplica_status`, por onde passam as cinco rotas de gráfico: o
+  valor sai nulo e a hora fica). A régua segue com a curva como veio, a mesma dos cartões: o tracker travado que salta para
+  172° (Barretos 2, API PV) é "parado" justamente pelo salto (`travado_glitch`); sem ele o gráfico dizia "severo" ao lado do
+  cartão "parado".
+- O eixo é fixo na Sala e no Strings e trackers, como no Nexus Pocket: ±60°, ou ±90° quando um ponto passa dos 60. Os dias
+  que o registro guardou antes (o do scadaGridco começa em 14/12/2026) não se refazem sozinhos.
+- Teste: `tests/test_trk_angulo_fora_da_faixa_27_12.py`.
+
 ## Trackers: parado AGORA, no dia de hoje (02/12/2026)
 
 Levi, Araputanga: "só temos 5 parados e vários severos, mas acho que ele está contando os severos como parados". Não
@@ -3668,7 +3708,8 @@ real faz hoje tem de estar aqui, transformado.
   cor")**: a Entrada leva `cor_porque` em cada usina e planta (`sala_controle.cor_porque`, a régua do `_macro_status` com
   os números da linha: "Vermelho (crítico): 5 strings abaixo do esperado agora (com 5 ou mais fica vermelho; de 1 a 4,
   laranja)"; `MACRO_STR_CRITICO` é o mesmo número nos dois). A usina SEM PRODUÇÃO não tinha cor na tela e saía verde
-  (Ibaté 2 com 12 de 12 inversores parados): agora é vermelha, entra no "Crítico agora" e ordena com as críticas;
+  (Ibaté 2 com 12 de 12 inversores parados): agora é vermelha, entra no "Crítico agora" e ordena com as críticas. A da
+  SunOp pausada é lilás e fica fora dele (27/12/2026: "A leitura que a pausa segura não diz como a usina está agora");
 - "há quanto tempo", Insights, perda e "quando parou": `/api/painel/falhas?mes=` do mês corrente (`montar()` no template
   refaz no navegador a conta que o mockup fazia em Python; quem já vinha parado no 1º dia do mês sai "desde antes deste mês");
 - a usina, SÓ ao abrir (`lerUsina`): as rotas da fonte dela, com as mesmas chaves do Monitoramento (`SKEY`, `VKEY`,
