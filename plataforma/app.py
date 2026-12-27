@@ -6000,8 +6000,14 @@ def _pv_dia_do_inversor(pid, token, timeout):
     recs = _pv_scada_dia(pid)
     if recs:
         return _pv_sem_desconsiderados(pid, recs), "scadaGridco"
-    return _pv_sem_desconsiderados(pid, _http().post(f"{BASE_URL}/day_inverter", headers={"x-access-token": token},
-                                                     json={"id": pid}, timeout=timeout).json()), "API PV"
+    r = _http().post(f"{BASE_URL}/day_inverter", headers={"x-access-token": token}, json={"id": pid}, timeout=timeout)
+    try:                                                   # a conta de quem baixa o dia inteiro (26/12/2026)
+        with _pv_trecho_lock:
+            _pv_dia_inteiro["n"] += 1
+            _pv_dia_inteiro["mb"] += len(getattr(r, "content", None) or b"") / 1e6
+    except Exception:                                      # noqa: BLE001 — a conta é um extra: a leitura segue
+        pass
+    return _pv_sem_desconsiderados(pid, r.json()), "API PV"
 
 
 # ── A tabela lê só o trecho novo do day_inverter (22/12/2026, ver `pv_trecho.py`) ─────────────────────────────────────
@@ -6012,6 +6018,10 @@ PV_TRECHO = os.environ.get("PV_TRECHO", "1") == "1"
 _PV_TRECHO_GUARDADO: dict = {}          # usina → pv_trecho.Guardado
 _pv_trecho_lock = threading.Lock()
 _pv_trecho_volta = {"trecho": 0, "inteiras": 0, "conferidas": 0, "diferentes": 0, "mb_do_dia": 0.0}   # a conta da volta em curso
+# Quantas vezes o processo baixou o dia INTEIRO de uma usina (`_pv_dia_do_inversor`: ocorrências, PR, Análise) e quantos MB,
+# desde que subiu. É o que as strings de hoje antes de cada pacote gastam a mais (`_falhas_str_hoje`, 26/12/2026): a diferença
+# de cada passada vai para o estado do ciclo (`/api/painel/falhas/ciclo`, `str_hoje`).
+_pv_dia_inteiro = {"n": 0, "mb": 0.0}
 
 
 def _pv_reg_tem_corrente(rec) -> bool:
@@ -32940,6 +32950,11 @@ def _falhas_recalcular():
         _falhas_importa_historico()
     except Exception as e:                                # noqa: BLE001 — a carga fica para a próxima volta
         print(f"[falhas] importação do histórico falhou: {e}")
+    _falhas_ciclo_marca(passo="strings de hoje")           # antes da cópia do registro: o pacote sai com o que ela leu
+    try:
+        _falhas_ciclo_marca(str_hoje=_falhas_str_hoje())
+    except Exception as e:                                # noqa: BLE001 — sem ela, o pacote sai com a de hora em hora
+        print(f"[falhas] strings de hoje falhou: {type(e).__name__}: {e}")
     with _perdas_str_lock:
         store = json.loads(json.dumps(_perdas_str))       # cópia: o backfill mexe no original
     trk = _falhas_ler(_TRK_EV_PATH) or {}
@@ -37681,6 +37696,67 @@ def _perdas_str_grava_dia(fonte, dia, rows):
         _perdas_str.setdefault(dia, {})[fonte] = porp
 
 
+# ── As strings de HOJE da API PV e da 2C, refeitas antes de cada pacote (26/12/2026) ─────────────────────────────────
+# Levi, 26/12/2026: "Investigar o atraso" do sino e, com a causa, "Corrigir os três". A curva de strings de hoje só era
+# relida pela passada de hora em hora (`_perdas_str_backfill_loop`: 1 h de espera MAIS a duração da passada), e o pacote
+# tem o relógio dele (30 min mais o ciclo): a string que já tinha as 2 h da régua esperava as duas filas, uma atrás da
+# outra. Naquele dia as strings da API PV levaram 384 min (mediana) da queda ao 1º pacote. Agora a volta do pacote relê
+# hoje ANTES de copiar o registro, dentro do período solar, e a passada de hora em hora pula o que acabou de ser lido.
+# - Só a API PV e a 2C (a curva dela vem pela API PV): a SunOp tem teto de cota e a Axis vai com ela, de hora em hora.
+# - Com prazo: o `day_inverter` devolve o dia inteiro (às 22:49 de 21/12 uma volta levou 26 min) e o pacote dos trackers
+#   não pode ficar atrás dele. Passou do prazo, o pacote sai com o que tem e a passada termina por trás, para o seguinte.
+# - Custo: uma leitura do dia inteiro por usina a cada pacote do período solar, no lugar de uma por hora. Sai medido em
+#   `/api/painel/falhas/ciclo` (`str_hoje`: segundos, leituras e MB) e no passo "strings de hoje" de `passos`.
+# FALHAS_STR_HOJE=0 no ambiente volta ao que era (só de hora em hora).
+FALHAS_STR_HOJE = os.environ.get("FALHAS_STR_HOJE", "1") == "1"
+FALHAS_STR_HOJE_FONTES = ("pv", "owen")
+FALHAS_STR_HOJE_JANELA = (6.0, 19.0)         # hora cheia: fora dela a curva não muda a régua e a de hora em hora fecha o dia
+FALHAS_STR_HOJE_PRAZO_S = 300                # o mesmo da varredura do scadaGridco (FALHAS_SG_PRAZO_S)
+FALHAS_STR_HOJE_MIN_S = 20 * 60              # lida há menos que isso (pela de hora em hora, ou num ciclo antecipado): vale
+PERDAS_STR_HOJE_FRESCA_S = 45 * 60           # a de hora em hora pula a fonte que o pacote releu há menos que isso
+_perdas_str_hoje_feita: dict = {}            # fonte → (dia, quando acabou de ser relida)
+_falhas_str_hoje_fio = {"t": None}
+
+
+def _perdas_str_hoje_fresca(fonte, dia, max_s) -> bool:
+    feita = _perdas_str_hoje_feita.get(fonte)
+    return bool(feita and feita[0] == dia and time.time() - feita[1] < max_s)
+
+
+def _perdas_str_hoje(fontes, dia):
+    """Relê as strings de `dia` (hoje) das `fontes` e grava, como a passada de hora em hora faz com o dia de hoje."""
+    for fonte in fontes:
+        try:
+            _perdas_str_grava_dia(fonte, dia, _strings_eventos_rows(fonte, dia) or [])
+            _perdas_str_hoje_feita[fonte] = (dia, time.time())
+        except Exception as e:                             # noqa: BLE001 — uma fonte não derruba a outra
+            print(f"[falhas] strings de hoje {fonte}: {type(e).__name__}: {e}")
+    _perdas_str_save()
+
+
+def _falhas_str_hoje(agora=None) -> dict:
+    """WORKER, no começo da volta do pacote: as strings de hoje da API PV e da 2C relidas, com prazo. → o que foi feito
+    ({"fontes", "s", "no_prazo", "leituras", "mb"}) ou por que não ({"motivo"})."""
+    agora = agora or datetime.now()
+    h, dia = agora.hour + agora.minute / 60.0, agora.strftime("%Y-%m-%d")
+    if not FALHAS_STR_HOJE:
+        return {"motivo": "desligada (FALHAS_STR_HOJE=0)"}
+    if not FALHAS_STR_HOJE_JANELA[0] <= h < FALHAS_STR_HOJE_JANELA[1]:
+        return {"motivo": "fora do período solar"}
+    fontes = [f for f in FALHAS_STR_HOJE_FONTES if not _perdas_str_hoje_fresca(f, dia, FALHAS_STR_HOJE_MIN_S)]
+    if not fontes:
+        return {"motivo": "relida há pouco"}
+    n0, mb0, t0 = _pv_dia_inteiro["n"], _pv_dia_inteiro["mb"], time.monotonic()
+    fio = _falhas_str_hoje_fio.get("t")
+    if fio is None or not fio.is_alive():                  # a passada que estourou o prazo segue no ar: não abre outra
+        fio = threading.Thread(target=_perdas_str_hoje, args=(fontes, dia), daemon=True)
+        _falhas_str_hoje_fio["t"] = fio
+        fio.start()
+    fio.join(FALHAS_STR_HOJE_PRAZO_S)
+    return {"fontes": fontes, "s": round(time.monotonic() - t0, 1), "no_prazo": not fio.is_alive(),
+            "leituras": _pv_dia_inteiro["n"] - n0, "mb": round(_pv_dia_inteiro["mb"] - mb0, 1)}
+
+
 def _perdas_str_backfill(fontes=None, force=False):
     """Preenche o store dia a dia desde 01/07. Vai de HOJE p/ TRÁS (os dias recentes — que fecham o
     'zerada desde' das zeradas de agora — enchem primeiro). Dia passado já feito é pulado; HOJE sempre
@@ -37696,8 +37772,13 @@ def _perdas_str_backfill(fontes=None, force=False):
                 tem = fonte in _perdas_str.get(dia, {})
             if tem and dia != hoje and not force:
                 continue
+            if (tem and dia == hoje and not force and fonte in FALHAS_STR_HOJE_FONTES
+                    and _perdas_str_hoje_fresca(fonte, dia, PERDAS_STR_HOJE_FRESCA_S)):
+                continue                                   # o pacote acabou de reler (`_falhas_str_hoje`): não baixa de novo
             try:
                 _perdas_str_grava_dia(fonte, dia, _strings_eventos_rows(fonte, dia) or [])
+                if dia == hoje:
+                    _perdas_str_hoje_feita[fonte] = (dia, time.time())
                 mudou = True
             except Exception as e:
                 print(f"[perdas] backfill str {fonte} {dia}: {e}")

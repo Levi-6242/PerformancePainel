@@ -5648,6 +5648,51 @@ vira 0; avisado e corrigido, 341 vira 157; 29 trackers que fecharam o dia parado
 novo depois das 16h). No Mural, a soma por usina, dia e tipo é igual nos três meses, e as ocorrências caem de 9.554 para
 6.590 em dezembro.
 
+## O atraso do sino: a parada em curso, a queda em bloco e as strings de hoje antes do pacote (26/12/2026)
+
+**O caso.** Levi, 26/12/2026: "Investigar o atraso"; "Corrigir os três". A Paranaíba perdeu 20 strings do Inversor 1.4 às
+11:50 e o aviso saiu às 18:24. O sino não atrasava: as duas réguas avisaram na mesma hora em 374 de 376 equipamentos, até
+1 min depois do pacote. O tempo se perde ANTES dele, em fila: a régua espera de propósito (string 2 h, tracker 90 min), a
+curva de strings era relida de hora em hora (mais a duração da passada), o Banco a cada 2 h, e o pacote tem o relógio dele
+(30 min mais o ciclo). Medido naquele dia: tracker, da parada em curso ao aviso, mediana 168 min (p90 264); string da API
+PV, da queda ao 1º pacote, mediana 384 min.
+
+- **O início do aviso é o da parada EM CURSO** (`sala_controle.inicio_da_parada_em_curso`, usado por `ocorrencias_de_hoje`).
+  Era a 1ª parada do dia: o TRK102 da Altair 5 parou 09:00, voltou 09:40, parou de novo 14:50 e o sino das 19:14 dizia
+  "desde 09:00" (30 dos 75 trackers avisados tinham 2 ou mais paradas). Linha colada na anterior, ou depois de uma em
+  aberto, é a mesma parada (Aparecida 3, 08/12: 06:50-10:30 e 10:30-aberto segue 06:50). A chave e a contagem não mudam.
+- **A queda em bloco conta desde a hora em que acontece** (`falhas.avaliar_dia`, `BLOCO_VIZINHOS_MIN`). Com quase todas as
+  strings do inversor a 0 A, a mediana das que sobram (ali, ~0,8 A contra 9,1 A antes) fica abaixo de 12% do pico do dia, a
+  régua lia "o inversor não está gerando" e parava de contar. Agora a célula conta quando: o inversor já gerou no dia, tem
+  2 ou mais strings vivas com mediana >= `piso_inv` (0,5 A) e 2 ou mais dos OUTROS inversores da usina, e pelo menos metade
+  deles, estão em sol forte (>= 30% do pico deles). Não muda: inversor sem string viva (parou de vez) é problema dele;
+  sobra abaixo do piso é fuga; usina inteira sem sol não prova nada; usina sem dois vizinhos em sol forte fica como era. O
+  `vivas` do inversor segue pela produção própria.
+  Prova em dado real: na curva da Paranaíba de 26/12, cortada de 10 em 10 min, a régua de antes só via as 20 às 15:50
+  (22 mortas), perdia às 16:00 (4) e firmava às 16:10 (24); a nova vê 11 às 14:10, 18 às 14:30, 22 às 14:40 e 26 às 15:20.
+  Em 70 curvas reais de um dia (7 usinas da API PV de 26/12 e 22 do Banco em 23, 25 e 26/12: 702 inversores, 11.749
+  strings), 147 mortas viram 149 e nenhuma sai; mudam 3 arquivos, conferidos na curva: a Paranaíba (2 strings a mais, a 0 A
+  das 12:00 às 15:20), um inversor do Banco cuja queda das 12:00 às 15:00 não fechava as 2 h (100 min contados, 240 agora)
+  e um início 10 min antes. A regra entra em 11 de 590 inversores-dia, e com 2 h ou mais só na Paranaíba.
+  **O que a curva da Paranaíba mostra e a régua não diz:** as 28 entradas caíram juntas e as "vivas" leem ~1 A contra 13 A
+  nos vizinhos, com corrente negativa nas outras. É quase certo o inversor parado, e sai como strings sem corrente.
+- **As strings de hoje da API PV e da 2C são relidas antes de cada pacote** (`_falhas_str_hoje`, 1º passo do
+  `_falhas_recalcular`, antes da cópia do registro), das 06h às 19h. A passada de hora em hora (`_perdas_str_backfill`)
+  pula a fonte relida há menos de 45 min e segue com SunOp e Axis (cota), os buracos e os trackers. Com prazo de 300 s
+  (`FALHAS_STR_HOJE_PRAZO_S`): passou, o pacote sai com o que tem e a passada termina por trás, sem abrir outra por cima.
+  Custo: o `day_inverter` devolve o dia inteiro, uma leitura por usina. Pelo ritmo dos pacotes de 26/12 (33 a 39 min de
+  manhã, 45 a 66 à tarde) são umas 18 passadas no período solar no lugar de 11: perto de 1.000 leituras a mais por dia, de
+  uma cota de 20.000, e alguns GB de download. É CONTA, não medida: a medida sai no ar em `/api/painel/falhas/ciclo`
+  (`str_hoje`: `s`, `no_prazo`, `leituras`, `mb`; e o passo "strings de hoje" em `passos`). `_pv_dia_inteiro` conta toda
+  leitura do dia inteiro do processo. `FALHAS_STR_HOJE=0` no ambiente volta ao que era.
+- **O que segue como era:** as 2 h da string e os 90 min do tracker (decisão da régua), a SunOp e a Axis de hora em hora, o
+  Banco a cada 2 h, o pacote a cada 30 min.
+
+**Como provar.** `tests/test_sino_atraso_26_12.py` (23 testes: o início, a régua com a usina de mentira da Paranaíba e as
+travas, a passada antes do pacote com o prazo). No ar: `GET /api/painel/falhas/ciclo` mostra `str_hoje` a cada volta.
+Nos testes o passo vem desligado (`conftest.py`, `FALHAS_STR_HOJE=0`): o teste que roda o `_falhas_recalcular` inteiro de
+dia pediria a curva à API PV (7 chamadas recusadas pela trava na 1ª rodada da suíte).
+
 ## Falhas de strings e trackers (aba do Diagnóstico, 24/09/2026)
 
 **A tela redesenhada do zero (20/10/2026**, Levi: "mantenha os pilares mas quero que fique mais fácil de entender e o
@@ -5829,6 +5874,8 @@ resposta e a rota `/api/painel/falhas?mes=` só devolve os bytes. De `FALHAS_INI
   VIVAS >= 0,5 A e >= 12% do pico do dia). Sem corrente = <= 0,1 A, sem leitura, ou < 10% da mediana das outras
   vivas (string morta que lê ruído — Athon, 24/09: 43 a mais que a régua antiga). Somar o dia não serve (sombra do
   amanhecer + do fim da tarde); mediana de todas não serve (metade das strings mortas zera a mediana).
+  **Queda em bloco (26/12/2026):** abaixo dos 12% do próprio pico a célula ainda conta quando o inversor já gerou no dia,
+  segue com 2 ou mais strings vivas a >= 0,5 A e a usina está em sol forte (ver "O atraso do sino", acima).
 - Roda sobre a MESMA curva que as ocorrências baixam (`_falhas_registra` em `_pv_strings_eventos` e
   `_sunop_strings_eventos`), sem chamada nova à API; o worker persiste em `falhas_strings.json`. Curva do passado
   da 2C vem da API PV (`_2c_hist_api`; até 03/10/2026, o 2C_historico do e-mail); API PV e Athon usam as quedas

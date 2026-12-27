@@ -41,6 +41,15 @@ CELULAS_VIVA = 2
 # não anda num sentido só. Morta desde a partida do inversor que volta em degrau (ou não volta) continua falha.
 QUEDA_GRADUAL_MIN = 40
 RAMPA_FOLGA = 0.05
+# A QUEDA EM BLOCO conta desde a hora em que acontece (26/12/2026, Levi: "Corrigir os três"). Paranaíba, Inversor 1.4,
+# 26/12/2026: às 11:50, 20 das 24 strings foram a 0 A e as que sobraram caíram de 9,1 A para ~0,8 A. A mediana das vivas
+# ficou abaixo de 12% do pico do dia, a régua leu "o inversor não está gerando" e parou de contar; só enxergou as 20 às
+# 15:50, quando a sobra passou de 1,09 A em células bastantes, e o aviso saiu às 18:24. Com SOL FORTE na usina (2 ou mais
+# dos outros inversores a >= 30% do pico deles, e pelo menos metade deles), o inversor que já gerou hoje e segue com 2 ou
+# mais strings vivas acima do piso absoluto (`piso_inv`) está gerando para a régua, mesmo abaixo dos 12% do próprio pico.
+# O que NÃO muda: sem string viva o problema é do inversor (ele parou de vez); sobra abaixo do piso é fuga, não geração;
+# com a usina inteira sem sol (nuvem, fim de tarde) ninguém prova nada; usina sem dois vizinhos em sol forte fica como era.
+BLOCO_VIZINHOS_MIN = 2
 
 
 def _min(ts):
@@ -115,6 +124,7 @@ def avaliar_dia(curvas_inv, *, zero, piso_inv, frac_vizinhas=FRAC_VIZINHAS, jane
     ini = janela[0]
     n = (janela[1] - janela[0]) // passo + 1
     out, vivas_inv, sombras = [], {}, []
+    pre = {}
     for inv, strings in (curvas_inv or {}).items():
         grades = {sid: _grade(s, janela, passo) for sid, s in (strings or {}).items()}
         grades = {sid: g for sid, g in grades.items() if any(v is not None for v in g)}   # sem leitura: não afirma
@@ -127,12 +137,24 @@ def avaliar_dia(curvas_inv, *, zero, piso_inv, frac_vizinhas=FRAC_VIZINHAS, jane
         meds = [_mediana(v) if len(v) >= 2 else None for v in vivas]
         pico = max((m for m in meds if m is not None), default=0.0)
         piso = max(piso_inv, pico * frac_pico)
-        prod = [m is not None and m >= piso for m in meds]
-        if not any(prod):
+        proprio = [m is not None and m >= piso for m in meds]
+        forte = [m is not None and proprio[i] and m >= pico * FRAC_PICO_VIVA for i, m in enumerate(meds)]
+        pre[inv] = (grades, meds, proprio, forte)
+    for inv, (grades, meds, proprio, forte) in pre.items():
+        if not any(proprio):
             continue                                   # inversor não gerou: o problema é dele, não das strings
+        # a queda em bloco (ver BLOCO_VIZINHOS_MIN): depois de o inversor já ter gerado hoje, a célula em que ele segue com
+        # strings vivas acima do piso absoluto e a usina está em sol forte conta como produção
+        outros = [x[3] for o, x in pre.items() if o != inv]
+        pri_proprio = min(i for i in range(n) if proprio[i])
+        prod = list(proprio)
+        for i in range(pri_proprio + 1, n):
+            if prod[i] or meds[i] is None or meds[i] < piso_inv:
+                continue
+            em_sol = sum(1 for f in outros if f[i])
+            prod[i] = em_sol >= BLOCO_VIZINHOS_MIN and 2 * em_sol >= len(outros)
         pri_prod = min(i for i in range(n) if prod[i])
         ult_prod = max(i for i in range(n) if prod[i])
-        forte = [m is not None and prod[i] and m >= pico * FRAC_PICO_VIVA for i, m in enumerate(meds)]
         n_vivas = 0
         for sid, g in grades.items():
             morta, crit, razao = [None] * n, [None] * n, [None] * n
@@ -216,6 +238,6 @@ def avaliar_dia(curvas_inv, *, zero, piso_inv, frac_vizinhas=FRAC_VIZINHAS, jane
                                      "abaixo_das_vizinhas": sum(1 for i in cells if crit[i] == "abaixo_das_vizinhas") * passo},
                         "ini_producao": _hhmm(ini + pri_prod * passo), "fim_producao": _hhmm(ini + ult_prod * passo),
                         "sempre_zero": sempre_zero})
-        if sum(prod) * passo >= min_trecho:
+        if sum(proprio) * passo >= min_trecho:         # pela produção própria: a queda em bloco não prova string viva
             vivas_inv[inv] = n_vivas
     return {"mortas": out, "vivas": vivas_inv, "sombras": sombras}

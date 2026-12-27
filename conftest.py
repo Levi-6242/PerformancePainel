@@ -31,6 +31,10 @@ os.environ.setdefault("ESTRUTURA_FONTE", "aba")
 os.environ.setdefault("THOPEN_FECHAMENTO", "0")
 # nem o pré-aquecimento do BD por trás (25/11/2026): ele leria as abas de verdade numa thread no meio do teste
 os.environ.setdefault("THOPEN_PREAQUECE", "0")
+# nem as strings de hoje antes de cada pacote (26/12/2026, `_falhas_str_hoje`): o teste que roda o `_falhas_recalcular`
+# inteiro de dia pediria a curva à API PV (na 1ª rodada da suíte, 7 chamadas recusadas em test_falhas_workbook_abas). Os
+# testes dela (tests/test_sino_atraso_26_12.py) ligam por monkeypatch e dublam a leitura
+os.environ.setdefault("FALHAS_STR_HOJE", "0")
 
 
 # ── Trava das fontes PAGAS (10/10/2026) ──────────────────────────────────────────────────────────────────────────────

@@ -677,6 +677,22 @@ def _dias_com_parada(pacote, frota) -> dict:
     return out
 
 
+def inicio_da_parada_em_curso(linhas) -> str:
+    """[(inicio, fim)] das linhas de UM equipamento no dia → o início da parada EM CURSO: a última que começou depois de a
+    anterior ter voltado. A linha colada na anterior (a régua de antes partia a mesma parada em duas: Aparecida 3, 08/12/2026,
+    06:50-10:30 e 10:30-aberto) e tudo o que vem depois de uma linha em aberto são a mesma parada.
+
+    Até 26/12/2026 o aviso levava a 1ª parada do dia: o TRK102 da Altair 5 parou 09:00, voltou 09:40, parou de novo 14:50 e
+    o sino das 19:14 dizia "desde 09:00" (30 dos 75 trackers avisados naquele dia tinham duas ou mais paradas)."""
+    ini, fim = "", None
+    for a, b in sorted(linhas or ()):
+        if fim is None or (fim and a > fim):
+            ini, fim = a, b
+        else:
+            fim = max(fim, b) if fim and b else ""       # "" = em aberto: o que vier depois é a mesma parada
+    return ini
+
+
 def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) -> dict:
     """O que COMEÇOU hoje no pacote de falhas do mês → {chave: {"tipo": "s"|"t", "usina", "inversor", "item", "inicio",
     "aberta"}}. `item` = o número da string ou o nome do tracker.
@@ -694,7 +710,7 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
     frota = {(str(f.get("plant_id")), f.get("dia")): [int(f.get("parados") or 0), int(f.get("frota") or 0)]
              for f in (pacote.get("trackers") or {}).get("frota_parada") or []}
     dias = _dias_com_parada(pacote, frota)
-    out = {}
+    out, linhas = {}, {}
 
     def nome(x):
         return plantas.get(str(x.get("plant_id"))) or x.get("usina")
@@ -708,9 +724,9 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
             o = out[k] = {"tipo": tipo, "usina": usina, "inversor": inv or "", "item": item, "inicio": ini, "aberta": aberta,
                           "voltou": voltou, "pids": [], "fim": ""}
         else:
-            o["inicio"] = min(o["inicio"], ini)
             o["aberta"] = o["aberta"] or aberta
             o["voltou"] = o["voltou"] and voltou
+        linhas.setdefault(k, []).append((ini, str(x.get("fim") or "")))
         p = str(x.get("plant_id"))
         if p not in o["pids"]:
             o["pids"].append(p)
@@ -735,6 +751,8 @@ def ocorrencias_de_hoje(pacote, hoje, trk_ontem=(), str_ontem=(), plantas=None) 
             continue
         u = nome(r)
         junta(f"t|{u}|{t}|{hoje}", "t", u, r.get("inversor"), t, ini, estado_tracker(r), r)
+    for k, l in linhas.items():
+        out[k]["inicio"] = inicio_da_parada_em_curso(l)
     return out
 
 
