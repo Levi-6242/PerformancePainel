@@ -5688,20 +5688,31 @@ PV, da queda ao 1º pacote, mediana 384 min.
   e um início 10 min antes. A regra entra em 11 de 590 inversores-dia, e com 2 h ou mais só na Paranaíba.
   **O que a curva da Paranaíba mostra e a régua não diz:** as 28 entradas caíram juntas e as "vivas" leem ~1 A contra 13 A
   nos vizinhos, com corrente negativa nas outras. É quase certo o inversor parado, e sai como strings sem corrente.
-- **As strings de hoje da API PV e da 2C são relidas antes de cada pacote** (`_falhas_str_hoje`, 1º passo do
+- **As strings de hoje antes de cada pacote: DESLIGADO desde 27/12/2026** (`FALHAS_STR_HOJE_PADRAO = "0"`;
+  `FALHAS_STR_HOJE=1` no ambiente liga). Subiu ligado às 10:36 de 27/12 e a medida no ar derrubou a conta abaixo: em três
+  voltas (10:43, 11:34 e 12:29, a terceira sem reinício antes) a passada estourou os 300 s nas três, com 82, 127 e 67
+  leituras e 354 a 610 MB baixados dentro do prazo. O dia inteiro de ~125 usinas pesa ~5 MB por usina ao meio-dia (cresce
+  até a noite) e a baixa anda a 1,2 a 2 MB/s. O pacote saiu 5 min mais tarde nas três SEM a curva nova, com o dobro das
+  baixas do dia inteiro e o worker a 4,9 GB (válvula em 6,5). A volta passou de 257 s (10:04, antes) para 1.065 a 1.498 s:
+  306 s são do passo; o resto não foi separado (duas voltas a frio e outro commit no meio, o `7b2e22c`). **Não religar sem
+  prova de que a passada cabe no prazo.** O desenho que tira a fila sem baixar mais: o pacote sair logo depois da passada
+  de hora em hora (não feito). O que segue descrito é o passo como foi escrito, para quem for religar:
+  as strings de hoje da API PV e da 2C relidas antes de cada pacote (`_falhas_str_hoje`, 1º passo do
   `_falhas_recalcular`, antes da cópia do registro), das 06h às 19h. A passada de hora em hora (`_perdas_str_backfill`)
   pula a fonte relida há menos de 45 min e segue com SunOp e Axis (cota), os buracos e os trackers. Com prazo de 300 s
   (`FALHAS_STR_HOJE_PRAZO_S`): passou, o pacote sai com o que tem e a passada termina por trás, sem abrir outra por cima.
-  Custo: o `day_inverter` devolve o dia inteiro, uma leitura por usina. Pelo ritmo dos pacotes de 26/12 (33 a 39 min de
-  manhã, 45 a 66 à tarde) são umas 18 passadas no período solar no lugar de 11: perto de 1.000 leituras a mais por dia, de
-  uma cota de 20.000, e alguns GB de download. É CONTA, não medida: a medida sai no ar em `/api/painel/falhas/ciclo`
-  (`str_hoje`: `s`, `no_prazo`, `leituras`, `mb`; e o passo "strings de hoje" em `passos`). `_pv_dia_inteiro` conta toda
-  leitura do dia inteiro do processo. `FALHAS_STR_HOJE=0` no ambiente volta ao que era.
+  Custo: o `day_inverter` devolve o dia inteiro, uma leitura por usina; a conta de antes de subir (umas 18 passadas no
+  lugar de 11, perto de 1.000 leituras a mais por dia e "alguns GB") subestimou o peso: a medida é a de cima. Ela sai em
+  `/api/painel/falhas/ciclo` (`str_hoje`: `s`, `no_prazo`, `leituras`, `mb`; e o passo "strings de hoje" em `passos`).
+  `_pv_dia_inteiro` conta toda leitura do dia inteiro do processo.
 - **O que segue como era:** as 2 h da string e os 90 min do tracker (decisão da régua), a SunOp e a Axis de hora em hora, o
   Banco a cada 2 h, o pacote a cada 30 min.
 
-**Como provar.** `tests/test_sino_atraso_26_12.py` (23 testes: o início, a régua com a usina de mentira da Paranaíba e as
-travas, a passada antes do pacote com o prazo). No ar: `GET /api/painel/falhas/ciclo` mostra `str_hoje` a cada volta.
+**Como provar.** `tests/test_sino_atraso_26_12.py` (24 testes: o início, a régua com a usina de mentira da Paranaíba e as
+travas, a passada antes do pacote com o prazo e o padrão desligado). No ar: `GET /api/painel/falhas/ciclo` mostra
+`str_hoje` a cada volta (desligado: `{"motivo": "desligada (FALHAS_STR_HOJE=0)"}`). O início do aviso foi conferido no ar
+em 27/12: os 10 avisos de tracker saídos depois do reinício batem com a parada em curso (Mandaguaçu 2 TRK25 saiu "desde
+09:50"; a 1ª parada do dia era 08:50).
 Nos testes o passo vem desligado (`conftest.py`, `FALHAS_STR_HOJE=0`): o teste que roda o `_falhas_recalcular` inteiro de
 dia pediria a curva à API PV (7 chamadas recusadas pela trava na 1ª rodada da suíte).
 

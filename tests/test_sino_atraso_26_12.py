@@ -192,6 +192,16 @@ def test_desligada_no_ambiente_fica_como_era(plat, monkeypatch):
     assert plat._falhas_str_hoje(DE_DIA).get("motivo") and plat.lidas == []
 
 
+def test_sem_a_variavel_no_ambiente_o_passo_vem_desligado():
+    # 27/12/2026, medido no ar com o passo ligado (3 voltas, 10:43, 11:34 e 12:29): o dia inteiro de todas as usinas não
+    # coube nos 300 s em nenhuma (82, 127 e 67 leituras, 354 a 610 MB), e o pacote saiu 5 min mais tarde nas três sem a
+    # curva nova. Ligar é decisão de quem tem a medida na mão: FALHAS_STR_HOJE=1 no ambiente
+    app = pytest.importorskip("app")
+    assert app.FALHAS_STR_HOJE_PADRAO == "0"
+    fonte = open(app.__file__, encoding="utf-8").read()
+    assert 'FALHAS_STR_HOJE = os.environ.get("FALHAS_STR_HOJE", FALHAS_STR_HOJE_PADRAO) == "1"' in fonte
+
+
 def test_a_curva_refeita_ha_pouco_nao_e_baixada_de_novo(plat):
     plat._perdas_str_hoje_feita.update(pv=(HOJE, time.time() - 5 * 60), owen=(HOJE, time.time() - 50 * 60))
     plat._falhas_str_hoje(DE_DIA)

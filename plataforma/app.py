@@ -37747,8 +37747,15 @@ def _perdas_str_grava_dia(fonte, dia, rows):
 #   não pode ficar atrás dele. Passou do prazo, o pacote sai com o que tem e a passada termina por trás, para o seguinte.
 # - Custo: uma leitura do dia inteiro por usina a cada pacote do período solar, no lugar de uma por hora. Sai medido em
 #   `/api/painel/falhas/ciclo` (`str_hoje`: segundos, leituras e MB) e no passo "strings de hoje" de `passos`.
-# FALHAS_STR_HOJE=0 no ambiente volta ao que era (só de hora em hora).
-FALHAS_STR_HOJE = os.environ.get("FALHAS_STR_HOJE", "1") == "1"
+# DESLIGADO POR PADRÃO desde 27/12/2026 (FALHAS_STR_HOJE=1 no ambiente liga). Subiu ligado às 10:36 daquele dia e a
+# medida no ar derrubou a conta: nas três voltas (10:43, 11:34 e 12:29, a terceira sem reinício antes) a passada estourou
+# os 300 s, com 82, 127 e 67 leituras e 354 a 610 MB baixados no prazo. O dia inteiro de ~125 usinas pesa ~5 MB por usina
+# ao meio-dia (e cresce até a noite) e a baixa anda a 1,2 a 2 MB/s: não cabe em 300 s. Resultado: o pacote saiu 5 min mais
+# tarde nas três, SEM a curva nova (ela só chega ao pacote seguinte), com o dobro das baixas do dia inteiro e o worker a
+# 4,9 GB às 12:41. O que tira a fila sem baixar mais é outro desenho: o pacote sair logo depois da passada de hora em
+# hora, em vez de reler antes de cada pacote. Não religar sem prova de que a passada cabe no prazo.
+FALHAS_STR_HOJE_PADRAO = "0"
+FALHAS_STR_HOJE = os.environ.get("FALHAS_STR_HOJE", FALHAS_STR_HOJE_PADRAO) == "1"
 FALHAS_STR_HOJE_FONTES = ("pv", "owen")
 FALHAS_STR_HOJE_JANELA = (6.0, 19.0)         # hora cheia: fora dela a curva não muda a régua e a de hora em hora fecha o dia
 FALHAS_STR_HOJE_PRAZO_S = 300                # o mesmo da varredura do scadaGridco (FALHAS_SG_PRAZO_S)
