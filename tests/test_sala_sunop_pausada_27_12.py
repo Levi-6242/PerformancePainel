@@ -471,11 +471,11 @@ def test_a_estacao_do_sabado_nao_e_o_pico_de_hoje():
             "spark": {"labels": ["12:00"], "poa": [987], "ghi": [900]}}
     r = _outras_abas("const l = " + json.dumps(lida) + """, de = (p, q) => etmDe({sunop_pausa: p}, Object.assign({ultima_leitura: q}, l));
 console.log(JSON.stringify([de('domingo', '2026-12-26 23:55'), de('domingo', null), de('domingo', '2026-12-27 14:50'), de(null, '2026-12-24 09:00')]));""")
-    vazia = {"flags": [], "sens": {}, "x": [], "ghi": [], "poa": [], "tm": None}
+    vazia = {"pausa": True, "flags": [], "sens": {}, "x": [], "ghi": [], "poa": [], "tm": None}
     assert r[0] == dict(vazia, velha="26/12 às 23:55") and r[1] == dict(vazia, velha="sem data")
-    # a que o supervisório leu hoje, e a muda há dias num dia comum (o sinal dela é "sem comunicação"), seguem como sempre
-    assert all("velha" not in x and x["sens"]["poa"]["pico"] == 987 and len(x["flags"]) == 1 for x in r[2:])
-    assert "if (dr.etm.velha) delete ETMS[sk];" in TPL and "ETMG_LIDO[g] = velha ? 3 : 2;" in TPL       # pergunta de novo quando a pausa acabar
+    # a que o supervisório leu hoje segue como sempre; a muda há dias num dia comum também não tem pico de hoje, só não é a pausa
+    assert "velha" not in r[2] and r[2]["sens"]["poa"]["pico"] == 987 and len(r[2]["flags"]) == 1 and r[2]["lido"] == "14:50"
+    assert r[3] == dict(vazia, velha="24/12 às 09:00", pausa=False)
     assert "else if (e.velha) h += `<div class=\"painel\"><h3>Estação solarimétrica · sem leitura hoje</h3>" in TPL
 
 

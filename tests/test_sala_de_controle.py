@@ -97,7 +97,7 @@ def test_as_strings_nao_esperam_os_trackers_nem_a_estacao():
     # desde 17/11 os trackers e a estação saem JUNTO com as strings; o que não muda: a usina desenha (pinta) assim que
     # as strings chegam, antes de esperar o resto
     assert ler.index("D.drill[u.u] = dr;") < ler.index("    pinta();") < ler.index("await Promise.all(extras);")
-    assert "pinta();" in ler and '.finally(() => pinta("trk"))' in ler and 'dr.etmLendo = false; pinta("etm");' in ler
+    assert "pinta();" in ler and '.finally(() => pinta("trk"))' in ler
     assert "Lendo os trackers desta usina…" in html and "Lendo a estação desta usina…" in html
 
 
@@ -358,11 +358,11 @@ def test_espera_limitada_e_a_falha_dita_na_tela():
 
 def test_a_rota_de_estacoes_que_falha_nao_e_pedida_sem_parar():
     """Achado na prova de 16/11: com a rota de ETM de uma fonte fora, a aba ETM da visão geral redesenhava, pedia de novo
-    e travava o navegador. A falha fica marcada (3) e só a releitura de 5 min tenta outra vez."""
+    e travava o navegador. A fonte é pedida uma vez por volta, e só a releitura de 5 min tenta outra vez (o comportamento
+    roda no node em test_sala_estacao_acompanha_a_volta_27_12.py)."""
     html = _html()
-    assert "ETMG_LIDO[g] = 3" in html
-    assert "if (ETMG_LIDO[g] === 3) delete ETMG_LIDO[g]" in html
-    assert "delete ETMG_LIDO[g]; delete ETMS" not in html
+    assert "if (s.lendo || s.volta === VOLTA) return;" in html
+    assert html.count("VOLTA++") == 1 and "VOLTA++" in html[html.index("async function ligar(primeira) {"):]
 
 
 def _sg_de_mentira(pedidos):
@@ -618,7 +618,7 @@ def test_a_aba_etm_mostra_os_sinais_que_a_entrada_conta():
     html = _html()
     assert "etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []" in html
     assert "Sinais da estação no mês" in html and 'u.etmA.includes(x) ? "c" : "a"' in html
-    assert 'Math.max(dr && dr.etm ? dr.etm.flags.filter(f => f.tipo === "crit").length : 0, u.etmA.length)' in html
+    assert 'Math.max(et ? et.flags.filter(f => f.tipo === "crit").length : 0, u.etmA.length)' in html
     assert ": (u.etmA.length ? u.etmA : u.etmL).slice(0, 4);" in html
 
 
@@ -985,7 +985,7 @@ def test_a_usina_le_strings_trackers_e_estacao_ao_mesmo_tempo():
     html = _html()
     ler = html[html.index("async function lerUsina(u, calada) {"):html.index("// (g) O que o SCADA da Grid tem desta usina AGORA")]
     assert ler.index("if (EPT[sk]) extras.push(pega(EPT[sk]") < ler.index("try { pl = await pega(urlPl, 90000); }")           # os trackers saem antes de esperar as strings
-    assert ler.index("if (EPE[sk]) extras.push((ETMS[sk]") < ler.index("try { pl = await pega(urlPl, 90000); }")              # e a estação também
+    assert "  lerEtms(SKEY[u.g]);\n  if (!dr && !FALHOU[u.u]) lerUsina(u);" in html                                                  # e a estação também
     assert "if (!manter) PRE[u.u] = dr;" in ler and "D.drill[u.u] = dr; delete PRE[u.u];" in ler and "dr.inv = inv; delete dr.cos; dr.em = Date.now()" in ler
     assert "} catch (e) { delete PRE[u.u];" in ler                                                                    # a usina que falhou não deixa resto
     assert 'const dr = D.drill[u.u] || ((ABA === "trk" || ABA === "etm") && !FALHOU[u.u] ? PRE[u.u] : undefined), cp = $("corpo");' in html

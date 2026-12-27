@@ -1733,7 +1733,7 @@ function montar(ent, fal, idr, vis, arr) {
   // o cadastro incompleto sai aqui, depois do nome da planta e da fonte fora da Sala: tudo o que vem abaixo já não o vê
   let cad0 = [];
   if (fal && fal.strings) { const x = separaCadastro(fal); fal = x.fal; cad0 = x.cad; }
-  const d = {cad: [], fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], serieC: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, etmG: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
+  const d = {cad: [], fresco: {ttl_s: ent.ttl_s, lido: ent.cache_ts || ""}, grupos, falhas_em: "", dias: [], serie: [], serieC: [], perda: [], idade: [], baixos: [], eps: {}, sdI: {}, drill: {}, curvas: {}, scada: {}, sdS: {}, estado: {acomp: {}, coment: {}, os: {}, osErro: {}},
     trkc: {usina: null, dias: {}}, trkp: [], trkRows: [], novas: {desde: "", s: [], t: []}, osHist: {}, osHistFalhou: [], osHistMotivo: {}, curva: {usina: null, dia: "", inv: {}}, curvaDias: {}, conf: {usinas: {}, scada_total: 0, scada_nomes: []}, depara: {usina: null}, ger: {usina: null}, pot: {usina: null}, insp: {usina: null, eps: {}, paradas: {}, abertas: []}};
   if (!fal || !fal.strings) return d;
   // a linha que só sabe a usina física (as OS do mês, o abaixo dos demais) vai para a planta pelo inversor, quando só uma
@@ -1882,7 +1882,8 @@ async function lerEtmDia(u, dia) {
   ETMD.dias[dia] = r;
   if (SEL.u === u.u && ABA === "etm") desenhar();
 }
-// o gráfico da aba ETM: hoje sai da leitura que a aba já tem (`e`); outro dia, ou vários, das rotas acima
+// o gráfico da aba ETM: hoje sai da leitura que a aba já tem (`e`), que acompanha a volta (a sem leitura
+// hoje vem vazia: não se pede, que na SunOp é cota); os outros dias, das rotas acima
 function etmGrafico(u, e) {
   const sk = SKEY[u.g];
   if (!ETMH.ini) ETMH.ini = ETMH.fim = HOJE;
@@ -1892,15 +1893,16 @@ function etmGrafico(u, e) {
   let h = `<div class="diasel" style="margin-top:10px;gap:8px"><span>De</span>${campo("ini", ETMH.ini)}<span>Até</span>${campo("fim", ETMH.fim)}<span>até ${ETM_DIAS_MAX} dias</span><span style="flex:1"></span>
     ${umDia ? `<button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>` : ""}</div>`;
   const leg = '<div class="lin"><span><i style="background:var(--c-poa)"></i>POA</span><span><i style="background:var(--c-ghi)"></i>GHI</span></div>';
-  if (umDia && dias[0] === HOJE && e)
+  if (umDia && dias[0] === HOJE && e && !e.velha)
     return h + linhas([{nome: "POA", x: (e.x || []).map(mm), y: e.poa || [], cor: "var(--c-poa)", forte: true}, {nome: "GHI", x: (e.x || []).map(mm), y: e.ghi || [], cor: "var(--c-ghi)", forte: true}].filter(s => s.y.length), "Irradiância do dia", "W/m²", janela) + leg;
   if (!etmUrl(sk, u.pid, HOJE)) return h + '<div class="aviso">Esta fonte não tem a curva da estação por dia.</div>';
   if (ETMD.usina !== u.u) { ETMD.usina = u.u; ETMD.dias = {}; }
-  dias.forEach(d => lerEtmDia(u, d));
-  const lendo = dias.filter(d => ETMD.dias[d] == null).length;
+  const deHoje = e && {x: e.x.map(mm), poa: e.poa, ghi: e.ghi}, doDia = d => d === HOJE && deHoje || ETMD.dias[d];
+  dias.forEach(d => { if (!doDia(d)) lerEtmDia(u, d); });
+  const lendo = dias.filter(d => doDia(d) == null).length;
   if (lendo) return h + `<div class="carrega" style="padding:18px 0">Lendo a estação em ${lendo === 1 ? "1 dia" : lendo + " dias"}…</div>`;
-  const sem = dias.filter(d => ETMD.dias[d].sem), err = dias.filter(d => ETMD.dias[d].erro);
-  const junta = c => { const xs = [], ys = []; dias.forEach((d, k) => { const r = ETMD.dias[d], v = r && r[c]; if (!v || !v.length) { if (xs.length) { xs.push(k * 1440); ys.push(null); } return; } r.x.forEach((m, i) => { if (m === m) { xs.push((umDia ? 0 : k * 1440) + m); ys.push(v[i]); } }); }); return [xs, ys]; };
+  const sem = dias.filter(d => doDia(d).sem), err = dias.filter(d => doDia(d).erro);
+  const junta = c => { const xs = [], ys = []; dias.forEach((d, k) => { const r = doDia(d), v = r && r[c]; if (!v || !v.length) { if (xs.length) { xs.push(k * 1440); ys.push(null); } return; } r.x.forEach((m, i) => { if (m === m) { xs.push((umDia ? 0 : k * 1440) + m); ys.push(v[i]); } }); }); return [xs, ys]; };
   const [xp, yp] = junta("poa"), [xg, yg] = junta("ghi");
   const ser = [{nome: "POA", x: xp, y: yp, cor: "var(--c-poa)", forte: true}, {nome: "GHI", x: xg, y: yg, cor: "var(--c-ghi)", forte: true}].filter(s => s.y.some(v => v != null));
   h += ser.length ? linhas(ser, umDia ? "Irradiância de " + dm(dias[0]) : "Irradiância de " + dm(dias[0]) + " a " + dm(dias[dias.length - 1]), "W/m²", umDia ? janela : {x0: 0, x1: dias.length * 1440, dias}) + leg
@@ -1993,7 +1995,7 @@ function recontaSd() { if (!D || !D.sdS) return; const por = {};
   Object.entries(D.sdS).forEach(([k, l]) => { const j = k.indexOf("|"), uu = k.slice(0, j), inv = k.slice(j + 1), n = l.filter(sid => !trancadaAgora(uu, inv, sid)).length; D.sdI[k] = n; por[uu] = (por[uu] || 0) + n; });
   D.grupos.forEach(g => g.usinas.forEach(u => { u.sd = por[u.u] || 0; })); }
 // ── a usina: lida só quando abre (as rotas da fonte dela), e guardada enquanto a tela está aberta
-const LENDO = {}, FALHOU = {}, ETMS = {};
+const LENDO = {}, FALHOU = {};
 let ESTADO = null;
 // AS STRINGS EM FURTO (Levi, 10/12/2026: "ao clicar com o botão direito em cima da string, ficasse com uma borda tracejada
 // em laranja. E aí vai ser para contar as strings em furto, tá certo? Que aí eu vou ter uma noção desse acompanhamento
@@ -2069,13 +2071,36 @@ function soltaSeguradas() {
     lerUsina(u, true); esperaNova(u); });
 }
 // O QUE A PAUSA SEGURA NAS OUTRAS ABAS (27/12/2026). Sem leitura no dia, a aba Trackers dizia "0 parados" e "todos seguindo o
-// alvo", e a ETM mostrava a análise de sábado como o pico de hoje. A estação de outro dia não tem pico, sinal nem curva de hoje.
+// alvo", e a ETM mostrava a análise de sábado como o pico de hoje. A estação de outro dia não tem pico nem curva de hoje, seja
+// qual for a fonte. Do sinal dela só fica o "sem comunicação" (o resto é daquele dia), e nem ele quando quem parou foi a nossa pausa.
 const trkAgora = (t, u) => t.mudo ? `nenhuma leitura hoje${u.pausa ? " · " + esc(u.pausa) : ""} · ${t.total} trackers`
   : `${t.parados} parados (${t.com} com ticket, ${t.sem} sem) · ${t.severos} com desvio severo · de ${t.total} trackers · lido às ${esc((t.lido || "").slice(11))}`;
 function etmDe(e, r) {
   const sp = r.spark || {}, l = String(r.ultima_leitura || "");
-  if (e.sunop_pausa && l.slice(0, 10) < HOJE) return {velha: l ? dm(l.slice(0, 10)) + " às " + l.slice(11, 16) : "sem data", flags: [], sens: {}, x: [], ghi: [], poa: [], tm: null};
-  return {flags: r.flags || [], sens: r.sensores || {}, x: sp.labels || [], ghi: sp.ghi || [], poa: sp.poa || [], tm: r.temp_mod || null};
+  if (l.slice(0, 10) < HOJE) return {velha: l ? dm(l.slice(0, 10)) + " às " + l.slice(11, 16) : "sem data", pausa: !!e.sunop_pausa,
+    flags: e.sunop_pausa ? [] : (r.flags || []).filter(f => f.sensor === "COM" && f.tipo === "crit").map(f => ({...f, info: ""})), sens: {}, x: [], ghi: [], poa: [], tm: null};
+  return {lido: l.slice(11, 16), flags: r.flags || [], sens: r.sensores || {}, x: sp.labels || [], ghi: sp.ghi || [], poa: sp.poa || [], tm: r.temp_mod || null};
+}
+// A ESTAÇÃO ACOMPANHA A VOLTA DA TELA (27/12/2026). A lista das estações era lida uma vez por página: com a Sala aberta o dia
+// inteiro, a aba ETM seguia com a análise da hora em que a página abriu e, no dia seguinte, com o pico da véspera como "pico
+// de hoje". Agora cada volta de 5 min (`VOLTA`) pede a lista de novo, uma vez por fonte e só da que está na tela. O clique não
+// pede, nem a lista que falhou: ela espera a volta seguinte (pedida a cada desenho, travava o navegador, 16/11/2026). Enquanto
+// a nova não chega fica a que havia, e a estação sai dela na hora de desenhar (`etmU`), com o dia de agora.
+const ETMS = {};            // por fonte: {volta, lendo, foi (já respondeu ou falhou uma vez), rows, sunop_pausa}
+let VOLTA = 0;
+const etmFontes = () => [...new Set(usinas().map(u => SKEY[u.g]))].filter(sk => EPE[sk]);
+const etmU = u => { const s = ETMS[SKEY[u.g]], r = s && s.rows.find(x => String(x.plant_id) === String(u.pid) || x.usina === u.u); return r ? etmDe(s, r) : null; };
+async function lerEtms(sk) {
+  if (!EPE[sk]) return;
+  const s = ETMS[sk] = ETMS[sk] || {rows: []}, id = r => r.plant_id + "|" + r.usina;
+  if (s.lendo || s.volta === VOLTA) return;
+  s.lendo = true; s.volta = VOLTA;
+  try { const e = await pega(EPE[sk], 90000), novas = e.rows || [];
+    // a falha da fonte também chega como lista vazia, usina faltando ou "sem dados": nenhuma apaga a leitura que havia
+    s.rows = novas.map(r => (r.sem_dados && s.rows.find(x => id(x) === id(r))) || r).concat(s.rows.filter(x => !novas.some(r => r.plant_id === x.plant_id)));
+    s.sunop_pausa = e.sunop_pausa; } catch (e) {}
+  s.lendo = false; s.foi = true;
+  if (SEL.u ? ABA === "etm" && SKEY[SEL.g] === sk : VG === "etm" && !etmFontes().some(k => (ETMS[k] || {}).lendo)) redesenhar();
 }
 const AOVIVO = {};          // a usina da API PV que a pessoa pediu para ler AGORA na fonte (o botão "Ler agora")
 const PRE = {};             // a usina cuja leitura de strings ainda não voltou: os trackers e a estação dela já podem estar aqui
@@ -2088,9 +2113,9 @@ async function lerUsina(u, calada) {
   // primeiro, poderia dar prioridade a aba que cliquei e carrega o resto em segundo plano"). Até aqui os trackers e a
   // estação só eram pedidos DEPOIS de a leitura das strings voltar: numa usina da API PV (a leitura de strings mais
   // lenta), quem abria a aba Trackers esperava as strings sem precisar. O `dr` nasce antes (em `PRE`), as três leituras
-  // partem ao mesmo tempo e as abas Trackers e ETM desenham com ele enquanto as strings não chegam.
+  // partem ao mesmo tempo (a da estação, no `detalhe`) e as abas Trackers e ETM desenham com ele enquanto as strings não chegam.
   const velho = D.drill[u.u], manter = !!(calada && velho);            // a releitura calada não pisca: fica o que havia
-  const dr = {pid, inv: [], trk: manter ? velho.trk : {fora: true, l: [], lendo: !!EPT[sk]}, etm: manter ? velho.etm : null, etmLendo: manter ? false : !!EPE[sk]};
+  const dr = {pid, inv: [], trk: manter ? velho.trk : {fora: true, l: [], lendo: !!EPT[sk]}};
   if (!manter) PRE[u.u] = dr;
   const pinta = aba => { if (SEL.u === u.u && (D.drill[u.u] === dr || PRE[u.u] === dr) && (!aba || ABA === aba)) redesenhar(); else if (!SEL.u && !aba) ocPinta(); };
   const extras = [];
@@ -2099,7 +2124,6 @@ async function lerUsina(u, calada) {
   try {
     if (EPT[sk]) extras.push(pega(EPT[sk] + "/" + encodeURIComponent(pid), 90000).then(tk => { if (tk && tk.tem_trackers !== false && (tk.trackers || []).length) dr.trk = {total: tk.total, mudo: !!tk.sem_comunicacao && !tk.trackers.some(x => x.atual != null), parados: tk.parados, com: tk.parados_com, sem: tk.parados_sem, severos: tk.severos, lido: tk.ultima_leitura || "", semHist: !!tk.sem_historico, propDesde: tk.curva_propria_desde || "",
       l: tk.trackers.filter(x => x.status !== "normal" || x.sem_comunicacao).map(x => [x.id, x.atual, x.alvo, x.disparidade, x.status, x.ticket_status, !!x.sem_comunicacao])}; else dr.trk = {fora: true, l: []}; }).catch(() => { dr.trk = {fora: true, erro: true, l: []}; }).finally(() => pinta("trk")));
-    if (EPE[sk]) extras.push((ETMS[sk] = ETMS[sk] || pega(EPE[sk], 60000)).then(e => { const r = (e.rows || []).find(x => String(x.plant_id) === String(pid) || x.usina === u.u); if (r) { dr.etm = etmDe(e, r); if (dr.etm.velha) delete ETMS[sk]; } }).catch(() => { delete ETMS[sk]; }).finally(() => { dr.etmLendo = false; pinta("etm"); }));
     // nas fontes da API PV, o detalhe que o ciclo do servidor já montou (`?tabela=1`: na hora, com até 15 min), em vez
     // de baixar de novo o dia inteiro da fonte paga a cada abertura (12 a 62 s medidos em 17/11/2026)
     const urlPl = PLANT[sk] + encodeURIComponent(pid) + (PLANT[sk] === "/api/plant/" ? (AOVIVO[u.u] ? "?force=1" : "?tabela=1") : "");
@@ -3360,7 +3384,7 @@ async function exportar(qual) {
       {nome: "kWh por kWp", cabecalho: ["Data"].concat(ns), linhas: G.dias.map((d0, k) => [br(d0)].concat(ns.map(n => G.inv[n][k] != null && G.kwp[n] ? +(G.inv[n][k] / G.kwp[n]).toFixed(3) : null)))},
       {nome: "Irradiação", cabecalho: ["Data", "IPOA (kWh/m²)"], linhas: G.dias.map((d0, k) => [br(d0), G.ipoa[k] ?? null])}]}; }
   else { const np = Object.keys(Pt.inv), ts = [...new Set(np.flatMap(n => Pt.inv[n].map(v => v[0])))].sort((a, b) => a - b), mp = {}; np.forEach(n => { mp[n] = Object.fromEntries(Pt.inv[n]); });
-    const e = dr && dr.etm, ex = e && e.x ? e.x.map(mm) : [];
+    const e = Pt.dia === HOJE ? etmU(u) : D.potd && D.potd.usina === u.u ? D.potd.irr[Pt.dia] : null, ex = e && e.x ? e.x.map(mm) : [];      // a irradiância do MESMO dia da potência
     corpo = {arquivo: "Potência " + u.u + " " + Pt.dia, abas: [{nome: "Potência (kW)", cabecalho: ["Hora"].concat(np, ["Usina"]), linhas: ts.map(m => [hm(m)].concat(np.map(n => mp[n][m] ?? null), [+np.reduce((a, n) => a + (mp[n][m] || 0), 0).toFixed(2)]))}]
       .concat(ex.length ? [{nome: "Irradiação (W por m²)", cabecalho: ["Hora", "POA", "GHI"], linhas: ex.map((m, k) => [hm(m), (e.poa || [])[k] ?? null, (e.ghi || [])[k] ?? null])}] : [])}; }
   try { const r = await fetch("/api/sala/exportar", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
@@ -3460,8 +3484,8 @@ async function abreJanela(p, ctx) {
 }
 // a OS da estação: o mesmo link do Tempo real (a frase do plano "Geração e ETM", modo=etm), com os sinais de agora na observação
 function osDaEstacao() {
-  const u = usinas()[0], dr = D.drill[u.u], e = dr && dr.etm, p = new URLSearchParams();
-  const sinais = e ? e.flags.filter(f => f.tipo === "crit" || f.tipo === "warn").map(f => f.sensor + ": " + f.t + (f.info ? " (" + f.info + ")" : "")) : (u.etmA.length ? u.etmA : u.etmL).slice(0, 4);
+  const u = usinas()[0], e = etmU(u), p = new URLSearchParams();
+  const sinais = e && (!e.velha || e.flags.length) ? e.flags.filter(f => f.tipo === "crit" || f.tipo === "warn").map(f => f.sensor + ": " + f.t + (f.info ? " (" + f.info + ")" : "")) : (u.etmA.length ? u.etmA : u.etmL).slice(0, 4);
   p.set("frase", "coleta de dados de geracao"); p.set("usina", fisU(u)); p.set("ativo", "Estação Meteorológica");
   p.set("obs", sinais.length ? "Estação meteorológica com anomalia (" + sinais.join("; ") + "), verificar" : "Estação meteorológica com anomalia, verificar");
   p.set("modo", "etm"); p.set("origem", "sala-de-controle-etm"); p.set("comentario", VKEY[u.g] + ":" + u.pid); p.set("janela", "1");
@@ -3639,18 +3663,6 @@ function prioridades(us) {
       ${IDF ? `<div class="rol" style="margin-top:10px"><table><thead><tr><th>Usina</th><th>Inversor</th><th>Strings paradas</th><th>Parada desde</th><th>Há quanto tempo</th><th>Perda no mês</th><th>OS</th></tr></thead><tbody>` + lista.slice(0, 25).map(x => `<tr class="cl" data-pu="${esc(x.u)}" data-pg="${x.g}" data-pi="${esc(x.i)}"><td><b>${esc(rotN(x.u, x.g))}</b></td><td>${esc(x.i.replace("Inversor ", ""))}</td><td>${x.n}</td><td>${x.antes ? "antes de " + dm(D.idadeAte || D.mesIni) : dm(x.d0)}</td><td><span class="tag ${x.dias >= 8 ? "c" : x.dias >= 3 ? "s" : "n"}">${x.antes ? x.dias + " dias ou mais" : x.dias + " dia" + (x.dias > 1 ? "s" : "")}</span></td><td>${nf(x.kwh)} kWh</td><td>${x.os ? `<span class="tag a">OS ${esc(x.os.n)} há ${x.os.dias} dias</span>` : '<span class="tag s">sem OS</span>'}</td></tr>`).join("") + `</tbody></table></div><div class="mais">${lista.length > 25 ? `Os 25 mais antigos, de ${lista.length}.` : ""}</div>` : ""}
     </div></div>`;
 }
-const ETMG_LIDO = {};
-async function lerEtmGeral() {
-  const gs = [...new Set(usinas().map(u => u.g))].filter(g => EPE[SKEY[g]] && !ETMG_LIDO[g]);
-  if (!gs.length) return;
-  gs.forEach(g => { ETMG_LIDO[g] = 1; });
-  await Promise.all(gs.map(g => (ETMS[SKEY[g]] = ETMS[SKEY[g]] || pega(EPE[SKEY[g]], 90000)).then(e => { const porPid = {}; (D.grupos.find(x => x.id === g) || {usinas: []}).usinas.forEach(u => { porPid[String(u.pid)] = u.u; });
-    let velha = false;                                               // a segurada pela pausa não é de hoje: fica fora, e a volta de 5 min pergunta de novo
-    (e.rows || []).forEach(r => { const nome = porPid[String(r.plant_id)] || r.usina, x = etmDe(e, r); if (!nome) return; if (x.velha) velha = true; else D.etmG[g + "|" + nome] = x; });
-    if (velha) delete ETMS[SKEY[g]]; ETMG_LIDO[g] = velha ? 3 : 2; })
-    .catch(() => { ETMG_LIDO[g] = 3; delete ETMS[SKEY[g]]; })));      // 3 = falhou: NÃO pede de novo sozinha (pedia sem parar); a releitura de 5 min tenta outra vez
-  if (!SEL.u && VG === "etm") desenhar();
-}
 // a barra das abas da visão geral. Ocorrências na frente (08/12/2026, Levi: "a gente tem que ficar mais focado no tempo
 // real"): o número é o de ocorrências que começaram hoje no recorte.
 function abasVg(us, bx) {
@@ -3747,7 +3759,7 @@ function visaoGeral(us, bx) {
   if (VG === "mu") { const c = $("corpo"); c.classList.add("geral"); MURAL.desenha(c, abasVg(us, bx)); return; }      // _sala_mural.html
   if (VG === "oc") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + `<div class="sec feed">${feedHtml()}</div>`; return; }
   if (VG === "cos") { const c = $("corpo"); c.classList.add("geral"); c.innerHTML = abasVg(us, bx) + cosPainelHtml(); return; }
-  if (VG === "etm") lerEtmGeral();
+  if (VG === "etm") etmFontes().forEach(sk => lerEtms(sk));
   if (VG === "trk") { MODO.novo = MODO.fora = "t"; } else { MODO.novo = MODO.fora = "s"; }
   const ult = D.dias[D.dias.length - 1], ser = SEL.c ? D.serieC.filter(x => x.g === SEL.g && x.c === SEL.c) : D.serie.filter(x => !SEL.g || x.g === SEL.g);
   const dia = (k, d) => soma(ser.filter(x => x.d === d), k), ontem = D.dias[D.dias.length - 2];
@@ -3766,11 +3778,11 @@ function visaoGeral(us, bx) {
         return `<tr class="cl" data-g="${u.g}" data-u="${esc(u.u)}"><td><span class="pt ${u.st}" title="${esc(corDica(u))}"></span><b>${esc(u.rot)}</b></td><td>${esc(pausada(u) ? u.pausa : SIT[u.st] || "—")}</td><td>${u.sf || Z}${u.sd ? ` <small style="color:var(--severo)" title="Strings com mais de 2 h sem corrente no período solar de hoje">${u.sd} com +2 h hoje</small>` : ""}</td><td>${u.sn ? `<span class="tag s">${u.sn}</span>` : Z}</td><td>${u.tp || Z}</td><td>${u.tp - u.to ? `<span class="tag s">${u.tp - u.to}</span>` : Z}</td><td>${u.ea ? `<span class="tag ${u.eo ? "n" : "s"}">${u.eo ? "com OS" : "alarme"}</span>` : T}</td><td>${nb || Z}</td><td>${perda[u.u] ? nf(perda[u.u] / 1000, 1) + " MWh" : T}</td></tr>`; }).join("") +
       `</tbody></table></div><div class="mais">${lu.length} de ${us.length} usinas têm ${VG === "trk" ? "tracker parado" : "string fora"}; as com mais ${VG === "trk" ? "trackers sem OS" : "strings sem acompanhamento"} primeiro.</div></div>
     ${furtoSec()}
-    ${(() => { const es = us.filter(u => D.etmG[u.g + "|" + u.u]).map(u => ({u, e: D.etmG[u.g + "|" + u.u]})); if (!es.length) return "";
-      const ord = x => x.e.flags.some(f => f.tipo === "crit") ? 0 : x.e.flags.length ? 1 : 2;
+    ${(() => { const es = VG === "etm" ? us.map(u => ({u, e: etmU(u)})).filter(x => x.e && !(x.e.velha && x.e.pausa)) : []; if (!es.length) return "";      // a que a nossa pausa segurou fica fora
+      const ord = x => x.e.flags.some(f => f.tipo === "crit") ? 0 : x.e.flags.length ? 1 : x.e.velha ? 2 : 3;
       return `<div class="sec"><h2>Estações (ETM)</h2><p>A estação solarimétrica de cada usina: o pico de hoje e os sinais. Clique para abrir a curva de irradiância.</p><div class="rol"><table><thead><tr><th>Usina</th><th>Situação</th><th>POA (pico)</th><th>GHI (pico)</th><th>Sinais</th></tr></thead><tbody>` +
         es.sort((a, b) => ord(a) - ord(b)).slice(0, 8).map(x => { const c = x.e.flags.filter(f => f.tipo === "crit").length, s = x.e.sens;
-          return `<tr class="cl" data-etm="1" data-g="${x.u.g}" data-u="${esc(x.u.u)}"><td><b>${esc(x.u.u)}</b></td><td><span class="tag ${c ? "c" : x.e.flags.length ? "a" : "o"}">${c ? "alarme" : x.e.flags.length ? "aviso" : "normal"}</span></td><td>${s.poa && s.poa.status === "ok" ? nf(s.poa.pico) + " W/m²" : T}</td><td>${s.ghi && s.ghi.status === "ok" ? nf(s.ghi.pico) + " W/m²" : T}</td><td style="text-align:left">${x.e.flags.map(f => esc(f.sensor + " · " + f.t)).join("; ") || '<span class="zero">nenhum</span>'}</td></tr>`; }).join("") +
+          return `<tr class="cl" data-etm="1" data-g="${x.u.g}" data-u="${esc(x.u.u)}"><td><b>${esc(x.u.u)}</b></td><td><span class="tag ${c ? "c" : x.e.flags.length ? "a" : x.e.velha ? "n" : "o"}">${c ? "alarme" : x.e.flags.length ? "aviso" : x.e.velha ? "sem leitura hoje" : "normal"}</span></td><td>${s.poa && s.poa.status === "ok" ? nf(s.poa.pico) + " W/m²" : T}</td><td>${s.ghi && s.ghi.status === "ok" ? nf(s.ghi.pico) + " W/m²" : T}</td><td style="text-align:left">${x.e.flags.map(f => esc(f.sensor + " · " + f.t)).join("; ") || '<span class="zero">nenhum</span>'}</td></tr>`; }).join("") +
         `</tbody></table></div><div class="mais">${es.length > 8 ? `As 8 primeiras de ${es.length} estações, as com alarme na frente.` : ""}</div></div>`; })()}
     <div class="sec" id="secBaixo"><h2>Abaixo dos demais <span class="chips"><button class="chip ${BXM === "top" ? "on" : ""}" data-bxt="top">Os 10 piores</button><button class="chip ${BXM === "sem" ? "on" : ""}" data-bxt="sem">Sem explicação, por usina (${semx.length})</button><button class="chip ${BXM === "expl" ? "on" : ""}" data-bxt="expl">Explicados (${expl.length})</button></span></h2>
       <p>${BXM === "expl" ? `Inversores com dia baixo que uma parada do COS ou do Fracttal explica (${expl.length} em ${new Set(expl.map(b => b.u)).size} usinas). Confira se a explicação faz sentido: a OS, o escopo e os dias.` : `Inversor com 70% ou menos da média dos outros da mesma usina, no mesmo dia, cruzado com as paradas do COS e do Fracttal.${BXM === "sem" ? ` ${semx.length} inversores sem explicação em ${new Set(semx.map(b => b.u)).size} usinas.` : ""} Clique na linha para abrir a usina nos dias dele.`}</p>
@@ -3787,7 +3799,7 @@ function visaoGeral(us, bx) {
   const c = $("corpo"); c.classList.add("geral");
   [...c.children].forEach(e => { e.hidden = !dono(e).includes(VG); });
   c.insertAdjacentHTML("afterbegin", abasVg(us, bx) +
-    (VG === "etm" && ![...c.children].some(e => !e.hidden) ? `<div class="aviso">${usinas().some(u => EPE[SKEY[u.g]] && !ETMG_LIDO[u.g]) || Object.values(ETMG_LIDO).includes(1) ? "Lendo as estações…" : "Nenhuma estação com análise neste recorte."}</div>` : ""));
+    (VG === "etm" && ![...c.children].some(e => !e.hidden) ? `<div class="aviso">${etmFontes().some(k => ETMS[k].lendo && !ETMS[k].foi) ? "Lendo as estações…" : "Nenhuma estação com análise neste recorte."}</div>` : ""));
   const pu = [...c.children].find(e => /Por usina/.test((e.querySelector("h2") || {}).textContent || ""));
   if (pu) { const tb = pu.querySelector("table"), fora = VG === "trk" ? [2, 3, 6, 7] : [4, 5, 6, 7]; [...tb.rows].forEach(r => fora.forEach(i => { if (r.cells[i]) r.cells[i].hidden = true; })); }
   if (VG === "str" && pu) { const pr = [...c.children].find(e => /olhar primeiro/.test((e.querySelector("h2") || {}).textContent || "")), pn = pr && pr.querySelector(".painel");
@@ -3908,6 +3920,7 @@ function detalhe(u, bx) {
   // o editor do de-para aberto não é recarregado pela releitura de 5 min (a pessoa perderia o que estava editando)
   if (ABA === "dp" && cp.dataset.dp === u.g + "|" + u.u && cp.querySelector("iframe.dpj")) return;
   delete cp.dataset.dp;
+  lerEtms(SKEY[u.g]);
   if (!dr && !FALHOU[u.u]) lerUsina(u);
   const est = (i, s) => { const k = u.u + "|" + i.n + "|" + s[0]; return k in TRANCA ? (TRANCA[k] ? "trancada" : (s[2] === "trancada" ? "ativa" : s[2])) : s[2]; };
   const ruins = i => i.s.filter(s => ["sem_corrente", "baixa_perf"].includes(est(i, s))).length;
@@ -3921,13 +3934,14 @@ function detalhe(u, bx) {
   // ocorrências novas (as mesmas que fazem a fonte e a usina pulsar); a ETM pelo alarme sem OS, até o clique nela.
   const novoNaAba = id => id === "str" ? novasS(u.u).length : id === "trk" ? novasT(u.u).length || (FOCO.trk && FOCO.u === u.u ? 1 : 0) : id === "etm" ? (u.ea && !u.eo && !CLICADAS.has("e|" + u.u) ? 1 : 0) : 0;
   const aba = (id, t, n) => `<button class="aba ${ABA === id ? "on" : ""} ${ABA !== id && novoNaAba(id) ? "pulsa" : ""}" data-aba="${id}">${t}${n == null ? "" : `<em class="${n ? "s" : ""}">${n}</em>`}${id === "str" ? pill(novasS(u.u).length) : id === "trk" ? pill(novasT(u.u).length || (FOCO.trk && FOCO.u === u.u ? (NOVT[u.u] || []).length : 0)) : ""}</button>`;
-  let h = `<div class="abas">${aba("str", "Strings", u.sf)}${aba("trk", "Trackers", u.tp)}${aba("etm", "ETM", Math.max(dr && dr.etm ? dr.etm.flags.filter(f => f.tipo === "crit").length : 0, u.etmA.length))}${temOc ? aba("oc", "Ocorrências", ocs.filter(o => o.aberta).length) : ""}${aba("bx", "Abaixo dos demais", bx.filter(b => b.sem).length)}${aba("gp", "Geração e PR")}${aba("pot", "Potência")}${aba("dp", "De-para")}${aba("fal", "Falhas do mês")}${PODE ? botaoCriarOS() : ""}<a class="btnl" style="margin-left:${PODE ? "8px" : "auto"};align-self:center;text-decoration:none" target="_blank" rel="noopener" href="/t/comando/usinas/abrir?nome=${encodeURIComponent(fisU(u))}" title="Abre o prontuário desta usina no Nexus (Comando > Usinas), em outra aba">Prontuário da usina</a></div>`;
+  const et = etmU(u);
+  let h = `<div class="abas">${aba("str", "Strings", u.sf)}${aba("trk", "Trackers", u.tp)}${aba("etm", "ETM", Math.max(et ? et.flags.filter(f => f.tipo === "crit").length : 0, u.etmA.length))}${temOc ? aba("oc", "Ocorrências", ocs.filter(o => o.aberta).length) : ""}${aba("bx", "Abaixo dos demais", bx.filter(b => b.sem).length)}${aba("gp", "Geração e PR")}${aba("pot", "Potência")}${aba("dp", "De-para")}${aba("fal", "Falhas do mês")}${PODE ? botaoCriarOS() : ""}<a class="btnl" style="margin-left:${PODE ? "8px" : "auto"};align-self:center;text-decoration:none" target="_blank" rel="noopener" href="/t/comando/usinas/abrir?nome=${encodeURIComponent(fisU(u))}" title="Abre o prontuário desta usina no Nexus (Comando > Usinas), em outra aba">Prontuário da usina</a></div>`;
   // a usina ainda sendo lida não segura a Geração e o De-para, que não dependem dela (há fonte que leva meio minuto)
   if (!dr && ABA === "cf" && FALHOU[u.u]) { cp.innerHTML = h + `<div class="erro"><b>Não consegui ler esta usina na fonte dela.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` + cosConf(u, null); return; }
   // A FONTE FALHOU ANTES DE A LISTA DO COS CHEGAR (15/12/2026): o `lerUsina` só pede o formato de sempre pelo logger com
   // o COS já lido. Na usina aberta pelo link do sino, ou na que a fonte deixou de listar (a falha vem na hora), ele nunca
   // era tentado e ficava só o quadro do logger. Tenta aqui, uma vez (`COST`).
-  if (!dr && ABA === "str" && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {pid: u.pid, inv: [], trk: {fora: true, l: []}, etm: null, etmLendo: false});
+  if (!dr && ABA === "str" && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {pid: u.pid, inv: [], trk: {fora: true, l: []}});
   if (!dr && !["gp", "dp", "fal"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? (u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.${prov ? " Abaixo, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + "." : ""}</div>` : `<div class="erro"><b>Não consegui ler esta usina.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>`) + (ABA === "trk" || ABA === "etm" ? scadaBloco(u, ABA) : `<div class="aviso">Se o SCADA da Grid tiver esta usina, os trackers e a estação dela aparecem nas abas Trackers e ETM mesmo com a fonte fora.</div>`) : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
   if (ABA === "str") {
     // o que o Tempo real já guarda da usina: a quantidade em acompanhamento (digitada) e as OS de performance
@@ -4066,7 +4080,8 @@ function detalhe(u, bx) {
           return `<tr class="cl${MARCT.has(String(q[0])) ? " marc" : ""}" data-tp="${esc(q[0])}" data-td="${d0}" data-trkm="${esc(q[0])}"><td><b>${esc(q[0])}</b>${q[5] ? ' <span class="tag n">crônico</span>' : ""}</td><td>${dm(d0)} às ${q[1].slice(11)}</td><td>${q[2] ? dm(q[2].slice(0, 10)) + (q[2].length > 10 ? " às " + q[2].slice(11) : "") : '<span class="tag c">segue parado</span>'}</td><td>${nf(q[3], 1)} h</td><td>${nf(q[4])} kWh</td><td>${tem ? '<span class="tag i">abrir no dia</span>' : '<span class="zero">—</span>'}</td></tr>`; }).join("") +
         `</tbody></table></div><div class="mais">${trkp.length > 20 ? `As 20 mais recentes, de ${trkp.length}.` : ""}</div>`);
   } else if (ABA === "etm") {
-    const e = dr.etm;
+    const e = et, s = ETMS[SKEY[u.g]] || {}, tp = {crit: "c", warn: "a", info: "i", nota: "n"};
+    const sinais = l => l.map(f => `<span class="tag ${f.sensor === "COM" ? "" : (tp[f.tipo] || "n")}" style="margin:0 6px 6px 0${f.sensor === "COM" ? ";background:rgba(180,151,255,.16);color:var(--violeta)" : ""}">${esc(f.sensor)} · ${esc(f.t)}${f.info ? " (" + esc(f.info) + ")" : ""}</span>`).join("");
     // O alarme de estação da lateral (e da Entrada) vem da irradiação GRAVADA no mês, não da leitura de agora: a usina
     // pode ter alarme sem ter estação lendo na fonte (16/11/2026, a Gravatá II: "Não está carregando ETMS mesmo tendo
     // notificação de ETM"). A aba mostra os dois.
@@ -4074,14 +4089,14 @@ function detalhe(u, bx) {
       <p>O que a irradiação gravada no mês diz da estação desta usina: é daqui que sai o alarme da lateral e da Entrada. Em vermelho, o que alarma.</p>
       <div>${u.etmL.map(x => `<span class="tag ${u.etmA.includes(x) ? "c" : "a"}" style="margin:0 6px 6px 0">${esc(x)}</span>`).join("")}</div>
       ${e ? "" : `<div class="diasel" style="margin-top:12px">${PODE ? '<button class="btnl" data-etmos="1">Abrir OS da estação</button>' : ""}<button class="btnl" data-etmhist="0">OSs da estação</button></div>`}</div>`;
-    if (!e) h += dr.etmLendo ? '<div class="carrega" style="padding:18px 0">Lendo a estação desta usina…</div>' : `<div class="aviso">A fonte desta usina no Tempo real não traz a leitura de agora da estação${u.etmL.length ? " (os sinais acima são do mês gravado)" : ""}.</div>` + (etmUrl(SKEY[u.g], u.pid, HOJE) ? `<div class="painel"><h3>Histórico da estação</h3><p>A curva gravada de até ${ETM_DIAS_MAX} dias.</p>${etmGrafico(u, null)}</div>` : "") + scadaBloco(u, "etm");
-    else if (e.velha) h += `<div class="painel"><h3>Estação solarimétrica · sem leitura hoje</h3><p>${esc(u.pausa || "SunOp pausada")}. A última leitura da estação é de ${esc(e.velha)}.</p>${etmGrafico(u, null)}
+    if (!e) h += s.lendo && !s.foi ? '<div class="carrega" style="padding:18px 0">Lendo a estação desta usina…</div>' : `<div class="aviso">A fonte desta usina no Tempo real não traz a leitura de agora da estação${u.etmL.length ? " (os sinais acima são do mês gravado)" : ""}.</div>` + (etmUrl(SKEY[u.g], u.pid, HOJE) ? `<div class="painel"><h3>Histórico da estação</h3><p>A curva gravada de até ${ETM_DIAS_MAX} dias.</p>${etmGrafico(u, null)}</div>` : "") + scadaBloco(u, "etm");
+    else if (e.velha) h += `<div class="painel"><h3>Estação solarimétrica · sem leitura hoje</h3><p>${e.pausa ? esc(u.pausa || "SunOp pausada") + ". " : ""}${e.velha === "sem data" ? "A fonte não trouxe leitura desta estação hoje." : `A última leitura da estação é de ${esc(e.velha)}.`}</p>${e.flags.length ? `<div>${sinais(e.flags)}</div>` : ""}${etmGrafico(u, e)}
         <div class="diasel" style="margin-top:12px">${PODE ? '<button class="btnl" data-etmos="1">Abrir OS da estação</button>' : ""}<button class="btnl" data-etmhist="0">OSs da estação</button></div></div>`;
-    else { const tp = {crit: "c", warn: "a", info: "i", nota: "n"}, sn = {poa: "POA", ghi: "GHI", poari: "POA-RI"}, crit = e.flags.filter(f => f.tipo === "crit").length, av = e.flags.filter(f => f.tipo === "warn").length;
-      h += `<div class="painel" style="border-left:3px solid ${crit ? "var(--critico)" : av ? "var(--alerta)" : "var(--ok)"}"><h3>Estação solarimétrica · ${crit ? "com alarme" : av ? "com aviso" : "sem alarme"}</h3>
+    else { const sn = {poa: "POA", ghi: "GHI", poari: "POA-RI"}, crit = e.flags.filter(f => f.tipo === "crit").length, av = e.flags.filter(f => f.tipo === "warn").length;
+      h += `<div class="painel" style="border-left:3px solid ${crit ? "var(--critico)" : av ? "var(--alerta)" : "var(--ok)"}"><h3>Estação solarimétrica · ${crit ? "com alarme" : av ? "com aviso" : "sem alarme"} · lido às ${esc(e.lido)}</h3>
         <p>Só IPOA (POA) e GHI em zero com sol alarmam; o resto é aviso. Sem comunicação sai em violeta.</p>
         <div class="sens">${Object.entries(e.sens).map(([k, v]) => `<div><small>${sn[k] || k}</small><b>${v.status === "ok" ? nf(v.pico, 0) + " W/m²" : "—"}</b> <span class="tag ${v.status === "ok" ? "o" : "n"}">${v.status === "ok" ? "pico de hoje" : "sem leitura"}</span></div>`).join("")}${e.tm && tempOk(e.tm.agora) ? `<div><small>Temperatura do módulo</small><b>${tempCel(e.tm.agora, u.g)}</b> <span class="tag n" title="A leitura mais nova da estação e o maior valor de hoje">às ${esc(e.tm.em || "")} · pico ${nf(e.tm.pico, 0)} °C</span></div>` : ""}</div>
-        <div>${e.flags.map(f => `<span class="tag ${f.sensor === "COM" ? "" : (tp[f.tipo] || "n")}" style="margin:0 6px 6px 0${f.sensor === "COM" ? ";background:rgba(180,151,255,.16);color:var(--violeta)" : ""}">${esc(f.sensor)} · ${esc(f.t)}${f.info ? " (" + esc(f.info) + ")" : ""}</span>`).join("") || '<span class="tag o">Nenhum sinal</span>'}</div>
+        <div>${sinais(e.flags) || '<span class="tag o">Nenhum sinal</span>'}</div>
         ${etmGrafico(u, e)}
         <div class="diasel" style="margin-top:12px">${PODE ? '<button class="btnl" data-etmos="1">Abrir OS da estação</button>' : ""}<button class="btnl" data-etmhist="0">OSs da estação</button></div></div>`; }
   } else if (ABA === "fal") {
@@ -4138,7 +4153,7 @@ function detalhe(u, bx) {
         if (PV === "usina") { const tot = {}; nomes.forEach(n => Pd.inv[n].forEach(q => { tot[q[0]] = (tot[q[0]] || 0) + q[1]; })); const xs = Object.keys(tot).map(Number).sort((a, b) => a - b);
           ser = [{nome: "Potência da usina", x: xs, y: xs.map(x => tot[x]), cor: "var(--c-ger)", forte: true}]; }
         else ser = nomes.sort(natural).map(n => ({nome: n, x: Pd.inv[n].map(q => q[0]), y: Pd.inv[n].map(q => q[1]), cor: "var(--c-ger)", larg: 1.1, op: .55}));
-        const e = dia === HOJE && dr.etm && (dr.etm.poa || dr.etm.ghi || []).some(v => v) ? dr.etm : Pp.irr[dia];
+        const e = dia === HOJE && et && (et.poa || et.ghi || []).some(v => v) ? et : Pp.irr[dia];
         const dir = e && (e.x || []).length ? [{nome: "POA", x: e.x.map(mm), y: e.poa || [], cor: "var(--c-poa)", dash: "6 4"}, {nome: "GHI", x: e.x.map(mm), y: e.ghi || [], cor: "var(--c-ghi)", dash: "6 4"}].filter(s => s.y.some(v => v)) : [];
         let trk = "";
         if (POT.corr && temTrk) { const c = D.trkc.usina === u.u ? D.trkc.dias[dia] : undefined;
@@ -4543,8 +4558,18 @@ function salaBruto(ent, fal) {
   const f = $("falmesq");
   if (window.gcSalaBruto && f && f.getAttribute("src")) try { f.contentWindow.postMessage({gc: "st-dados"}, location.origin); } catch (e) {}
 }
+// A virada do dia com a tela aberta (27/12/2026): o que é de ontem deixa de ser "hoje" já, antes de qualquer fonte responder.
+// O período da estação em "hoje" segue o dia novo; a curva de ontem, lida pela metade, e o bloco do SCADA (que só tem a hora)
+// são lidos de novo.
+function viraDia(ontem) {
+  if (ETMH.ini === ontem && ETMH.fim === ontem) ETMH.ini = ETMH.fim = null;
+  delete ETMD.dias[ontem]; D.scada = {};
+  redesenhar();
+}
 async function ligar(primeira) {
+  const antes = HOJE; ligar.em = Date.now();
   HOJE = isoDe(new Date());
+  if (D && HOJE !== antes) viraDia(antes);
   try {
     const [ent, fal, idr, vis, arrL, fur] = await Promise.all([pega("/api/entrada/tempo-real", 90000), pega("/api/painel/falhas?mes=" + HOJE.slice(0, 7), 150000).catch(() => null),
       pega("/api/sala/idade", 60000).catch(() => null), pega("/api/sala/visto", 20000).catch(() => null), pega("/api/sala/arranjo", 20000).catch(() => null), pega("/api/state/string-furto", 20000).catch(() => null)]);
@@ -4558,10 +4583,9 @@ async function ligar(primeira) {
     if (arrL && arrL.nomes) ARR_LIDO.v = arrL;                  // o arquivo não abriu agora: vale o último lido, não "sem nome"
     salaBruto(ent, fal);                                        // a aba Falhas do mês usa esta leitura em vez de baixar outra
     ENT_ULT = ent; if (fal && Array.isArray(fal.meses)) MESES_FAL = fal.meses; FEEDCH.velho = true; FEEDVIN.velho = true; FEEDVIN.em = 0; DESC.velho = true;   // o feed de Ocorrências
-    const ant = D; D = montar(ent, fal, idr && idr.strings ? idr : null, vis && vis.eu ? vis : null, ARR_LIDO.v);
+    const ant = D; D = montar(ent, fal, idr && idr.strings ? idr : null, vis && vis.eu ? vis : null, ARR_LIDO.v); VOLTA++;
     if (ant) { D.osHist = ant.osHist; D.osHistFalhou = ant.osHistFalhou; D.osHistMotivo = ant.osHistMotivo; }
-    Object.keys(ETMG_LIDO).forEach(g => { if (ETMG_LIDO[g] === 3) delete ETMG_LIDO[g]; });
-    if (ant) { D.drill = ant.drill; D.curvas = ant.curvas; D.etmG = ant.etmG; D.estado = ant.estado; D.trkc = ant.trkc; D.ger = ant.ger; D.pot = ant.pot; D.potd = ant.potd; D.conf = ant.conf; D.scada = ant.scada; }
+    if (ant) { D.drill = ant.drill; D.curvas = ant.curvas; D.estado = ant.estado; D.trkc = ant.trkc; D.ger = ant.ger; D.pot = ant.pot; D.potd = ant.potd; D.conf = ant.conf; D.scada = ant.scada; }
     poeAbaixo(); DISP_ERRO = "";
     $("aviso0").hidden = !!(fal && fal.strings);
     // a recontagem pelos inversores vale enquanto a leitura da usina for mais nova que o resumo (a regra do Tempo real:
@@ -4583,6 +4607,8 @@ async function ligar(primeira) {
 $("corpo").innerHTML = '<div class="carrega">Lendo o tempo real…</div>';
 ligar(true);
 setInterval(() => { if (!document.hidden) ligar(false); }, 300000);
+// a aba que ficou escondida (a volta só roda com ela à vista) não espera a próxima volta para deixar de mostrar o que era de antes
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - ligar.em > 300000) ligar(false); });
 </script>
 {% endraw %}{% include "_sala_mural.html" %}{% include "_sala_dia.html" %}{% raw %}
 </body>

@@ -261,9 +261,9 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
     causou. Antes, a tela aberta de domingo para segunda ficava com os inversores do sábado.
   - **As outras abas da usina na pausa.** Trackers sem nenhuma leitura no dia: "nenhuma leitura hoje", e não "0 parados" com
     "Todos os trackers seguindo o alvo" (`trkAgora`; Jacundá 1, 119 trackers que só a SunOp lê), e o cartão do tracker sem
-    leitura no dia é lilás, não verde. Estação: a análise que o servidor segura é a de sábado, e a aba a mostrava como "pico
-    de hoje"; agora diz "sem leitura hoje" e a hora da última, e a visão geral não a lista (`etmDe`). A estação muda há dias
-    num dia comum segue com o sinal "sem comunicação".
+    leitura no dia é lilás, não verde. Estação: a análise que o servidor segura é a de sábado; a aba diz "sem leitura hoje" e a
+    hora da última, sem alarme, e a visão geral não a lista. Nas outras fontes a regra é a de "A estação acompanha a volta da
+    tela", na seção da Sala.
   - Teste: `tests/test_sala_sunop_pausada_27_12.py`.
 - **Para não repetir (cota da SunOp):** dia fechado sem dado na fonte é resultado, não pendência; laço que refaz
   dia passado tem teto de tentativas; curva da SunOp vai em lote, nunca usina por usina num laço de dias; credencial
@@ -3013,7 +3013,16 @@ viravam uma reta. Os 23 são dos 104 que leem zero o dia todo (103 já em 03/11)
   cartão "parado".
 - O eixo é fixo na Sala e no Strings e trackers, como no Nexus Pocket: ±60°, ou ±90° quando um ponto passa dos 60. Os dias
   que o registro guardou antes (o do scadaGridco começa em 14/12/2026) não se refazem sozinhos.
+- O CSV do gráfico também não leva esse ponto no scadaGridco, na 2C e nas contas da API PV. O da SunOp e o do banco da
+  Thopen seguem com o que a fonte mandar.
 - Teste: `tests/test_trk_angulo_fora_da_faixa_27_12.py`.
+
+**O "Baixar CSV" do gráfico (27/12/2026).** O botão monta `<rota da fonte>/<usina>/chart.csv`: fonte com gráfico de trackers
+precisa das três rotas, o drill, o `/chart` e o `/chart.csv`. A GreenYellow, a Apolo e a 2C não tinham a última e o clique dava
+404. O arquivo é o período do De/Até em resolução cheia, no formato longo (tracker, hora, angulo), com o "Alvo (referência)" no
+fim (`_trk_csv`), e sai da mesma leitura do gráfico (`_sg_trk_curvas_periodo`, `_owen_trk_curvas_periodo`). A 2C aberta pelo id
+da API PV baixa o CSV da API PV. Supervisório que não responde ou recusa o acesso (503) é erro, nunca um arquivo vazio.
+Teste: `tests/test_trk_csv_27_12.py`.
 
 ## Trackers: parado AGORA, no dia de hoje (02/12/2026)
 
@@ -3724,8 +3733,10 @@ real faz hoje tem de estar aqui, transformado.
 - "há quanto tempo", Insights, perda e "quando parou": `/api/painel/falhas?mes=` do mês corrente (`montar()` no template
   refaz no navegador a conta que o mockup fazia em Python; quem já vinha parado no 1º dia do mês sai "desde antes deste mês");
 - a usina, SÓ ao abrir (`lerUsina`): as rotas da fonte dela, com as mesmas chaves do Monitoramento (`SKEY`, `VKEY`,
-  `PLANT`, trackers e ETM), mais `/api/state` (acompanhamento e comentários) e `/api/os-performance`;
-- a curva por string e a dos trackers, por dia, quando se pede (`lerCurva`, `lerTrk`); a ETM da visão geral, ao abrir a aba.
+  `PLANT` e trackers), mais `/api/state` (acompanhamento e comentários) e `/api/os-performance`;
+- a curva por string e a dos trackers, por dia, quando se pede (`lerCurva`, `lerTrk`);
+- a estação (ETM): a lista da fonte (`EPE`), uma vez por volta de 5 min, da usina aberta ou, na aba ETM da visão geral, das
+  fontes do recorte (`lerEtms`).
 **Entrega 2 (16/11/2026): as ações gravam, pelas rotas do Tempo real.** Nenhuma rota de gravação nova.
 - **Quem grava:** o `window.gcEu.grava` das outras telas (`PODE`). O perfil de gestor e a chave de leitura só leem: a
   tela ganha a classe `soleitura` (somem a caixa de marcar, a barra de OS e o campo de comentário) e o portão do
@@ -4071,11 +4082,21 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     espaço, e a conta só entendia "...T06:10" e "06:10". O `mm` passa a valer o primeiro HH:MM do texto, e é ele que os
     gráficos de tracker usam (`min = mm`). O TRK60 estava mesmo parado desde 17/11 10:30 (−37,0° o dia todo).
   - **Histórico da ETM de até 4 dias (18/11).** Levi: "Nas ETMs tem que ser possível puxar histórico de dias de até 4
-    dias de uma vez!". A aba ETM tem De/Até (`ETMH`, `ETM_DIAS_MAX`); hoje sai da leitura que a aba já tem, outro dia
-    ou vários saem de `etmUrl` (um pedido por dia; SCADA da Grid e SunOp em fila), num gráfico contínuo. A API PV só
-    entrega a estação do dia de hoje (`sem_historico`) e a tela diz. Rota nova para o scadaGridco:
+    dias de uma vez!". A aba ETM tem De/Até (`ETMH`, `ETM_DIAS_MAX`); hoje sai da leitura que a aba já tem, também dentro
+    de um período, e os outros dias saem de `etmUrl` (um pedido por dia; SCADA da Grid e SunOp em fila), num gráfico
+    contínuo. A API PV só entrega a estação do dia de hoje (`sem_historico`) e a tela diz. Rota nova para o scadaGridco:
     `/api/greenyellow/etm/chart` e `/api/apolo/etm/chart` (`?plant=&date=`; a série do `_sg.etm_do_dia` de 5 em 5 min,
     guardada 10 min hoje e 6 h dia passado). Usina sem leitura de agora da estação ganha o bloco "Histórico da estação".
+  - **A estação acompanha a volta da tela (27/12/2026).** A lista das estações era lida uma vez por página: com a Sala aberta
+    o dia inteiro, a aba ETM seguia com a análise da hora em que a página abriu e, no dia seguinte, com o pico da véspera como
+    "pico de hoje". Agora cada volta de 5 min (`VOLTA`) pede a lista de novo, uma vez por fonte e só da que está na tela
+    (`lerEtms`); o servidor responde do que já montou, sem ir à fonte. Enquanto a nova não chega fica a que havia, e lista vazia,
+    usina faltando ou "sem dados" não apagam a leitura boa: o título diz a hora dela ("lido às 14:05"). A estação se monta ao
+    desenhar, com o dia de agora (`etmU`, `etmDe`): **leitura de outro dia nunca tem pico, curva nem temperatura de hoje**. Vira
+    "sem leitura hoje", com a data da última, e do sinal dela só fica o "sem comunicação". Na virada do dia (`viraDia`) isso vale
+    antes de qualquer fonte responder, e o De/Até que estava em "hoje" segue o dia novo; a aba que ficou escondida mais de 5 min
+    faz a volta ao aparecer. A OS da estação e o Excel da potência usam a mesma leitura. Teste, com a página inteira no node e o
+    relógio de mentira: `tests/test_sala_estacao_acompanha_a_volta_27_12.py`.
   - **O pulso segue até o problema (17/11, noite).** Levi: "se for inversor então já carrega as strings e fica
     pulsando o inversor, se for tracker ou ETM pulsa a parte de trackers ou ETM até eu clicar e ser levado para o
     problema". O inversor com ocorrência nova vem com as strings abertas e a linha pulsando (`.il.pulsa`); o clique abre
@@ -4918,7 +4939,7 @@ solar; documentação e teste sozinhos não sobem no meio do dia.
 
 **Armadilhas.** (1) Toda leitura tem espera limitada (`pega`, AbortController) e a falha é dita na tela com "Tentar de
 novo". (2) Rota que falha NÃO pode ser pedida de novo dentro do desenho: na prova de 16/11 a aba ETM da visão geral
-redesenhava, pedia outra vez e travou o navegador; a falha fica marcada e só a releitura de 5 min tenta de novo.
+redesenhava, pedia outra vez e travou o navegador; cada fonte é pedida uma vez por volta, e só a releitura de 5 min tenta de novo.
 (3) A classe `acao` é a COR do número do cartão; a barra de Criar OS é `div.acao` (esconder `.acao` sumia com os números).
 (4) O template foi GERADO do mockup por um script na 1ª entrega; daqui em diante se edita no template.
 (5) O que NÃO é o coração da usina não pode segurar a abertura dela: as OS de performance dependem do Fracttal e chegam

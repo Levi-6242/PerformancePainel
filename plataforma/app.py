@@ -17161,8 +17161,8 @@ def api_pv_trackers_chart_csv(idusina):
     w.writerow(["tracker", "hora", "angulo"])
     for nome in sorted(g.keys(), key=_pv_trk_num):
         for p in (g[nome] or []):
-            y = p.get("y")
-            if isinstance(y, (int, float)):
+            y = _sg.angulo(p.get("y"))                 # fora de ±90° é leitura que não veio, como no gráfico
+            if y is not None:
                 w.writerow([nome, p.get("x"), round(y, 2)])
     fname = ("trackers_pv_%s_%s%s.csv" % (idusina, ini_iso, ("_a_%s" % fim_iso) if ndias > 1 else "")
              ).replace("/", "-").replace(" ", "_")
@@ -18980,6 +18980,54 @@ def api_sg_trackers_plant(fonte, pid):
         return jsonify({"error": str(e), "trackers": []}), 503
 
 
+def _sg_trk_curvas_periodo(fonte, cfg, ini, fim):
+    """{tracker: {"atual": [(datetime, °)], "alvo": [...]}} de `ini` a `fim`: um `/historico` por dia (o de hoje com o ponto
+    do agora), até 45 dias atrás. É a leitura do gráfico e do CSV dele."""
+    hoje = ler_data(_sg.hoje(), "%Y-%m-%d").date()
+    merged = {}
+    for d in _trk_ev_dias(ini, fim):
+        if d > hoje or (hoje - d).days > SG_HIST_DIAS:
+            continue
+        for nome, c in _sg_trk_curvas_dia(fonte, cfg, d.strftime("%Y-%m-%d"))[0].items():
+            m = merged.setdefault(nome, {"atual": [], "alvo": []})
+            m["atual"].extend(c.get("atual") or [])
+            m["alvo"].extend(c.get("alvo") or [])
+    return merged
+
+
+def _trk_csv(usina, ini, fim, ndias, curvas, ordem, rotulo=str):
+    """O CSV cru do gráfico dos trackers, a partir de {tracker: {"atual", "alvo"}}: o formato longo (tracker, hora, angulo) das
+    outras fontes, em resolução cheia, com o alvo da usina no fim. A GreenYellow, a Apolo e a 2C tinham o botão e não tinham a
+    rota: 404 (27/12/2026)."""
+    import csv as _csv
+    import io as _io
+    nomes = sorted(curvas, key=ordem)
+    series = [(rotulo(n), curvas[n]["atual"]) for n in nomes]
+    series.append(("Alvo (referência)", next((curvas[n]["alvo"] for n in nomes if curvas[n]["alvo"]), [])))
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["tracker", "hora", "angulo"])
+    for nome, pts in series:
+        w.writerows([nome, t.strftime("%Y-%m-%d %H:%M:%S"), round(v, 2)] for t, v in pts if _sg.angulo(v) is not None)
+    fname = "trackers_%s_%s%s.csv" % (re.sub(r"[^\w-]+", "_", usina, flags=re.ASCII), ini, ("_a_%s" % fim) if ndias > 1 else "")
+    return app.response_class(buf.getvalue(), mimetype="text/csv",
+                              headers={"Content-Disposition": 'attachment; filename="%s"' % fname})
+
+
+@app.route("/api/<any(greenyellow, apolo):fonte>/trackers/<pid>/chart.csv")
+def api_sg_trackers_chart_csv(fonte, pid):
+    """O CSV do gráfico: a mesma usina e o mesmo De/Até."""
+    cfg = _sg.usina_cfg(fonte, pid)
+    if not cfg:
+        return jsonify({"error": "usina desconhecida"}), 404
+    ini, fim, ndias = _trk_chart_range()
+    try:
+        curvas = _sg_trk_curvas_periodo(fonte, cfg, ini, fim)
+    except _sg.SemAcesso as e:
+        return jsonify({"error": str(e)}), 503
+    return _trk_csv(f"{fonte}_{cfg['id']}", ini, fim, ndias, curvas, lambda n: _trk_num_tracker({"id": n}))
+
+
 @app.route("/api/<any(greenyellow, apolo):fonte>/trackers/<pid>/chart")
 def api_sg_trackers_chart(fonte, pid):
     """A curva de cada tracker (ângulo) e o alvo da usina de ?ini= a ?fim= (até 5 dias, até 45 dias atrás), no formato
@@ -18988,19 +19036,10 @@ def api_sg_trackers_chart(fonte, pid):
     if not cfg:
         return jsonify({"error": "usina desconhecida", "trackers": []}), 404
     ini, fim, ndias = _trk_chart_range()
-    hoje = ler_data(_sg.hoje(), "%Y-%m-%d").date()
-    merged = {}
-    for d in _trk_ev_dias(ini, fim):
-        if d > hoje or (hoje - d).days > SG_HIST_DIAS:
-            continue
-        try:
-            curvas, _agora = _sg_trk_curvas_dia(fonte, cfg, d.strftime("%Y-%m-%d"))
-        except _sg.SemAcesso as e:
-            return jsonify({"error": str(e), "trackers": []}), 503
-        for nome, c in curvas.items():
-            m = merged.setdefault(nome, {"atual": [], "alvo": []})
-            m["atual"].extend(c.get("atual") or [])
-            m["alvo"].extend(c.get("alvo") or [])
+    try:
+        merged = _sg_trk_curvas_periodo(fonte, cfg, ini, fim)
+    except _sg.SemAcesso as e:
+        return jsonify({"error": str(e), "trackers": []}), 503
     _alvo_max = _trk_chart_down_alvo(ndias)
 
     def _down(s):
@@ -26205,12 +26244,12 @@ def api_owen_trackers_plant(plant_id):
     return jsonify(_owen_trackers_analise(plant_id, date=date or None))
 
 
-@app.route("/api/owen/trackers/<plant_id>/chart")
-def api_owen_trackers_chart(plant_id):
-    pid = _owen_id_da_api_pv(plant_id)
-    if pid is not None:
-        return api_pv_trackers_chart(pid)
-    ini, fim, ndias = _trk_chart_range()
+def _owen_trk_num(n):
+    return [int(p) for p in n.split(".")]
+
+
+def _owen_trk_curvas_periodo(plant_id, ini, fim):
+    """{tracker: {"atual": [(datetime, °)], "alvo": [...]}} da usina (pelo código) de `ini` a `fim`: o gráfico e o CSV dele."""
     hoje = datetime.now().strftime("%Y-%m-%d")
 
     def _um_dia(d):
@@ -26227,17 +26266,37 @@ def api_owen_trackers_chart(plant_id):
             m = merged.setdefault(n, {"atual": [], "alvo": []})
             m["atual"].extend(dd.get("atual") or [])
             m["alvo"].extend(dd.get("alvo") or [])
+    return merged
+
+
+@app.route("/api/owen/trackers/<plant_id>/chart.csv")
+def api_owen_trackers_chart_csv(plant_id):
+    """O CSV do gráfico: a mesma usina e o mesmo De/Até. O id numérico é o da API PV, com o CSV dela."""
+    pid = _owen_id_da_api_pv(plant_id)
+    if pid is not None:
+        return api_pv_trackers_chart_csv(pid)
+    ini, fim, ndias = _trk_chart_range()
+    return _trk_csv("2c_" + plant_id, ini, fim, ndias, _owen_trk_curvas_periodo(plant_id, ini, fim), _owen_trk_num,
+                    lambda n: f"Tracker {n}")
+
+
+@app.route("/api/owen/trackers/<plant_id>/chart")
+def api_owen_trackers_chart(plant_id):
+    pid = _owen_id_da_api_pv(plant_id)
+    if pid is not None:
+        return api_pv_trackers_chart(pid)
+    ini, fim, ndias = _trk_chart_range()
+    merged = _owen_trk_curvas_periodo(plant_id, ini, fim)
     _alvo_max = _trk_chart_down_alvo(ndias)
     def _down(s): return s[::max(1, len(s) // _alvo_max)]
-    def _num(n): return [int(p) for p in n.split(".")]
     out, alvo = [], None
-    for n in sorted(merged, key=_num):
+    for n in sorted(merged, key=_owen_trk_num):
         s = merged[n]["atual"]
         if s:
             s = _down(s)
             out.append({"id": f"Tracker {n}", "x": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t, _ in s],
                         "y": [round(v, 2) for _, v in s]})
-    for n in sorted(merged, key=_num):
+    for n in sorted(merged, key=_owen_trk_num):
         s = merged[n]["alvo"]
         if s:
             s = _down(s)

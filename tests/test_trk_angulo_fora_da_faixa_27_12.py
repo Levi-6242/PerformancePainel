@@ -54,6 +54,7 @@ def test_o_tracker_que_so_manda_lixo_continua_na_contagem_como_sem_comunicacao(m
     """A Castelo tem 128 trackers. Sem a leitura ruim, o que só mandava ela ficava sem ponto e sumia do gráfico ("96 de
     96"); agora entra sem curva, sem comunicação, como o mudo da SunOp. A usina inteira muda segue sem curva."""
     dia = datetime(2026, 12, 23)
+    monkeypatch.setattr(sg, "hoje", lambda: "2026-12-27")        # o gráfico só vai até 45 dias atrás: sem isto o teste vence em fevereiro
     horas = [dia.replace(hour=h, minute=m) for h in range(7, 17) for m in range(0, 60, 15)]
     giro = [round(-50 + 100 * i / (len(horas) - 1), 1) for i in range(len(horas))]
     curva = lambda ys: {"atual": list(zip(horas, ys)), "alvo": list(zip(horas, giro))}                       # noqa: E731
