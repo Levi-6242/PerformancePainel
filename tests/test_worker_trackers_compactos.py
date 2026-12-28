@@ -6,7 +6,6 @@ ponto, e o dia de HOJE fica fora do teto de pontos de propósito. À noite o dia
 86 usinas em 11/10, ≈ 850 MB, o maior consumidor conhecido do worker (5,0 GB no Raio-X de 01/11). Guardado em vetores, o
 ponto custa ~16 bytes; quem lê recebe a mesma curva de antes, montada na saída.
 """
-import array
 import sys
 from datetime import datetime
 
@@ -113,5 +112,5 @@ def test_o_instantaneo_nao_monta_a_curva(api):
     cheio = app._pv_trk_dia(1, HOJE, fetch=True)
     leve = app._pv_trk_dia(1, HOJE, fetch=True, curva=False)
     assert leve["ultima"] == cheio["ultima"] and leve["ultima_ts"] == cheio["ultima_ts"] and leve["curva"]
-    assert not isinstance(next(iter(leve["curva"].values())), list), "curva=False montou a lista de pontos"
-    assert isinstance(next(iter(app._pv_trk_dia_cache[(1, HOJE)]["d"]["curva"].values()))[1], array.array)
+    # a curva vem no bloco do cache, fechada (28/12/2026; tests/test_trackers_num_bloco_28_12.py)
+    assert leve["curva"] is app._pv_trk_dia_cache[(1, HOJE)]["d"]["curva"], "curva=False abriu a curva"

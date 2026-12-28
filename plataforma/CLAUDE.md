@@ -371,12 +371,16 @@ memo da 2C (`_2c_trk_memo_poda`) e a marca de "dia vazio" (`_2C_TRK_VAZIO_S`) s�
 `tests/test_worker_memoria_teto.py` — inclusive o MESMO backfill com e sem teto, acervo de eventos e curvas idênticos
 (o que sai é dia fechado e volta igual; custa uma busca, não um número).
 **A válvula pela memória e o relatório que chega aos grandes (02/12/2026; auditoria de 02/11, achados 6 e 10).** Raio-X do Nexus em 02/12/2026: o worker de 3,1 GB às 16:20 para 4,5 GB e 0,8 GB no swap às 17:13 e 5,1 GB e 1,2 GB às 17:40, com a máquina de 14,9 GB trocando com o disco e o banco e o Nexus lentos juntos; de manhã ele tinha ~21 h no ar, porque a reciclagem das 03:00 saía por `return`, que espera as threads de fundo. Agora (`worker.py`, `motivo_para_reciclar`): memória própria + swap no `GRIDCO_WORKER_TETO_MB` ou acima saía já (código 75) e o serviço o subia de volta. **Desde 03/12/2026, o reinício tem hora marcada** (Levi: "reinicie o worker sempre antes de iniciar [...] às 7 horas da manhã e às 8 horas da noite"): às 06:30, para o worker estar aquecido e o banco calmo às 07:00, e às 20:00 (`REINICIOS`, com 30 min de janela e pelo menos 1 h no ar); fora deles, só no `GRIDCO_WORKER_CRITICO_MB` (6.500, com 2 h no ar). O caso: às 14:20 de 03/12 o teto de 4,5 GB reciclou no meio do expediente, e a subida do worker (o BD inteiro do banco e ~35 caches juntos) pôs o disco em 64% de espera; o banco, na mesma máquina, ficou lento, e o Nexus inteiro esperou por ele. O teto de 4,5 GB, as janelas da ronda e a reciclagem das 03:00 saíram. O relatório de memória (`_relatorio_memoria_worker`) mede primeiro os caches do faxineiro e os de `_RELATORIO_PRIMEIRO`, depois os contêineres com mais itens, e só então o resto: na ordem do sys.modules os 3 s acabavam antes dos grandes, e o Raio-X dizia "parou no teto de tempo" sem nenhuma variável. Prova: `tests/test_worker_valvula_02_12.py` e `tests/test_worker_relatorio_ordem_02_12.py`.
-**O dia de trackers compacto (02/11/2026, auditoria do worker, achado 7).** O cache guarda cada tracker como (horas,
-posições): as horas são os textos da leitura, um por leitura, e as posições vão num `array('d')` com NaN no lugar de
-None. São ~16 B por ponto contra ~218 do `{x, y}`; o dia de hoje às 23h (≈ 850 MB) vira ≈ 65 MB. O `_pv_trk_dia` monta a
-curva de sempre na saída, a cada leitura (quem lê pode mexer nela sem mexer no cache); com `curva=False` (o overview e a
-ronda da 2C, que só querem a última leitura e saber se há curva) não monta nada. Prova:
-`tests/test_worker_trackers_compactos.py`. A validade do dia de hoje é pela hora (`_pv_trk_dia_ttl`, achado 9): 30 min
+**O dia de trackers compacto (02/11/2026, auditoria do worker, achado 7; num bloco só desde 28/12/2026).** O cache guarda a
+curva, o alvo e a última leitura de cada usina e dia num bloco cada (`_pv_trk_compacta`, `compacto.py`): a lista de horas uma
+vez e as posições de cada tracker num `array('d')`, com NaN no lugar de None. São ~8 B por ponto contra ~218 do `{x, y}`. O
+`_pv_trk_dia` monta a curva de sempre na saída, a cada leitura (quem lê pode mexer nela sem mexer no cache); com
+`curva=False` (o overview e a ronda da 2C, que só querem a última leitura e saber se há curva) a curva segue fechada.
+**Compacto não bastava**: solto em ~600 pedaços por usina, ele foi o cache que mais prendeu memória já solta nas quatro
+medidas de 27 e 28/12 (de 143 a 261 MB). Refeito fora do servidor com 88 usinas e 8 threads: o que ele ocupa em páginas de
+207 para 47 MB, e o que prende de 101 para 2; ler o cache inteiro, de 0,6 para 0,3 s. Prova:
+`tests/test_worker_trackers_compactos.py` e `tests/test_trackers_num_bloco_28_12.py`. A validade do dia de hoje é pela hora
+(`_pv_trk_dia_ttl`, achado 9): 30 min
 das 06h às 19h e na última hora (23h, para o dia fechar completo como antes); de noite e de madrugada, as 12 h da
 combiner. Das 19h à meia-noite o dia inteiro era baixado de novo ~10 vezes por usina (~7 a 11 GB por noite da API PV).
 Prova: `tests/test_worker_trackers_noite.py`.
@@ -458,7 +462,14 @@ cópia igual à de antes; abrir a de um inversor com o dia inteiro custa ~17 ms 
 assim. Na 2ª parte, no mesmo dia, mais quatro (~300 MB somadas): `_2c_str_dia_cache` (um bloco por usina; `so=` abre só o
 dela, e as últimas leituras ficam anotadas ao lado), `_sunop_str_hist` e o `_axis_str_hist` (a hora do último ponto em
 `ultimo`, para a janela da busca não abrir a curva), `_PV_SG_REGS` e `_pg_trk_curva_cache`; abrir custa de 5 a 55 ms (no PC).
-Prova: `tests/test_curvas_num_bloco_25_12.py`.
+Prova: `tests/test_curvas_num_bloco_25_12.py`. Desde 28/12/2026, também o dia dos trackers da API PV (acima) e o índice da
+disponibilidade (`_frac_disp_mem`), que ocupava 18 MB e prendia 102: ~80 mil objetos viraram 15 (no arquivo do PC).
+**Dado que não é curva, mas é grande e se lê por parte, vai em `compacto.EmBlocos`** (28/12/2026): lê-se como o dicionário,
+e só a chave pedida se abre, numa cópia. No índice da disponibilidade é um bloco por mês (abrir dezembro custa ~14 ms;
+novembro, ~31, no PC). O que se pergunta item a item num laço fica em `soltos` (a `comunicacao`: a cascata e o relatório a
+consultam OS por OS). E quem lê os meses todos a cada pedido guarda a própria resposta enquanto o índice é o mesmo:
+`_religamentos_abertos_usina` roda a cada tabela e a cada tempo real, e abrir tudo custaria ~45 ms por pedido. Leitor novo do
+índice que varra os meses a cada pedido faz o mesmo. Prova: `tests/test_indice_disp_em_bloco_28_12.py`.
 **Os blocos encolheram as curvas, mas não o preso** (27/12/2026): com tudo parado às 00:50, 1.096 MB em uso e 1.872 presos.
 O tamanho de uma variável não diz quanto ela prende, então o worker passou a contar as páginas de 4 KB que cada uma toca
 (`medida_memoria.paginas_presas`, `_presas_passada`): com 1 h e com 4 h no ar, e só com folga de memória, porque percorre os

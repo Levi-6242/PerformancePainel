@@ -11,6 +11,7 @@ de 976 a 1.082 MB nos quatro alocadores; guardados num bloco por resposta, 76 MB
 memória deste processo: o bloco nunca vai ao disco nem à rede, e `abre` nunca lê o que veio de fora. Quem lê recebe uma
 cópia, então mexer nela não estraga o que está guardado. Prova: tests/test_curvas_num_bloco_25_12.py."""
 import pickle
+from collections.abc import Mapping
 
 
 def guarda(dado) -> bytes:
@@ -20,3 +21,25 @@ def guarda(dado) -> bytes:
 def abre(guardado):
     """O dado de `guarda`; o que não é bloco (vazio, ou posto à mão num teste) volta como está."""
     return pickle.loads(guardado) if isinstance(guardado, bytes) else guardado
+
+
+class EmBlocos(Mapping):
+    """Um dicionário lido por chave, com o valor de cada chave num bloco: quem pede uma abre só a dela, na hora, e recebe uma
+    cópia (28/12/2026, o índice da disponibilidade). `soltos` = as chaves que ficam como vieram, por serem lidas uma vez por
+    item num laço; número, texto e nulo também ficam. Prova: tests/test_indice_disp_em_bloco_28_12.py."""
+    __slots__ = ("_guardado",)
+
+    def __init__(self, dado, soltos=()):
+        self._guardado = {k: guarda(v) if isinstance(v, (dict, list)) and k not in soltos else v for k, v in dado.items()}
+
+    def __getitem__(self, chave):
+        return abre(self._guardado[chave])
+
+    def __contains__(self, chave):                       # o do Mapping abriria o bloco para responder
+        return chave in self._guardado
+
+    def __iter__(self):
+        return iter(self._guardado)
+
+    def __len__(self):
+        return len(self._guardado)

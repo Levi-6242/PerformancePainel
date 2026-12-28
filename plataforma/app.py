@@ -14672,14 +14672,21 @@ def _usina_desligada_liberar(pid, usina=None):
     print(f"[usina desligada] {usina or pid} voltou a gerar: sai a marcação de {rec.get('nick')} ({rec.get('texto')!r})")
 
 
+_religamentos_memo = {"meses": None, "out": {}}
+
+
 def _religamentos_abertos_usina() -> dict:
     """{nrm(usina do macro): {folio, ini, desc}} das OS ABERTAS de Religamento na USINA INTEIRA, do índice de
-    disponibilidade que o worker publica (todos os meses dele; a mais nova vence)."""
+    disponibilidade que o worker publica (todos os meses dele; a mais nova vence). Só para ler: toda tabela e o tempo real
+    perguntam, e a resposta fica guardada enquanto o índice é o mesmo (28/12/2026: abrir os meses a cada pedido custaria
+    ~45 ms)."""
     out = {}
     try:
         meses = (_frac_disp_dados() or {}).get("meses") or {}
     except Exception:                                       # noqa: BLE001 — sem índice, sem OS
         return out
+    if meses and _religamentos_memo["meses"] is meses:
+        return _religamentos_memo["out"]
     for mes in meses.values():
         for o in (mes or {}).get("oss") or []:
             if not o.get("aberta") or not any("religamento" in str(t).lower() for t in (o.get("tipos") or [])):
@@ -14690,6 +14697,7 @@ def _religamentos_abertos_usina() -> dict:
                 k = _nrm(e["usina"])
                 if k not in out or str(o.get("ini") or "") > str(out[k].get("ini") or ""):
                     out[k] = {"folio": o.get("folio"), "ini": o.get("ini"), "desc": o.get("desc")}
+    _religamentos_memo.update(out=out, meses=meses)
     return out
 
 
@@ -15114,7 +15122,7 @@ _pv_trk_dia_guard = threading.Lock()
 # este cache sem buscar (fetch=False) e o teto mudaria o que ela mostrava. A aba saiu em 12/10, o único leitor que não
 # busca um dia passado é a rota de depuração da régua (`_trk_ocor_curva_list`), e o web passou a inchar: às 08:51 de
 # 22/10, 545 MB em 19 dias de usina abertos no gráfico de trackers, com a máquina no swap (tests/test_api_pv_caches_no_web.py).
-PV_TRK_DIA_TETO_PONTOS = 1_500_000     # ≈ 330 MB em objetos (220 B por ponto {x, y}); a maior planta-dia vista, 273 mil
+PV_TRK_DIA_TETO_PONTOS = 1_500_000     # ≈ 12 MB em bloco (8 B por ponto; em objetos eram 330); a maior planta-dia, 273 mil
 PV_TRK_DIA_OCIOSO_S = 2 * 3600
 
 
@@ -15124,7 +15132,7 @@ def _pv_trk_dia_pontos(ent) -> int:
     if n is None:
         d = (ent or {}).get("d") or {}
         tam = lambda s: len(s[1]) if isinstance(s, tuple) else len(s)                    # noqa: E731 — o compacto
-        n = sum(tam(s) for s in (d.get("curva") or {}).values()) + sum(tam(s) for s in (d.get("alvo") or {}).values())
+        n = sum(tam(s) for campo in ("curva", "alvo") for s in (compacto.abre(d.get(campo)) or {}).values())
     return n
 
 
@@ -15134,25 +15142,40 @@ def _pv_trk_dia_pontos(ent) -> int:
 # cada tracker vira (horas, posições): as horas são os mesmos textos da leitura, um por leitura, e a posição vai num
 # array('d') com NaN no lugar de None: ~16 bytes por ponto. Quem lê recebe a curva de sempre, montada na saída do
 # `_pv_trk_dia` (o único leitor do cache). Prova: tests/test_worker_trackers_compactos.py.
+#
+# NUM BLOCO SÓ (28/12/2026). Nas quatro medidas do worker de 27 e 28/12 este foi o cache que mais prendeu memória já solta:
+# de 143 a 261 MB além do que ocupa. O texto da hora nasce no meio dos pontos da leitura, que morrem em seguida, e segura
+# sozinho a página de 4 KB em que caiu (~600 por usina); cada tracker deixava mais dois pedaços. Agora a curva, o alvo e a
+# última leitura (~38 campos por tracker) ficam num bloco cada (compacto.py), com a lista de horas uma vez só: ~8 bytes por
+# ponto. Prova: tests/test_trackers_num_bloco_28_12.py.
 _NAN = float("nan")
 
 
 def _pv_trk_compacta(d: dict) -> dict:
-    out = dict(d)
+    """O dia como fica no cache: "curva", "alvo" e "ultima" num bloco cada. O vazio fica vazio: é por ele que se sabe, sem
+    abrir nada, se há curva."""
+    out, horas = dict(d), {}
+
+    def serie(pts):
+        xs = tuple(p["x"] for p in pts)                 # a mesma lista em quase todo tracker: no bloco entra uma vez
+        return horas.setdefault(xs, xs), array.array("d", (_NAN if p["y"] is None else p["y"] for p in pts))
     for campo in ("curva", "alvo"):
-        if campo in d:
-            out[campo] = {trk: (tuple(p["x"] for p in pts), array.array("d", (_NAN if p["y"] is None else p["y"]
-                                                                                for p in pts)))
-                          for trk, pts in d[campo].items()}
+        if d.get(campo):
+            out[campo] = compacto.guarda({trk: serie(pts) for trk, pts in d[campo].items()})
+    if d.get("ultima"):
+        out["ultima"] = compacto.guarda(d["ultima"])
     return out
 
 
-def _pv_trk_expande(d: dict) -> dict:
+def _pv_trk_expande(d: dict, curva: bool = True) -> dict:
+    """O dia do cache como quem lê o espera. Com `curva=False` só a última leitura se abre; a curva segue fechada."""
     out = dict(d)
-    for campo in ("curva", "alvo"):
-        if campo in d:
+    if d.get("ultima"):
+        out["ultima"] = compacto.abre(d["ultima"])
+    for campo in ("curva", "alvo") if curva else ():
+        if d.get(campo):
             out[campo] = {trk: [{"x": x, "y": None if y != y else y} for x, y in zip(xs, ys)]   # y != y: o NaN
-                          for trk, (xs, ys) in d[campo].items()}
+                          for trk, (xs, ys) in compacto.abre(d[campo]).items()}
     return out
 
 
@@ -15277,11 +15300,11 @@ def _pv_trk_dia(idusina, data: str, fetch: bool = True, curva: bool = True) -> d
     `_pv_trk_grafico`, usado no refino do overview p/ não travar a tela.
 
     `curva=False` é para quem só quer a última leitura e saber se há curva (o overview, a ronda da 2C): a curva vem no
-    formato compacto do cache, sem montar os pontos, e NÃO deve ser lida (ver o COMPACTO acima).
+    bloco do cache, fechada, e só serve para saber se existe (ver o COMPACTO acima).
 
     Dia FECHADO nunca expira: o passado não muda, e rebuscar 13 MB por causa do TTL era o
     desperdício que o cache do trackerschart já evitava."""
-    servir = _pv_trk_expande if curva else (lambda dd: dd)
+    servir = lambda dd: _pv_trk_expande(dd, curva)                                       # noqa: E731
     hoje, ttl = datetime.now().strftime("%d/%m/%Y"), _pv_trk_dia_ttl()
     key, agora = (idusina, data), time.time()
     ent = _pv_trk_dia_cache.get(key)
@@ -32850,7 +32873,13 @@ def _frac_disp_pelas_normalizacoes(versao=None):
 
 
 def _frac_disp_dados():
-    """WEB: lê o índice publicado pelo worker (relê o arquivo quando o mtime muda). Nunca calcula."""
+    """WEB: lê o índice publicado pelo worker (relê o arquivo quando o mtime muda). Nunca calcula.
+
+    NUM BLOCO POR MÊS (28/12/2026, `compacto.EmBlocos`). Na medida do worker das 07:36 o índice ocupava 18 MB e prendia 102:
+    são ~80 mil objetos pequenos (no arquivo do PC), refeitos a cada 30 min nos buracos do que acabou de ser solto, e cada um
+    segura a página de 4 KB em que caiu. Agora o mês só se abre para quem o pede, e volta igual. `comunicacao` fica aberta: a
+    cascata e o relatório a perguntam OS por OS. A rota de tela que lê os meses todos guarda a resposta
+    (`_religamentos_abertos_usina`)."""
     try:
         mt = os.path.getmtime(_FRAC_DISP_FILE)
     except OSError:
@@ -32858,7 +32887,9 @@ def _frac_disp_dados():
     if mt > _frac_disp_mem["mtime"]:
         try:
             with open(_FRAC_DISP_FILE, encoding="utf-8") as f:
-                _frac_disp_mem["dados"] = json.load(f)
+                d = json.load(f)
+            d["meses"] = compacto.EmBlocos(d.get("meses") or {})
+            _frac_disp_mem["dados"] = compacto.EmBlocos(d, soltos=("meses", "comunicacao"))
             _frac_disp_mem["mtime"] = mt
         except Exception as e:
             print(f"[disp] leitura do índice falhou: {e}")
