@@ -491,6 +491,7 @@ def test_na_sunop_o_inversor_mudo_nao_e_pouca_luz(monkeypatch, freeze_now):
 # ── a usina agrupada ─────────────────────────────────────────────────────────
 LUZ = {"inv_pouca_luz": ["Inversor 1.6"], "strings_pouca_luz": 14}
 LUZ_TODA = {"strings_ativas": 0, "diferenca": -98, "rampa": True}
+DE_DIA = "2026-12-28 10:00:00"      # sem a hora fixa, depois das 18:00 a Sala responde "Sem sol na usina" e os testes daqui caem (28/12/2026)
 
 
 def _fatia(pid, **kw):
@@ -499,8 +500,9 @@ def _fatia(pid, **kw):
     return app._macro_item("API PV", dict(base, **kw))
 
 
-def test_a_usina_agrupada_diz_as_strings_que_sairam_da_conta():
+def test_a_usina_agrupada_diz_as_strings_que_sairam_da_conta(freeze_now):
     """A soma das plantas refaz a causa pelos números: a fatia em pouca luz não pode sumir dela, nem a que ninguém julgou entrar."""
+    freeze_now(DE_DIA)
     a, b, c = _fatia(1, strings_ativas=88, diferenca=-10), _fatia(2, **LUZ), _fatia(3, sem_dados=True, **LUZ)
     assert b["causa"] == LUZ_1 and "strings_pouca_luz" not in a and "strings_pouca_luz" not in c
     app._somar_partes_da_usina(a, [a, b, c])
@@ -514,8 +516,9 @@ def test_a_usina_agrupada_diz_as_strings_que_sairam_da_conta():
     ([{}, {}], "Normal"),
     ([LUZ_TODA, LUZ], "Baixa irradiância"),                                              # a planta inteira em pouca luz já diz o que é
 ], ids=["na_segunda", "em_duas", "em_nenhuma", "inteira_e_parte"])
-def test_a_usina_agrupada_verde_tambem_as_diz(fatias, causa):
+def test_a_usina_agrupada_verde_tambem_as_diz(fatias, causa, freeze_now):
     """A Ipixuna do Pará, três plantas numa linha só: verde, com 34 strings fora da conta na segunda, dizia "Normal"."""
+    freeze_now(DE_DIA)
     us = [_fatia(k, **f) for k, f in enumerate(fatias, 1)]
     app._somar_partes_da_usina(us[0], us)
     assert (us[0]["status"], us[0]["causa"]) == ("ok", causa)
