@@ -4636,6 +4636,11 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     lidos até as 17:45 e as abas Trackers e ETM diziam só "Sem leitura nova da fonte".
     - Cada aba diz só o que ela não leu (`naoLeu`: a pausa, ou o erro com o "Tentar de novo", que pede tudo o que falhou; com as
       strings pelo logger do COS, a API PV entra na conta, como no "Ler a API PV de novo").
+    - **Só a Strings e a Conferir fontes esperam as strings (28/12/2026).** A tela tinha a lista das abas que NÃO precisavam
+      delas, e cada aba nova nascia presa: as Ocorrências sumiam até 27/12, a Potência e o Abaixo dos demais até 28/12, com
+      leitura própria e o aviso "Não consegui ler esta usina". Agora a lista é a das que precisam. Dentro da Potência, a
+      Corrente das strings diz o que faltou a ela (`correnteStrings`), e o Excel recusa a potência que não chegou: saía com o
+      nome desta usina e os números da aberta antes. Prova: `tests/test_abas_sem_as_strings_28_12.py`.
     - Os trackers são pedidos **sempre que a usina é lida** (abrir, "Tentar de novo", "Ler agora", a virada do dia, depois da OS).
       Com a usina aberta, são pedidos também uma vez por volta de 5 min, quando falharam ou quando, depois das 7h, ainda não há
       leitura de hoje (também na pausa). A lista vazia de antes das 7h é pedida mais uma vez com sol: na API PV a madrugada

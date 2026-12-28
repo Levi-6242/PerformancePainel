@@ -55,7 +55,7 @@ await abre(); R.push(await vai("trk")); await passa(1); R.push(estacao());
 R.push(await vai("str")); R.push(await vai("etm")); R.push(await vai("trk")); R.push(leituras());""")
     assert _tem_os_trackers(lendo) and _tem_os_trackers(falhou) and _tem_os_trackers(volta)
     assert "700 W/m² pico de hoje" in etm and "lido às 10:00" in etm and "Não consegui" not in etm
-    assert strings.startswith(ERRO + " rede Tentar de novo") and "As abas Trackers e ETM têm leitura própria" in strings
+    assert strings.startswith(ERRO + " rede Tentar de novo") and "As outras abas têm leitura própria" in strings
     assert lidas == [2, 1, 1]                       # as strings e a segunda tentativa de 1,5 s; trocar de aba não pede de novo
 
 

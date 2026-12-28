@@ -777,7 +777,17 @@ function moverDia(alvo, passo, dia) {
   const b = document.querySelector(`[data-navdia="${alvo}"]`), pn = b && b.closest(".painel"), fx = $("abasFix");
   if (pn) { const t = pn.getBoundingClientRect().top - (fx ? fx.offsetHeight : 0) - 8; if (t < 0) scrollTo(0, scrollY + t); }
 }
+// o que a aba não leu: a pausa (ou a usina que a fonte deixou de listar), ou o erro com o "Tentar de novo"
+const avisoNaoLeu = (u, frase, motivo, mais) =>
+  u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.${mais || ""}</div>`
+  : `<div class="erro"><b>${frase}</b> ${esc(motivo)} ` +
+    '<button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>';
 function correnteStrings(u, dr) {
+  // sem a lista de inversores a vista fica no lugar e diz qual leitura faltou; as outras da Potência não precisam dela
+  const falta = dr && dr.inv.length ? "" : dr ? '<div class="aviso">A leitura desta usina não trouxe inversor nenhum.</div>'
+    : !FALHOU[u.u] ? '<div class="carrega">Lendo os inversores desta usina…</div>'
+    : avisoNaoLeu(u, "Não consegui ler os inversores desta usina.", FALHOU[u.u],
+      " Sem a lista de inversores não há corrente das strings.");
   const dia = POT.fim, opt = SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}, nS = n => String(n).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
   const um = i => { const b = D.curvas[u.u + "|" + i.n + "|" + dia]; if (b === undefined) lerCurva(u, i.n, dia);
     const cv = b && Object.keys(b.s).length ? b : null, tit = `<div class="lt" style="margin:14px 0 2px">${esc(i.n)}</div>`;
@@ -795,7 +805,7 @@ function correnteStrings(u, dr) {
       <button class="btnl" data-pv="usina">Por usina</button><button class="btnl" data-pv="inv">Por inversor</button><button class="btnl on" data-pv="str">Corrente das strings</button>
       <button class="btnl ${SOLAR ? "on" : ""}" data-solar="1">Período solar (06–18h)</button></div>
     <div class="mais" style="margin-top:8px">Um gráfico por inversor, um embaixo do outro, com todas as strings dele. Cinza = gerando · <b style="color:var(--severo)">laranja</b> = corrente baixa · <b style="color:var(--critico)">vermelho</b> = sem corrente (o estado é o da leitura de agora, quando o dia é hoje).</div>
-    ${dr.inv.slice().sort((a, b) => natural(a.n, b.n)).map(um).join("")}${navDia("str", dia, dia, "")}</div>`;
+    ${falta || dr.inv.slice().sort((a, b) => natural(a.n, b.n)).map(um).join("")}${navDia("str", dia, dia, "")}</div>`;
 }
 // AS OCORRÊNCIAS DA USINA (Levi, 16/11/2026, 23h30: "Criar aba de ocorrências mostrando o que aconteceu e quando [...] em
 // formato de lista mostrando equipamento, o que foi, quando foi, clicando dá para plotar gráfico [...] um botão de criar OS
@@ -2268,7 +2278,8 @@ async function lerUsina(u, calada) {
   } catch (e) { const sem = !D.drill[u.u] || D.drill[u.u].cos;      // sem leitura da fonte na tela, a falha aparece também na releitura
     if (!calada || sem) { FALHOU[u.u] = String(e && e.message || e); DPLEU[u.u] = Date.now(); FVOLTA[u.u] = VOLTA; }
     else D.drill[u.u].naoVeio = String(e && e.message || e);      // a releitura que falha não troca a tela, mas é dita
-    if (SEL.u === u.u && sem && ABA !== "trk" && ABA !== "etm") desenhar(); }
+    // `redesenhar`: a falha chega até 90 s depois, e apagava o que a pessoa digitava na aba aberta (28/12/2026)
+    if (SEL.u === u.u && sem && ABA !== "trk" && ABA !== "etm") redesenhar(); }
   finally { delete LENDO[u.u]; }
 }
 // (g) O que o SCADA da Grid tem desta usina AGORA (trackers e estação), para aparecer mesmo quando a fonte dela no Tempo
@@ -3555,6 +3566,9 @@ async function exportar(qual) {
   let corpo;
   if (qual === "ger") { corpo = GERPR.excel(u); if (!corpo) { toast("Ainda não há o que exportar: a leitura não chegou"); return; } }
   else if (qual === "oc") corpo = planilhaOc(u);
+  // a potência que não chegou deixa em `D.pot` a da usina aberta antes: o Excel saía com o nome desta e os números daquela
+  else if (Pt.usina !== u.u || !Object.keys(Pt.inv).length) {      // 28/12/2026
+    toast("Ainda não há o que exportar: a leitura não chegou"); return; }
   else { const np = Object.keys(Pt.inv), ts = [...new Set(np.flatMap(n => Pt.inv[n].map(v => v[0])))].sort((a, b) => a - b), mp = {}; np.forEach(n => { mp[n] = Object.fromEntries(Pt.inv[n]); });
     const e = Pt.dia === HOJE ? etmU(u) : D.potd && D.potd.usina === u.u ? D.potd.irr[Pt.dia] : null, ex = e && e.x ? e.x.map(mm) : [];      // a irradiância do MESMO dia da potência
     corpo = {arquivo: "Potência " + u.u + " " + Pt.dia, abas: [{nome: "Potência (kW)", cabecalho: ["Hora"].concat(np, ["Usina"]), linhas: ts.map(m => [hm(m)].concat(np.map(n => mp[n][m] ?? null), [+np.reduce((a, n) => a + (mp[n][m] || 0), 0).toFixed(2)]))}]
@@ -4216,7 +4230,7 @@ function detalhe(u, bx) {
   // Barretos 1, Barretos 2, Barretos 1 deixava a ficha sem PR do mês nem kWh/kWp até recarregar a página
   else if (D.ger.usina !== u.u && !GERF[u.u]) lerGer(u);
   // a leitura que falhou, em cada aba com a sua (27/12/2026): as strings, os trackers e a estação não caem uma com a outra
-  const naoLeu = (frase, motivo, mais) => u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.${mais || ""}</div>` : `<div class="erro"><b>${frase}</b> ${esc(motivo)} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>`;
+  const naoLeu = (frase, motivo, mais) => avisoNaoLeu(u, frase, motivo, mais);
   const est = (i, s) => { const k = u.u + "|" + i.n + "|" + s[0]; return k in TRANCA ? (TRANCA[k] ? "trancada" : (s[2] === "trancada" ? "ativa" : s[2])) : s[2]; };
   const ruins = i => i.s.filter(s => ["sem_corrente", "baixa_perf"].includes(est(i, s))).length;
   // as Ocorrências em TODAS as fontes (Levi, 30/11/2026: "eu quero essa parte de ocorrências em todas as fontes de dados
@@ -4232,13 +4246,15 @@ function detalhe(u, bx) {
   const et = etmU(u);
   let h = `<div class="abas">${aba("us", "Usina")}${aba("str", "Strings", u.sf)}${aba("trk", "Trackers", u.tp)}${aba("etm", "ETM", Math.max(et ? et.flags.filter(f => f.tipo === "crit").length : 0, u.etmA.length))}${temOc ? aba("oc", "Ocorrências", OCN = ocAbertas(u, ocs)) : ""}${aba("bx", "Abaixo dos demais", bx.filter(b => b.sem).length)}${aba("gp", "Geração e PR")}${aba("pot", "Potência")}${aba("dp", "De-para")}</div>`;
   // a usina ainda sendo lida não segura a Geração e o De-para, que não dependem dela (há fonte que leva meio minuto)
-  if (!dr && ABA === "cf" && FALHOU[u.u]) { cp.innerHTML = h + `<div class="erro"><b>Não consegui ler esta usina na fonte dela.</b> ${esc(FALHOU[u.u])} <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` + cosConf(u, null); return; }
+  if (!dr && ABA === "cf" && FALHOU[u.u]) { cp.innerHTML = h + naoLeu("Não consegui ler esta usina na fonte dela.", FALHOU[u.u]) + cosConf(u, null); return; }
   // A FONTE FALHOU ANTES DE A LISTA DO COS CHEGAR (15/12/2026): o `lerUsina` só pede o formato de sempre pelo logger com
   // o COS já lido. Na usina aberta pelo link do sino, ou na que a fonte deixou de listar (a falha vem na hora), ele nunca
   // era tentado e ficava só o quadro do logger. Tenta aqui, uma vez (`COST`).
-  if (!dr && (ABA === "str" || ABA === "us") && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {pid: u.pid, inv: []});
-  // nem as Ocorrências, que saem do pacote (27/12/2026): com a fonte fora elas nunca apareciam
-  if (!dr && !["us", "trk", "etm", "gp", "dp", "oc"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? naoLeu("Não consegui ler esta usina.", FALHOU[u.u], prov ? " Abaixo, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + "." : "") + '<div class="aviso">As abas Trackers e ETM têm leitura própria e mostram o que houver dos trackers e da estação.</div>' : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
+  if (!dr && (ABA === "str" || ABA === "us" || ABA === "pot" && PV === "str") && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {pid: u.pid, inv: []});
+  // SÓ ESPERA AS STRINGS A ABA QUE PRECISA DELAS (28/12/2026): a Strings e a Conferir fontes. A lista daqui era a das que
+  // NÃO precisavam, e cada aba nova nascia presa: as Ocorrências até 27/12, a Potência e o Abaixo dos demais até 28/12, que
+  // têm leitura própria e diziam "Não consegui ler esta usina". A Corrente das strings, na Potência, diz ela o que faltou.
+  if (!dr && ["str", "cf"].includes(ABA)) { const prov = ABA === "str" ? cosProv(u) : ""; cp.innerHTML = h + (FALHOU[u.u] ? naoLeu("Não consegui ler esta usina.", FALHOU[u.u], prov ? " Abaixo, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + "." : "") + '<div class="aviso">As outras abas têm leitura própria e mostram o que houver.</div>' : `<div class="carrega"${prov ? ' style="padding:16px 0 0"' : ""}>${ABA === "str" ? (prov ? "Lendo os inversores e as strings desta usina na fonte dela (a API PV leva de 10 a 60 s)… Enquanto ela não responde, a leitura de agora do logger do COS" + (COSDR[u.u] ? " (no formato de sempre não deu: " + esc(COSDR[u.u]) + ")" : "") + ":" : "Lendo os inversores e as strings desta usina… (os trackers e a estação já estão sendo lidos ao mesmo tempo)") : "Lendo esta usina…"}</div>`) + prov; return; }
   if (ABA === "us") {
     h += USINA.html(u, dr || null, ocs);      // não espera a leitura da fonte: cada bloco enche quando o dado dele chega
   } else if (ABA === "str") {

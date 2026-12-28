@@ -440,7 +440,7 @@ def test_a_aba_usina_e_a_primeira_e_a_que_abre_no_clique():
 def test_a_aba_usina_nao_espera_a_leitura_da_fonte():
     """A leitura da usina leva de 0,2 a 60 s conforme a fonte: a aba abre com a curva guardada e cada bloco enche quando o
     dado dele chega."""
-    assert '!["us", "trk", "etm", "gp", "dp"' in SALA
+    assert 'if (!dr && ["str", "cf"].includes(ABA))' in SALA
     assert "USINA.html(u, dr || null" in SALA
     assert '(!aba || ABA === aba || ABA === "us"' in SALA
 

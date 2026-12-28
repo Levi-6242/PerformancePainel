@@ -988,7 +988,7 @@ def test_a_usina_le_strings_trackers_e_estacao_ao_mesmo_tempo():
     ler = html[html.index("async function lerUsina(u, calada) {"):html.index("// (g) O que o SCADA da Grid tem desta usina AGORA")]
     assert "  lerEtms(SKEY[u.g], u); lerTrks(u);\n  if (!dr && !FALHOU[u.u]) lerUsina(u);" in html                                    # os três saem juntos
     assert "    marcaCalados(dr, sk);\n    D.drill[u.u] = dr;\n" in ler and "dr.inv = inv; delete dr.cos; dr.em = Date.now()" in ler
-    assert "EPT[sk]" not in ler and ".trk" not in ler and '&& ABA !== "trk" && ABA !== "etm") desenhar(); }' in ler                # e nenhum mora na leitura do outro (27/12/2026)
+    assert "EPT[sk]" not in ler and ".trk" not in ler and '&& ABA !== "trk" && ABA !== "etm") redesenhar(); }' in ler                # e nenhum mora na leitura do outro (27/12/2026)
     assert 'const dr = D.drill[u.u], cp = $("corpo");' in html
     # os cartões de string: valores no centro e 20% mais estreitos (62 → 50 px)
     assert "button.st{width:auto;min-width:50px;" in html and "align-items:center;justify-content:flex-start;gap:2px;text-align:center;" in html
@@ -1333,7 +1333,7 @@ def test_as_falhas_do_mes_dentro_da_sala():
     assert 'f.src = "/painel/falhas?embed=1&" + new URLSearchParams(Object.assign({g, pid}, c ? {c, ps: ps.join(",")} : {}))' in html   # a carteira vai junto (25/12)
     assert 'f.contentWindow.postMessage({gc: "st-recorte", g, pid, c, ps}, location.origin)' in html     # trocar o recorte não recarrega o quadro
     assert 'if (ev.source !== f.contentWindow) return;' in html                                   # só o quadro das falhas manda na altura, no aviso e na OS
-    assert 'if (d.gc === "st-criar-os") abreJanela(' in html and '!["us", "trk", "etm", "gp", "dp", "oc"].includes(ABA)' in html
+    assert 'if (d.gc === "st-criar-os") abreJanela(' in html and 'if (!dr && ["str", "cf"].includes(ABA))' in html
 
 
 def test_a_usina_com_logger_no_cos_mostra_as_strings_sem_esperar_a_api_pv():

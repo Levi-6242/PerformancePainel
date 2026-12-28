@@ -136,7 +136,8 @@ function lerCosInv() { pedidos++; return voo; } lerCosInv.p = voo;              
 def test_a_fonte_que_falhou_antes_do_cos_ainda_tenta_o_formato_de_sempre_uma_vez():
     i = TPL.index("\nasync function cosParaDrill(")
     assert TPL[i:TPL.index("\n}", i)].lstrip().startswith("async function cosParaDrill(u, dr) {\n  COST[u.u] = 1;")
-    gat = 'if (!dr && (ABA === "str" || ABA === "us") && FALHOU[u.u] && COSI && !COSI.erro && COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {'
+    gat = ('if (!dr && (ABA === "str" || ABA === "us" || ABA === "pot" && PV === "str") && FALHOU[u.u] && COSI && !COSI.erro '
+           '&& COSU[u.g + "|" + u.u] && ehApiPv(SKEY[u.g], u.pid) && !COST[u.u]) cosParaDrill(u, {')
     assert TPL.count(gat) == 1 and TPL.index(gat) < TPL.index('const prov = ABA === "str" ? cosProv(u) : "";')
 
 

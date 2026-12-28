@@ -663,7 +663,7 @@ const USINA = (() => {
   function html(u, dr, ocs) {
     const c = lerCurva(u); lerMural(u); PROVA.doMes(u, mesAtual(), ocs); lerOsFeed(mesAtual()); releAberta(u, D.drill[u.u]);
     const inv = junta(u, dr, c.d), cv = inv.filter(i => i.kw.length), sm = somaUsina(cv), S = sol(etmU(u)), f = faixas(cv, solDe(S)), vivos = gerando(dr, cv, f), hoje = deHojeNaCurva(cv, f, vivos), par = agrupa(hoje.cru, hoje.cv, inv.length, f.fim, vivos);
-    const falhou = !D.drill[u.u] && FALHOU[u.u] && !u.pausa ? `<div class="aviso" style="border-left:3px solid var(--alerta)"><b style="color:var(--tinta)">A fonte não respondeu agora.</b> ${esc(FALHOU[u.u])} Abaixo, o que o servidor já tinha desta usina. <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` : "";
+    const falhou = !D.drill[u.u] && FALHOU[u.u] && !u.pausa && !u.fora ? `<div class="aviso" style="border-left:3px solid var(--alerta)"><b style="color:var(--tinta)">A fonte não respondeu agora.</b> ${esc(FALHOU[u.u])} Abaixo, o que o servidor já tinha desta usina. <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` : "";
     // a lista soma mais inversores do que a planta aberta traz (a linha "Mandaguaçu": 40, e a leitura 8): dito, e não calado. A Lyon,
     // que a lista repete ao lado das cinco partes, diz onde está o resto
     const pt = u.u === u.fis ? todas().filter(x => x.g === u.g && x.fis === u.fis && x.u !== u.u).map(x => esc(x.u)) : [];
