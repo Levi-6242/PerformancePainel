@@ -11657,25 +11657,37 @@ def _axis_etm_com_scada(d, force=False):
 @app.route("/api/sunop/etm/chart")
 @app.route("/api/axis/etm/chart")
 def api_sunop_etm_chart():
+    """A curva da estação num dia. Sem `estacao`, a da usina (28/12/2026): a MAB100 e a TIM100 têm a ESTM_1 e a ESTM_2, e a
+    única da JCD100 se chama ESTM_1. A Sala não dizia qual queria, a rota lia a "ESTM", que nelas não existe, e a aba saía
+    vazia com o dado na fonte. Com duas ou mais, cada uma vai com o nome dela em `por_estacao` e o topo segue vazio: nem
+    média, nem uma só, escolhida sem dizer qual."""
     inst = "axis" if flask_request.path.startswith("/api/axis/") else "gridco"
     plant = (flask_request.args.get("plant") or "").strip()
-    est   = (flask_request.args.get("estacao") or "ESTM").strip() or "ESTM"
+    est   = (flask_request.args.get("estacao") or "").strip()
     dia   = (flask_request.args.get("date") or datetime.now().strftime("%Y-%m-%d")).strip()
     ensure_sunop_meta(inst)
-    meta = _si(inst)["meta"].get(plant, {})
-    stations = meta.get("etm_stations") or {"ESTM": {
-        "poa": f"{plant}.ESTM.POA.IRAD", "ghi": f"{plant}.ESTM.GHI.IRAD",
-        "poari": f"{plant}.ESTM.POA_R.IRAD"}}
-    paths = stations.get(est) or {}
-    used = [paths[k] for k in ("poa", "ghi", "poari") if paths.get(k)]
-    hist = _sunop_analog_history(used, f"{dia}T00:00:00", f"{dia}T23:59:59", inst)
-    merged = _merge_etm(hist, paths)
-    return jsonify({
-        "labels": [ts[11:16] for ts, _, _, _ in merged],
-        "poa":   [p for _, p, _, _ in merged],
-        "ghi":   [g for _, _, g, _ in merged],
-        "poari": [r for _, _, _, r in merged],
-    })
+    stations = _sunop_etm_estacoes_da_usina(plant, inst)
+    reais = sorted(s for s in stations if s != "AIML")        # a AIML é a previsão da SunOp, e não uma estação
+    nomes = [est] if est else reais
+    used = [stations[s][k] for s in nomes if s in stations for k in ("poa", "ghi", "poari") if stations[s].get(k)]
+    # Com duas ou mais, direto na SunOp, num pedido só: o acervo do gêmeo guarda uma estação por usina (a ESTM_1 e a ESTM_2 da
+    # MAB100 caem no mesmo lugar) e entregava o número de uma com o nome da outra.
+    busca = _sunop_analog_history_api if len(reais) > 1 else _sunop_analog_history
+    hist = busca(used, f"{dia}T00:00:00", f"{dia}T23:59:59", inst)
+    if not hist and inst == "gridco" and (_sunop_edge_aberto() or _sunop_sem_rede(inst)):
+        return jsonify({"error": _sunop_motivo_sem_leitura(inst)}), 503      # quem não leu fomos nós, e não a estação
+
+    def curva(s):
+        merged = _merge_etm(hist, stations.get(s) or {})
+        return {
+            "labels": [ts[11:16] for ts, _, _, _ in merged],
+            "poa":   [p for _, p, _, _ in merged],
+            "ghi":   [g for _, _, g, _ in merged],
+            "poari": [r for _, _, _, r in merged],
+        }
+    if len(nomes) > 1:
+        return jsonify({**curva(None), "por_estacao": [{"estacao": s, **curva(s)} for s in nomes]})
+    return jsonify(curva(nomes[0] if nomes else None))
 
 
 # ── SunOp: Trackers (POSAL alvo, POSAT atual, desvio, estado) ──────────────────

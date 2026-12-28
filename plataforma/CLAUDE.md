@@ -4230,6 +4230,14 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     contínuo. A API PV só entrega a estação do dia de hoje (`sem_historico`) e a tela diz. Rota nova para o scadaGridco:
     `/api/greenyellow/etm/chart` e `/api/apolo/etm/chart` (`?plant=&date=`; a série do `_sg.etm_do_dia` de 5 em 5 min,
     guardada 10 min hoje e 6 h dia passado). Usina sem leitura de agora da estação ganha o bloco "Histórico da estação".
+  - **A usina de duas estações mostra as duas, cada uma com o nome dela (28/12/2026).** A MAB100 e a TIM100 têm a ESTM_1 e a
+    ESTM_2, e a única da JCD100 se chama ESTM_1. A Sala pedia a curva sem dizer de qual, a rota lia a "ESTM", que nelas não
+    existe, e o dia passado saía sempre "Sem leitura da estação neste dia", com o dado na fonte. Sem `estacao`, o
+    `/api/sunop/etm/chart` responde a da usina; com duas ou mais, cada uma em `por_estacao` e o topo vazio (nem média, nem uma
+    só, escolhida sem dizer). Essas saem direto da SunOp, num pedido só: o acervo do gêmeo guarda uma estação por usina e
+    entregava o número de uma com o nome da outra. A AIML é a previsão da SunOp, e não uma estação. Com a SunOp pausada, 503
+    com o motivo, nunca "sem leitura". Na aba (`etmEstacoes`), os picos, os sinais e o gráfico de cada uma, e de qual é a
+    irradiação da usina. Prova: `tests/test_curva_de_cada_estacao_28_12.py`.
   - **A estação acompanha a volta da tela (27/12/2026).** A lista das estações era lida uma vez por página: com a Sala aberta
     o dia inteiro, a aba ETM seguia com a análise da hora em que a página abriu e, no dia seguinte, com o pico da véspera como
     "pico de hoje". Agora cada volta de 5 min (`VOLTA`) pede de novo, uma vez, só o que está na tela

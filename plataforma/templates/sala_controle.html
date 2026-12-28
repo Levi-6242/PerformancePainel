@@ -1939,16 +1939,30 @@ async function lerEtmDia(u, dia) {
   const sk = SKEY[u.g], url = etmUrl(sk, u.pid, dia), pedir = () => pega(url, 120000);
   let r;
   try { const j = await (EM_FILA.includes(sk) ? (FILA_CURVA = FILA_CURVA.then(pedir, pedir)) : pedir());
-    r = j.sem_historico ? {sem: true} : {x: (j.labels || []).map(mm), poa: j.poa || [], ghi: j.ghi || []}; }
+    const le = c => ({est: c.estacao, x: (c.labels || []).map(mm), poa: c.poa || [], ghi: c.ghi || []});
+    r = j.sem_historico ? {sem: true} : j.por_estacao ? {ests: j.por_estacao.map(le)} : le(j); }
   catch (e) { r = {erro: String(e && e.message || e)}; }
   if (ETMD.usina !== u.u) return;
   ETMD.dias[dia] = r;
   if (SEL.u === u.u && ABA === "etm") desenhar();
 }
+// AS ESTAÇÕES DA USINA (28/12/2026). A MAB100 e a TIM100 têm duas, a ESTM_1 e a ESTM_2: o dia passado saía sempre vazio, porque
+// a tela não dizia qual queria, e hoje a aba ficava com a de leitura pior, sem nome. Com duas ou mais, cada uma vai com o nome
+// dela: aqui, as de hoje, da leitura que a aba já tem (`vale`: a que o resto da ficha usa). Com uma só a lista sai vazia, e a
+// aba é a de sempre. A AIML é a previsão da SunOp, e não uma estação.
+const etmNome = k => String(k).replace(/_/g, " "), etmTit = t => `<div class="lt" style="margin:14px 0 4px">${esc(t)}</div>`;
+function etmEstacoes(u) {
+  for (const s of [etmS(u), etmS(u, 1)]) {
+    const l = s.rows.filter(r => r.etm_est && r.etm_est !== "AIML" && String(r.plant_id) === String(u.pid));
+    if (l.length) return l.length < 2 ? [] : l.sort((a, b) => a.etm_est.localeCompare(b.etm_est))
+      .map(r => ({...etmDe(s, r), est: r.etm_est, vale: r === linhaDaEstacao(s.rows, u.pid, u.u)}));
+  }
+  return [];
+}
 // o gráfico da aba ETM: hoje sai da leitura que a aba já tem (`e`), que acompanha a volta (a sem leitura
 // hoje vem vazia: não se pede, que na SunOp é cota); os outros dias, das rotas acima
 function etmGrafico(u, e) {
-  const sk = SKEY[u.g];
+  const sk = SKEY[u.g], ests = etmEstacoes(u);
   if (!ETMH.ini) ETMH.ini = ETMH.fim = HOJE;
   const dias = []; for (let k = 0, d0 = ETMH.ini; k < ETM_DIAS_MAX && d0 <= ETMH.fim; k++, d0 = addDia(d0, 1)) dias.push(d0);
   const campo = (k, v) => `<input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-etmh="${k}" value="${v}" min="${addDia(HOJE, -45)}" max="${HOJE}" aria-label="${k === "ini" ? "De" : "Até"}">`;
@@ -1956,20 +1970,34 @@ function etmGrafico(u, e) {
   let h = `<div class="diasel" style="margin-top:10px;gap:8px"><span>De</span>${campo("ini", ETMH.ini)}<span>Até</span>${campo("fim", ETMH.fim)}<span>até ${ETM_DIAS_MAX} dias</span><span style="flex:1"></span>
     ${umDia ? `<button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>` : ""}</div>`;
   const leg = '<div class="lin"><span><i style="background:var(--c-poa)"></i>POA</span><span><i style="background:var(--c-ghi)"></i>GHI</span></div>';
-  if (umDia && dias[0] === HOJE && e && !e.velha)
+  if (umDia && dias[0] === HOJE && e && !e.velha && !ests.length)
     return h + linhas([{nome: "POA", x: (e.x || []).map(mm), y: e.poa || [], cor: "var(--c-poa)", forte: true}, {nome: "GHI", x: (e.x || []).map(mm), y: e.ghi || [], cor: "var(--c-ghi)", forte: true}].filter(s => s.y.length), "Irradiância do dia", "W/m²", janela) + leg;
   if (!etmUrl(sk, u.pid, HOJE)) return h + '<div class="aviso">Esta fonte não tem a curva da estação por dia.</div>';
   if (ETMD.usina !== u.u) { ETMD.usina = u.u; ETMD.dias = {}; }
-  const deHoje = e && {x: e.x.map(mm), poa: e.poa, ghi: e.ghi}, doDia = d => d === HOJE && deHoje || ETMD.dias[d];
+  const deHoje = ests.length ? {ests: ests.map(x => ({...x, x: x.x.map(mm)}))} : e && {x: e.x.map(mm), poa: e.poa, ghi: e.ghi},
+    doDia = d => d === HOJE && deHoje || ETMD.dias[d];
   dias.forEach(d => { if (!doDia(d)) lerEtmDia(u, d); });
   const lendo = dias.filter(d => doDia(d) == null).length;
   if (lendo) return h + `<div class="carrega" style="padding:18px 0">Lendo a estação em ${lendo === 1 ? "1 dia" : lendo + " dias"}…</div>`;
   const sem = dias.filter(d => doDia(d).sem), err = dias.filter(d => doDia(d).erro);
-  const junta = c => { const xs = [], ys = []; dias.forEach((d, k) => { const r = doDia(d), v = r && r[c]; if (!v || !v.length) { if (xs.length) { xs.push(k * 1440); ys.push(null); } return; } r.x.forEach((m, i) => { if (m === m) { xs.push((umDia ? 0 : k * 1440) + m); ys.push(v[i]); } }); }); return [xs, ys]; };
-  const [xp, yp] = junta("poa"), [xg, yg] = junta("ghi");
-  const ser = [{nome: "POA", x: xp, y: yp, cor: "var(--c-poa)", forte: true}, {nome: "GHI", x: xg, y: yg, cor: "var(--c-ghi)", forte: true}].filter(s => s.y.some(v => v != null));
-  h += ser.length ? linhas(ser, umDia ? "Irradiância de " + dm(dias[0]) : "Irradiância de " + dm(dias[0]) + " a " + dm(dias[dias.length - 1]), "W/m²", umDia ? janela : {x0: 0, x1: dias.length * 1440, dias}) + leg
-    : err.length === dias.length ? "" : `<div class="zero" style="padding:20px 0">Sem leitura da estação ${umDia ? "neste dia" : "nestes dias"}.</div>`;
+  // `est`: a estação, na usina de duas ou mais; sem ela, a única da usina
+  const curva = est => {
+    const lida = d => est ? (doDia(d).ests || []).find(x => x.est === est) : doDia(d);
+    const junta = c => { const xs = [], ys = [];
+      dias.forEach((d, k) => { const r = lida(d), v = r && r[c];
+        if (!v || !v.length) { if (xs.length) { xs.push(k * 1440); ys.push(null); } return; }
+        r.x.forEach((m, i) => { if (m === m) { xs.push((umDia ? 0 : k * 1440) + m); ys.push(v[i]); } }); });
+      return [xs, ys]; };
+    const [xp, yp] = junta("poa"), [xg, yg] = junta("ghi");
+    const ser = [{nome: "POA", x: xp, y: yp, cor: "var(--c-poa)", forte: true},
+      {nome: "GHI", x: xg, y: yg, cor: "var(--c-ghi)", forte: true}].filter(s => s.y.some(v => v != null));
+    const rot = "Irradiância de " + dm(dias[0]) + (umDia ? "" : " a " + dm(dias[dias.length - 1]));
+    return ser.length ? linhas(ser, rot, "W/m²", umDia ? janela : {x0: 0, x1: dias.length * 1440, dias}) + leg
+      : err.length === dias.length ? ""
+      : `<div class="zero" style="padding:20px 0">Sem leitura da estação ${umDia ? "neste dia" : "nestes dias"}.</div>`;
+  };
+  const nomes = [...new Set(dias.flatMap(d => (doDia(d).ests || []).map(x => x.est)))].sort();
+  h += nomes.length ? nomes.map(k => etmTit(etmNome(k)) + curva(k)).join("") : curva();
   if (sem.length) h += `<div class="mais">Sem a curva de ${sem.map(dm).join(", ")}: a API PV só entrega a estação do dia de hoje.</div>`;
   if (err.length) h += `<div class="mais">Não consegui ler ${err.map(dm).join(", ")}: ${esc(ETMD.dias[err[0]].erro)} <button class="btnl" data-etmdenovo="1" style="margin-left:6px">Tentar de novo</button></div>`;
   return h;
@@ -4411,10 +4439,24 @@ function detalhe(u, bx) {
     else if (e.velha) h += `<div class="painel"><h3>Estação solarimétrica · sem leitura hoje</h3><p>${e.pausa ? esc(u.pausa || "SunOp pausada") + ". " : ""}${e.velha === "sem data" ? "A fonte não trouxe leitura desta estação hoje." : `A última leitura da estação na fonte é de ${esc(e.velha)}.`}</p>${e.flags.length ? `<div>${sinais(e.flags)}</div>` : ""}${GERPR.daEstacao(u, dr) ? `<div class="sens">${GERPR.daEstacao(u, dr)}</div>` : ""}${etmGrafico(u, e)}
         <div class="diasel" style="margin-top:12px">${PODE ? '<button class="btnl" data-etmos="1">Abrir OS da estação</button>' : ""}<button class="btnl" data-etmhist="0">OSs da estação</button></div></div>` + scadaBloco(u, "etm");
     else { const sn = {poa: "POA", ghi: "GHI", poari: "POA-RI"}, crit = e.flags.filter(f => f.tipo === "crit").length, av = e.flags.filter(f => f.tipo === "warn").length;
-      h += `<div class="painel" style="border-left:3px solid ${crit ? "var(--critico)" : av ? "var(--alerta)" : "var(--ok)"}"><h3>Estação solarimétrica · ${crit ? "com alarme" : av ? "com aviso" : "sem alarme"} · lido às ${esc(e.lido)}</h3>
+      const ests = etmEstacoes(u), irr = GERPR.daEstacao(u, dr), sens = t => `<div class="sens">${t}</div>`;
+      const pico = e => Object.entries(e.sens).map(([k, v]) => { const ok = v.status === "ok";
+          return `<div><small>${sn[k] || k}</small><b>${ok ? nf(v.pico, 0) + " W/m²" : "—"}</b>
+            <span class="tag ${ok ? "o" : "n"}">${ok ? "pico de hoje" : "sem leitura"}</span></div>`; }).join("")
+        + (e.tm && tempOk(e.tm.agora) ? `<div><small>Temperatura do módulo</small><b>${tempCel(e.tm.agora, u.g)}</b>
+            <span class="tag n" title="A leitura mais nova da estação e o maior valor de hoje">às ${esc(e.tm.em || "")}
+            · pico ${nf(e.tm.pico, 0)} °C</span></div>` : "");
+      const sinal = x => `<div>${sinais(x.flags) || (x.velha ? "" : '<span class="tag o">Nenhum sinal</span>')}</div>`;
+      // na usina de duas ou mais, os picos e os sinais de cada estação com o nome dela, e de qual delas é a irradiação de hoje
+      const quando = x => " · " + (!x.velha ? "lido às " + x.lido : x.pausa ? u.pausa || "SunOp pausada" : "sem leitura hoje");
+      const varias = () => { const da = e.ipoa > 0 && ests.find(x => x.vale);
+        return ests.map(x => etmTit(etmNome(x.est) + quando(x)) + (x.velha ? "" : sens(pico(x))) + sinal(x)).join("")
+          + (irr ? etmTit("Irradiação da usina" + (da ? " · a de hoje é a da " + etmNome(da.est) : "")) + sens(irr) : ""); };
+      h += `<div class="painel" style="border-left:3px solid ${crit ? "var(--critico)" : av ? "var(--alerta)" : "var(--ok)"}">
+        <h3>Estação solarimétrica · ${crit ? "com alarme" : av ? "com aviso" : "sem alarme"}${
+          ests.length ? "" : esc(quando(e))}</h3>
         <p>Só IPOA (POA) e GHI em zero com sol alarmam; o resto é aviso. Sem comunicação sai em violeta.</p>
-        <div class="sens">${Object.entries(e.sens).map(([k, v]) => `<div><small>${sn[k] || k}</small><b>${v.status === "ok" ? nf(v.pico, 0) + " W/m²" : "—"}</b> <span class="tag ${v.status === "ok" ? "o" : "n"}">${v.status === "ok" ? "pico de hoje" : "sem leitura"}</span></div>`).join("")}${e.tm && tempOk(e.tm.agora) ? `<div><small>Temperatura do módulo</small><b>${tempCel(e.tm.agora, u.g)}</b> <span class="tag n" title="A leitura mais nova da estação e o maior valor de hoje">às ${esc(e.tm.em || "")} · pico ${nf(e.tm.pico, 0)} °C</span></div>` : ""}${GERPR.daEstacao(u, dr)}</div>
-        <div>${sinais(e.flags) || '<span class="tag o">Nenhum sinal</span>'}</div>
+        ${ests.length ? varias() : sens(pico(e) + irr) + sinal(e)}
         ${etmGrafico(u, e)}
         <div class="diasel" style="margin-top:12px">${PODE ? '<button class="btnl" data-etmos="1">Abrir OS da estação</button>' : ""}<button class="btnl" data-etmhist="0">OSs da estação</button></div></div>`; }
   } else if (ABA === "gp") {
