@@ -1000,7 +1000,7 @@ function feedTodas(dd, geral) {
 let FEEDCH = {mes: null, d: null, lendo: false, erro: "", velho: false}, FEEDVIN = {d: null, lendo: false, em: 0, velho: false}, OSVER = 0;
 // as paradas desconsideradas (a lista do servidor: a mesma que o worker lê na montagem do pacote)
 function lerDesc() {
-  if ((DESC.d && !DESC.velho) || DESC.lendo || Date.now() - DESC.em < 60000) return;
+  if ((DESC.d && !DESC.velho) || DESC.lendo || Date.now() - DESC.em < 3e5) return;      // a que falhou, na volta seguinte
   DESC.lendo = true; DESC.em = Date.now(); DESC.velho = false;
   pega("/api/painel/falhas/desconsideradas", 30000).then(j => { if (!j || j.ok === false) return;
       DESC.d = j; DESC.s = new Set(Object.keys(j.strings || {})); DESC.t = new Set(Object.keys(j.trackers || {})); DESC.v++; })
@@ -1011,7 +1011,7 @@ function lerOsFeed(m) {
     FEEDCH = {mes: m, d: fica, lendo: true, erro: "", velho: false};
     pega("/api/sala/chamados-trk/todas?mes=" + m, 90000).then(j => { if (j && j.chamados_ok === false && fica) return; FEEDCH.d = j; if (j && j.carregando) setTimeout(() => { FEEDCH.velho = true; ocPinta(); }, 8000); })
       .catch(e => { if (!fica) FEEDCH.erro = String(e && e.message || e); }).finally(() => { FEEDCH.lendo = false; OSVER++; ocPinta(); }); }
-  if ((!FEEDVIN.d || FEEDVIN.velho) && !FEEDVIN.lendo && Date.now() - FEEDVIN.em > 60000) { FEEDVIN.lendo = true; FEEDVIN.em = Date.now(); FEEDVIN.velho = false;
+  if ((!FEEDVIN.d || FEEDVIN.velho) && !FEEDVIN.lendo && Date.now() - FEEDVIN.em > 3e5) { FEEDVIN.lendo = true; FEEDVIN.em = Date.now(); FEEDVIN.velho = false;
     pega("/api/painel/falhas/vinculos", 30000).then(j => { if (j && j.ok !== false) FEEDVIN.d = j; }).catch(() => {}).finally(() => { FEEDVIN.lendo = false; OSVER++; ocPinta(); }); }
 }
 const ocN = s => String(s).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
@@ -1137,9 +1137,15 @@ function ocPrepara(u, o) {
   // com o gráfico guardado (`PROVA`, 27/12/2026) a linha não vai mais à fonte; falta só a hora da volta do tracker, que sai da curva desse dia
   const pronto = !!PROVA.de(o) && !(PROVA.estado.det && (SEL.u ? OC.aberta === o.k : FEED.aberta === u.g + "|" + u.u + "|" + o.k));      // o "Ver cada string" é da linha aberta
   if (o.ts.length) { if (!pronto) lerTrkF(u, o.dia); const d = diaVolta(o); if (d && (pronto || d !== o.dia)) lerTrkF(u, d); }
-  // na ficha com a fonte fora, quem pede de novo é o botão da aba Strings, não o mouse que passa pelas linhas (27/12/2026)
-  if (o.invs.length && !pronto && !(SEL.u && FALHOU[u.u])) quandoUsina(u).then(ok => { if (ok) o.invs.slice(0, 3).forEach(n => lerCurva(u, n, o.dia)); });
+  // com a fonte fora, quem pede de novo é a volta ou o botão, não o mouse que passa pelas linhas (`podeLer`)
+  if (o.invs.length && !pronto && (D.drill[u.u] || podeLer(u))) quandoUsina(u).then(ok => { if (ok) o.invs.slice(0, 3).forEach(n => lerCurva(u, n, o.dia)); });
 }
+// A USINA QUE FALHOU É PEDIDA DE NOVO UMA VEZ POR VOLTA, ou no "Tentar de novo" (28/12/2026). Na lista de todas as usinas,
+// cada linha dela em que o mouse parava pedia outra vez: 20 linhas num minuto, 60 pedidos à fonte que não respondia. Onde há
+// cota, só no botão; na pausa e na que a fonte não lista mais, nem nele: a resposta seria a mesma (a regra do `releAberta`).
+const podeLer = u => !FALHOU[u.u] || (FVOLTA[u.u] !== VOLTA && !u.pausa && !u.fora && !RELE_COM_COTA.includes(SKEY[u.g]));
+// o botão da linha aberta; `k` = a chave do que falhou: a usina, a curva do inversor no dia ou a dos trackers
+const denovoOc = k => ` <button class="btnl" data-ocnovo="${esc(k)}">Tentar de novo</button>`;
 // a leitura da usina (as strings e os ids dos inversores), que a curva por string precisa; sem abrir a usina
 function quandoUsina(u) { if (D.drill[u.u]) return Promise.resolve(true);
   if (!LENDO[u.u]) lerUsina(u);
@@ -1149,19 +1155,21 @@ function quandoUsina(u) { if (D.drill[u.u]) return Promise.resolve(true);
 function grafOcorr(u, o) {
   const opt = SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}, dr = D.drill[u.u]; let g = "";
   // com a fonte fora não pede de novo sozinho: cada resposta redesenha a linha aberta, e era um pedido atrás do outro (27/12/2026)
-  if (o.invs.length && !dr) { if (!FALHOU[u.u]) quandoUsina(u).then(ocPinta); g += `<div class="gi"><p>${FALHOU[u.u] ? "Não consegui ler a usina agora: abra pela aba Strings." : "Lendo a usina…"}</p></div>`; }
+  if (o.invs.length && !dr) { if (podeLer(u)) quandoUsina(u).then(ocPinta); const e = FALHOU[u.u];
+    g += `<div class="gi"><p>${!e ? "Lendo a usina…" : u.pausa || u.fora ? "Sem leitura nova da fonte" + semNova(u) + "."
+      : "Não consegui ler a usina agora: " + esc(e) + denovoOc(u.u)}</p></div>`; }
   else o.invs.slice(0, 3).forEach(n => { const i = dr.inv.find(z => z.n === n), bruta = D.curvas[u.u + "|" + n + "|" + o.dia];
     if (!i) { g += `<div class="gi"><p>${esc(n)}: este inversor não está na leitura de agora da usina.</p></div>`; return; }
     if (bruta === undefined) lerCurva(u, n, o.dia);
     const cv = bruta && Object.keys(bruta.s).length ? bruta : null, marc = new Set(o.ss.filter(e => e.inv === n).map(e => ocN(e.s)));
-    if (!cv) { g += `<div class="gi"><p>${esc(n)}: ${!bruta ? "lendo a curva…" : bruta.erro ? esc(bruta.erro) : "a fonte não trouxe curva por string neste dia" + (bruta.porque ? " (" + esc(bruta.porque) + ")" : "") + "."}</p></div>`; return; }
+    if (!cv) { g += `<div class="gi"><p>${esc(n)}: ${!bruta ? "lendo a curva…" : bruta.erro ? esc(bruta.erro) + denovoOc(u.u + "|" + n + "|" + o.dia) : "a fonte não trouxe curva por string neste dia" + (bruta.porque ? " (" + esc(bruta.porque) + ")" : "") + "."}</p></div>`; return; }
     const ser = Object.keys(cv.s).map(nm => { const sn = ocN(nm), r = marc.has(sn); return {nome: nm, sn, x: cv.s[nm][0].map(mm), y: cv.s[nm][1], cor: r ? "var(--critico)" : "var(--neutro)", forte: r, larg: r ? 2.2 : 1.1, op: r ? 1 : .55}; });
     g += `<div class="gi"><div class="mais" style="margin:0 0 4px"><b style="color:var(--tinta)">${esc(n)}</b> · curva das strings em ${dm(o.dia)} · em vermelho, as desta ocorrência</div>${linhas(ser, "Curva por string · " + n, cv.un || "A", Object.assign({alto: 200}, opt))}</div>`; });
   if (o.invs.length > 3) g += `<div class="mais">Mais ${o.invs.length - 3} inversor${o.invs.length - 3 > 1 ? "es" : ""} nesta ocorrência: abra pela aba Strings.</div>`;
   if (o.ts.length) { const ids = new Set(o.ts.map(e => String(e.id))), dv = diaVolta(o);
     [o.dia].concat(dv && dv !== o.dia ? [dv] : []).forEach((d, k) => { if (EPT[SKEY[u.g]]) lerTrkF(u, d); const c = trkDoDia(u, d);
       if (!c) { g += `<div class="gi"><p>Lendo os trackers de ${dm(d)}…</p></div>`; return; }
-      if (c.erro || !Object.keys(c.t).length) { g += `<div class="gi"><p>Sem a curva dos trackers em ${dm(d)}${c.erro ? ": " + esc(c.erro) : "."}</p></div>`; return; }
+      if (c.erro || !Object.keys(c.t).length) { g += `<div class="gi"><p>Sem a curva dos trackers em ${dm(d)}${c.erro ? ": " + esc(c.erro) + denovoOc(u.u + "|" + d) : "."}</p></div>`; return; }
       const st = Object.entries(c.t).filter(([id]) => ids.has(String(id))).map(([id, v]) => ({nome: id, x: v.p.map(q => q[0]), y: v.p.map(q => q[1]), cor: k ? "var(--ok)" : "var(--critico)", larg: 1.6, op: .9, forte: true}));
       st.push({nome: "Alvo", x: c.alvo.map(q => q[0]), y: c.alvo.map(q => q[1]), cor: "var(--tinta)", larg: 1.8, dash: "7 5", op: .9, forte: true});
       g += `<div class="gi"><div class="mais" style="margin:0 0 4px"><b style="color:var(--tinta)">${esc([...ids].slice(0, 12).join(", "))}${ids.size > 12 ? "…" : ""}</b> · ângulo em ${dm(d)}${k ? " (o dia da volta)" : ""} · o alvo tracejado</div>${linhas(st, "Ângulo dos trackers em " + dm(d), "Ângulo (°)", Object.assign({alto: 200}, opt))}</div>`; }); }
@@ -2042,7 +2050,7 @@ function recontaSd() { if (!D || !D.sdS) return; const por = {};
   Object.entries(D.sdS).forEach(([k, l]) => { const j = k.indexOf("|"), uu = k.slice(0, j), inv = k.slice(j + 1), n = l.filter(sid => !trancadaAgora(uu, inv, sid)).length; D.sdI[k] = n; por[uu] = (por[uu] || 0) + n; });
   D.grupos.forEach(g => g.usinas.forEach(u => { u.sd = por[u.u] || 0; })); }
 // ── a usina: lida só quando abre (as rotas da fonte dela), e guardada enquanto a tela está aberta
-const LENDO = {}, FALHOU = {};
+const LENDO = {}, FALHOU = {}, FVOLTA = {};      // `FVOLTA` = em que volta da tela a usina falhou (`podeLer`)
 let ESTADO = null;
 // AS STRINGS EM FURTO (Levi, 10/12/2026: "ao clicar com o botão direito em cima da string, ficasse com uma borda tracejada
 // em laranja. E aí vai ser para contar as strings em furto, tá certo? Que aí eu vou ter uma noção desse acompanhamento
@@ -2258,7 +2266,7 @@ async function lerUsina(u, calada) {
       delete D.estado.osErro[u.u]; if (SEL.u === u.u && ABA === "str") redesenhar(); }).catch(e => { D.estado.osErro[u.u] = String(e && e.message || e); if (SEL.u === u.u && ABA === "str") redesenhar(); });
     await Promise.all(extras);
   } catch (e) { const sem = !D.drill[u.u] || D.drill[u.u].cos;      // sem leitura da fonte na tela, a falha aparece também na releitura
-    if (!calada || sem) { FALHOU[u.u] = String(e && e.message || e); DPLEU[u.u] = Date.now(); }
+    if (!calada || sem) { FALHOU[u.u] = String(e && e.message || e); DPLEU[u.u] = Date.now(); FVOLTA[u.u] = VOLTA; }
     else D.drill[u.u].naoVeio = String(e && e.message || e);      // a releitura que falha não troca a tela, mas é dita
     if (SEL.u === u.u && sem && ABA !== "trk" && ABA !== "etm") desenhar(); }
   finally { delete LENDO[u.u]; }
@@ -4757,6 +4765,9 @@ document.addEventListener("click", e => {
   if ((x = q("[data-exp]"))) { exportar(x.dataset.exp); return; }
   if ((x = q("[data-solar]"))) { SOLAR = !SOLAR; desenhar(); return; }
   if ((x = q("[data-curvanovo]"))) { delete D.curvas[x.dataset.curvanovo]; desenhar(); return; }   // a curva que não veio, de novo
+  // o da linha aberta de Ocorrências (na lista, no Mural e na ficha), qualquer que seja a leitura que falhou (28/12/2026)
+  if ((x = q("[data-ocnovo]"))) { trkEsquece(); [FALHOU, D.curvas, TRKF].forEach(m => { delete m[x.dataset.ocnovo]; });
+    desenhar(); return; }
   if ((x = q("[data-curvafonte]"))) { const k = SEL.u + "|" + x.dataset.curvafonte + "|" + (DIA || HOJE); SEM_COS[k] = 1; delete D.curvas[k]; desenhar(); return; }
   if ((x = q("[data-grafx]"))) { GRAF.clear(); desenhar(); return; }
   if ((x = q("[data-aovivo]"))) { const u = usinas()[0]; if (u) { AOVIVO[u.u] = 1; x.disabled = true; x.textContent = "Lendo na API PV…"; lerUsina(u, true).then(() => { if (SEL.u === u.u) desenhar(); }); } return; }
@@ -4882,7 +4893,7 @@ async function ligar(primeira) {
     if (fur && fur.furto) FURTO = fur.furto;                    // as strings marcadas como furto (10/12/2026)
     if (arrL && arrL.nomes) ARR_LIDO.v = arrL;                  // o arquivo não abriu agora: vale o último lido, não "sem nome"
     salaBruto(ent, fal);                                        // a aba Falhas do mês usa esta leitura em vez de baixar outra
-    ENT_ULT = ent; if (fal && Array.isArray(fal.meses)) MESES_FAL = fal.meses; FEEDCH.velho = true; FEEDVIN.velho = true; FEEDVIN.em = 0; DESC.velho = true;   // o feed de Ocorrências
+    ENT_ULT = ent; if (fal && Array.isArray(fal.meses)) MESES_FAL = fal.meses; FEEDCH.velho = true; FEEDVIN.velho = true; FEEDVIN.em = 0; DESC.velho = true; DESC.em = 0;   // o feed de Ocorrências
     const ant = D; D = montar(ent, fal, idr && idr.strings ? idr : null, vis && vis.eu ? vis : null, ARR_LIDO.v); VOLTA++;
     if (ant) { D.osHist = ant.osHist; D.osHistFalhou = ant.osHistFalhou; D.osHistMotivo = ant.osHistMotivo; }
     if (ant) { D.drill = ant.drill; D.curvas = ant.curvas; D.estado = ant.estado; D.trkc = ant.trkc; D.ger = ant.ger; D.pot = ant.pot; D.potd = ant.potd; D.conf = ant.conf; D.scada = ant.scada;

@@ -4870,6 +4870,14 @@ começaram hoje no recorte); a de cada usina continua dentro da usina.
 - **Mais rápido:** o mouse parado 300 ms na linha (do feed ou da aba da usina) já pede a curva (`ocPrepara`); a curva dos
   trackers de qualquer usina fica em `TRKF` (16 dias de usina; a da aba Trackers guarda uma usina só); a curva por string
   precisa da leitura da usina (`quandoUsina`, sem abri-la).
+- **A usina que não respondeu é pedida uma vez por volta de 5 min, ou no "Tentar de novo" (28/12/2026, `podeLer`).** Até 27/12 a
+  linha aberta via que a leitura faltava e pedia outra vez a cada desenho: 61 pedidos por minuto, sem parar. Sem isso, sobrou o
+  mouse: 20 linhas da mesma usina num minuto eram 60 pedidos à fonte que não respondia, e a linha aberta nunca mais tentava.
+  Onde há cota (`RELE_COM_COTA`) só o botão pede; na pausa e na usina que a fonte deixou de listar, nem ele aparece: a resposta
+  seria a mesma. A curva do dia que falhou só volta no botão (dia passado gasta cota). O que o feed lê sozinho e falhou
+  (`DESC`, `FEEDVIN`, as provas do `_sala_prova.html`) também espera a volta; era de minuto em minuto. **Leitura nova numa
+  tela que se redesenha segue a regra: a falha fica anotada, e quem pede de novo é a volta ou a pessoa, nunca o desenho.**
+  Prova: `tests/test_sala_pedidos_sem_fim_28_12.py`.
 - **OS sem Fracttal** (`osDaOc`, a regra 1.7 da aba Strings e trackers): strings, as OS de recomposição do inversor no mês
   (`strings_os` do pacote) que não citam só outras strings e não foram concluídas antes da parada, mais o vínculo gravado
   (`/api/painel/falhas/vinculos`, o da tela e o automático; os eps guardam `f` e `pid` para casar); trackers, o chamado em

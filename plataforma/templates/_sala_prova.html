@@ -38,11 +38,11 @@ const PROVA = (() => {
   const media = l => Array.from({length: N}, (_, b) => { const v = l.map(s => s[b]).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; });
   // ── o que o servidor guardou ──
   // G: planta -> dia -> {s, t, q}, cada parte com uma linha por fonte ({f, x}). ATE: até quando cada pedido vale. O de hoje e o de
-  // ontem se releem com a tela (5 min; o dia só fecha de madrugada), o fechado não muda, e o que falhou (ERRO) espera 1 min.
+  // ontem se releem com a tela (5 min; o dia só fecha de madrugada), o fechado não muda, e o que falhou (ERRO) espera a volta.
   const G = {}, ATE = {}, IRMAS = {}, LENDO = new Set(), ERRO = new Set(), MOTOR = "2026-12"; let ver = 0;      // MOTOR = o 1º mês com gráfico guardado
   const falta = k => !LENDO.has(k) && !(ATE[k] > Date.now()), chM = (pid, mes) => mes + "|" + pid, igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function pede(q, ks, chega) {
-    const fim = (x, ok) => { LENDO.delete(x.k); ERRO[ok ? "delete" : "add"](x.k); ATE[x.k] = !ok ? Date.now() + 60e3 : x.vivo ? Date.now() + VALE : Infinity; };
+    const fim = (x, ok) => { LENDO.delete(x.k); ERRO[ok ? "delete" : "add"](x.k); ATE[x.k] = !ok || x.vivo ? Date.now() + VALE : Infinity; };
     ks.forEach(x => LENDO.add(x.k));
     pega("/api/sala/provas?" + q, 30000).then(j => { const nao = new Set(j.falhou || []); chega(j.p || {}); ks.forEach(x => fim(x, !nao.has(x.pid))); })
       .catch(() => ks.forEach(x => fim(x, false))).finally(() => { ver++; ocPinta(); });
