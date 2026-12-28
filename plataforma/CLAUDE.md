@@ -3222,6 +3222,16 @@ comuns (valem para API PV, 2C, SunOp/Axis e Banco, no registro, nos cards, no gr
   comunicação promovido; severo = congelado numa faixa de 2° por 30 min ou mais, a 13° ou mais da frota (15° no batente);
   médio = 8° a 15° (Thopen 15,5°) de desvio por 30 min ou mais, só em 07:30–10:00 e 14:30–17:00 (`MEDIO_JANELAS`; os
   comentários antigos dizem 10:30 e 17:30); leve = congelado 15–29 min, ou desvio sustentado até 12°.
+- **De madrugada também não se julga (28/12/2026).** À 01:17 a Sala contava 1.736 trackers parados, e a aba de uma usina
+  dizia "150 de 150" (a véspera inteira teve 4). O dia da curva saía só das leituras das 06 às 18 h: antes disso ela não tinha
+  dia, não era "hoje", e a espera acima não valia. Sem leitura na janela, o dia agora é o da última leitura (a curva que o
+  fechamento das 01:30 relê segue sendo a de ontem). Até a frota rastrear, a lista, a aba, o Início e a ronda contam só quem já
+  estava parado no último dia julgado, de madrugada como às 06:20.
+  - A resposta leva `aguarda_rastreio` até 60 min depois de a frota começar (`_trk_aguarda`: os parados do último dia julgado).
+    A aba da Sala diz que o dia ainda não foi julgado, escreve esses como "Parado no último dia classificado", sem o vermelho,
+    e se relê depois das 7h até o dia ser julgado (a lida à 01:17 ficava o dia inteiro com o número da madrugada).
+  - O Banco abre no dia da última leitura (`_pg_trk_default_date`): de 0h às 6h ele abria o dia anterior inteiro.
+  - Prova, em todas as fontes e hora a hora: `tests/test_madrugada_28_12.py`.
 Prova: `tests/test_trackers_inicio_rastreio_27_11.py`.
 
 ## Trackers: curva curta não é parado, e o dia anterior (28–29/09/2026)
@@ -4674,7 +4684,7 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     reconta (28/12/2026):** o servidor marca `sem_luz` na linha (sol baixo no estado, ou a pouca luz da `rampa`), no rollup,
     na Entrada e nas partes, e a tela não soma na lista nem escreve strings fora na aba. À noite toda string lida está a
     zero: às 20:50 de 27/12, com muitas usinas abertas na mesma página, a lista dizia 1.492 strings fora, e 129 na volta
-    seguinte.
+    seguinte. A aba Usina segue a mesma regra: de noite, cada inversor dizia "21 de 21" fora.
     Teste: `tests/test_status_sala_28_12.py`.
   - **Strings em cartão (17/11):** o número em cima e a corrente embaixo, SEMPRE, até na trancada (azul, borda
     tracejada, sem cadeado: "caso o técnico ligue a string numa trancada saberemos"). **A curva só abre no clique**:
@@ -5461,9 +5471,9 @@ cima, em paralelo com o título, não ocupando espaço das abas".
 - **A memória da `feedTodas` leva a usina**, as trancadas pelo valor e, na ficha, a leitura da usina. Sem a usina na
   chave, uma ficha herdava a lista da outra enquanto as duas eram lidas.
 - **A lista não espera a fonte:** sai do pacote, então aparece com a usina ainda sendo lida ou com a fonte fora. O
-  texto da OS de string sai da leitura, e o Criar OS da linha espera por ela. Com a fonte fora, nem a linha aberta nem
-  o mouse na ficha pedem a usina de novo (uma linha aberta fazia 11 pedidos em 5 s); quem tenta é o botão da aba
-  Strings.
+  texto da OS de string sai da leitura, e o Criar OS da linha espera por ela. Com a fonte fora, a linha aberta e o mouse
+  seguem a regra do feed (`podeLer`): uma vez por volta de 5 min, ou no "Tentar de novo" da própria linha (28/12/2026). Uma
+  linha aberta fazia 11 pedidos em 5 s, e depois disso ninguém mais tentava, só o botão da aba Strings.
 - **Sem dado não se diz "nenhuma":** pacote do mês não lido = "Não consegui ler as falhas do mês agora", sem contagem.
   O mês que falhou se tenta de novo clicando nele (vale no feed). O cadastro incompleto fica à vista na ficha por
   causa de Aparecida do Taboado: 16 entradas sem corrente em 2 inversores fora do cadastro e zero ocorrências.

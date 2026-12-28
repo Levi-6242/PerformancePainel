@@ -375,7 +375,8 @@ const USINA = (() => {
     const fim = Math.max(-1, ...l0.map(x => { let k = x.kw.length - 1; while (k >= 0 && x.kw[k] == null) k--; return k; })), le = dr && dr.em ? new Date(dr.em) : null, passou = !!(dr && dr.retido && !dr.cos) || (!!le && fim >= 0 && INI + fim * PASSO > le.getHours() * 60 + le.getMinutes() + 10);
     const l = (dr && dr.inv || []).map(i => { const x = acha(i); if (x) usados.add(x);
       return {id: x ? x.id : "d" + i.id, nome: i.n, n: i.n, kw: x ? x.kw : [], kwp: kwp(x, i.n), esp: naConta(i) ? i.esp : null, cad: i.cad,
-        ...(ontem ? {agora: null, eday: null, fora: null, desl: false, fc: false} : {agora: i.kw == null || i.fc || i.velha || passou ? null : +i.kw, eday: i.lt && !deHojeMs(i.lt) ? null : i.eday, lt: i.lt, fora: faltaDe(i), desl: i.desl, fc: i.fc || !!i.velha})}; });
+        // sem luz a string não deve corrente: de noite cada inversor dizia "21 de 21" fora (28/12/2026)
+        ...(ontem ? {agora: null, eday: null, fora: null, desl: false, fc: false} : {agora: i.kw == null || i.fc || i.velha || passou ? null : +i.kw, eday: i.lt && !deHojeMs(i.lt) ? null : i.eday, lt: i.lt, fora: u.semLuz ? null : faltaDe(i), desl: i.desl, fc: i.fc || !!i.velha})}; });
     if (!l.length) l0.forEach(x => l.push({id: x.id, nome: x.nome, n: x.nome, kw: x.kw, kwp: kwp(x, x.nome), agora: null, eday: null, fora: null, esp: null}));
     // a energia: o contador da leitura; sem ele, a soma da curva; com a curva à frente da leitura, o contador mais a curva dali em
     // diante (a Athon aberta às 10:00 dizia às 13:00 a geração das 10:00). A CC da RenoGrid não emenda com a energia
@@ -436,7 +437,8 @@ const USINA = (() => {
     h.push(cel("str", "Strings fora", semLer ? "—" : u.sf ? nf(u.sf) : "0", "", [semLer, esp ? (semLer ? "" : "de ") + nf(esp) + " esperadas" : "", u.sa ? nf(u.sa) + " em acompanhamento" : u.sd ? [nf(u.sd) + " com mais de 2 h", nf(u.sd) + " com mais de 2 h sem corrente hoje"] : "",
       u.lz && !semLer ? [nf(u.lz) + " com pouca luz", plu(u.lz, "string", "strings") + " fora da conta: o inversor gera como os vizinhos, com a corrente baixa demais para contar string. Volta quando a luz subir"] : ""], u.sn ? "ac" : "", "Strings sem corrente agora. Clique para ver quais"));
     const t = trkU(u), bt = t.bat;                                  // os trackers têm leitura própria
-    const cego = u.tp || (t.fora && !t.lendo) ? "" : (t.lendo ? ontem : trkVale(t) === 1) ? "nenhuma leitura hoje" : mudo ? "sem leitura agora" : "";       // o 0 de quem ninguém leu
+    const cego = u.tp || (t.fora && !t.lendo) ? "" : (t.lendo ? ontem : trkVale(t) === 1) ? "nenhuma leitura hoje"
+      : mudo ? "sem leitura agora" : t.aguarda ? "o dia ainda não foi julgado" : "";       // o 0 de quem ninguém leu
     if (cego) h.push(cel("trk", "Trackers parados", "—", "", [cego, t.total ? nf(t.total) + " trackers" : ""], "", "Clique para ver"));
     else h.push(t.fora && !t.lendo && !u.tp ? cel("trk", "Trackers", "—", "", [t.erro ? "a leitura falhou" : "sem trackers na fonte"], "", "Clique para ver")
       : cel("trk", "Trackers parados", nf(u.tp), "", [t.total ? "de " + nf(t.total) : "", u.tp && u.to ? nf(u.to) + " com OS" : "", bt && bt.min != null ? `bateria mínima ${nf(bt.min)}${esc(bt.unidade || "%")}${bt.min_id ? " (" + esc(trkRot(bt.min_id)) + ")" : ""}` : ""], u.tp > u.to ? "ac" : "", "Clique para ver quais"));

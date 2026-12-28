@@ -439,7 +439,7 @@ soltaSeguradas(); console.log(JSON.stringify(Object.keys(FALHOU)));""")
 
 
 def _outras_abas(js):
-    i = TPL.index("const trkAgora = (t, u) =>")
+    i = TPL.index("const trkIds = ")
     return _node("const HOJE = '2026-12-27', esc = s => String(s), dm = d => d.slice(8) + '/' + d.slice(5, 7);\n"
                  + TPL[i:TPL.index("\nconst AOVIVO", i)] + "\n" + js)
 
@@ -460,7 +460,8 @@ def test_sem_leitura_no_dia_a_aba_trackers_nao_diz_que_todos_seguem_o_alvo():
                  "2 parados (1 com ticket, 1 sem) · 3 com desvio severo · de 40 trackers · lido às 14:50",
                  "0 parados (0 com ticket, 0 sem) · 0 com desvio severo · de 8 trackers · lido às 14:50"]
     assert 'rec("agora", "Agora", trkAgora(tk, u),' in TPL
-    assert '${tk.mudo ? "A fonte não trouxe leitura de nenhum tracker desta usina hoje." : "Todos os trackers seguindo o alvo."}' in TPL
+    assert re.search(r'\$\{tk\.mudo \? "A fonte não trouxe leitura de nenhum tracker desta usina hoje\."\s+: tk\.aguarda \? "Ninguém parado: '
+                     r'[^"]+"\s+: "Todos os trackers seguindo o alvo\."\}', TPL)
     # e os cartões abaixo do gráfico saíam verdes, com "sem leitura no dia (sem comunicação)" no passar do mouse
     assert 'cor = COR_T[vazio && x.st === "normal" ? "sem_comunicacao" : x.st] || COR_T.normal;' in TPL
 

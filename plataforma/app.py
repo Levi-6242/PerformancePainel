@@ -12202,7 +12202,8 @@ def _sunop_trackers_plant_curva(plant_name: str, inst: str = "gridco", data: str
                     "max_disp":    round(max_disp, 1) if max_disp is not None else None,
                     "amplitude":   round(amp, 1)  if amp  is not None else None,
                     "status": status})
-    parados, sev, med, lev = _trk_status_from_curva(lst, g, manter=_trk_parados_antes(plant_name, _dia))   # régua freeze-based (Levi 10/07)
+    # régua freeze-based (Levi 10/07)
+    parados, sev, med, lev = _trk_status_from_curva(lst, g, manter=_trk_parados_antes(plant_name, _dia), base=base)
     pior = max((t["max_disp"] for t in lst if t["max_disp"] is not None), default=None)
     tk = _trk_cruza_tickets(base["usina"], lst)   # planilha de Tickets: só ocorrências abertas (motor único das 5 fontes)
     # métricas p/ o OVERVIEW (mesmo motor de curva, sem depender do snapshot):
@@ -15634,27 +15635,31 @@ def _trk_inicio_rastreio(g, jini=6 * 60, jfim=18 * 60, agora=None):
     n = (jfim - jini) // passo + 1
     grades, dias = [], set()
     for pts in (g or {}).values():
-        gr = [None] * n
+        gr, ult = [None] * n, None
         for p in pts or ():
             mn, y = _trk_mins(p.get("x")), p.get("y")
             if mn is None or not isinstance(y, (int, float)) or not jini <= mn <= jfim:
                 continue
-            gr[(mn - jini) // passo] = float(y)
-            x = str(p.get("x") or "")
-            if len(x) >= 10:
-                dias.add(x[:10])
+            gr[(mn - jini) // passo], ult = float(y), p
+        if ult:
+            dias.add(_trk_daykey(ult.get("x")))
         grades.append(gr)
     if not grades:
         return ("sem_plato", None)
+    # Sem nenhuma leitura das 06 às 18 h, o dia é o da última (28/12/2026): a curva da 01:17 não tinha dia, não era "hoje", e a
+    # frota estacionada saía inteira parada (150 de 150, numa usina que teve 4 no dia anterior).
+    dias = dias or {_trk_daykey(pts[-1].get("x")) for pts in g.values() if pts}
+    if agora is None:
+        agora_dt = datetime.now()
+        agora = agora_dt.hour * 60 + agora_dt.minute if agora_dt.strftime("%Y%m%d") in dias else None
+    if agora is not None and agora - jini < TRK_RASTREIO_MIN_JULGA:
+        return ("aguarda", None)      # o rastreio não começa antes da janela: de 0h às 07:00 vale a mesma espera de 60 min
     minimo = max(3, int(0.3 * len(grades)))
     celulas = []
     for i in range(n):
         vals = sorted(gr[i] for gr in grades if gr[i] is not None)
         if len(vals) >= minimo:
             celulas.append((jini + i * passo, vals[len(vals) // 2]))
-    if agora is None:
-        agora_dt = datetime.now()
-        agora = agora_dt.hour * 60 + agora_dt.minute if agora_dt.strftime("%Y-%m-%d") in dias else None
     plato = None
     for a in range(len(celulas)):
         if celulas[a][0] >= TRK_RASTREIO_PLATO_ATE:
@@ -15831,7 +15836,7 @@ def _trk_piso_cobertura(g, cls, jini=6 * 60, jfim=18 * 60, manter=None):
     return cls
 
 
-def _trk_classifica_curso(g, jini=6 * 60, jfim=18 * 60, usina=None, manter=None, semcom=None):
+def _trk_classifica_curso(g, jini=6 * 60, jfim=18 * 60, usina=None, manter=None, semcom=None, espera=None):
     """Dispatcher (rótulo por tracker): régua v2 sob flag, senão a legacy freeze-based. Mesma saída
     {tracker: parado|desvio_severo|desvio_leve|normal}. v2 só na janela padrão 06–18h.
     `usina` calibra o teto do MÉDIO por cliente — TEM que ser o mesmo do _trk_classifica_curso_perdas,
@@ -15840,9 +15845,10 @@ def _trk_classifica_curso(g, jini=6 * 60, jfim=18 * 60, usina=None, manter=None,
     sem comunicação. `semcom` (19/11/2026) = o `_trk_semcom_set(g, jini, jfim)` que o chamador JÁ calculou: quem também
     precisa do conjunto para rotular (o `_trk_status_from_curva`, o `_pv_trk_refina_curva`) calculava duas vezes.
     Hoje, antes do início do rastreio da frota (`_trk_jini_rastreio`, 27/11/2026), não se julga: só segue parado quem já
-    estava parado ontem."""
-    j0 = _trk_jini_rastreio(g, jini, jfim)
-    if j0 is None:              # antes do rastreio, só segue parado quem já estava parado (a regra do dia anterior)
+    estava parado ontem. `espera` = essa resposta, de quem já a tem (`_trk_aguarda`, 28/12/2026)."""
+    if espera is None:
+        espera = _trk_jini_rastreio(g, jini, jfim) is None
+    if espera:                  # antes do rastreio, só segue parado quem já estava parado (a regra do dia anterior)
         return _trk_promove_semcom(g or {}, {t: ("parado" if t in (manter or ()) else "normal") for t in (g or {})},
                                    jini, jfim, semcom)
     if TRK_REGUA_V2 and jini == 6 * 60 and jfim == 18 * 60:
@@ -16263,12 +16269,13 @@ def _trk_parado_no_fim(lst, g, hoje=None) -> int:
     return n
 
 
-def _trk_marca_mov_recente(lst, g):
+def _trk_marca_mov_recente(lst, g, espera=False):
     """Anota em cada tracker quanto ELE girou na última janela (`_mov_rec`) e quanto a FROTA girou no
     mesmo período (`_mov_frota`, mediana). É o que separa dois casos com a MESMA disparidade pequena:
     o que travou de manhã e voltou (gira junto com a frota) e o que está congelado num ângulo pelo qual
     a frota está passando agora (não gira). Só o segundo é ação de campo. Sem curva, não anota nada e a
-    exoneração se comporta como antes."""
+    exoneração se comporta como antes. `espera` = antes do rastreio: de madrugada (sem leitura das 06 às 18 h) estar perto da
+    frota estacionada não é "voltou ao alvo", e o parado do último dia classificado segue parado (28/12/2026)."""
     movs, ampd = {}, {}
     for n, pts in (g or {}).items():
         s = sorted((_trk_mins(p.get("x")), p.get("y")) for p in (pts or [])
@@ -16290,6 +16297,8 @@ def _trk_marca_mov_recente(lst, g):
         n = t.get("id")
         if n in ampd:
             t["_amp_dia"] = round(ampd[n], 2)
+        elif espera:
+            t["_parado_fim"] = True
         if frota is not None and n in movs:
             t["_mov_rec"], t["_mov_frota"] = round(movs[n], 2), round(frota, 2)
 
@@ -16308,15 +16317,29 @@ def _trk_mudos(g, ids) -> set:
     return {str(i) for i in (ids or ()) if not g.get(i)}
 
 
-def _trk_status_from_curva(lst, g, manter=None):
+def _trk_aguarda(g, manter=None):
+    """A marca `aguarda_rastreio` da resposta (28/12/2026): None = o dia já se julga. Antes disso, a lista de quem aparece
+    parado por já estar parado no último dia classificado (`manter`): a aba diz por que o dia não foi julgado, e não dá o
+    parado de ontem como o de agora. É lista porque das 08 h em diante o `_trk_parado_no_fim` já prova parados de hoje."""
+    if _trk_jini_rastreio(g or {}) is not None:
+        return None
+    return sorted(t for t in (g or {}) if t in (manter or ()))
+
+
+def _trk_status_from_curva(lst, g, manter=None, base=None):
     """Aplica a régua FREEZE-BASED (`_trk_classifica_curso`, Levi 10/07) à lista de trackers de UMA usina,
     dado o grafico g = {tracker:[{x,y}]}. Sobrescreve t['status'] (parado/severo/medio/leve/normal) e devolve
-    (parados, severos, medios, leves). Usado por TODAS as fontes p/ classificar igual."""
+    (parados, severos, medios, leves). Usado por TODAS as fontes p/ classificar igual. `base` = o corpo da resposta, que
+    leva a marca `aguarda_rastreio` (`_trk_aguarda`)."""
     # o conjunto do "sem comunicação" é calculado UMA vez (19/11/2026): serve para promover a parado (na classificação)
     # e para rotular (abaixo). Eram duas contas iguais sobre a mesma curva (~0,1 s por usina de 66 trackers).
     sc = _trk_semcom_set(g or {})                    # comm-morta (sem comunicação) — subconjunto dos parados
-    cls = _trk_classifica_curso(g or {}, usina=_lst_usina(lst), manter=manter, semcom=sc)
-    _trk_marca_mov_recente(lst, g)                   # prova de movimento p/ a exoneração "em cima do alvo"
+    aguarda = _trk_aguarda(g, manter)
+    espera = aguarda is not None
+    if espera and base is not None:
+        base["aguarda_rastreio"] = aguarda
+    cls = _trk_classifica_curso(g or {}, usina=_lst_usina(lst), manter=manter, semcom=sc, espera=espera)
+    _trk_marca_mov_recente(lst, g, espera)           # prova de movimento p/ a exoneração "em cima do alvo"
     _M = {"desvio_severo": "severo", "desvio_leve": "leve", "desvio_medio": "medio"}
     mudos = _trk_mudos(g, [t.get("id") for t in lst])   # sem ponto no dia com a frota lendo: sem comunicação (Jacundá 1)
     for t in lst:
@@ -16391,7 +16414,7 @@ def _trk_chart_aplica_status(trackers, g_full, payload, alvos=None, pid=None):
         lst.append({"id": t["id"], "atual": pts[-1]["y"] if pts else None,
                     "alvo": (alvos or {}).get(t["id"]), "status": "normal"})
     _trk_status_from_curva(lst, gd, manter=_trk_parados_antes(pid, payload.get("fim") or payload.get("date"))
-                           if pid is not None else None)
+                           if pid is not None else None, base=payload)
     # `sem_comunicacao` no nível da USINA = curva vazia (nenhum ponto): é o gatilho do traço no _trk_alvo_mediana
     base = {"trackers": lst, "parados": 0, "sem_comunicacao": not any(gd.get(t["id"]) for t in trackers)}
     _trk_alvo_mediana(base)
@@ -16422,13 +16445,17 @@ def _pv_trk_refina_curva(idusina, lst, date, fetch=False):
     frota toda que ainda não bateu o batente oeste (validei: 41 leve na Cidade Gaúcha). Então severo/leve
     ao vivo vêm do DESVIO da mediana da frota (>TRK_PV_SEV_DEV severo, >10° leve) e o PARADO da régua
     robusta (frota girou e ele <15°, P75 dos funcionais, ou girou de manhã e travou = cauda plana + fora
-    da frota). NUNCA rebaixa um 'parado' já detectado. fetch=False usa a curva cacheada; True baixa."""
+    da frota). NUNCA rebaixa um 'parado' já detectado. fetch=False usa a curva cacheada; True baixa.
+    Devolve a marca `aguarda_rastreio` (`_trk_aguarda`, 28/12/2026)."""
     g = _pv_trk_grafico(idusina, date or datetime.now().strftime("%d/%m/%Y"), fetch=fetch)
     if not g:
         return
     sc = _trk_semcom_set(g)                           # comm-morta (sem comunicação) — p/ a ronda rotular; uma conta só (19/11/2026)
+    manter = _trk_parados_antes(idusina, date)
+    aguarda = _trk_aguarda(g, manter)
+    espera = aguarda is not None
     cls = _trk_classifica_curso(g, usina=_lst_usina(lst),    # STATUS pela régua FREEZE-BASED definitiva (Levi 10/07)
-                                manter=_trk_parados_antes(idusina, date), semcom=sc)
+                                manter=manter, semcom=sc, espera=espera)
     # Trackers que SÓ existem na curva (o snapshot /usinas/trackers veio sem eles) ENTRAM na lista —
     # senão o drill e a linha sub-reportam a frota: Brodowski Skid 2 (07/08) tinha 52 no gráfico e
     # 48 nos chips/linha, com TRK42/43 SEVEROS invisíveis. O status deles sai da mesma régua da
@@ -16451,7 +16478,7 @@ def _pv_trk_refina_curva(idusina, lst, date, fetch=False):
              and (_mins(p.get("x")) is not None and JIni <= _mins(p.get("x")) <= JFim)]
         if s:
             ser[name] = s
-    if len(ser) < 5:
+    if len(ser) < 5 and not espera:
         return
     by_ts = {}
     for s in ser.values():
@@ -16468,6 +16495,8 @@ def _pv_trk_refina_curva(idusina, lst, date, fetch=False):
         t["sem_comunicacao"] = t["id"] in sc
         s = ser.get(t["id"])
         if not s:
+            if espera and cls.get(t["id"]):          # antes do rastreio o "severo" do instante, contra a frota estacionada,
+                t["status"] = _MAP.get(cls[t["id"]], cls[t["id"]])     # também não é julgamento (28/12/2026)
             continue                                 # sem curva na janela → mantém o status do servidor
         amp = amps.get(t["id"])
         ys = [y for _, y in s]
@@ -16491,9 +16520,10 @@ def _pv_trk_refina_curva(idusina, lst, date, fetch=False):
     # alvo voltava a ser exonerado por proximidade: Brodowski Skid 2 (07/08), TRK12 e TRK22 com o
     # gráfico dizendo parado e chips/linha dizendo normal. As marcas sobrevivem até o
     # _trk_alvo_mediana, que re-exonera com o alvo bom e as consome (pop) no fim.
-    _trk_marca_mov_recente(lst, g)
+    _trk_marca_mov_recente(lst, g, espera)
     _trk_exonera_onalvo(lst)   # parado→normal em cima do alvo (mesmo fix; Levi 30/07) — PV usa a régua via direta, não _trk_status_from_curva
     _trk_parado_no_fim(lst, g)  # hoje: congelado longe da frota na última hora = parado, igual ao gráfico (02/12/2026)
+    return aguarda
 
 
 TRK_BAT_BAIXA = 20          # %: abaixo disso o tracker conta em `bateria.baixas` (27/12/2026, a aba "Usina" da ficha)
@@ -16613,7 +16643,9 @@ def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curva
             t["disparidade"] = round(df, 2)           # disparidade exibida = desvio vs a FROTA (não vs alvo furado)
             t["max_disp"] = round(df, 2)
     if curva:        # detalhe: refina pela CURVA (cache; fetch_curvas=True baixa a que faltar — ronda)
-        _pv_trk_refina_curva(idusina, lst, date, fetch=fetch_curvas)
+        aguarda = _pv_trk_refina_curva(idusina, lst, date, fetch=fetch_curvas)
+        if aguarda is not None:
+            base["aguarda_rastreio"] = aguarda
         # (RÉGUA ÚNICA por warm em background DESLIGADA — estava disputando a API PV e travando o gráfico.
         #  A régua única volta pelo agrupamento por complexo, que classifica a curva já baixada do gráfico.)
     tk = _trk_cruza_tickets(nome_disp, lst)   # planilha de Tickets: só ocorrências abertas; skid pelo nome ("Indaiatuba 1 (131)")
@@ -27253,7 +27285,8 @@ def _trk_analise_curvas(base, trks, plant_id, date=None, rotulo=lambda n: f"Trac
                     "max_disp": round(mx, 1) if mx is not None else None,
                     "amplitude": round(amp, 1) if amp is not None else None, "status": st})
     lst.sort(key=_trk_num_tracker)
-    par, sev, med, lev = _trk_status_from_curva(lst, g, manter=_trk_parados_antes(plant_id, date))   # régua freeze-based (Levi 10/07)
+    # régua freeze-based (Levi 10/07)
+    par, sev, med, lev = _trk_status_from_curva(lst, g, manter=_trk_parados_antes(plant_id, date), base=base)
     pior = max((t["max_disp"] for t in lst if t["max_disp"] is not None), default=None)
     _atuais = [r["atual"] for r in raw if r["atual"] is not None]
     media_ang = (sum(_atuais) / len(_atuais)) if _atuais else None
@@ -27708,17 +27741,15 @@ def _pg_trackers_overview() -> dict:
 
 
 def _pg_trk_default_date() -> str:
-    """Última data com dados; se for madrugada, usa o dia anterior (dia 'cheio')."""
+    """O dia da última leitura. Até 28/12/2026, de 0h às 6h era o dia anterior ("dia cheio"), e a aba Trackers dava os parados
+    de ontem como os de agora; hoje quem segura a madrugada é a régua (`_trk_inicio_rastreio`), igual às outras fontes."""
     try:
         conn = _pg_conn(); cur = conn.cursor()
         cur.execute("SELECT (max(timestamp) AT TIME ZONE 'America/Sao_Paulo') FROM public.raw_tracker")
         mx = cur.fetchone()[0]; conn.close()
         if mx is None:
             return datetime.now().strftime("%Y-%m-%d")
-        d = mx.date()
-        if mx.hour < 6:
-            d = d - timedelta(days=1)
-        return d.strftime("%Y-%m-%d")
+        return mx.strftime("%Y-%m-%d")
     except Exception:
         return datetime.now().strftime("%Y-%m-%d")
 
@@ -27852,7 +27883,8 @@ def _pg_trackers_analise(plant_id: str, date: str = None) -> dict:
                     "max_disp":    round(mx, 1)   if mx   is not None else None,
                     "amplitude":   round(amp, 1)  if amp  is not None else None, "status": st})
     lst.sort(key=lambda x: _pg_trk_num(x["id"]))
-    par, sev, med, lev = _trk_status_from_curva(lst, g, manter=_trk_parados_antes(plant_id, date))   # régua freeze-based (Levi 10/07)
+    # régua freeze-based (Levi 10/07)
+    par, sev, med, lev = _trk_status_from_curva(lst, g, manter=_trk_parados_antes(plant_id, date), base=base)
     pior = max((t["max_disp"] for t in lst if t["max_disp"] is not None), default=None)
     _atuais = [r["atual"] for r in raw if r["atual"] is not None]
     media_ang = (sum(_atuais) / len(_atuais)) if _atuais else None
