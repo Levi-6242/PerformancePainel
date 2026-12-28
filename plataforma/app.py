@@ -5608,7 +5608,7 @@ def build_summary(plant: dict, records: list) -> dict:
         "os_na_conta": os_na_conta,                     # OS atribuída a inversor que GERA: fica na conta (29/09/2026)
         # inversor desligado fora da conta — os mesmos campos da Athon (process_plant_sunop), que a tela e os tickets leem
         "inv_desligados": len(desl_ids) + n_sem_leitura, "strings_fora": strings_fora, "inv_desligados_nomes": desl_nomes,
-        "pot_med": pot_med, "inv_off": n_off, "diferenca_operante": dif_operante,
+        "pot_med": pot_med, "pot_piso": _pot_piso(pacs), "inv_off": n_off, "diferenca_operante": dif_operante,
         "inv_esp": inv_esp, "str_esp": str_esp, "diferenca": diferenca,
         "strings_acima_cadastro": acima_cadastro,       # sobra que não paga falta (a tela explica no título da diferença)
         "temp_media": round(sum(temps) / len(temps), 1) if temps else None,
@@ -6973,7 +6973,8 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
     # ficam neutros. Antes, com todos abaixo de 2 kW, o piso punha os 10 da Diamantino como desligados às 08:45.
     _sem_ativas = not any((inv.get("strings_ativas") or 0) > 0 for inv in inversores if not inv.get("sem_visao"))
     _luz = bool(_tem_pac and _sem_ativas and _pouca_luz_de(
-        {"plant_id": plant_id, "strings_ativas": 0, "pot_med": _potmed}, _poa_atual_por_pid()))
+        {"plant_id": plant_id, "strings_ativas": 0, "pot_med": _potmed,
+         "pot_piso": _pot_piso([inv.get("active_power") for inv in inversores])}, _poa_atual_por_pid()))
     for inv, pr, fo in zip(inversores, _prod, _fora):
         inv["os_atribuida"] = f"{plant_id}|{inv.get('id')}" in _os_map    # o analista já grudou uma OS nele
         inv["fora_da_conta"] = bool(fo and not inv.get("sem_visao") and not inv.get("rampa"))
@@ -7310,10 +7311,10 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
 
 
 def _entrada_do_cos(x) -> dict:
-    """O logger do COS (`via_cos`), o erro da API PV (`fonte_sem_resposta`), a tabela atrasada (`tabela_de`, 21/12/2026) e a
-    SunOp pausada (`fonte_pausada`, 27/12/2026) da linha do rollup, para a Sala (18/12/2026): só quando há, e a Entrada de
-    antes não muda."""
-    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de", "fonte_pausada") if x.get(k)}
+    """O logger do COS (`via_cos`), o erro da API PV (`fonte_sem_resposta`), a tabela atrasada (`tabela_de`, 21/12/2026), a
+    SunOp pausada (`fonte_pausada`, 27/12/2026) e a falta de luz (`sem_luz`, 28/12/2026) da linha do rollup, para a Sala
+    (18/12/2026): só quando há, e a Entrada de antes não muda."""
+    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de", "fonte_pausada", "sem_luz") if x.get(k)}
 
 
 def _carteiras_aquecer():
@@ -7716,6 +7717,19 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
     por_planta = {(k[1], k[2]): (k[0], r) for k, r in vivo.items() if r.get("plant_id") not in (None, "")}
     montadas = {(x.get("fonte"), str(u.get("plant_id"))): x.get("cliente") for x in (data.get("grupos") or [])
                 for u in (x.get("usinas") or []) if u.get("plant_id") not in (None, "")}
+    # Quem representa a usina agrupada é a planta PIOR dela, e isso muda com a hora (28/12/2026): a "Lyon" é a Sol Maior GD V
+    # de dia e a GD I à noite. Procurada só pela planta da montagem, a linha dela ficava velha (a Fazenda Limão "ok" com uma
+    # string fora) e a usina entrava de novo, como se tivesse aparecido agora. A linha de agora também se acha pelas plantas.
+    def _plantas(x):
+        return [str(p) for p in [x.get("plant_id")] + [y.get("plant_id") for y in x.get("partes") or []] if p not in (None, "")]
+    por_parte = {(k[1], p): (k[0], r) for k, r in vivo.items() if (k[1], k[2]) not in montadas for p in _plantas(r)}
+    for x in (data.get("grupos") or []):
+        for u in (x.get("usinas") or []):
+            k = (x.get("fonte"), str(u.get("plant_id")))
+            achada = next((por_parte[(k[0], p)] for p in _plantas(u) if (k[0], p) in por_parte), None)
+            if k in montadas and achada:
+                por_planta.setdefault(k, achada)
+    na_lista = {id(por_planta[k][1]) for k in montadas if k in por_planta}
     trocou = frozenset((k, por_planta[k][0]) for k, cli in montadas.items() if k in por_planta and por_planta[k][0] != cli)
     if trocou and trocou != m.get("trocou"):
         _ENTRADA_TR_CACHE["refazer"] = True
@@ -7744,6 +7758,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                 u.pop("fonte_sem_resposta", None)
                 u.pop("tabela_de", None)
                 u.pop("fonte_pausada", None)
+                u.pop("sem_luz", None)
                 u.update(_entrada_tr_strings_de(r))
             u["strings_acomp"] = _ac(pref, u.get("plant_id"))
             u["strings_nao_rec"] = max(0, int(u.get("strings_faltando") or 0) - u["strings_acomp"])
@@ -7762,6 +7777,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                         p.pop("fonte_sem_resposta", None)
                         p.pop("tabela_de", None)
                         p.pop("fonte_pausada", None)
+                        p.pop("sem_luz", None)
                         p.update(_entrada_do_cos(f))
                     p["strings_acomp"] = _ac(pref, p.get("plant_id"))
                     p["strings_nao_rec"] = max(0, int(p.get("strings_faltando") or 0) - p["strings_acomp"])
@@ -7769,7 +7785,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                 u["partes"] = novas
             usinas.append(u)
         for (cli, fon, pid), r in vivo.items():                # usina que apareceu depois do build entra sem esperar 30 min
-            if (cli, fon) == chave and pid not in vistos and (fon, pid) not in montadas:
+            if (cli, fon) == chave and pid not in vistos and id(r) not in na_lista:
                 u = {"usina": r.get("usina"), "plant_id": r.get("plant_id"), "qtd_inversores": r.get("qtd_inversores"),
                      "inv_off": r.get("inv_off"), "estado": r.get("estado"), "regiao": r.get("regiao"),
                      "etm": [], "etm_os": False, "trk_parados": 0, "trk_com_os": 0}
@@ -7791,6 +7807,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
     out = dict(data, grupos=grupos, strings_ts=datetime.now().strftime("%H:%M:%S"))
     # `vivo` fica junto: o book de status da UFV (/api/entrada/tempo-real/comunicacao, 11/11/2026) lê a MESMA linha do
     # rollup que deu o status do card, em vez de montar o rollup de novo
+    vivo.update({(cli, *k): por_planta[k][1] for k, cli in montadas.items() if k in por_planta})
     m.update(ts=time.time(), epoch=epoch, data=out, vivo=vivo)
     return out
 
@@ -10847,6 +10864,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
         "pot_med": pot_med, "inv_off": inv_off,
         # a mediana POR INVERSOR (o pot_med daqui é o total da usina): é a prova de pouca luz de _pouca_luz_de
         "pot_inv_med": _median([pw for _i, pw, _s in regua if isinstance(pw, (int, float))]) if regua else None,
+        "pot_piso": _pot_piso([pw for _i, pw, _s in regua]),
         "inv_desligados": len(desligados), "strings_fora": strings_fora,
         "inv_desligados_nomes": [_sunop_inv_display(plant_name, inv) for inv in desligados],
         "temp_media": round(sum(temps) / len(temps), 1) if temps else None,
@@ -14601,18 +14619,33 @@ def _com_usina_desligada(payload):
 
 
 def _poa_atual_por_pid() -> dict:
-    """{plant_id: (POA W/m², carimbo cru)} da leitura mais nova de cada estação, das tabelas de ETM em cache — nenhuma
-    chamada nova."""
-    out = {}
-    for nome in ("_etm_cache", "_semp_etm_cache", "_alveslima_etm_cache", "_2capi_etm_cache", "_pg_etm_cache",
-                 "_sunop_etm_cache", "_axis_etm_cache"):
+    """{plant_id: (W/m², carimbo cru)}: a luz que a estação de cada usina mede agora, das tabelas de ETM em cache — nenhuma
+    chamada nova. É a MAIOR leitura entre o POA e a GHI, só dos sensores que valem (28/12/2026; antes era o POA, qualquer
+    que fosse). A Aparecida do Taboado 2, parada desde 19/12, saía verde como "Baixa irradiância": o POA dela lê 1/10 do sol
+    (98 W/m² às 15:30, com a GHI a 772). Quem diz que o sensor não vale são as réguas que já existem:
+      - valor de erro (`_sensor_status`): o POA das Guatambu manda −131.075, que é "menor que 100";
+      - `zerado` na análise de HOJE da mesma estação (`_etm_sensores`, depois das 10h): os dois da Alto Paraná 1 leem 0,0 o
+        dia inteiro, e a queda dos 10 inversores às 14:20 de 27/12 ficou verde.
+    Sem sensor que valha a estação não diz nada, e a usina é julgada como a que não tem estação."""
+    def linhas(nome):
         c = globals().get(nome)
-        for r in ((c or {}).get("payload") or {}).get("rows") or [] if isinstance(c, dict) else []:
-            poa, ul = r.get("poa"), r.get("ultima_leitura")
-            if isinstance(poa, (int, float)) and ul and not r.get("sem_dados") and r.get("plant_id") not in (None, ""):
-                k = str(r["plant_id"])
-                if k not in out or str(ul) > out[k][1]:
-                    out[k] = (float(poa), str(ul))
+        return ((c or {}).get("payload") or {}).get("rows") or [] if isinstance(c, dict) else []
+    out = {}
+    for fonte in ("API PV", "SEMP", "Alves Lima", "2C", "Thopen", "Athon", "Axis"):
+        tabela, analise = _COMM_ETM[fonte]
+        # {(usina, estação, sensor): o dia do veredito}: a Athon tem usina com duas estações, e uma não fala pela outra
+        zerados = {(str(a.get("plant_id")), _etm_label(a.get("etm_est") or "ESTM"), s): str(a.get("ultima_leitura"))[:10]
+                   for a in linhas(analise) for s in ("poa", "ghi")
+                   if ((a.get("sensores") or {}).get(s) or {}).get("status") == "zerado"}
+        for r in linhas(tabela):
+            k, ul = str(r.get("plant_id")), str(r.get("ultima_leitura") or "")
+            if not ul or r.get("sem_dados") or k in ("None", ""):
+                continue
+            valem = [float(r[s]) for s in ("poa", "ghi")
+                     if isinstance(r.get(s), (int, float)) and _sensor_status(r[s]) == "ok"
+                     and zerados.get((k, r.get("etm") or "", s)) != ul[:10]]
+            if valem and (k not in out or ul > out[k][1]):
+                out[k] = (max(valem), ul)
     return out
 
 
@@ -14628,14 +14661,14 @@ def _pouca_luz_de(r, poa, agora=None):
     W/m² (os inversores a 0,4–0,9 kW, as strings a 0,1–0,34 A) e a Guatambu gerava 2–4,4 kW por inversor com as strings
     a 0,2–0,49 A: a régua de string chama de "inativo" o inversor com a mediana abaixo de 0,5 A ("noite/nublado"), e
     sem nenhuma ativa a tela dizia desligada. Duas provas de que a usina gera (ver POUCA_LUZ_POA_WM2):
-      - `potencia`: a mediana dos inversores está produzindo pela régua do projeto (≥ MACRO_POT_INV_MIN);
+      - `potencia`: a mediana dos inversores está produzindo pela régua do projeto (≥ `pot_piso`, o _pot_piso da leitura);
       - `estacao`: a estação da usina, com leitura fresca, abaixo de POUCA_LUZ_POA_WM2 — com essa luz nada se julga.
     Sem uma delas continua "Usina desligada". Vale para as fontes com potência na linha (API PV, SunOp/Axis, Banco)."""
     if (r.get("strings_ativas") != 0 or r.get("sem_visao") or r.get("sem_dados") or r.get("falha_comunicacao")
             or r.get("dado_historico") or r.get("sol_baixo") or r.get("desligada")):
         return None
     pm = r.get("pot_inv_med", r.get("pot_med"))          # a SunOp manda a mediana à parte: o pot_med dela é o total
-    if isinstance(pm, (int, float)) and pm >= MACRO_POT_INV_MIN:
+    if isinstance(pm, (int, float)) and pm >= r.get("pot_piso", MACRO_POT_INV_MIN):
         return {"por": "potencia",
                 "texto": f"inversores gerando {_num_br(pm)} kW (mediana), com as correntes baixas demais para contar"}
     e = (poa or {}).get(str(r.get("plant_id")))
@@ -19147,6 +19180,7 @@ def _sg_avalia(fonte, cfg, leit):
                  inv_desligados=len(nomes_fora), strings_fora=esp_fora, inv_desligados_nomes=nomes_fora,
                  temp_media=round(sum(temps) / len(temps), 1) if temps else None, **_temp_mais_quente(temps_inv),
                  pot_med=pk[len(pk) // 2] if pk else None, pot_inv_med=pk[len(pk) // 2] if pk else None,
+                 pot_piso=_pot_piso(pots),
                  ultima_leitura=_sg.ts_local(max(ts_ok)), sem_dados=False)
     return linha, invs
 
@@ -20225,7 +20259,7 @@ def _pg_build_snapshot():
             "strings_ativas": tot_ativas, "str_esp": tot_esp,
             "diferenca": _dpi[0], "strings_acima_cadastro": _dpi[1],
             "diferenca_operante": dif_oper,                # deficit só de inversores PRODUZINDO
-            "pot_med": pot_med, "inv_off": n_off,          # potência mediana + nº parados (Pac ~0)
+            "pot_med": pot_med, "pot_piso": _pot_piso(powers), "inv_off": n_off,   # mediana, piso e nº parados (Pac ~0)
             "inv_desligados": len(desl_nomes), "strings_fora": strings_fora,    # fora da conta, os campos da Athon
             "inv_desligados_nomes": sorted(desl_nomes),
             "temp_media": None,
@@ -20310,10 +20344,12 @@ MACRO_POT_INV_MIN = 2.0     # potência ativa por inversor abaixo disto = NÃO p
 # ...mas o piso nunca passa de 25% da mediana dos pares quando ela está acima dele (29/09/2026). Com sol normal os 2 kW
 # são ≤ 5% da mediana e nada muda; com céu fechado viram a maior parte do que todos geram: Guatambu 4 às 08:50, mediana
 # ~3,5 kW, um inversor a 1,98 kW contava como parado ("2 inv. desligados · 24 strings fora da conta") gerando com os outros.
+# Com a mediana ABAIXO dele (28/12/2026), a referência é a mediana de quem gera: Piracicaba I no temporal das 15:50 de
+# 27/12, dez inversores a ~1,7 kW e um a 2,05 — o piso inteiro chamava os dez de desligados. Ver _pot_piso.
 MACRO_POT_INV_MIN_FRAC = 0.25
 # POUCA LUZ (29/09/2026, Levi: "0 strings ativas, usina desligada!"): a usina com NENHUMA string ativa só é "Usina
-# desligada" sem prova de que gera. Prova = a mediana dos inversores produzindo (≥ MACRO_POT_INV_MIN) ou a estação da
-# usina, fresca, abaixo de POUCA_LUZ_POA_WM2. A potência baixa sozinha não prova: inversor desligado mostra 0,3 kW com
+# desligada" sem prova de que gera. Prova = a mediana dos inversores produzindo (≥ _pot_piso) ou a estação da usina,
+# fresca, abaixo de POUCA_LUZ_POA_WM2 no sensor que vale (_poa_atual_por_pid). A potência baixa sozinha não prova: inversor desligado mostra 0,3 kW com
 # 0,9 A de ruído de corrente reversa (tests/test_padrao_athon_todas_as_abas.py). Ver _pouca_luz_de.
 POUCA_LUZ_POA_WM2 = 100.0
 POUCA_LUZ_POA_IDADE_MAX_MIN = 90    # carimbo CRU da estação: o registrador da Diamantino fica 1 h atrás (Cuiabá)
@@ -20520,6 +20556,17 @@ def _inv_desligados_por_potencia(powers, com_sol: bool, sem_leitura=None) -> lis
     return [x is False or (x is None and bool(sm)) for x, sm in zip(prod, sl)]
 
 
+def _pot_piso(powers) -> float:
+    """O piso (kW) abaixo do qual um inversor desta usina, nesta leitura, não está gerando: MACRO_POT_INV_MIN, limitado a
+    MACRO_POT_INV_MIN_FRAC da mediana de todos ou, com ela abaixo do piso, da mediana de quem passa dele. Sem ninguém acima
+    dele (a noite, o amanhecer, a usina parada) não há com quem comparar: fica inteiro."""
+    vals = [p for p in powers if isinstance(p, (int, float))]
+    ref = _median(vals) or 0
+    if ref < MACRO_POT_INV_MIN:
+        ref = _median([p for p in vals if p >= MACRO_POT_INV_MIN]) or 0
+    return min(MACRO_POT_INV_MIN, ref * MACRO_POT_INV_MIN_FRAC) if ref else MACRO_POT_INV_MIN
+
+
 def _macro_prod(powers):
     """powers = potência ativa por inversor (None = sem dado).
     → (produzindo: list[bool|None] alinhada, pot_med, n_off). Sem dado de potência → tudo None."""
@@ -20527,11 +20574,7 @@ def _macro_prod(powers):
     if not vals:
         return [None] * len(powers), None, 0
     med = _median(vals)
-    # abaixo de 2 kW de mediana ninguém está "gerando" pela régua (manhã, céu fechado) e o piso fica inteiro; acima, ele é
-    # limitado pela mediana (ver MACRO_POT_INV_MIN_FRAC)
-    piso = (MACRO_POT_INV_MIN if (med or 0) < MACRO_POT_INV_MIN
-            else min(MACRO_POT_INV_MIN, med * MACRO_POT_INV_MIN_FRAC))
-    lim = max(piso, (med or 0) * DIAG_TRIP_FRAC)
+    lim = max(_pot_piso(powers), (med or 0) * DIAG_TRIP_FRAC)
     prod = [None if not isinstance(p, (int, float)) else (p >= lim) for p in powers]
     return prod, med, sum(1 for x in prod if x is False)
 
@@ -20903,6 +20946,8 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
         item["em_espera"] = r["em_espera"]    # a linha da volta anterior, enquanto a usina é tentada de novo (21/12/2026)
     if r.get("pausa"):
         item["fonte_pausada"] = _sunop_pausa_rotulo(r["pausa"])   # a leitura é a que a pausa da SunOp segurou (27/12/2026)
+    if r.get("rampa") or _macro_sol_baixo(r):
+        item["sem_luz"] = True                # sem luz agora ninguém deve string: a Sala não reconta a usina aberta (28/12/2026)
     # o logger do COS lendo ao vivo (18/12/2026): só a "sem comunicação" de dia; a noite (sol baixo) e a desligada vencem
     if cos and status == "sem_comm" and not _macro_sol_baixo(r):
         item = _cos.sobre_sem_comm(item, cos, datetime.now(), _COS_FONTE_TXT.get(fonte, "API PV"))
@@ -21127,7 +21172,7 @@ def _somar_partes_da_usina(item, irmas):
                        "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
                        "fora_da_fonte": bool(x.get("fora_da_fonte")),
                        # o logger do COS e o erro da API PV de cada planta (18/12/2026), só quando há
-                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera", "fonte_pausada") if x.get(k)}}
+                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera", "fonte_pausada", "sem_luz") if x.get(k)}}
                       for x in irmas]
     item["qtd_inversores"] = _soma("qtd_inversores")
     item["inv_off"] = _soma("inv_off")

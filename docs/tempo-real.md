@@ -347,13 +347,16 @@ que conta a menos, falta é string parada — uma não paga a outra".
 
 | Mediana de potência dos inversores | Abaixo disso, o inversor não produz |
 |---|---|
-| < 2 kW | 2,0 kW |
+| < 2 kW, ninguém em 2 kW ou mais | 2,0 kW |
+| < 2 kW, com alguém em 2 kW ou mais | 25% da mediana de quem está em 2 kW ou mais |
 | 2 a 8 kW | 25% da mediana |
 | 8 a 40 kW | 2,0 kW |
 | ≥ 40 kW | 5% da mediana |
 
 - Constantes: `MACRO_POT_INV_MIN = 2.0`, `MACRO_POT_INV_MIN_FRAC = 0.25` (29/09: Guatambu 4 às 08:50, mediana ~3,5 kW, um
-  inversor a 1,98 kW contava como parado), `DIAG_TRIP_FRAC = 0.05`.
+  inversor a 1,98 kW contava como parado), `DIAG_TRIP_FRAC = 0.05`. O piso é o `_pot_piso` e vai na linha (`pot_piso`). A
+  2ª linha da tabela é de 28/12: Piracicaba I no temporal das 15:50 de 27/12, dez inversores a ~1,7 kW e um a 2,05, saía
+  com "11 inversor(es) desligado(s)" e era 1.
 - **Portões:** (1) sol — `_macro_eh_dia`, 07–18 h e sol ≥ 8° no estado; (2) a usina gerando — algum inversor
   produzindo; "usina parada é outra ocorrência"; (3) leitura — potência ausente não é desligado, salvo "sem leitura
   hoje". O sinal é a potência, não o `Workstate` da SunOp ("Falha na ventilação" em 217 de 329 inversores gerando, 22/09).
@@ -369,9 +372,11 @@ que conta a menos, falta é string parada — uma não paga a outra".
   que 1 (Cambé, Assis, Tanabi e Ouro Branco 4 liam "1 de 11" e davam −191; usina de 1 string por inversor segue
   contando). Com combiner ou String Box, 0 ativas e ≥ 2 kW: alguma corrente > 0,1 A = **rampa**; tudo ≈ 0 = sem visão.
 - **Pouca luz** (29/09/2026): usina com 0 strings ativas que prova estar gerando vira **Baixa irradiância**, não "Usina
-  desligada". Provas (`_pouca_luz_de`): mediana dos inversores ≥ 2 kW, ou estação com leitura de até 90 min e POA abaixo
-  de 100 W/m² (`POUCA_LUZ_POA_WM2`, `POUCA_LUZ_POA_IDADE_MAX_MIN` — o 90 é pelo carimbo cru, porque o registrador da
-  Diamantino anda 1 h atrás). Potência baixa sozinha não prova nada: inversor desligado mostra 0,3 kW com 0,9 A de ruído.
+  desligada". Provas (`_pouca_luz_de`): mediana dos inversores no piso da 5.3 ou acima dele, ou estação com leitura de até
+  90 min e luz abaixo de 100 W/m² (`POUCA_LUZ_POA_WM2`, `POUCA_LUZ_POA_IDADE_MAX_MIN` — o 90 é pelo carimbo cru, porque o
+  registrador da Diamantino anda 1 h atrás). A luz é a maior leitura entre o POA e a GHI, só dos sensores que valem
+  (28/12): a Aparecida do Taboado 2, parada desde 19/12, ficou verde porque o POA dela lê 1/10 do sol. Potência baixa
+  sozinha não prova nada: inversor desligado mostra 0,3 kW com 0,9 A de ruído.
   Caso: Diamantino 1 e 2 e Guatambu 2, 3 e 4 às 08:42 — "0 strings ativas, usina desligada!". Só funciona onde há
   potência por inversor ou estação no cache (fora: RenoGrid e 2C e-mail).
 
@@ -842,8 +847,6 @@ Em aberto. Cada um foi conferido no código e, quando dá, no dado do servidor d
   eles não levam esse campo; ao vivo vale 15°. O registro histórico usa 15,5°.
 - **RenoGrid e a idade da leitura:** `_usina_idade_min` lê o carimbo com "Z" (UTC) como hora local e dá idade negativa;
   a usina da RenoGrid nunca fica "calada" pela idade no backend, e o motivo de OS de religamento não a alcança.
-- **Inversor desligado em manhã escura:** com a mediana abaixo de 2 kW, o limite é 2 kW; se um inversor passar disso, os
-  que ainda estão abaixo viram "desligados". Nenhum teste cobre o caso misto.
 - **POA sem valor na janela vira "POA zerado"**, sem a guarda que o GHI tem ("só acusa se o sensor reporta").
 - **OS abertas:** o índice usado no chip de ETM e no "Atribuir OS" só considera o status 1 do Fracttal; o resto da
   plataforma trata 0, 1, 5 e 6 como abertas.

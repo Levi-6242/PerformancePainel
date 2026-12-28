@@ -1764,7 +1764,7 @@ function montar(ent, fal, idr, vis, arr) {
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
     return {u: nome, fis: u.usina, cart: u.carteira || "", pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, pausa: x.fonte_pausada || "", vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0, esp: +x.str_esp || 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
-      etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
+      semLuz: !!x.sem_luz, etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, cartN: g.carteiras || null, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
     ? u.partes.map(p => { SUBP[String(p.plant_id)] = p.nome; return umaU(g, u, p); }) : [umaU(g, u, null)])})).filter(g => naSala(g.id));
   // as linhas do pacote de falhas da planta ganham o nome dela (`fis` guarda o da física: a idade real e as OS do mês são
@@ -2094,8 +2094,10 @@ function recontaStrings(nome, g, inv) {
   // fonte só fora do ar por um tempo isso passa quando ela volta; aqui ficaria dias. O detalhe mostra o que o logger lê,
   // com o aviso; a linha da lista segue como a de toda usina sem comunicação.
   if (D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && x.fora)) && (D.drill[nome] || {}).cos) return;
-  // a leitura segurada (`retido`) e a da usina com a SunOp pausada não são de agora: não recontam a linha (27/12/2026)
-  if (((D.drill || {})[nome] || {}).retido || D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && x.pausa))) return;
+  // A leitura segurada (`retido`) e a da usina com a SunOp pausada não são de agora: não recontam a linha (27/12/2026). SEM
+  // LUZ (a noite, o amanhecer, o temporal) o zero da string é o da hora: às 20:50 de 27/12 as usinas abertas somaram 1.492
+  // strings fora na lista, por uma volta, e o servidor dizia 129 (28/12/2026).
+  if (((D.drill || {})[nome] || {}).retido || D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && (x.pausa || x.semLuz)))) return;
   D.grupos.forEach(gr => gr.usinas.forEach(x => { if (gr.id === g && x.u === nome) { if (x.sf !== n) { x.sfResumo = x.sfResumo ?? x.sf; x.sf = n; x.sn = Math.max(0, n - x.sa); } x.rec = true; } }));
 }
 // A linha da estação na resposta de `?pid=`: a da planta; sem ela, a que o servidor escolheu para a planta (a metade sem
@@ -4252,6 +4254,8 @@ function detalhe(u, bx) {
     const cab = {}; dr.inv.forEach(i => { const c = (i.n.match(/(\d+)\.\d+\s*$/) || [0, "—"])[1]; (cab[c] = cab[c] || []).push(i); });
     const chips = i => `<div class="sts">${i.s.slice().sort((a, b) => natural(String(a[0]).replace(/^\D+/, ""), String(b[0]).replace(/^\D+/, ""))).map(s => { const e = est(i, s); return `<button class="st ${e}${SELS.has(i.n + "|" + s[0]) ? " sel" : ""}${FURTO[furtoChave(pidInv(u, i), i.id, s[0])] ? " furto" : ""}" data-st="${esc(s[0])}" data-sinv="${esc(i.n)}"${GRAF.has(u.u + "|" + i.n) ? ` data-hl="${esc(String(s[0]).replace(/^\D+/, "").replace(/^0+(?=\d)/, ""))}"` : ""} title="String ${esc(s[0])}: ${e === "sem_leitura" ? "sem leitura · a fonte manda " + nf(s[1], 2) + " A, o teto do campo: o canal não mede (não é corrente)" : (e === "trancada" ? "trancada · " : "") + (s[1] == null ? "sem leitura" : nf(s[1], 2) + " A") + (e === "sem_corrente" ? " · sem corrente" : e === "baixa_perf" ? " · corrente baixa" : "")}${FURTO[furtoChave(pidInv(u, i), i.id, s[0])] ? " · marcada como furto" : ""}">${esc(String(s[0]).replace(/^\D+/, ""))}<small>${s[1] == null || e === "sem_leitura" ? "—" : nf(s[1], 2) + " A"}</small></button>`; }).join("")}</div>`;
     const osBox = i => OSINV === i.n ? `<div class="osbox">${osRecentes(u.u, i.n).map(o => `<div><b>OS ${esc(o.os)}</b> · <span class="tag n">${esc(o.status)}</span> · recomposição de string<br>${esc(o.desc)}${o.strings.length ? " · strings " + o.strings.join(", ") : ""}<br>criada em ${dm(o.criada)}${o.concluida ? " · concluída em " + dm(o.concluida) : ""}</div>`).join("")}${osDe(i.n).map(o => `<div><b>OS ${esc(o.os)}</b> · <span class="tag ${/andamento/i.test(o.status) ? "a" : "n"}">${esc(o.status)}</span><br>${esc(o.nota)}<br>aberta em ${dm(o.data)} · ${esc(o.sub || "")}</div>`).join("")}</div>` : "";
+    // sem luz, o inversor fica sem contagem, como o servidor já faz na API PV quando a estação diz que é noite (28/12/2026)
+    if (u.semLuz) Object.keys(cab).forEach(c => { cab[c] = cab[c].map(i => naConta(i) ? {...i, at: null, dif: null} : i); });
     // a fonte que não manda leitura nova (23/11/2026, a Cipó-Guaçu: "não está aparecendo as strings", e a API PV calada
     // desde as 11:01): as strings abaixo são as da última leitura, sem contagem; a tela diz isso em vez de "Todas gerando"
     if (dr.cos) { const nNum = dr.inv.filter(i => i.cos === "numeracao").length, nCos = dr.inv.filter(i => !i.semCos).length;

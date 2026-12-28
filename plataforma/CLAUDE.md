@@ -2510,8 +2510,11 @@ Inversor **desligado de dia** sai da conta **inteiro — ativas e esperadas** �
 inversor: Athon/Axis (desde 22/09), API PV (`build_summary`: Thopen, SEMP, Alves Lima, 2C-API) e Banco
 (`_pg_build_snapshot`), desde 24/09 ("quero todos no padrão Athon"). Régua única: `_inv_desligados_por_potencia`
 (potência < max(piso, 5 % da mediana dos pares), com sol, com a usina gerando, com leitura). O piso (2 kW) fica limitado a
-25 % da mediana quando ela passa dele (`_macro_prod`, 29/09/2026): com céu fechado, o inversor a 1,98 kW com os vizinhos a
-3,5–4 kW contava como desligado (Guatambu 4); com sol normal nada muda. A linha leva
+25 % da mediana (`_pot_piso`, 29/09/2026): com céu fechado, o inversor a 1,98 kW com os vizinhos a 3,5–4 kW contava como
+desligado (Guatambu 4); com sol normal nada muda. **Com a mediana abaixo dos 2 kW, a referência é a mediana de quem passa
+deles (28/12/2026):** no temporal das 15:50 de 27/12 a Piracicaba I tinha dez inversores a ~1,7 kW, um a 2,05 e um a zero,
+e o piso inteiro a deixou vermelha com "11 inversor(es) desligado(s)" (era 1), com 12 de 12 online no COS. Sem ninguém acima
+dos 2 kW (a noite, o amanhecer, a usina parada) ele fica inteiro. A linha leva o piso dela (`pot_piso`) e
 `inv_desligados` / `strings_fora` / `inv_desligados_nomes` (a tela mostra "N inv. desligado · M strings fora da
 conta" na célula das esperadas e o status "Inversor desligado"; os tickets leem os nomes). No drill, o inversor
 continua listado, marcado `desligado` e `fora_da_conta`, com `diferenca` None. Usina inteira parada NÃO tira
@@ -2595,15 +2598,29 @@ Testes: `tests/test_usina_desligada_e_relogio.py`.
 2 com a estação a 3,5–16 W/m² e os inversores a 0,4–0,9 kW; Guatambu 2, 3 e 4 a 2–4,4 kW por inversor, strings a
 0,2–0,49 A. A régua de string põe o inversor com mediana abaixo de 0,5 A como "inativo" ("noite/nublado"), e a rampa (corrente
 real, baixa) só existia para String Box. Agora `_pouca_luz_de`: nenhuma string ativa **e** uma prova de que a usina gera —
-a mediana dos inversores ≥ 2 kW (`potencia`) ou a estação da usina, fresca (90 min, carimbo cru), abaixo de 100 W/m²
-(`estacao`, de `_poa_atual_por_pid`, das tabelas de ETM em cache) — marca `rampa` e `pouca_luz` ({por, texto}) na saída
-(`_com_pouca_luz`, dentro do `_servir_tabela_strings`, tirando a linha do card "Sem geração") e no rollup, antes da
+a mediana dos inversores no piso ou acima dele (`potencia`, o `pot_piso` da linha) ou a estação da usina, fresca (90 min,
+carimbo cru), abaixo de 100 W/m² (`estacao`, de `_poa_atual_por_pid`, das tabelas de ETM em cache) — marca `rampa` e
+`pouca_luz` ({por, texto}) na saída (`_com_pouca_luz`, dentro do `_servir_tabela_strings`, tirando a linha do card "Sem geração") e no rollup, antes da
 macro. Sem prova continua "Usina desligada": inversor desligado pode mostrar 0,3 kW com 0,9 A de ruído, então potência
 baixa sozinha não prova. Na tela: "Baixa irradiância" com a prova embaixo do nome, colunas neutras, sem pulsar; com um
 inversor desligado de verdade, "Inversor desligado" com o aviso (a macro diz crítico). A macro não chama a linha de
 `sem_producao`. No drill da API PV, com a usina em pouca luz, o inversor só é desligado pela régua da linha e os outros
 ficam neutros (antes os 10 da Diamantino saíam desligados). A SunOp leva `pot_inv_med` (o `pot_med` dela é o total).
 SolarEdge não tem potência na linha e fica como estava (a 2C do e-mail também não tinha; saiu em 03/10/2026). Teste: `tests/test_pouca_luz_nao_e_desligada.py`.
+
+**O sensor ruim não desculpa a usina parada (28/12/2026).** A luz da estação é a MAIOR leitura entre o POA e a GHI, só dos
+sensores que valem; antes era o POA, qualquer que fosse. A Aparecida do Taboado 2, a zero nos 14 inversores desde 19/12,
+saiu verde como "Baixa irradiância" em 4h20 do dia 27/12: o POA dela lê 1/10 do sol (98 W/m² às 15:30, com a GHI a 772).
+Quem diz que o sensor não vale são as réguas que já existiam: valor de erro (`_sensor_status`; o POA das Guatambu manda
+−131.075) e `zerado` na análise de hoje da mesma estação (`_etm_sensores`; os dois da Alto Paraná 1 leem 0,0 o dia inteiro,
+e a queda dos 10 inversores às 14:20 ficou verde). Sem sensor que valha, a usina é julgada como a que não tem estação.
+Medido com o dia 27/12 inteiro, de 5 em 5 min, 115 usinas, código de antes × de agora: 13 mudaram de status ou de causa.
+Dois limites, que a leitura da estação vizinha fecharia (regra nova: decisão do Levi):
+- o `zerado` só sai depois das 10h: das 7h às 10h a estação com os dois sensores a zero ainda desculpa (cinco usinas: Alto
+  Paraná 1, Paranavaí, Sete Lagoas, Tupi Paulista e Aparecida 3);
+- com todos os inversores abaixo de 2 kW e nenhum sensor que valha, a usina que gera pouco sai "Sem produção", como já saía a
+  que não tem estação (as Guatambu no temporal, das 16:10 às 16:35, a 1,2–2,0 kW por inversor).
+Teste, com os números do dia: `tests/test_status_sala_28_12.py`.
 
 ## Tickets de strings na tabela (23/09/2026)
 
@@ -3897,6 +3914,12 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   `test_a_entrada_manda_as_plantas_da_usina_agrupada`, `test_o_novo_separa_as_plantas_da_usina_agrupada`,
   `test_a_sala_separa_as_plantas_da_usina_agrupada` e a `tmp_sc\prova.py` com `prova_partes.py` (Barretos 2 com os
   trackers dela; Segredo 1.1 a 1.5).
+  **Quem representa a usina muda com a hora (28/12/2026):** é a planta PIOR dela. O ao vivo procurava a linha de agora só
+  pela planta da montagem de 30 min; quando a pior passava a ser outra, a usina ficava com a linha velha e entrava de novo
+  na lista, como se tivesse aparecido agora, sem as partes. Foi a "Lyon" (a Sol Maior GD V de dia, a GD I à noite) e, no
+  mesmo dia, Guatambu, Fazenda Limão, Junco e Ouro Branco. A linha de agora se acha também pelas plantas (`partes`), e o
+  `plant_id` da linha segue o da montagem, a âncora do acompanhamento e dos comentários. Teste:
+  `tests/test_status_sala_28_12.py`.
   **A fatia calada (23/11/2026, a Cipó-Guaçu: "não está aparecendo as strings"):** o retrato das fatias é tirado antes
   do `_guarda_telemetria_parada`; as plantas da usina calada saíam "ok" na Sala. Agora o guarda vale para cada fatia,
   pela leitura dela, e a aba Strings da planta sem comunicação avisa "Sem leitura nova da fonte"; a linha sem contagem de
@@ -4528,7 +4551,12 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     `_resumoDrill` do Monitoramento), e não o estado de cada string: a SMP100 dizia "Cabine 6 · 12 strings fora" com os
     dois inversores em 18/18 e 17/17 (eram strings de corrente baixa, agora contadas à parte). **A usina aberta reconta
     a linha dela** (`recontaStrings`): a lateral e a aba passam a valer a soma das faltas dos inversores lidos agora
-    (a SMP100 dizia 3 no resumo e 2 ao abrir); o resumo mais novo que a leitura da usina volta a valer.
+    (a SMP100 dizia 3 no resumo e 2 ao abrir); o resumo mais novo que a leitura da usina volta a valer. **Sem luz ela não
+    reconta (28/12/2026):** o servidor marca `sem_luz` na linha (sol baixo no estado, ou a pouca luz da `rampa`), no rollup,
+    na Entrada e nas partes, e a tela não soma na lista nem escreve strings fora na aba. À noite toda string lida está a
+    zero: às 20:50 de 27/12, com muitas usinas abertas na mesma página, a lista dizia 1.492 strings fora, e 129 na volta
+    seguinte.
+    Teste: `tests/test_status_sala_28_12.py`.
   - **Strings em cartão (17/11):** o número em cima e a corrente embaixo, SEMPRE, até na trancada (azul, borda
     tracejada, sem cadeado: "caso o técnico ligue a string numa trancada saberemos"). **A curva só abre no clique**:
     nenhum inversor abre o gráfico sozinho ao entrar na usina (a regra de 16/11 de abrir o 1º foi desfeita a pedido).
