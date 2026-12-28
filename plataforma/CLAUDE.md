@@ -424,7 +424,8 @@ do próprio processo (o que o alocador guarda depois de liberado). Duas correç�
 - **A memória solta volta ao Linux** (`_limita_arenas` no começo do `worker.py`, `_devolve_memoria` depois de cada
   passada do faxineiro): no máximo 2 arenas de malloc (sem limite, as ~30 threads abrem até 8 por núcleo e a sobra fica
   espalhada) e `malloc_trim(0)`. Só no Linux (no PC nada muda); o efeito se mede no servidor, pelo Raio-X do Nexus
-  (seção "Quem ocupa a memória da máquina"). Teste: `tests/test_worker_devolve_memoria.py`.
+  (seção "Quem ocupa a memória da máquina"). Desde 28/12/2026 o worker devolve a cada 2 min ("A página vazia que não
+  volta", abaixo). Teste: `tests/test_worker_devolve_memoria.py`.
 - **O worker sobe com o malloc da glibc** (02/11/2026, auditoria do worker, achado 8; `_alocador_do_sistema` no topo do
   `worker.py`): o limite de arenas e o trim só valem para a glibc, e objeto de até 512 B (quase todo ponto de curva) vem
   do pymalloc, cujos blocos de 1 MiB só voltam ao sistema 100% vazios (a sobra de ~1,3 GB acima). No Linux o worker se
@@ -470,6 +471,14 @@ novembro, ~31, no PC). O que se pergunta item a item num laço fica em `soltos` 
 consultam OS por OS). E quem lê os meses todos a cada pedido guarda a própria resposta enquanto o índice é o mesmo:
 `_religamentos_abertos_usina` roda a cada tabela e a cada tempo real, e abrir tudo custaria ~45 ms por pedido. Leitor novo do
 índice que varra os meses a cada pedido faz o mesmo. Prova: `tests/test_indice_disp_em_bloco_28_12.py`.
+**O livro grande do banco também** (`compacto.Linhas`, `cobertura.Decisoes(em_bloco=True)`, 28/12/2026). O `_DPF`, que o
+Raio-X mostrou prendendo de 26 a 70 MB, não é o livro das falhas: é a dimensão de equipamento do Modo de-para. O worker
+guardava as 49 mil linhas soltas e a árvore inteira delas só para traduzir o código dos trackers. Agora as linhas ficam num
+bloco (cada `for` abre uma cópia: quem precisa delas toda hora guarda o que tirou), a tradução guarda só os códigos
+(`depara_fracttal.codigos`), e a árvore (`Foto`) só existe com o Modo de-para aberto, no web. Refeito no PC com uma dimensão
+inventada do mesmo tamanho: de 618 mil objetos e 59 MB para 41 mil e 9, o que prende de 19 a 27 MB para 3 a 7, e os códigos
+traduzidos iguais. Dado novo da dimensão que se use o dia todo entra em `codigos`, não chama a `Foto`. Prova:
+`tests/test_depara_foto_em_bloco_28_12.py`.
 **Os blocos encolheram as curvas, mas não o preso** (27/12/2026): com tudo parado às 00:50, 1.096 MB em uso e 1.872 presos.
 O tamanho de uma variável não diz quanto ela prende, então o worker passou a contar as páginas de 4 KB que cada uma toca
 (`medida_memoria.paginas_presas`, `_presas_passada`): com 1 h e com 4 h no ar, e só com folga de memória, porque percorre os
@@ -484,6 +493,21 @@ escondido em função e as bibliotecas (`resto_do_processo`), e `medida_heap.py`
 `__dict__` cria um dicionário para cada objeto. O que ocupa memória (`pagemap`) se lê ANTES de percorrer: a leitura toca página
 que já voltou, e o Linux passa a mostrá-la como presente sem ocupar nada (a 1ª medida do servidor deu 4.808 MB "vazios" num
 processo de 2.960). Prova: `tests/test_medida_ampla_27_12.py` (os dois últimos só rodam no Linux).
+**A página vazia que não volta** (28/12/2026) era quase toda memória solta depois da última devolução. A medida deu 498 MB às
+07:36 e 1.866 às 12:59: a devolução tinha sido minutos antes, e no meio vinham o relatório e a conta de todas as variáveis,
+com os outros laços soltando memória o tempo todo. Agora ela devolve logo antes de ler as páginas e outra vez no fim:
+`vazias_mb` é, no máximo, o que não volta: `vazias_topo_mb`, dentro dele, é o fim livre de cada arena, que o `malloc_trim` não
+leva, e a página que outro laço ocupou de novo durante a leitura também cai ali. O que se soltou no meio sai em
+`solto_antes_mb` e `solto_lendo_mb`, e o `total_mb` é o do mesmo instante. Os três mudaram de sentido: não compare com as
+medidas de antes. Vazias de centenas com o topo pequeno, em duas medidas seguidas, dizem que há outra causa.
+**O worker devolve a cada 2 min** (`_devolve_loop`; `GRIDCO_DEVOLVE_S=0` desliga), e não de 10 em 10: de uma vez à outra eram
+de 1,5 a 2,2 GB já soltos, que a máquina inteira segurava. O `malloc_trim` tranca a arena enquanto percorre os pedaços livres,
+e quem pedir memória a ela espera com o GIL na mão: por isso a espera entre duas é de pelo menos 100 vezes a última (no máximo
+1% do tempo) e cada uma anota quanto tirou e quanto demorou (`devolucoes`, no histórico do relatório; a última em
+`devolveu_s`). As devoluções e a última medida, sem os tipos, saem também em `/api/sala/largada`, chave `memoria`. A linha "A
+última devolução tirou" do Raio-X cai por isso: é só o que se soltou em 2 min. O web, que atende gente, segue de 10 em 10 até
+se ver essa duração no servidor. Prova: `tests/test_paginas_vazias_28_12.py` (a arena da glibc escrita numa memória de teste);
+o ganho e a duração só o servidor diz.
 **O registro das falhas de strings não se abre inteiro** (`dias_em_bloco.py`, 27/12/2026). `falhas_strings.json` crescia
 ~235 MB de memória por mês e a conta das falhas e os backfills o seguravam até o fim. `_falhas_persistir_mortas` devolve um
 `DiasEmBloco`: lê-se como o dicionário, um dia aberto por vez, e a gravação copia o texto dos dias que não mudaram (arquivo
@@ -1567,10 +1591,11 @@ leitores do cadastro que passam a seguir o que o Nexus grava) e, no fim, **as te
   usinas` (10 min, `depara_registro_usinas.json`), só as colunas que não são sensíveis, e o cliente pelo `clientes`. A
   leitura do banco vai numa thread (`LivroEmFundo`, sobre os `vencida`/`sem_rede` do `cobertura.Decisoes`): com cópia, o
   pedido sai na hora; sem nenhuma, espera a 1ª leitura até 20 s; banco fora e sem cópia, não prende os seguintes por 60 s.
-  A indexação da foto (22,5 mil membros, ~0,15 s) é uma vez por leitura.
+  A indexação da foto (22,5 mil membros, ~0,15 s) é uma vez por leitura, e só para esta tela: a tradução do código dos
+  trackers usa os `depara_fracttal.codigos`, sem a árvore (28/12/2026).
   **O ativo que trocou de código no Fracttal entra uma vez** (25/12/2026: o PCM trocou 11,5 mil, de 70 usinas): a dimensão
-  guarda o antigo e o de hoje, e a coluna `equipamento_atual_id` diz qual vale; a `Foto` tira o antigo da árvore e dos
-  prefixos, e o `achar` da usina ainda aceita o código que ela já teve (`Foto.antigos`).
+  guarda o antigo e o de hoje, e a coluna `equipamento_atual_id` diz qual vale; a `Foto` tira o antigo da árvore, os
+  `codigos` o tiram dos prefixos, e o `achar` da usina ainda aceita o código que ela já teve (`Foto.antigos`).
 - **A árvore**: o inversor cai na CABN **subindo pelo `pai_id`** (Itajá: INVR1.1 → QGBT1 → SKID1 → CABN1; na Altair os 40
   inversores caem na CABN1, a cabine é uma só); sem pai até uma cabine, pelo número do código (INVR2.x → a CABN2 da usina,
   se houver uma; `cabine_por: "codigo"`); sem os dois, `sem_cabine` (a Qair Cascavel, INVR → PECN → USINA: 187). O nome

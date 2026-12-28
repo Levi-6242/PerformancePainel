@@ -34,6 +34,8 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+
+import compacto
 from datas import ler_data
 
 LIVRO = "nexus_tempo_real"
@@ -230,7 +232,7 @@ class Decisoes:
     o cabeçalho são os da cobertura por padrão; o De-para de equipamentos (depara.py) usa a mesma classe com os dele."""
 
     def __init__(self, base: str, token, cache_path: str, ttl: int = 60, sessao=None, livro: str = LIVRO,
-                 aba: str = ABA, cab=None, nome_livro: str = NOME_LIVRO):
+                 aba: str = ABA, cab=None, nome_livro: str = NOME_LIVRO, em_bloco: bool = False):
         self.livro, self.aba, self.cab, self.nome_livro = livro, aba, list(cab or CAB), nome_livro
         self.base = base.rstrip("/")
         self._token = token if callable(token) else (lambda: token)
@@ -242,6 +244,11 @@ class Decisoes:
         self._lido = 0.0
         self.erro = None
         self.lido_em = None
+        self.em_bloco = em_bloco
+
+    def _na_memoria(self, linhas):
+        """O que fica guardado: as linhas ou, no livro grande (`em_bloco`, 28/12/2026), o bloco delas, que se lê igual."""
+        return compacto.Linhas(linhas) if self.em_bloco and linhas is not None else linhas
 
     @property
     def sessao(self):
@@ -299,6 +306,7 @@ class Decisoes:
         if linhas is not None:
             # fica na memória (8 MB de JSON não se relê a cada pedido) e continua vencida (`_lido` não muda): a próxima
             # `linhas()` vai ao banco
+            linhas = self._na_memoria(linhas)
             self._linhas, self.lido_em = linhas, lido
         return linhas, lido
 
@@ -309,7 +317,7 @@ class Decisoes:
                 return self._linhas
             try:
                 novas = self._ler_banco()
-                self._linhas, self._lido, self.erro, self.lido_em = novas, time.time(), None, agora_utc()
+                self._linhas, self._lido, self.erro, self.lido_em = self._na_memoria(novas), time.time(), None, agora_utc()
                 try:
                     tmp = self.cache_path + ".tmp"
                     with open(tmp, "w", encoding="utf-8") as f:
@@ -321,7 +329,8 @@ class Decisoes:
                 self.erro = f"{type(e).__name__}"
                 self._lido = time.time()                 # não martela o banco a cada pedido
                 if self._linhas is None:
-                    self._linhas, self.lido_em = self._disco()
+                    linhas, self.lido_em = self._disco()
+                    self._linhas = self._na_memoria(linhas)
             return self._linhas
 
     def acrescentar(self, novas: list) -> int:
@@ -370,7 +379,7 @@ class Decisoes:
             gravadas = self._ler_banco()
             if len(gravadas) != len(todas):
                 raise GravacaoErro(f"{self.livro}.{self.aba}: enviei {len(todas)} linhas e o banco tem {len(gravadas)}")
-            self._linhas, self._lido, self.erro, self.lido_em = gravadas, time.time(), None, agora_utc()
+            self._linhas, self._lido, self.erro, self.lido_em = self._na_memoria(gravadas), time.time(), None, agora_utc()
             return len(gravadas)
 
 

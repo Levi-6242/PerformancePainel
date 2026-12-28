@@ -23,6 +23,22 @@ def abre(guardado):
     return pickle.loads(guardado) if isinstance(guardado, bytes) else guardado
 
 
+class Linhas:
+    """As linhas de um livro grande num bloco só, lidas como a lista (28/12/2026: a dimensão de equipamento tem 49 mil linhas,
+    e soltas eram 395 mil objetos). O tamanho sai na hora; cada `for` abre uma cópia, que some no fim dele. Quem precisa delas
+    toda hora guarda o que tirou. Prova: tests/test_depara_foto_em_bloco_28_12.py."""
+    __slots__ = ("_bloco", "_n")
+
+    def __init__(self, linhas):
+        self._bloco, self._n = guarda(linhas), len(linhas)
+
+    def __len__(self):
+        return self._n
+
+    def __iter__(self):
+        return iter(abre(self._bloco))
+
+
 class EmBlocos(Mapping):
     """Um dicionário lido por chave, com o valor de cada chave num bloco: quem pede uma abre só a dela, na hora, e recebe uma
     cópia (28/12/2026, o índice da disponibilidade). `soltos` = as chaves que ficam como vieram, por serem lidas uma vez por

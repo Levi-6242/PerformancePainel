@@ -17,6 +17,8 @@ import re
 import sys
 import time
 
+import medida_memoria
+
 PAGINA = 4096
 ARENA = 64 * 2**20                      # cada pedaço das arenas de thread começa num múltiplo de 64 MB
 JANELA = 4 * 2**20                      # lido de uma vez, com as outras threads do Python paradas (1 a 2 ms)
@@ -83,6 +85,7 @@ def percorre(ler, regioes, visto, tipos, cpu_s: float = 90.0, relogio_s: float =
     c0, t0 = time.thread_time(), time.monotonic()
     dono, grupos = {}, {}                       # páginas com dado de dono conhecido; por grupo, [pedaços, bytes, páginas]
     n_dono = b_dono = b_livre = n_livre = perdidos = andou = 0
+    topos = []                                  # o fim livre de cada região: o malloc_trim não leva o das arenas de thread
     parou = False
 
     def pausa():
@@ -111,6 +114,7 @@ def percorre(ler, regioes, visto, tipos, cpu_s: float = 90.0, relogio_s: float =
                         break
                     j = i + (s >> 3)
                     if p + s >= fim:                        # o topo: o que ainda não foi dado a ninguém
+                        topos.append((p, fim))
                         b_livre, n_livre, p = b_livre + s, n_livre + 1, fim
                         break
                     if j + 8 > total:
@@ -172,13 +176,16 @@ def percorre(ler, regioes, visto, tipos, cpu_s: float = 90.0, relogio_s: float =
     except _Fim:
         parou = True
     return {"dono": dono, "grupos": grupos, "n_dono": n_dono, "b_dono": b_dono, "b_livre": b_livre, "n_livre": n_livre,
-            "perdidos": perdidos, "andou": andou, "parcial": parou, "cpu_s": round(time.thread_time() - c0, 1),
+            "topos": topos, "perdidos": perdidos, "andou": andou, "parcial": parou, "cpu_s": round(time.thread_time() - c0, 1),
             "segundos": round(time.monotonic() - t0, 1)}
 
 
-def resumo(p: dict, residentes: dict, com_dono: dict | None = None, teto: int = 12) -> dict:
+def resumo(p: dict, residentes: dict, com_dono: dict | None = None, teto: int = 12, ficaram: dict | None = None) -> dict:
     """O que a tela mostra. `residentes`: as páginas das regiões que ocupam memória ou swap (os mesmos mapas por MB). As páginas
-    se dividem em três: com dado de dono conhecido, só com dado sem dono achado, e sem nada vivo."""
+    se dividem em três: com dado de dono conhecido, só com dado sem dono achado, e sem nada vivo. `ficaram` (28/12/2026): as que
+    ainda ocupam depois de percorrer e de outra devolução. A vazia que sumiu delas foi solta enquanto a medida lia: vai para
+    `solto_lendo_mb` e sai da conta. As `vazias_mb` são, no máximo, as que não voltam: a que outro laço ocupou de novo durante a
+    leitura também conta."""
     dono = dict(p["dono"])
     for c, m in (com_dono or {}).items():
         if c in residentes:
@@ -193,11 +200,19 @@ def resumo(p: dict, residentes: dict, com_dono: dict | None = None, teto: int = 
                "prende_mb": _mb({c: m & ~mais[c] & ~dono.get(c, 0) for c, m in mapa.items()})}
               for nome, (n, b, mapa) in p["grupos"].items()]
     linhas.sort(key=lambda v: (-v["prende_mb"], -v["dado_mb"]))
+    vazias, a_mais = {c: m & ~uma.get(c, 0) & ~dono.get(c, 0) for c, m in residentes.items()}, {}
+    if ficaram is not None:
+        soltas, topo = {c: m & ~ficaram.get(c, 0) for c, m in vazias.items()}, {}
+        vazias = {c: m & ~soltas[c] for c, m in vazias.items()}
+        residentes = {c: m & ~soltas[c] for c, m in residentes.items()}
+        for a, b in p["topos"]:
+            _marca(topo, a, b - a)
+        a_mais = {"solto_lendo_mb": _mb(soltas), "vazias_topo_mb": _mb({c: m & topo.get(c, 0) for c, m in vazias.items()})}
     mb = 2**20
     return {"residente_mb": _mb(residentes),
             "com_dono_mb": _mb({c: m & dono.get(c, 0) for c, m in residentes.items()}),
             "sem_dono_mb": _mb({c: m & uma.get(c, 0) & ~dono.get(c, 0) for c, m in residentes.items()}),
-            "vazias_mb": _mb({c: m & ~uma.get(c, 0) & ~dono.get(c, 0) for c, m in residentes.items()}),
+            "vazias_mb": _mb(vazias), **a_mais,
             "dado_com_dono_mb": round(p["b_dono"] / mb, 1),
             "dado_sem_dono_mb": round(sum(g[1] for g in p["grupos"].values()) / mb, 1),
             "pedacos_sem_dono": sum(g[0] for g in p["grupos"].values()),
@@ -290,20 +305,42 @@ def tipos_do_python() -> dict:
     return nomes
 
 
-def medir(visto: dict, com_dono: dict, cpu_s: float = 90.0) -> dict | None:
-    """A medida no processo. None fora do Linux ou sem o PYTHONMALLOC=malloc (aí o objeto mora no alocador do Python)."""
+def _ocupa_mb() -> float:
+    """A memória deste processo agora, com o swap, em MB (0 fora do Linux)."""
+    kb = medida_memoria._campos_kb("/proc/self/status")
+    return (kb.get("VmRSS", 0) + kb.get("VmSwap", 0)) / 1024
+
+
+def medir(visto: dict, com_dono: dict, cpu_s: float = 90.0, devolve=None) -> dict | None:
+    """A medida no processo. None fora do Linux ou sem o PYTHONMALLOC=malloc (aí o objeto mora no alocador do Python).
+
+    `devolve` (28/12/2026): o malloc_trim do processo, chamado logo ANTES de ler o que ocupa memória e outra vez DEPOIS de
+    percorrer. O caso: a medida deu 498 MB de páginas vazias "que não voltaram" às 07:36 de 28/12 e 1.866 às 12:59, mas a última
+    devolução tinha sido minutos antes, com os outros laços soltando memória o tempo todo. O que se soltou nesse meio agora sai
+    à parte: `solto_antes_mb`, desde a última devolução; `solto_lendo_mb`, enquanto a medida lia. `total_mb` é do instante das
+    páginas e sem o `solto_lendo_mb`: menos o `residente_mb`, dá o que mora fora do alocador."""
     if not sys.platform.startswith("linux") or sys.maxsize <= 2**32 or os.environ.get("PYTHONMALLOC") != "malloc":
         return None
     fd = os.open("/proc/self/mem", os.O_RDONLY)
     try:
-        ler = _leitor(fd)
+        ler, antes, total, ficaram = _leitor(fd), 0, 0, None
+        if devolve is not None:
+            antes = _ocupa_mb()
+            devolve()
+            total = _ocupa_mb()
         with open("/proc/self/maps", encoding="ascii", errors="replace") as f:
             regioes = regioes_do_maps(f.read().splitlines(), ler)
         # ANTES de percorrer: ler por /proc/self/mem uma página que já voltou ao Linux faz ele mostrá-la como presente (a página de
         # zeros, que não ocupa nada). Na 1ª medida do servidor (27/12, 22:59) deu 4.808 MB vazios num processo de 2.960
         ocupam = _residentes(regioes)
         p = percorre(ler, regioes, visto, tipos_do_python(), cpu_s=cpu_s)
-        return dict(resumo(p, ocupam, com_dono), regioes=len(regioes),
-                    regioes_mb=round(sum(b - a for a, b in regioes) / 2**20))
+        if devolve is not None:
+            devolve()
+            ficaram = _residentes(regioes)
+        r = dict(resumo(p, ocupam, com_dono, ficaram=ficaram), regioes=len(regioes),
+                 regioes_mb=round(sum(b - a for a, b in regioes) / 2**20))
+        if devolve is not None:
+            r.update(solto_antes_mb=round(antes - total), total_mb=round(total - r["solto_lendo_mb"]))
+        return r
     finally:
         os.close(fd)

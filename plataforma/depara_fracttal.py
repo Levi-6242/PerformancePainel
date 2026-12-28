@@ -312,9 +312,27 @@ def _montar(cabines, inversores, cabine_pelo_pai):
     return saida, sorted(sem, key=lambda i: natural(i["codigo"]))
 
 
+def codigos(linhas) -> dict:
+    """O que a plataforma usa da dimensão o dia todo, sem montar a árvore (28/12/2026): `antigos` = {código antigo: o de hoje} e
+    `prefixos` = {código-base da usina: [os clientes na frente dele]} (THPN-ABC100). Os mesmos da `Foto`. O worker guardava a
+    `Foto` e as linhas dela (59 MB em 618 mil objetos, e de 19 a 70 presos em volta) só para traduzir o código dos trackers."""
+    codigo, hoje, prefixos = {}, {}, {}
+    for x in linhas or ():
+        d = _como_dict(x, CAB_EQUIP)
+        eid, cod = _int(d.get("equipamento_id")), canon(d.get("codigo"))
+        if eid is not None and cod:
+            codigo[eid], hoje[eid] = cod, _int(d.get("equipamento_atual_id"))
+    antigos = {codigo[e]: codigo[h] for e, h in hoje.items() if h not in (None, e) and h in codigo}
+    for cod in codigo.values():
+        m = re.fullmatch(r"([A-Z0-9]+)-([A-Z]{3}\d{3})", cod)
+        if m and cod not in antigos and m.group(1) not in prefixos.setdefault(m.group(2), []):
+            prefixos[m.group(2)].append(m.group(1))
+    return {"antigos": antigos, "prefixos": prefixos}
+
+
 class Foto:
     """A dimensão de equipamento indexada UMA vez por leitura do banco (22,5 mil membros; montar a árvore a cada pedido
-    seria trabalho pesado no processo web, que trava todos).
+    seria trabalho pesado no processo web, que trava todos). Só o Modo de-para a pede: o resto usa os `codigos`.
 
     O ativo que trocou de código no Fracttal (25/12/2026: o PCM trocou 11,5 mil, de 70 usinas, em 23/12) tem duas linhas na
     dimensão, e a antiga aponta para a de hoje (`equipamento_atual_id`): a árvore só leva a de hoje, senão cada cabine e cada

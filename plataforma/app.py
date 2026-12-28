@@ -4420,7 +4420,7 @@ _DPF_LIVROS = {"foto": (_dpf.LIVRO_EQUIP, _dpf.ABA_EQUIP, _dpf.CAB_EQUIP, 3 * 36
                "usinas": (_dpf.LIVRO_CADASTRO, _dpf.ABA_USINAS, _dpf.CAB_USINAS, 600),
                "clientes": (_dpf.LIVRO_CADASTRO, _dpf.ABA_CLIENTES, _dpf.CAB_CLIENTES, 3600),
                "de_para": (_dpf.LIVRO_CADASTRO, _dpf.ABA_DE_PARA, _dpf.CAB_DE_PARA, 3600)}
-_DPF = {"leitores": {}, "foto": (None, None), "busca": {}}
+_DPF = {"leitores": {}, "foto": (None, None), "codigos": (None, None), "busca": {}}
 
 
 def _dpf_livro(nome) -> "_dpf.LivroEmFundo":
@@ -4430,20 +4430,26 @@ def _dpf_livro(nome) -> "_dpf.LivroEmFundo":
     chave = (nome, caminho)
     if chave not in _DPF["leitores"]:
         livro, aba, cab, ttl = _DPF_LIVROS[nome]
-        _DPF["leitores"][chave] = _dpf.LivroEmFundo(_cob.Decisoes(_bd_api.API_BASE, lambda: "", caminho, ttl=ttl,
-                                                                  livro=livro, aba=aba, cab=cab, nome_livro=livro))
+        # a dimensão de equipamento tem 49 mil linhas: fica num bloco só (28/12/2026). Os outros três são pequenos
+        _DPF["leitores"][chave] = _dpf.LivroEmFundo(_cob.Decisoes(_bd_api.API_BASE, lambda: "", caminho, ttl=ttl, livro=livro,
+                                                                  aba=aba, cab=cab, nome_livro=livro, em_bloco=nome == "foto"))
     return _DPF["leitores"][chave]
 
 
-def _dpf_foto():
-    """(Foto indexada ou None, carregando, lido_em). A indexação (22,5 mil membros, ~0,15 s) é feita uma vez por leitura."""
+def _dpf_da_dimensao(parte, montar):
+    """(o que `montar` tira das linhas da dimensão de equipamento, ou None; carregando; lido_em), feito uma vez por leitura."""
     linhas, carregando, lido = _dpf_livro("foto").linhas()
     if linhas is None:
         return None, carregando, None
     chave = (lido, len(linhas), id(linhas))
-    if _DPF["foto"][0] != chave:
-        _DPF["foto"] = (chave, _dpf.Foto(linhas))
-    return _DPF["foto"][1], carregando, lido
+    if _DPF[parte][0] != chave:
+        _DPF[parte] = (chave, montar(linhas))
+    return _DPF[parte][1], carregando, lido
+
+
+def _dpf_foto():
+    """(Foto indexada ou None, carregando, lido_em): a árvore inteira, só para o Modo de-para (no web, com um admin na tela)."""
+    return _dpf_da_dimensao("foto", _dpf.Foto)
 
 
 def _dpf_pedir(ep, **params):
@@ -6074,6 +6080,9 @@ def _largada_pulso(v: dict) -> None:
         # seguidas, 22:02 e 00:12, com a tabela parada no meio)
         if _RELATORIO_MEMORIA:
             p["memoria"] = dict(_RELATORIO_MEMORIA[-1])
+            aloc = (_PRESAS["ultima"] or {}).get("alocador")    # para onde vai a memória, sem os tipos (28/12/2026)
+            if aloc:
+                p["memoria"]["alocador"] = {k: v for k, v in aloc.items() if k != "grupos"}
         _largada_cache["ts"] = time.time()
         _persist_mark()
     except Exception as e:                                   # noqa: BLE001 — o diário nunca derruba o laço
@@ -30903,7 +30912,10 @@ def _presas_passada():
     ultima = dict(medida_memoria.paginas_presas(alvo, cpu_s=PRESAS_CPU_S, resto=medida_memoria.resto_do_processo(_RAIZ),
                                                 marcas=marcas), total_mb=round(ocupa))
     try:
-        ultima["alocador"] = medida_heap.medir(marcas.get("visto") or {}, marcas.get("paginas") or {}, cpu_s=PRESAS_CPU_S)
+        ultima["alocador"] = medida_heap.medir(marcas.get("visto") or {}, marcas.get("paginas") or {}, cpu_s=PRESAS_CPU_S,
+                                               devolve=_devolve_e_anota)
+        # o total é o do instante das páginas (28/12/2026): lido no começo, às 12:59 as partes passaram dele em 345 MB
+        ultima["total_mb"] = (ultima["alocador"] or {}).get("total_mb") or ultima["total_mb"]
     except Exception as e:                              # noqa: BLE001 — sem ela, a das variáveis vale sozinha
         print(f"[janitor] leitura do alocador falhou: {e}")
     _PRESAS["ultima"] = ultima
@@ -30948,7 +30960,8 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None, d
            **med, **medida_memoria.do_alocador(_libc_linux()), **medida_memoria.do_sistema(), **(devolvido or {}),
            "caches": caches[:teto], "presas": _PRESAS["ultima"]}
     _RELATORIO_MEMORIA.append({"quando": rel["quando"], "rss_mb": rel["rss_mb"], "swap_mb": rel["swap_mb"],
-                               "caches": {c["nome"]: c["mb"] for c in caches[:teto]}})
+                               "caches": {c["nome"]: c["mb"] for c in caches[:teto]},
+                               "devolucoes": [_DEVOLUCOES.popleft() for _ in range(len(_DEVOLUCOES))]})
     del _RELATORIO_MEMORIA[:-_RELATORIO_HISTORICO]
     rel["historico"] = list(_RELATORIO_MEMORIA)
     fd, tmp = tempfile.mkstemp(dir=pasta, prefix=".gridco_worker_", suffix=".tmp")
@@ -30967,6 +30980,47 @@ def _relatorio_memoria_worker(pasta=None, teto: int = 12, arquivo: str = None, d
     return rel
 
 
+# A devolução a cada 2 min no worker (28/12/2026). De 10 em 10 min ela tirava de 1,5 a 2,2 GB de memória já solta (2.154 MB às
+# 23:13 de 27/12, com o processo em 5,4 GB e a válvula do worker em 6,5; 1.501 e 1.845 no dia seguinte), que a máquina inteira
+# segurava até a passada seguinte. O malloc_trim segura a trava da arena enquanto percorre os pedaços livres, e a thread que
+# pedir memória a ela espera com o GIL na mão: por isso cada devolução anota quanto demorou, a espera entre duas é de pelo menos
+# DEVOLVE_FATIA vezes a última (no máximo 1% do tempo), e o web, que atende gente, segue na de 10 min até se ver esse número no
+# servidor. GRIDCO_DEVOLVE_S=0 no ambiente do serviço desliga.
+DEVOLVE_S = int(os.environ.get("GRIDCO_DEVOLVE_S", "120") or 0)
+DEVOLVE_FATIA = 100
+_DEVOLVE_TRAVA = threading.Lock()                       # uma por vez: senão uma contaria o que a outra tirou
+_DEVOLUCOES = collections.deque(maxlen=60)              # [hora, MB antes, MB depois, segundos]; o relatório leva e esvazia
+
+
+def _devolve_e_anota() -> dict:
+    """`_devolve_memoria`, com quanto a memória baixou e quanto demorou: {"devolveu_mb", "apos_devolver_mb", "devolveu_s"}, e a
+    linha dela em `_DEVOLUCOES`. {} fora do Linux."""
+    with _DEVOLVE_TRAVA:
+        t0 = time.perf_counter()
+        d = medida_memoria.devolver(_devolve_memoria)
+        if d:
+            d["devolveu_s"] = round(time.perf_counter() - t0, 2)
+            _DEVOLUCOES.append([datetime.now().strftime("%H:%M:%S"), d["apos_devolver_mb"] + d["devolveu_mb"],
+                                d["apos_devolver_mb"], d["devolveu_s"]])
+    return d
+
+
+def _devolve_loop(intervalo: int | None = None):
+    """WORKER, só no Linux: devolve a memória já solta sem esperar a passada de 10 min do faxineiro."""
+    intervalo = DEVOLVE_S if intervalo is None else intervalo
+    if intervalo <= 0 or _libc_linux() is None:
+        return
+    espera = intervalo
+    while True:
+        time.sleep(espera)
+        demorou = 0
+        try:
+            demorou = _devolve_e_anota().get("devolveu_s") or 0
+        except Exception as e:                          # noqa: BLE001 — a devolução nunca derruba o laço dela
+            print(f"[devolve] falhou: {e}")
+        espera = max(intervalo, DEVOLVE_FATIA * demorou)
+
+
 def _janitor_loop(intervalo=600):
     """Roda no worker, a cada 10 min. Medido em 25/07: o worker chega a 3,3 GB de residente
     depois de ~15 min de backfills — daí varrer com frequência, não de meia em meia hora. Depois de
@@ -30980,13 +31034,13 @@ def _janitor_loop(intervalo=600):
                 print(f"[janitor] descartado — {nota}")
         except Exception as e:
             print(f"[janitor] falhou: {e}")
-        devolvido = medida_memoria.devolver(_devolve_memoria)      # quanto o malloc_trim tirou de fato (25/12/2026)
+        devolvido = _devolve_e_anota()                             # quanto o malloc_trim tirou de fato (25/12/2026)
         try:
             _relatorio_memoria_worker(devolvido=devolvido)
         except Exception as e:                          # noqa: BLE001 — o relatório nunca derruba o faxineiro
             print(f"[janitor] relatório de memória falhou: {e}")
         try:
-            _presas_passada()                           # logo depois do trim: o que ficou é o que está preso
+            _presas_passada()                           # leva minutos: por isso devolve de novo antes de ler as páginas
         except Exception as e:                          # noqa: BLE001 — a medida nunca derruba o faxineiro
             print(f"[janitor] medida das páginas falhou: {e}")
 
@@ -31021,7 +31075,7 @@ def _memoria_web_loop(intervalo=600):
                     print(f"[web] {poda.__name__}: {n} saíram")
             except Exception as e:                      # noqa: BLE001 — a poda nunca derruba o web
                 print(f"[web] {poda.__name__} falhou: {e}")
-        devolvido = medida_memoria.devolver(_devolve_memoria)      # quanto o malloc_trim tirou de fato (25/12/2026)
+        devolvido = _devolve_e_anota()                             # quanto o malloc_trim tirou de fato (25/12/2026)
         try:
             _relatorio_memoria_worker(arquivo=RELATORIO_MEMORIA_ARQ_WEB, devolvido=devolvido)
         except Exception as e:                          # noqa: BLE001 — o relatório nunca derruba o web
@@ -31165,6 +31219,7 @@ def _iniciar_loops_de_fundo():
                  _tranc_watch_loop,         # strings trancadas: o web grava, o worker tem de reler
                  _ai_prepara_loop,          # a Análise de inversores: o livro dos BDs lido de noite, em disco (16/12/2026);
                                             # e a tabela do PR do mês por inversor da ficha da usina (27/12/2026)
+                 _devolve_loop,             # a memória já solta volta ao Linux a cada 2 min (28/12/2026)
                  _janitor_loop):            # impede o processo de dias inchar sem teto
         # o túnel só funciona no PC Windows (cloudflared): no servidor era uma thread à toa (02/11/2026, auditoria do
         # worker, achado 16). Saíram do worker em 02/12/2026 (Levi: "o WhatsApp morreu"; as telas foram para a Sala de
@@ -31806,12 +31861,11 @@ def _nexus_codigos():
     except Exception as e:                                       # noqa: BLE001 — sem o Registro, vale o de antes
         print(f"[nexus-codigos] Registro mestre fora ({type(e).__name__}): vale a Info Geral e os Tickets")
     try:
-        foto, _c, _l = _dpf_foto()
-        antigos = foto.antigos if foto is not None else antigos
-        for cod in (getattr(foto, "por_codigo", None) or {}):
-            m = re.fullmatch(r"([A-Z0-9]+)-([A-Z]{3}\d{3})", str(cod).upper())
-            if m and m.group(1) not in prefixos[m.group(2)]:
-                prefixos[m.group(2)].append(m.group(1))
+        # só os códigos, sem a árvore: pela `Foto`, o worker segurava ~60 MB o dia todo só para isto (28/12/2026)
+        cods = _dpf_da_dimensao("codigos", _dpf.codigos)[0] or {"antigos": antigos, "prefixos": {}}
+        antigos = cods["antigos"]
+        for base, clientes in cods["prefixos"].items():
+            prefixos[base] += [p for p in clientes if p not in prefixos[base]]
     except Exception as e:                                       # noqa: BLE001
         print(f"[nexus-codigos] foto do Fracttal fora ({type(e).__name__})")
     _NEXUS_COD.update(ts=time.time(), prefixos=dict(prefixos), por_nome=por_nome, antigos=antigos)
