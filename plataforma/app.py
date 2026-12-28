@@ -12818,7 +12818,8 @@ def _sunop_strings_curva(plant_name: str, dia: str, inv=None, inst: str = "gridc
             curva[lbl] = {"x": [str(t)[11:16] for t, _ in sp], "y": [round(v, 2) for _, v in sp]}
         if not curva:
             continue
-        vals = sorted(soma.values()); med = vals[len(vals) // 2] if vals else 0.0
+        # consigo, é com a string do meio entre as que geram: com metade das entradas sem uso, a do meio de todas era a própria fraca
+        vals = sorted(v for v in soma.values() if leu or v > 0); med = vals[len(vals) // 2] if vals else 0.0
         ref = med_usina if leu and med_usina > 0 else med   # compara com a USINA inteira (cai p/ inversor se sem base)
         strings, abaixo = [], 0
         for lbl in sorted(soma, key=_spv_stnum):
@@ -24656,7 +24657,7 @@ def _pg_strings_curva(plant_id: int, dia: str, inv=None) -> dict:
             sp   = serie[::step]
             curva[lbl] = {"x": [t.strftime("%H:%M") for t, _ in sp],
                           "y": [round(v, 2) for _, v in sp]}
-        vals = sorted(soma.values())
+        vals = sorted(v for v in soma.values() if leu or v > 0)      # só consigo: a do meio entre as que geram (_sunop_strings_curva)
         med  = vals[len(vals) // 2] if vals else 0.0
         ref  = med_usina if leu and med_usina > 0 else med   # compara com a USINA inteira
         strings, abaixo = [], 0

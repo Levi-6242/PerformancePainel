@@ -105,7 +105,8 @@ def abre(monkeypatch):
 
     def pede(fonte, leituras, inv=None):
         f.update(fonte=fonte, leituras=leituras)
-        monkeypatch.setattr(app, "_sunop_meta", {USINA: {"inv_strings": {f"INV_{i}": [path(i, s) for s in range(4)] for i in leituras}}})
+        monkeypatch.setattr(app, "_sunop_meta", {USINA: {"inv_strings": {
+            f"INV_{i}": [path(i, s) for s in range(len(ls[0][1]) if ls else 4)] for i, ls in leituras.items()}}})
         url = f"/api/pg/curva/{CHAVE}?data={HOJE}" + (f"&inv={inv}" if inv else "") if fonte == BANCO else \
             f"/api/sunop/curva/{USINA}?data={HOJE}" + (f"&inv=INV_{inv}" if inv else "")
         r = app.app.test_client().get(url)
@@ -141,6 +142,18 @@ def test_a_string_fraca_do_inversor_que_calou_segue_laranja(abre, fonte):
     leituras = {1: _dia(fonte, [0.0, 9.1, 9.0, 9.2]), 2: _dia(fonte, [0.0, 5.4, 9.1, 9.0], fora=CALADO), 3: _dia(fonte, [0.0, 9.1, 9.0, 9.2])}
     assert _laranja(abre(fonte, leituras)) == {"Inversor 1": ["ST 01"], "Inversor 2": ["ST 01", "ST 02"], "Inversor 3": ["ST 01"]}
     assert _laranja(abre(fonte, leituras, inv=2)) == {"Inversor 2": ["ST 01", "ST 02"]}
+
+
+@pytest.mark.parametrize("sem_uso", [3, 5])
+@pytest.mark.parametrize("fonte", FONTES)
+def test_a_string_fraca_de_quem_calou_aparece_com_metade_das_entradas_sem_uso(abre, fonte, sem_uso):
+    """Comparado só consigo, o inversor se mede pela string do meio dele. Com metade das entradas sem uso a do meio era a própria
+    fraca; com mais que isso, uma sem corrente: nos dois a fraca passava por boa."""
+    vizinho = _dia(fonte, [9.1] * (sem_uso + 3))
+    leituras = {1: vizinho, 2: _dia(fonte, [0.0] * sem_uso + [5.4, 9.1, 9.0], fora=CALADO), 3: vizinho}
+    for inv in (None, 2):
+        [x] = [i for i in abre(fonte, leituras, inv=inv)["inversores"] if i["nome"] == "Inversor 2"]
+        assert [s["sub"] for s in x["strings"]] == [True] * (sem_uso + 1) + [False] * 2
 
 
 @pytest.mark.parametrize("fonte", FONTES)

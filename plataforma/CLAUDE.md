@@ -3249,8 +3249,9 @@ Strings e da página Strings e trackers é outro, o da leitura de agora: `_class
 cada inversor leu contra o típico da usina, em toda fonte da curva (API PV, caixas de junção, SunOp, scadaGridco e banco), cada
 uma com a dela:
 - **Até 10% de diferença, para mais ou para menos, a soma se corrige; acima, o inversor só se compara consigo mesmo** (sem
-  `inv_sub` nem mediana da usina). A string com defeito segue laranja nos dois casos. O típico é a mediana: se a maioria calou
-  no mesmo trecho, ela se compara entre si, e quem leu tudo é que fica de fora.
+  `inv_sub` nem mediana da usina), com a string do meio entre as que geram: com metade das entradas sem uso, a do meio de todas
+  era a própria fraca, e ela passava por boa. A string com defeito segue laranja nos dois casos. O típico é a mediana: se a
+  maioria calou no mesmo trecho, ela se compara entre si, e quem leu tudo é que fica de fora.
 - **A medida**: cada leitura vale o sol da meia hora dela, que é a mediana, entre quem leu ali, da corrente média por string.
   Só contar leituras não serve: a caixa lê 24 h, e a que travou das 10h às 12h tem 92% delas e 72% da soma. Ver se a meia hora
   teve alguma também não: a comunicação ruim derruba leituras soltas, e nenhuma meia hora fica vazia.
