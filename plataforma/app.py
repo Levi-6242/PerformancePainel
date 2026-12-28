@@ -2391,6 +2391,12 @@ STRING_JANELA_FIM      = 15     # hora final da janela de sol confiável (exclus
 STRING_SEM_CORRENTE_A  = 0.1    # A — abaixo disto a string conta como "sem corrente" (=0)
 STRING_BAIXA_PERF_FRAC = 0.60   # < 60% da mediana das demais = baixa performance (40% abaixo)
 STRING_INV_MIN_MED_A   = 0.5    # mediana do inversor abaixo disto = inversor parado → não classifica falha
+# POUCA LUZ (28/12/2026, ver _inv_em_pouca_luz): a usina gerando com a corrente típica E a potência por string abaixo disto
+POUCA_LUZ_CORRENTE_A   = 1.0    # A
+POUCA_LUZ_KW_STRING    = 1.0    # kW por string esperada (mediana dos inversores que geram); com sol são 5 kW ou mais
+# nela, "gera como os vizinhos" quem dá pelo menos isto da mediana e do melhor deles, em kW por string
+POUCA_LUZ_FRAC_MEDIANA = 1 / 2
+POUCA_LUZ_FRAC_MELHOR  = 1 / 3
 # CORRENTE IMPOSSÍVEL = SEM LEITURA (Levi, 02/12/2026). 32,77 A é 32767 mA, o teto do campo (int16): é o que a combiner
 # manda no canal que não mede. Sto. Antônio da Platina 1, Inversor 1.18: Ipv5, Ipv6 e Ipv11 a 32,77 A o dia todo, com as
 # strings de verdade a 5 A. Não é corrente: a string fica "sem_leitura" (nem gerando nem falha), sai da mediana do
@@ -4987,6 +4993,26 @@ def _str_key(plant_id, inv_id, ipv) -> str:
     return f"{plant_id}|{inv_id}|{ipv}"
 
 
+def _mediana_strings(plant_id, inv_id, ipv_keys, correntes) -> float:
+    """A corrente típica (A) de UM inversor: a mediana das strings com corrente de verdade, fora as trancadas e a leitura
+    impossível (PV_CORRENTE_INVALIDA_A). 0 quando nenhuma passa de STRING_SEM_CORRENTE_A."""
+    prod = sorted(c for k, c in zip(ipv_keys, correntes) if isinstance(c, (int, float))
+                  and STRING_SEM_CORRENTE_A < c < PV_CORRENTE_INVALIDA_A and _str_key(plant_id, inv_id, k) not in _trancadas)
+    return prod[len(prod) // 2] if prod else 0.0
+
+
+def _corrente_tipica(plant_id, inv_id, ipv_keys, correntes):
+    """A corrente típica do inversor para a régua da pouca luz, ou None quando ela não diz nada da luz: sem corrente por
+    string na fonte, ou nenhuma de verdade e uma impossível. A Sol Maior GD V e a Sapopema mandam a soma das strings num
+    canal só, que às 7h já passa dos 32,76 A: lida como zero, a usina a 140 kW por inversor virava pouca luz o dia todo."""
+    med = _mediana_strings(plant_id, inv_id, ipv_keys, correntes)
+    if med:
+        return med
+    lidas = [c for k, c in zip(ipv_keys, correntes)
+             if isinstance(c, (int, float)) and _str_key(plant_id, inv_id, k) not in _trancadas]
+    return 0.0 if lidas and max(lidas) < PV_CORRENTE_INVALIDA_A else None
+
+
 def _classifica_strings(plant_id, inv_id, ipv_keys, correntes):
     """Classifica as strings de UM inversor (instantâneo, relativo à mediana do PRÓPRIO
     inversor). → lista de status alinhada a ipv_keys, em {trancada, sem_corrente,
@@ -4999,9 +5025,7 @@ def _classifica_strings(plant_id, inv_id, ipv_keys, correntes):
     'ativas' = ativa + baixa_perf (produzindo, descontadas as trancadas) + sem_leitura (ver PV_CORRENTE_INVALIDA_A).
       • sem_leitura = corrente impossível (32,77 A, o teto do campo): o canal não mede → nem gerando nem falha"""
     trancada = [_str_key(plant_id, inv_id, k) in _trancadas for k in ipv_keys]
-    prod = sorted(c for c, t in zip(correntes, trancada)
-                  if (not t) and isinstance(c, (int, float)) and STRING_SEM_CORRENTE_A < c < PV_CORRENTE_INVALIDA_A)
-    med  = prod[len(prod) // 2] if prod else 0.0
+    med  = _mediana_strings(plant_id, inv_id, ipv_keys, correntes)
     produzindo = med >= STRING_INV_MIN_MED_A
     out = []
     for c, t in zip(correntes, trancada):
@@ -5023,6 +5047,76 @@ def _classifica_strings(plant_id, inv_id, ipv_keys, correntes):
 
 def _str_ativas(statuses) -> int:
     return sum(1 for s in statuses if s in STR_STATUS_CONTA)
+
+
+def _leitura_atrasada(horas) -> list:
+    """Quais inversores estão com a leitura mais de COMM_ALERT_MINUTES atrás da mais nova da usina, na hora da fonte (datetime
+    ou texto ISO). Sem hora que se leia, não se acusa."""
+    def lida(h):
+        try:
+            return datetime.fromisoformat(str(h)).replace(tzinfo=None)
+        except ValueError:
+            return None
+    lidas = [lida(h) for h in horas]
+    nova = max((h for h in lidas if h), default=None)
+    return [bool(h) and (nova - h).total_seconds() / 60 > COMM_ALERT_MINUTES for h in lidas]
+
+
+def _inv_em_pouca_luz(powers, medianas, esperadas, horas=()) -> tuple:
+    """Quais inversores GERAM com luz de menos para contar string, e se é a usina inteira → ([bool], toda).
+
+    28/12/2026, a Ribeirão Cascalheiras: vermelha das 08:54 às 09:03 com "114 strings abaixo", e 200 de 200 às 09:04. Às
+    08:49 os nove inversores davam de 11 a 15 kW com as strings a ~0,49 A. Quem passou de STRING_INV_MIN_MED_A contou; os
+    outros cinco, gerando igual, deviam as strings inteiras. Em 27/12 foi assim em 13 das 21 usinas do banco: no
+    amanhecer, no temporal da tarde e no pôr do sol. A String Box já saía da conta (a `rampa`, 22/07/2026); o Levi, em
+    28/12: "Pode corrigir".
+
+    Pouca luz: a maioria dos inversores lidos gerando, com a corrente típica (a mediana das `medianas`) abaixo de
+    POUCA_LUZ_CORRENTE_A e a potência por string abaixo de POUCA_LUZ_KW_STRING. As duas, porque cada uma sozinha mente: a
+    corrente, quando o canal lê 0,0 A com a usina a 4 kW por string; a potência, no inversor de poucas strings. Nela:
+      - com a típica abaixo de STRING_INV_MIN_MED_A, ninguém é julgado (`toda`), nem quem já passou: no amanhecer da
+        Santarém 2 quatro inversores mandavam uma entrada só com corrente, 27 a zero, gerando como os outros;
+      - senão, sai da conta quem ainda não chegou a STRING_INV_MIN_MED_A e gera COMO OS VIZINHOS.
+    Quem gera bem menos que eles (POUCA_LUZ_FRAC_*) está com defeito, com qualquer luz: segue devendo as strings, e a
+    usina com um desses não é `toda` (a menos que ninguém tenha chegado a STRING_INV_MIN_MED_A: aí não há o que contar). A
+    comparação é pela potência, que no amanhecer varia menos que a corrente: em 63 leituras reais a corrente de um inversor
+    bom caiu a 0,23 da do melhor, e a potência não desceu de 0,39 (a Caxambu às 17:20 de 27/12).
+
+    `medianas`: a de cada inversor (_corrente_tipica), None no que não diz nada da luz. `esperadas`: as strings de cada um no
+    cadastro; de quem não tem, a mediana das outras. `horas`: a da leitura de cada um, quando a fonte as mistura — o inversor
+    mudo desde as 07:20 tem a corrente do amanhecer, e não diz nada da luz das 14:50. Parado ou sem potência nunca entra: a
+    conta dele é a do _inv_desligados_por_potencia."""
+    nada = [False] * len(powers), False
+    if horas:
+        powers = [None if velha else p for p, velha in zip(powers, _leitura_atrasada(horas))]
+    prod, pot_med, _n = _macro_prod(powers)
+    quem = [i for i, (p, m) in enumerate(zip(prod, medianas)) if p and m is not None]
+    esp = [e if isinstance(e, (int, float)) and e > 0 else None for e in esperadas]
+    ref = _median(esp)
+    lidos = sum(m is not None for m in medianas)       # com os outros mudos ou sem potência, um fraco sozinho não diz da luz
+    if not ref or len(quem) * 2 <= lidos or pot_med < _pot_piso(powers):
+        return nada
+    kw_str = {i: powers[i] / (esp[i] or ref) for i in quem}
+    tipica, tipico_kw = _median([medianas[i] for i in quem]), _median(list(kw_str.values()))
+    if tipica >= POUCA_LUZ_CORRENTE_A or tipico_kw >= POUCA_LUZ_KW_STRING:
+        return nada
+    piso = max(tipico_kw * POUCA_LUZ_FRAC_MEDIANA, max(kw_str.values()) * POUCA_LUZ_FRAC_MELHOR)
+    juntos = {i for i in quem if kw_str[i] >= piso}
+    baixos = {i for i in quem if medianas[i] < STRING_INV_MIN_MED_A}
+    toda = tipica < STRING_INV_MIN_MED_A and (len(juntos) == len(quem) or len(baixos) == len(quem))
+    fora = set(quem) if toda else juntos & baixos
+    return [i in fora for i in range(len(powers))], toda
+
+
+def _neutraliza_pouca_luz(invs, quais) -> None:
+    """No detalhe da usina, o inversor de _inv_em_pouca_luz fica neutro, como o da String Box em rampa: as correntes à vista,
+    sem contagem nem diferença, e nenhuma string julgada."""
+    for i, q in zip(invs, quais):
+        if q:
+            i.update(rampa=True, strings_ativas=None, diferenca=None, desligado=False)
+            for s in i["strings"]:
+                if s["status"] not in ("trancada", "sem_leitura"):
+                    s["status"], s["ativa"] = "inativa", False
 
 
 def _dif_por_inversor(pares, str_esp_total):
@@ -5300,6 +5394,14 @@ def _pv_inv_esup_por_id(pid, cad: str, ids) -> dict:
     return out
 
 
+def _pv_esperadas_por_id(pid, cad: str, nomes: dict) -> dict:
+    """{id do inversor: strings esperadas no cadastro}, só do que casa: pelo de-para por id da conta oem@ (a União, onde a
+    fonte dá outro nome ao inversor) e, sem ele, pelo nome com que a usina aberta o chama (`nomes`)."""
+    esp, por_id = ESPERADO_INV.get(cad) or {}, _pv_inv_esup_por_id(pid, cad, nomes)
+    achadas = {i: _equip_lookup(esp, por_id.get(i) or n) for i, n in nomes.items() if por_id.get(i) or n}
+    return {i: e for i, e in achadas.items() if isinstance(e, (int, float))}
+
+
 def _pv_inv_resumo(pid, cad: str, ids, ativas: dict, totais: dict, neutros, sem_visao) -> list:
     """Um resumo por inversor na linha da usina (Modo de-para do Tempo real, 20/10/2026): a tela monta UMA LINHA POR
     INVERSOR de todas as usinas da fonte sem abrir o drill de cada uma (o drill da API PV é chamada paga na hora, e a `pv`
@@ -5387,6 +5489,9 @@ def build_summary(plant: dict, records: list) -> dict:
     _nomes_cad: dict = {}
     _usou_cmb = False                         # alguma string veio da combiner: a régua da aba de falhas usa a curva dela
     totais_de = {}                            # strings lidas por inversor (o resumo do Modo de-para, 20/10/2026)
+    # a corrente típica de cada inversor, e a potência e a hora da MESMA leitura (_inv_em_pouca_luz, 28/12/2026): o último
+    # registro às vezes vem sem corrente e sem Pac, e a usina aberta usa o anterior inteiro
+    meds, kw_luz, hora_luz = [], [], []
 
     def _nomes_dispositivos() -> dict:
         """id → nome do plant_devices (cache de 30 min do _pv_plant_devices, que só guarda resposta boa)."""
@@ -5408,7 +5513,7 @@ def build_summary(plant: dict, records: list) -> dict:
     for inv_id, rec in latest.items():
         cj = parse_cj(rec.get("conteudojson"))
         ipv_keys  = [k for k in cj if k.startswith("Ipv") and isinstance(cj[k], (int, float))]
-        _pac = cj.get("Pac")
+        _pac, _hora = cj.get("Pac"), rec.get("tsleitura_new")
         # Mesma régua do drill (api_plant_detail): se o ÚLTIMO ping não tem Ipv (vem só Eday/Temp),
         # busca o último do dia que TEM — evita o inversor virar "0 strings ativas" na linha-pai
         # enquanto está produzindo (descoberto na Indaiatuba 1: linha-pai 29, soma do drill 157).
@@ -5418,7 +5523,7 @@ def build_summary(plant: dict, records: list) -> dict:
                 pcj = parse_cj(prev.get("conteudojson"))
                 pk  = [k for k in pcj if k.startswith("Ipv") and isinstance(pcj[k], (int, float))]
                 if pk:
-                    cj, ipv_keys = pcj, pk
+                    cj, ipv_keys, _hora = pcj, pk, prev.get("tsleitura_new")
                     break
         _ipv_reais = sum(1 for k in ipv_keys if isinstance(cj.get(k), (int, float)) and cj[k] > STRING_SEM_CORRENTE_A)
         # Inversor GERANDO (Pac real) e sem corrente por string no day_inverter é a assinatura do
@@ -5453,6 +5558,9 @@ def build_summary(plant: dict, records: list) -> dict:
         totais_de[inv_id] = len(ipv_keys)
         # exclui trancadas e aplica a régua relativa à mediana do inversor
         _at = _str_ativas(_classifica_strings(pid, inv_id, ipv_keys, correntes))
+        meds.append(_corrente_tipica(pid, inv_id, ipv_keys, correntes))
+        kw_luz.append(cj.get("Pac"))
+        hora_luz.append(_hora)
         # Inversor GERANDO com 0 strings ativas — mesma divisão do drill (ver _pv_plant_inversores):
         #   correntes ZERADAS = telemetria furada (Levi 13/07: 3.4 Altair 3) → sem visão;
         #   correntes REAIS porém baixas = RAMPA de início/fim de dia → a usina NÃO está "sem geração",
@@ -5464,6 +5572,7 @@ def build_summary(plant: dict, records: list) -> dict:
             else:
                 sem_visao += 1
                 sv_ids.append(inv_id)
+                meds[-1] = None                   # a telemetria furada não diz nada da luz
             neutros_ids.append(inv_id)
         strings_ativas += _at
         ativas_inv.append(_at)
@@ -5491,9 +5600,34 @@ def build_summary(plant: dict, records: list) -> dict:
         _media = str_esp / len(latest)
         _desc = sum(_esp_inv.get(_dn.get(i), _media) if _dn else _media for i in neutros_ids)
         str_esp = max(0, round(str_esp - _desc))
+    # POUCA LUZ (28/12/2026, _inv_em_pouca_luz): na usina inteira, ninguém conta string e a linha sai como a de nenhuma ativa
+    # ("Baixa irradiância", _pouca_luz_de); em parte dela, saem da conta só os inversores que ainda não chegaram à corrente
+    # mínima, com as esperadas de cada um, e a linha diz quais são. As esperadas são as que a usina aberta lê: pela média, a
+    # Morada Nova (inversores de 19 e de 6 strings) descontava 32 no lugar de 12, e 10 strings paradas saíam "Normal".
+    # A String Box do cadastro fica com a régua dela (acima): quem não chegou à corrente mínima já saiu da conta, e na usina
+    # "inteira" sumiria o inversor parado que a combiner não mostra (a Sarandi 1 tem 10 dos 20 assim): a rampa só olha os
+    # desligados da conta.
+    nomes_luz, esp_luz, _luz, luz_toda = {}, {}, [], False
+    if not sb:
+        if _esp_cad and any(m is not None for m in meds):
+            nomes_luz = _pv_nomes_sem_rede(pid, plant["nome"].strip(), latest) or _nomes_dispositivos()
+        esp_luz = _pv_esperadas_por_id(pid, plant["nome"].strip(), nomes_luz)
+        _luz, luz_toda = _inv_em_pouca_luz(kw_luz, meds, [esp_luz.get(i) for i in latest], hora_luz)
+    na_luz = {i for i, l in zip(latest, _luz) if l}
+    luz_ids, strings_luz = [], 0
+    if luz_toda:
+        strings_ativas, ativas_inv = 0, [0] * len(ativas_inv)
+    else:
+        luz_ids = [i for i in latest if i in na_luz and i not in neutros_ids]
+        strings_ativas -= sum(a for i, a in zip(latest, ativas_inv) if i in luz_ids)
+        if luz_ids and isinstance(str_esp, (int, float)):
+            strings_luz = round(sum(esp_luz[i] if i in esp_luz else _esp_cadastro(i) for i in luz_ids))
+            str_esp = max(0, str_esp - strings_luz)
+        neutros_ids += luz_ids
     # potência ativa → parada por inversor; deficit operante = tira os inversores parados.
     # (sem nome de inversor aqui p/ o esperado individual → estima pela média str_esp/qtd)
-    prod, pot_med, n_off = _macro_prod(pacs)
+    # (na penumbra, quem prova que a usina gera é a potência: sem ela no último registro, vale a da leitura das correntes)
+    prod, pot_med, n_off = _macro_prod([k if p is None else p for p, k in zip(pacs, kw_luz)] if luz_toda else pacs)
     # ── Inversor DESLIGADO de dia SAI DA CONTA — ativas E esperadas —, a régua da Athon (Levi, 24/09/2026: "quero todos
     # no padrão Athon"). De 11/09 a 24/09 a API PV fazia o contrário: contava TODAS as strings dele como faltantes, e a
     # mesma situação lia "−24, Falha de string" aqui e "1 inv. desligado · 24 strings fora da conta" na Athon. Desligado
@@ -5562,6 +5696,7 @@ def build_summary(plant: dict, records: list) -> dict:
         _nq = _nomes_cad.get(_ids) or (((_pv_dev_names_cache.get(pid) or {}).get("names") or {}).get(_ids)) or ""
         _tq["temp_max_inv"] = _equip_lookup(_eq_n, _nq) or _nq or str(_tq["temp_max_inv"])
     desl_nomes = sorted(_equip_lookup(_eq_n, _dn_n.get(i)) or _dn_n.get(i) or str(i) for i in desl_ids)
+    luz_nomes = sorted(_equip_lookup(_eq_n, nomes_luz.get(i)) or nomes_luz.get(i) or str(i) for i in luz_ids)
     # Inversor do cadastro SEM LEITURA HOJE, com sol e os outros gerando (Levi, 25/09/2026: "o inversor 1.3 de Colorado 2
     # está desligado, a plataforma não conta como desligado"): o day_inverter nem traz o inversor, e as 22 esperadas dele
     # viravam strings faltando (−30 com 3/4 inversores). Sai da conta como o de potência zero, com o mesmo aviso. Só
@@ -5608,6 +5743,7 @@ def build_summary(plant: dict, records: list) -> dict:
         "os_na_conta": os_na_conta,                     # OS atribuída a inversor que GERA: fica na conta (29/09/2026)
         # inversor desligado fora da conta — os mesmos campos da Athon (process_plant_sunop), que a tela e os tickets leem
         "inv_desligados": len(desl_ids) + n_sem_leitura, "strings_fora": strings_fora, "inv_desligados_nomes": desl_nomes,
+        "inv_pouca_luz": luz_nomes, "strings_pouca_luz": strings_luz,     # gerando com luz de menos para contar (28/12/2026)
         "pot_med": pot_med, "pot_piso": _pot_piso(pacs), "inv_off": n_off, "diferenca_operante": dif_operante,
         "inv_esp": inv_esp, "str_esp": str_esp, "diferenca": diferenca,
         "strings_acima_cadastro": acima_cadastro,       # sobra que não paga falta (a tela explica no título da diferença)
@@ -5623,7 +5759,7 @@ def build_summary(plant: dict, records: list) -> dict:
         # String Box PRODUZINDO (Pac>0) mas sem visão de string — combiner não exposta na Plataforma p/
         # os inversores (ex.: Céu Azul, Ouro Branco 23/07). NÃO é "Sem geração" (a usina gera): o front
         # mostra "Sem visão de strings" (neutro). Sem isto, ativas=0 caía em "Sem geração" falso.
-        "sem_visao": bool(sem_visao and strings_ativas == 0 and not em_rampa and (pot_med or prod)),
+        "sem_visao": bool(sem_visao and strings_ativas == 0 and not em_rampa and not luz_toda and (pot_med or prod)),
         "inv_sem_visao": sv_chaves, "ger_inv": ger_inv,     # tickets de strings pela geração (_com_tickets_str)
         **_pv_cadastro_da_linha(plant),
         # inversores cujo nome não casa com o cadastro (sem de-para): a tela avisa na linha e leva ao de-para (13/10/2026)
@@ -5634,7 +5770,7 @@ def build_summary(plant: dict, records: list) -> dict:
         # O desligado por potência vai com 0 ativas, como o drill o mostra (a corrente reversa residual não é string viva)
         "inv_resumo": _pv_inv_resumo(pid, plant["nome"].strip(), list(latest),
                                      {i: (0 if i in off_ids else a) for i, a in ativas_de.items()}, totais_de,
-                                     set(neutros_ids), set(sv_ids)),
+                                     set(neutros_ids) | na_luz, set(sv_ids)),
         # a chave do cadastro de hoje (Modo de-para): a tela manda ao Nexus a chave certa e só grava a ponte se mudar
         **_pv_chave_da_linha(plant),
     }
@@ -6803,6 +6939,7 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
             _pos_map = dict(zip(all_ids, _cad))
 
     inversores = []
+    hora_corr = {}                   # a hora da leitura das correntes de cada inversor (_inv_em_pouca_luz)
     for inv_id in all_ids:
         # o de-para em código (2C pela API PV, por valor) vem ANTES da ordem do cadastro: a ordem é de texto — "1.10"
         # antes de "1.2" — e, com a usina ganhando cadastro (a União ganhou em 28/09/2026), o 2º id virava o 1.10
@@ -6816,6 +6953,7 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
             cj = parse_cj(rec.get("conteudojson"))
             ipv_keys  = [k for k in sorted(cj.keys()) if k.startswith("Ipv") and isinstance(cj[k], (int, float))]
             scj = cj
+            hora_corr[inv_id] = rec.get("tsleitura_new")
             # O ping mais recente às vezes vem só com Eday/Temp (sem Ipv). Pra um inversor que
             # está gerando não aparecer "0/0" ao expandir, usa o registro mais recente do DIA
             # que tenha corrente por string (dado real) — mantém Eday/Temp/leitura do último.
@@ -6825,7 +6963,7 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
                     pcj = parse_cj(prev.get("conteudojson"))
                     pk  = [k for k in sorted(pcj.keys()) if k.startswith("Ipv") and isinstance(pcj[k], (int, float))]
                     if pk:
-                        scj, ipv_keys = pcj, pk
+                        scj, ipv_keys, hora_corr[inv_id] = pcj, pk, prev.get("tsleitura_new")
                         break
             # String Box: day_inverter expõe ≤1 Ipv por inversor → a corrente por string REAL vem
             # da COMBINER via Plataforma (mesma régua/status; snapshot, como o PG). Inversor de
@@ -6962,6 +7100,13 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
     _prod, _potmed, _ = _macro_prod([inv.get("active_power") for inv in inversores])
     _tem_pac = any(isinstance(inv.get("active_power"), (int, float)) for inv in inversores)
     _plant_prod = len([inv for inv in inversores if (inv.get("strings_ativas") or 0) > 0]) >= 2
+    if plant_nome_api not in STRING_BOX:                          # a mesma régua da linha (28/12/2026)
+        _esp_luz = _pv_esperadas_por_id(plant_id, plant_nome_api, {inv["id"]: inv["nome_api"] for inv in inversores})
+        _neutraliza_pouca_luz(inversores, _inv_em_pouca_luz(
+            [inv.get("active_power") for inv in inversores],
+            [None if inv.get("sem_visao") else _corrente_tipica(
+                plant_id, inv["id"], [s["id"] for s in inv["strings"]], [s["corrente"] for s in inv["strings"]]) for inv in inversores],
+            [_esp_luz.get(inv["id"]) for inv in inversores], [hora_corr.get(inv["id"]) for inv in inversores])[0])
     # FORA DA CONTA = a régua da linha da usina (build_summary) e da Athon (24/09/2026): desligado com sol e com a usina
     # gerando. O desligado da usina inteira parada, ou sem Pac, segue devendo todas as esperadas, como a linha conta.
     _fora = (_inv_desligados_por_potencia(
@@ -7312,9 +7457,9 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
 
 def _entrada_do_cos(x) -> dict:
     """O logger do COS (`via_cos`), o erro da API PV (`fonte_sem_resposta`), a tabela atrasada (`tabela_de`, 21/12/2026), a
-    SunOp pausada (`fonte_pausada`, 27/12/2026) e a falta de luz (`sem_luz`, 28/12/2026) da linha do rollup, para a Sala
-    (18/12/2026): só quando há, e a Entrada de antes não muda."""
-    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de", "fonte_pausada", "sem_luz") if x.get(k)}
+    SunOp pausada (`fonte_pausada`, 27/12/2026), a falta de luz (`sem_luz`) e as strings que saíram da conta por pouca luz
+    (`strings_pouca_luz`, 28/12/2026) da linha do rollup, para a Sala (18/12/2026): só quando há, e a Entrada de antes não muda."""
+    return {k: x[k] for k in ("via_cos", "fonte_sem_resposta", "tabela_de", "fonte_pausada", "sem_luz", "strings_pouca_luz") if x.get(k)}
 
 
 def _carteiras_aquecer():
@@ -7761,6 +7906,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                 u.pop("tabela_de", None)
                 u.pop("fonte_pausada", None)
                 u.pop("sem_luz", None)
+                u.pop("strings_pouca_luz", None)
                 u.update(_entrada_tr_strings_de(r))
             u["strings_acomp"] = _ac(pref, u.get("plant_id"))
             u["strings_nao_rec"] = max(0, int(u.get("strings_faltando") or 0) - u["strings_acomp"])
@@ -7780,6 +7926,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                         p.pop("tabela_de", None)
                         p.pop("fonte_pausada", None)
                         p.pop("sem_luz", None)
+                        p.pop("strings_pouca_luz", None)
                         p.update(_entrada_do_cos(f))
                     p["strings_acomp"] = _ac(pref, p.get("plant_id"))
                     p["strings_nao_rec"] = max(0, int(p.get("strings_faltando") or 0) - p["strings_acomp"])
@@ -10758,6 +10905,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
     total_ativas = 0
     qtd_inv_com_dados = 0
     por_inv     = []     # (inversor, strings ativas) dos que têm corrente
+    med_de, hora_de = {}, {}     # inversor → a corrente típica dele e a hora dela (_inv_em_pouca_luz, 28/12/2026)
     regua       = []     # (inversor, potência que vale, sem leitura hoje) de TODOS da metadata — _sunop_regua_hoje
     _hoje       = datetime.now().strftime("%Y-%m-%d")
 
@@ -10772,6 +10920,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
             ts  = by_path[p].get("timestamp", "")
             if ts > ts_max:
                 ts_max = ts
+            hora_de[inv_name] = max(hora_de.get(inv_name, ""), ts)
             if isinstance(v, (int, float)):
                 ids.append(p.split(".")[-1]); correntes.append(v)
 
@@ -10783,6 +10932,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
         total_str   += len(correntes)
         total_ativas += ativas
         por_inv.append((inv_name, ativas))
+        med_de[inv_name] = _corrente_tipica(plant_name, inv_name, ids, correntes)
 
         # Temperatura do inversor
         temp_path = meta["inv_other"].get(inv_name, {}).get("TEMP_INT")
@@ -10806,9 +10956,15 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
                                         _macro_eh_dia({"usina": USINA_DISPLAY.get(plant_name, plant_name)}),
                                         [sm for _i, _pw, sm in regua])
     desligados = [inv for (inv, _pw, _s), o in zip(regua, _off) if o]
-    if desligados:
-        total_ativas = sum(a for inv, a in por_inv if inv not in desligados)
-    esp_vals = [esp_inv[inv] for inv in meta["inv_strings"] if inv in esp_inv and inv not in desligados]
+    # Pouca luz (28/12/2026): na usina inteira ninguém conta string; em parte dela, saem só os que ainda não chegaram lá.
+    _luz, luz_toda = _inv_em_pouca_luz([pw for _i, pw, _s in regua], *([d.get(i) for i, _pw, _s in regua]
+                                                                      for d in (med_de, esp_inv, hora_de)))
+    if luz_toda:
+        por_inv = [(inv, 0) for inv, _a in por_inv]
+    em_luz = [inv for (inv, _pw, _s), l in zip(regua, _luz) if l and not luz_toda]
+    fora_conta = set(desligados) | set(em_luz)
+    total_ativas = sum(a for inv, a in por_inv if inv not in fora_conta)
+    esp_vals = [esp_inv[inv] for inv in meta["inv_strings"] if inv in esp_inv and inv not in fora_conta]
     str_esp  = sum(esp_vals) if esp_vals else None
     strings_fora = sum(esp_inv.get(inv, 0) for inv in desligados)
     inv_esp  = len(meta["inv_strings"])
@@ -10817,7 +10973,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
     # str_esp — o que não mandou nada entra com 0 ativas e falta inteiro
     _at_inv = dict(por_inv)
     _dpi = _dif_por_inversor([(_at_inv.get(inv, 0), esp_inv[inv]) for inv in meta["inv_strings"]
-                              if inv in esp_inv and inv not in desligados], str_esp)
+                              if inv in esp_inv and inv not in fora_conta], str_esp)
     acima_cadastro = 0
     if _dpi is not None:
         diferenca, acima_cadastro = _dpi
@@ -10869,6 +11025,8 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
         "pot_piso": _pot_piso([pw for _i, pw, _s in regua]),
         "inv_desligados": len(desligados), "strings_fora": strings_fora,
         "inv_desligados_nomes": [_sunop_inv_display(plant_name, inv) for inv in desligados],
+        "inv_pouca_luz": [_sunop_inv_display(plant_name, inv) for inv in em_luz],
+        "strings_pouca_luz": sum(esp_inv.get(inv, 0) for inv in em_luz),
         "temp_media": round(sum(temps) / len(temps), 1) if temps else None,
         **_temp_mais_quente(temps_inv),              # o alarme de temperatura da Sala (17/12/2026)
         "ultima_leitura": ts_max or None,
@@ -11105,6 +11263,7 @@ def _sunop_plant_build(plant_name, inst: str = "gridco"):
 
     inversores = []
     _regua, _hoje = [], datetime.now().strftime("%Y-%m-%d")    # (potência que vale, sem leitura hoje), igual à linha
+    _meds = []                                                 # a corrente típica de cada um (_inv_em_pouca_luz)
     for inv_name in sorted(meta["inv_strings"].keys(), key=_sunop_invnum):
         str_paths = meta["inv_strings"][inv_name]
         _regua.append(_sunop_regua_hoje(by_path, str_paths, meta["inv_other"].get(inv_name, {}).get("P"), _hoje))
@@ -11127,6 +11286,7 @@ def _sunop_plant_build(plant_name, inst: str = "gridco"):
             else:
                 correntes.append(0.0)
         _st     = _classifica_strings(plant_name, inv_name, ids, correntes)
+        _meds.append(_corrente_tipica(plant_name, inv_name, ids, correntes) if n_real else None)
         strings = [{"id": i, "corrente": c, "status": s,
                     "ativa": s in STR_STATUS_CONTA, "trancada": s == "trancada"}
                    for i, c, s in zip(ids, correntes, _st)]
@@ -11167,6 +11327,8 @@ def _sunop_plant_build(plant_name, inst: str = "gridco"):
             "strings": strings,
         })
 
+    _neutraliza_pouca_luz(inversores, _inv_em_pouca_luz([pw for pw, _s in _regua], _meds, [iv["str_esp"] for iv in inversores],
+                                                        [iv["ultima_leitura"] for iv in inversores])[0])
     # Mesma régua da linha da usina (22/09/2026): desligado de dia, com a usina gerando, sai da conta — e, desde
     # 25/09, o que não mandou nada hoje (_sunop_regua_hoje). Continua listado — marcado, com as strings em
     # "desligado" e sem diferença.
@@ -14413,6 +14575,10 @@ def _com_tickets_str(payload):
             normal, motivo = _tk_str_julgamento(r)
             desl = {_tk_inv_chave(n) for n in (r.get("inv_desligados_nomes") or [])}
             fora = isinstance(r.get("strings_fora"), (int, float)) and r.get("strings_fora") > 0
+            # o inversor que gera com pouca luz também saiu da conta (28/12/2026): ninguém viu as strings dele voltarem
+            luz = {_tk_inv_chave(n) for n in (r.get("inv_pouca_luz") or [])}
+            if normal and luz:
+                motivo = "inversor com pouca luz fora da conta"
             if normal and fora and not desl:
                 motivo = "inversor desligado fora da conta"                # sem saber qual, não arrisca
             # inversor SEM VISÃO por string (a usina inteira ou só ele): o ticket vai pela GERAÇÃO dele contra os pares
@@ -14427,7 +14593,7 @@ def _com_tickets_str(payload):
                 else:
                     t["qtd_na_linha"] = t["qtd"]
                 if t["usina_inteira"]:
-                    t["normalizado"] = normal and not fora
+                    t["normalizado"] = normal and not fora and not luz
                     inteira.setdefault(t["linha"], []).append({"usina": r.get("usina"), "normal": t["normalizado"],
                                                               "motivo": motivo})
                 elif not bloq and (r.get("sem_visao") or t["inv"] in sv):
@@ -14435,7 +14601,7 @@ def _com_tickets_str(payload):
                     t["pela_geracao"] = dict(ger.get(t["inv"]) or {}, normal=ng, motivo=mg)
                     t["normalizado"] = ng is True and t["inv"] not in desl
                 else:
-                    t["normalizado"] = normal and t["inv"] not in desl and not (fora and not desl)
+                    t["normalizado"] = normal and t["inv"] not in desl and not (fora and not desl) and t["inv"] not in luz
                 lista.append(t)
             r = dict(r, tickets_str={"strings": sum(t["qtd_na_linha"] for t in lista), "tickets": len(lista),
                                      "lista": lista, "motivo": motivo})
@@ -19149,10 +19315,14 @@ def _sg_avalia(fonte, cfg, leit):
     pots = [x["pot_kw"] if x["ok"] else None for _n, x in itens]
     sem = [not x["ok"] and not _sg_leu_hoje(x) for _n, x in itens]
     desl = _inv_desligados_por_potencia(pots, com_sol, sem)
+    luz, luz_toda = _inv_em_pouca_luz(pots, [           # pouca luz para contar string (28/12/2026)
+        _corrente_tipica(pid, x["equip"], [str(k) for k in x["strings"]], list(x["strings"].values()))
+        if x["ok"] else None for _n, x in itens], [cad.get(n) for n, _x in itens])       # a leitura velha já não é `ok`
+    esp_luz = 0
     invs, pares, ativas_t, temps, ts_ok = [], [], 0, [], []
     temps_inv = []                    # (inversor, °C): o aviso de temperatura da Sala (17/12/2026)
     esp_total, esp_fora, todas_esp = 0, 0, True
-    for (nome, x), fora in zip(itens, desl):
+    for (nome, x), fora, na_luz in zip(itens, desl, luz):
         esp = cad.get(nome)
         cs = x["strings"]
         com_corr = [k for k, v in cs.items() if isinstance(v, (int, float)) and v > STRING_SEM_CORRENTE_A]
@@ -19166,9 +19336,11 @@ def _sg_avalia(fonte, cfg, leit):
         esp_total += e
         if fora:
             esp_fora += e
+        elif na_luz and not luz_toda:
+            esp_luz += e
         else:
-            ativas_t += ativas
-            pares.append((ativas, esp))
+            ativas_t += 0 if luz_toda else ativas
+            pares.append((0 if luz_toda else ativas, esp))
         if x["ok"]:
             ts_ok.append(x["ts"])
             if x["temp"] is not None:
@@ -19187,13 +19359,14 @@ def _sg_avalia(fonte, cfg, leit):
                      "strings": [{"id": str(k), "corrente": c if c is not None else 0, "unidade": "A",
                                   "ativa": st in STR_STATUS_CONTA, "status": st}
                                  for k, c, st in zip(keys, correntes, status)]})
+    _neutraliza_pouca_luz(invs, luz)
     linha = dict(base, qtd_inversores=len(itens), inv_esp=len(itens), str_esp=esp_total)
     ts_max = max((x["ts"] for _n, x in itens if x["ts"]), default=None)
     if not ts_ok:                                    # nenhum inversor leu: a usina está sem comunicação para a fonte
         linha.update(falha_comunicacao=True, ultima_leitura=_sg.ts_local(ts_max))
         return linha, invs
     nomes_fora = [nome for (nome, _x), f in zip(itens, desl) if f]
-    str_esp = max(0, esp_total - esp_fora)
+    str_esp = max(0, esp_total - esp_fora - esp_luz)
     dif, acima = ativas_t - str_esp, 0
     if todas_esp:
         dpi = _dif_por_inversor(pares, str_esp)
@@ -19206,6 +19379,7 @@ def _sg_avalia(fonte, cfg, leit):
     linha.update(strings_ativas=ativas_t, str_esp=str_esp, diferenca=dif, strings_acima_cadastro=acima,
                  inv_off=_macro_prod(pots)[2],
                  inv_desligados=len(nomes_fora), strings_fora=esp_fora, inv_desligados_nomes=nomes_fora,
+                 inv_pouca_luz=[n for (n, _x), l in zip(itens, luz) if l and not luz_toda], strings_pouca_luz=esp_luz,
                  temp_media=round(sum(temps) / len(temps), 1) if temps else None, **_temp_mais_quente(temps_inv),
                  pot_med=pk[len(pk) // 2] if pk else None, pot_inv_med=pk[len(pk) // 2] if pk else None,
                  pot_piso=_pot_piso(pots),
@@ -20218,7 +20392,7 @@ def _pg_build_snapshot():
         sup        = p["sup"]
         esp_map    = ESPERADO_INV.get(sup, {})
         equip_disp = EQUIP_NAMES.get(sup, {})
-        inv_list, tot_ativas, tot_esp, powers, sem_leit = [], 0, 0, [], []
+        inv_list, tot_ativas, tot_esp, powers, sem_leit, meds = [], 0, 0, [], [], []
         for dev_id in sorted(p["invs"]):
             inv = p["invs"][dev_id]
             inv["strings"].sort(key=lambda s: int(s["id"]) if s["id"].isdigit() else 999)
@@ -20230,6 +20404,7 @@ def _pg_build_snapshot():
                 s["ativa"]  = stt in STR_STATUS_CONTA
                 s["trancada"] = stt == "trancada"
             ativas = _str_ativas(_st)
+            meds.append(_corrente_tipica(pid, dev_id, _keys, [s["corrente"] for s in inv["strings"]]))
             total  = len(inv["strings"])
             str_esp = esp_map.get(inv["dev"], total)     # esperadas da planilha; fallback = total
             tot_ativas += ativas; tot_esp += str_esp
@@ -20274,12 +20449,22 @@ def _pg_build_snapshot():
                 for s in iv["strings"]:      # inversor OFF: linha inteira = desligado (a corrente reversa residual não é produção)
                     if s["status"] != "trancada":
                         s["status"] = "desligado"; s["ativa"] = False
+        # Pouca luz (28/12/2026, _inv_em_pouca_luz): na usina inteira ninguém conta string; em parte dela, saem da conta só os
+        # que ainda não chegaram à corrente mínima. No detalhe os dois ficam neutros: até aqui o banco os dava como desligados
+        # (nenhuma string ativa), a 5 kW.
+        _luz, luz_toda = _inv_em_pouca_luz(powers, meds, [esp_map.get(iv["nome_api"]) for iv in inv_list],
+                                           [p["invs"][iv["id"]]["ts"] for iv in inv_list])
+        em_luz = [iv for iv, l in zip(inv_list, _luz) if l and not luz_toda]
+        strings_luz = sum(iv["str_esp"] for iv in em_luz)
+        tot_ativas = 0 if luz_toda else tot_ativas - sum(iv["strings_ativas"] for iv in em_luz)
+        tot_esp -= strings_luz
+        _neutraliza_pouca_luz(inv_list, _luz)
         dif_oper = sum(min(0, iv["diferenca"]) for iv, pr in zip(inv_list, prod)
                        if pr is not False and iv["diferenca"] is not None)
         # a soma das FALTAS dos inversores na conta, não a das diferenças: a sobra de um não paga a falta de outro
         # (_dif_por_inversor, Rodrigues 2.1, 29/09/2026)
-        _dpi = _dif_por_inversor([(iv["strings_ativas"], iv["str_esp"]) for iv in inv_list if not iv["fora_da_conta"]],
-                                 tot_esp) or (tot_ativas - tot_esp, 0)
+        _dpi = _dif_por_inversor([(0 if luz_toda else iv["strings_ativas"], iv["str_esp"]) for iv in inv_list
+                                  if not iv["fora_da_conta"] and iv not in em_luz], tot_esp) or (tot_ativas - tot_esp, 0)
         detail[pid] = inv_list
         summary.append({
             "usina": USINA_DISPLAY.get(sup, sup), "plant_id": pid,
@@ -20290,6 +20475,7 @@ def _pg_build_snapshot():
             "pot_med": pot_med, "pot_piso": _pot_piso(powers), "inv_off": n_off,   # mediana, piso e nº parados (Pac ~0)
             "inv_desligados": len(desl_nomes), "strings_fora": strings_fora,    # fora da conta, os campos da Athon
             "inv_desligados_nomes": sorted(desl_nomes),
+            "inv_pouca_luz": sorted(iv["nome"] for iv in em_luz), "strings_pouca_luz": strings_luz,
             "temp_media": None,
             "ultima_leitura": p["ts"].strftime("%Y-%m-%d %H:%M") if p["ts"] else None,
             # FRESCOR do dado. Isto vinha CRAVADO em False: usina que parou de reportar ontem às 17:30
@@ -20877,6 +21063,12 @@ def _macro_status(r) -> str:
     return "ok"
 
 
+def _causa_pouca_luz(r) -> str:
+    """As strings que saíram das esperadas por pouca luz, na causa da linha (28/12/2026): sem dizer ali, sumiam da Sala."""
+    n = r.get("strings_pouca_luz")
+    return f"{len(r.get('inv_pouca_luz') or [])} inversor(es) com pouca luz ({n} strings fora da conta)" if n else ""
+
+
 def _macro_causa(r, status: str) -> str:
     if status == "desligada":
         d = r.get("desligada") or {}
@@ -20916,6 +21108,8 @@ def _macro_causa(r, status: str) -> str:
     dif = _macro_dif(r)
     if isinstance(dif, (int, float)) and dif < 0:
         partes.append(f"{-dif} string(s) abaixo do esperado")
+    if _causa_pouca_luz(r):
+        partes.append(_causa_pouca_luz(r))
     return " · ".join(partes) if partes else "Normal"
 
 
@@ -20976,6 +21170,8 @@ def _macro_item(fonte: str, r: dict, cos=None) -> dict:
         item["fonte_pausada"] = _sunop_pausa_rotulo(r["pausa"])   # a leitura é a que a pausa da SunOp segurou (27/12/2026)
     if r.get("rampa") or _macro_sol_baixo(r):
         item["sem_luz"] = True                # sem luz agora ninguém deve string: a Sala não reconta a usina aberta (28/12/2026)
+    elif r.get("strings_pouca_luz") and status in ("ok", "critico", "atencao") and not sem_sol:
+        item.update(inv_pouca_luz=r.get("inv_pouca_luz"), strings_pouca_luz=r["strings_pouca_luz"])   # as que saíram da conta
     # o logger do COS lendo ao vivo (18/12/2026): só a "sem comunicação" de dia; a noite (sol baixo) e a desligada vencem
     if cos and status == "sem_comm" and not _macro_sol_baixo(r):
         item = _cos.sobre_sem_comm(item, cos, datetime.now(), _COS_FONTE_TXT.get(fonte, "API PV"))
@@ -21044,6 +21240,7 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
             u["sev"] = 3
             u["causa"] = causa(u)
             u["strings_faltando"] = 0
+            u.pop("strings_pouca_luz", None)   # a pouca luz era a daquela hora (28/12/2026)
             if not u.get("partes"):            # a agrupada vai planta a planta, abaixo: o logger é de uma planta só
                 _cos_no_guarda(u, (cos or {}).get(str(u.get("plant_id"))))
         # as fatias da usina agrupada, cada uma pela leitura DELA (23/11/2026): a Sala de controle mostra cada planta, e o
@@ -21054,6 +21251,7 @@ def _guarda_telemetria_parada(usinas, cos=None, tabelas=None):
                     and not _calada_sem_falha(p) and not p.get("via_cos")
                     and not _atraso_e_da_tabela(p, ap, tabelas.get(u.get("fonte")))):
                 p.update(status="sem_comm", causa=causa(p), strings_faltando=0)
+                p.pop("strings_pouca_luz", None)
                 _cos_no_guarda(p, (cos or {}).get(str(p.get("plant_id"))), u.get("fonte"))
 
 
@@ -21200,12 +21398,16 @@ def _somar_partes_da_usina(item, irmas):
                        "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
                        "fora_da_fonte": bool(x.get("fora_da_fonte")),
                        # o logger do COS e o erro da API PV de cada planta (18/12/2026), só quando há
-                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera", "fonte_pausada", "sem_luz") if x.get(k)}}
+                       **{k: x[k] for k in ("via_cos", "fonte_sem_resposta", "em_espera", "fonte_pausada", "sem_luz",
+                                            "strings_pouca_luz") if x.get(k)}}
                       for x in irmas]
     item["qtd_inversores"] = _soma("qtd_inversores")
     item["inv_off"] = _soma("inv_off")
     item["strings_ativas"] = _soma("strings_ativas")
     item["str_esp"] = _soma("str_esp")
+    sua = _causa_pouca_luz(item) or "Normal"  # a causa que a vencedora verde traz, para saber se a soma a refaz
+    if _soma("strings_pouca_luz"):            # as strings fora da conta por pouca luz (28/12/2026), para a causa da soma
+        item.update(inv_pouca_luz=[n for x in irmas for n in x.get("inv_pouca_luz") or []], strings_pouca_luz=_soma("strings_pouca_luz"))
     _q = [x for x in irmas if isinstance(x.get("temp_max"), (int, float))]
     if _q:                                    # o inversor mais quente da usina INTEIRA (o alarme de 17/12/2026)
         _m = max(_q, key=lambda x: x["temp_max"])
@@ -21233,11 +21435,14 @@ def _somar_partes_da_usina(item, irmas):
         item["causa"] = _macro_causa({"inv_off": item["inv_off"], "qtd_inversores": item["qtd_inversores"],
                                       "diferenca": item["diferenca"], "sem_visao": item.get("sem_visao"),
                                       "inv_padrao": item.get("inv_padrao"), "usina": item.get("usina"),
+                                      "inv_pouca_luz": item.get("inv_pouca_luz"), "strings_pouca_luz": item.get("strings_pouca_luz"),
                                       # com a cor do logger do COS, a hora da fonte é velha por definição: não é ela que julga
                                       "ultima_leitura": None if item.get("via_cos") else item.get("ultima_leitura")},
                                      item["status"])
         if item.get("via_cos"):               # a cor da fatia vencedora é a do logger do COS (18/12/2026): a soma diz
             item["causa"] += f" · a fonte sem leitura nova; a cor é a do logger do COS ({item['via_cos'].get('lido')})"
+    elif item["status"] == "ok" and item["causa"] == sua:       # verde não quer dizer que todas foram contadas
+        item["causa"] = _causa_pouca_luz(item) or sua
 
 
 _ROLLUP_COB_FONTE = {"Thopen": "pg", "Athon": "sunop", "Axis": "axis", "2C": "2capi", "RenoGrid": "solaredge",
@@ -24195,6 +24400,9 @@ def api_pg_plant(plant_id):
             s["ativa"]    = stt in STR_STATUS_CONTA
             s["trancada"] = stt == "trancada"
         inv["strings_ativas"] = _str_ativas(st)
+        if inv.get("rampa"):          # pouca luz: quem compara o inversor com os outros é o snapshot (28/12/2026)
+            _neutraliza_pouca_luz([inv], [True])
+            continue
         # inversor PARADO (potência ~0, do snapshot) de dia → strings "inativa" viram "desligado"
         # (vermelho-escuro): não faz sentido inversor desligado com string 0A pintada verde "OK".
         _fo = bool(inv.get("fora_da_conta"))

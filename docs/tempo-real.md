@@ -331,8 +331,9 @@ A primeira regra que casar vence:
 3. **Desligado com OS** — sai pela OS, sem virar aviso ([5.5](#55-os-atribuída-e-os-do-fracttal)).
 4. **Sem leitura hoje** — inversor do cadastro que não apareceu no `day_inverter` de hoje, com sol e a usina gerando,
    quando a conta de quantos faltam fecha. Vira inversor desligado (caso Colorado 2, 25/09).
+5. **Gerando com pouca luz** — o inversor que ainda não chegou a 0,5 A e gera como os vizinhos (28/12/2026, [5.4](#54-sem-visão-string-box-e-pouca-luz)).
 
-Nas outras fontes, só desligados e sem leitura saem da conta; não há neutros nem desconto por OS.
+Nas outras fontes, só desligados, sem leitura e os de pouca luz saem da conta; não há os outros neutros nem desconto por OS.
 
 **A diferença** (`_dif_por_inversor`, 29/09/2026) é a **soma das faltas de cada inversor**, mais a esperada que nenhum
 inversor em conta explica. A sobra vai para `strings_acima_cadastro` e aparece só no título da célula. Vale quando todo
@@ -383,6 +384,11 @@ que conta a menos, falta é string parada — uma não paga a outra".
   sozinha não prova nada: inversor desligado mostra 0,3 kW com 0,9 A de ruído.
   Caso: Diamantino 1 e 2 e Guatambu 2, 3 e 4 às 08:42 — "0 strings ativas, usina desligada!". Só funciona onde há
   potência por inversor ou estação no cache (fora: RenoGrid e 2C e-mail).
+- **Pouca luz em parte da usina** (`_inv_em_pouca_luz`, 28/12/2026): com a corrente típica abaixo de 1 A e menos de 1 kW por
+  string, sai da conta o inversor abaixo de 0,5 A que gera como os vizinhos (metade da mediana e um terço do melhor, em kW por
+  string); quem gera bem menos segue devendo as strings. Com a típica abaixo de 0,5 A e todos gerando parecido, ninguém conta e
+  a usina sai "Baixa irradiância". A causa diz quantas strings saíram. A String Box do cadastro segue com a régua dela. Caso:
+  Ribeirão Cascalheiras, vermelha das 08:54 às 09:03 de 28/12 com "114 strings abaixo" e nenhum defeito.
 
 ### 5.5 OS atribuída e OS do Fracttal
 
@@ -910,6 +916,7 @@ e o `plataforma/CLAUDE.md`, que é o diário de desenvolvimento.
 | Entrada e macro | `test_entrada_tempo_real.py`, `test_entrada_trk_sobrevive_restart.py`, `test_entrada_so_os_cards_escolhidos.py`, `test_entrada_cards_abrem_ao_lado.py`, `test_macro_regua_usina.py` |
 | Alertas, padrão, qualidade | `test_notificacoes.py`, `test_inv_padrao.py`, `test_inv_padrao_app.py`, `test_qualidade.py` |
 | Tela e rotas | `test_monitoramento_*.py`, `test_drill_api_pv_rapido.py`, `test_curva_strings_*.py` |
+| Vermelho falso com pouca luz | `test_vermelho_falso_pouca_luz_28_12.py` |
 
 ---
 

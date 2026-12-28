@@ -45,11 +45,11 @@ class Sala:
     def linhas(self, cache, *rows):
         getattr(app, cache)["payload"]["rows"].extend(rows)
 
-    def banco(self, pid, usina, inversores, quando, esperadas):
+    def banco(self, pid, usina, inversores, quando, esperadas, horas=None):
         """A usina do banco da Thopen como ele respondeu, {inversor: (kW, [A de cada string])}: quem monta a linha é o
-        `_pg_build_snapshot` de verdade."""
-        ts = datetime.fromisoformat(quando)
-        recs = [(pid, usina, d, nome, s, a, ts) for d, (nome, (_kw, amps)) in enumerate(inversores.items(), 1)
+        `_pg_build_snapshot` de verdade. `horas` = {inversor: hora} de quem leu em outra hora."""
+        ts = {n: datetime.fromisoformat((horas or {}).get(n, quando)) for n in inversores}
+        recs = [(pid, usina, d, nome, s, a, ts[nome]) for d, (nome, (_kw, amps)) in enumerate(inversores.items(), 1)
                 for s, a in enumerate(amps, 1)]
         pot = {pid: [{"device_id": d, "active_power": kw} for d, (kw, _a) in enumerate(inversores.values(), 1)]}
 
@@ -74,7 +74,7 @@ class Sala:
         self.mp.setattr(app, "_pg_get_snapshot", lambda force=False: (linhas, detalhe))
         return linhas[0]
 
-    def api_pv(self, pid, usina, inversores, quando, esperadas):
+    def api_pv(self, pid, usina, inversores, quando, esperadas, horas=None):
         """A usina da API PV, {inversor: (kW, [A de cada string])}: a linha é a do `build_summary` de verdade."""
         ids = {n: k for k, n in enumerate(inversores, 1)}
         self.mp.setitem(app.ESPERADO, usina, {"inv_esp": len(ids), "str_esp": sum(esperadas)})
@@ -86,7 +86,7 @@ class Sala:
         self.mp.setattr(app, "_os_atribuidas_map", lambda: {})
         self.mp.setattr(app, "_os_fracttal_inv_abertas", lambda: {})
         self.mp.setattr(app, "_combiner_strings", lambda p, i: None)
-        self.recs = [{"idefinversor": ids[n], "tsleitura_new": f"{quando}:00",
+        self.recs = [{"idefinversor": ids[n], "tsleitura_new": f"{(horas or {}).get(n, quando)}:00",
                       "conteudojson": json.dumps(dict({"Pac": kw, "Eday": 100.0, "Temp": 30.0},
                                                       **{f"Ipv{s}": a for s, a in enumerate(amps, 1)}))}
                      for n, (kw, amps) in inversores.items()]

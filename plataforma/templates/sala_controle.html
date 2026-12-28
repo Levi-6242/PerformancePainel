@@ -1762,7 +1762,7 @@ function montar(ent, fal, idr, vis, arr) {
   const SUBP = {};
   const umaU = (g, u, p) => { const comEtm = !p || String(p.plant_id) === String(u.plant_id), x = p || u, pid = p ? p.plant_id : u.plant_id, nome = p ? p.nome : u.usina;
     const al = !comEtm ? 0 : u.etm_alarmes == null ? (u.etm_alarme ? 1 : 0) : Array.isArray(u.etm_alarmes) ? u.etm_alarmes.length : +u.etm_alarmes || 0;
-    return {u: nome, fis: u.usina, cart: u.carteira || "", pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, pausa: x.fonte_pausada || "", vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0, esp: +x.str_esp || 0,
+    return {u: nome, fis: u.usina, cart: u.carteira || "", pid, st: x.status || u.status, causa: x.causa || "", porque: x.cor_porque || "", fora: !!x.fora_da_fonte, pausa: x.fonte_pausada || "", vc: x.via_cos || null, sf: +x.strings_faltando || 0, sa: +x.strings_acomp || 0, sn: +x.strings_nao_rec || 0, tp: +x.trk_parados || 0, to: +x.trk_com_os || 0, ea: al, eo: comEtm && !!u.etm_os, inv: +x.qtd_inversores || 0, off: +x.inv_off || 0, sd: 0, esp: +x.str_esp || 0, lz: +x.strings_pouca_luz || 0,
       rot: (arr && arr.nomes[g.fonte_id + "|" + pid]) || nome, gr: (arr && arr.grupos[g.fonte_id + "|" + pid]) || "",
       semLuz: !!x.sem_luz, etmL: comEtm && Array.isArray(u.etm) ? u.etm.map(String) : [], etmA: comEtm && Array.isArray(u.etm_alarmes) ? u.etm_alarmes.map(String) : []}; };
   const grupos = (ent.grupos || []).map(g => ({id: g.fonte_id, cartN: g.carteiras || null, usinas: (g.usinas || []).flatMap(u => Array.isArray(u.partes) && u.partes.length > 1
@@ -2087,7 +2087,7 @@ const faltaDe = i => naConta(i) ? Math.max(0, -i.dif) : 0;
 function recontaStrings(nome, g, inv) {
   const conta = (inv || []).filter(naConta);
   if (!conta.length || conta.some(i => typeof i.esp !== "number" || typeof i.at !== "number" || typeof i.dif !== "number")) return;
-  const n = conta.reduce((t, i) => t + Math.max(0, -i.dif), 0);
+  const n = conta.reduce((t, i) => t + Math.max(0, -i.dif), 0), lz = inv.reduce((t, i) => t + (i.luz ? +i.cad || 0 : 0), 0);      // `lz`: as fora da conta por pouca luz
   // A USINA QUE A FONTE DEIXOU DE LISTAR, LIDA PELO LOGGER DO COS, NÃO SOMA NA LISTA (15/12/2026). O logger lê menos
   // entradas que a API PV em parte das usinas (a Alvares Machado: 17 das 20 de cada inversor; a Vertentes e a Nova
   // Londrina 2, 4 a 5 a menos): na bancada ela subia ao topo da lista com 30 strings "fora" que não estão fora. Com a
@@ -2098,7 +2098,7 @@ function recontaStrings(nome, g, inv) {
   // LUZ (a noite, o amanhecer, o temporal) o zero da string é o da hora: às 20:50 de 27/12 as usinas abertas somaram 1.492
   // strings fora na lista, por uma volta, e o servidor dizia 129 (28/12/2026).
   if (((D.drill || {})[nome] || {}).retido || D.grupos.some(gr => gr.id === g && gr.usinas.some(x => x.u === nome && (x.pausa || x.semLuz)))) return;
-  D.grupos.forEach(gr => gr.usinas.forEach(x => { if (gr.id === g && x.u === nome) { if (x.sf !== n) { x.sfResumo = x.sfResumo ?? x.sf; x.sf = n; x.sn = Math.max(0, n - x.sa); } x.rec = true; } }));
+  D.grupos.forEach(gr => gr.usinas.forEach(x => { if (gr.id === g && x.u === nome) { if (x.sf !== n) { x.sfResumo = x.sfResumo ?? x.sf; x.sf = n; x.sn = Math.max(0, n - x.sa); } if (x.lz || lz) x.lz = lz; x.rec = true; } }));
 }
 // A linha da estação na resposta de `?pid=`: a da planta; sem ela, a que o servidor escolheu para a planta (a metade sem
 // leitura de uma usina partida sai com o plant_id da irmã, e a marca de que a resposta é só desta usina é a curva `c5`).
@@ -2513,7 +2513,7 @@ const tempCel = (t, g) => !tempOk(t) ? "—" : t >= TEMP_AVISO && TEMP_ALARME_G.
 // A Ipixuna do Pará (2C) é uma linha com três plantas da API PV: o que se pede ou se grava de um inversor vai com a planta DELE
 const pidInv = (u, i) => i && i.pid || u.pid;
 const invDoDrill = i => ({n: i.nome, id: i.id, pid: i.plant_id || "", kw: i.active_power, eday: i.eday, desl: !!i.desligado, fc: !!i.falha_comunicacao, esp: i.str_esp, cad: i.str_cad == null ? i.str_esp : i.str_cad, at: i.strings_ativas, dif: i.diferenca, fora: !!i.fora_da_conta, temp: i.temp, lt: msLeit(i.ultima_leitura),
-  cos: i.cos || "", semCos: !!i.sem_cos, sv: !!i.sem_visao, s: (i.strings || []).map(s => [s.id, s.corrente, s.status || (s.trancada ? "trancada" : s.ativa === false ? "sem_corrente" : "ativa")])});
+  cos: i.cos || "", semCos: !!i.sem_cos, sv: !!i.sem_visao, luz: !!i.rampa, s: (i.strings || []).map(s => [s.id, s.corrente, s.status || (s.trancada ? "trancada" : s.ativa === false ? "sem_corrente" : "ativa")])});
 // DE QUANDO É A LEITURA DE CADA INVERSOR (27/12/2026). A API PV, a SunOp e o scadaGridco dizem, inversor por inversor, quem está sem
 // comunicação. O banco da Thopen devolve a última leitura de 30 dias sem marcar ninguém, e a SolarEdge repete a última potência do
 // dia: a São Bento V, muda desde as 15:10 da véspera, saía "10 de 10 inversores com leitura" e com a potência de ontem. Nessas duas
@@ -3397,9 +3397,11 @@ function arvore() {
   // acompanhamento quando não tem nenhuma string aberta, que eu queria trocar por 0 [...] Libera aí pra eu editar"). A
   // célula só aceitava o clique com string fora (ou com mais de 2 h sem corrente no dia): as strings da PEII voltaram, o
   // 2 digitado ficou e não havia como tirar. O teto do campo é o que está fora; sem nenhuma, o que se grava é zero.
+  // As que saíram da conta por pouca luz (`lz`, 28/12/2026) não voltaram: entram no teto, e a célula não manda zerar.
   const acEd = u => PODE && !!(u.sf || u.sd || u.sa);
   const acTit = u => u.sf || u.sd || !u.sa
     ? `Em acompanhamento: ${u.sa} de ${u.sf || u.sd} ${u.sf ? "fora" : "com mais de 2 h sem corrente hoje"}${acEd(u) ? ". Clique para mudar" : ""}`
+    : u.lz ? `Em acompanhamento: ${u.sa}, e ${nf(u.lz)} string${u.lz === 1 ? "" : "s"} fora da conta agora, por pouca luz${acEd(u) ? ". Clique para mudar" : ""}`
     : `Em acompanhamento: ${u.sa}, e nenhuma string fora agora (sobrou de quando havia)${acEd(u) ? ". Clique para zerar" : ""}`;
   // a linha da fonte é a soma das usinas dela; o Ac. da fonte só mostra (quem edita é a linha da usina)
   const somaL = l => cStr(l) + `<span class="ac" title="Strings em acompanhamento (a soma das usinas)">${soma(l, "sa") ? nf(soma(l, "sa")) : tr0}</span>` + cTrk(l) + cEtm(l.filter(u => u.ea).length);
@@ -4290,7 +4292,7 @@ function detalhe(u, bx) {
           const k = u.u + "|" + i.n, cri = CRIADAS[k], o = osRecentes(u.u, i.n)[0], qv = quemViu(u.u, i.n), extra = [];
           if (tr1) extra.push(tr1 + " trancada" + (tr1 > 1 ? "s" : "")); const fu1 = i.s.filter(s => FURTO[furtoChave(pidInv(u, i), i.id, s[0])]).length; if (fu1) extra.push('<b style="color:var(--severo)">' + fu1 + " em furto</b>"); const sl1 = i.s.filter(s => est(i, s) === "sem_leitura").length; if (sl1) extra.push(sl1 + " sem leitura"); if (qv) extra.push(qv); if (cri) extra.push("<b>OS criada por você</b> às " + cri); else if (o) extra.push("<b>OS " + esc(o.os) + "</b> há " + diasAte(o.criada) + " dias · " + esc(o.status));
           if (dr.cos && i.cos && i.cos !== "numeracao") extra.push(`<span title="A corrente vai na string de mesmo número do logger; a numeração deste inversor ainda não foi provada (${i.cos === "inversor" ? "as duas leituras já bateram, mas sem string parada igual nas duas" : "a API PV e o logger ainda não foram comparados com sol"})">numeração do logger</span>`);
-          const sit = (i.semCos ? "Sem leitura do logger agora" : i.desl ? "Desligado" : i.fc ? "Sem comunicação" : i.sv && !i.s.length ? "Sem corrente por string na fonte" : r ? r + " string" + (r > 1 ? "s" : "") + " fora" : i.at === 0 ? "Sem geração agora" : i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando") + (bx1 && !i.desl && !i.fc ? " · " + bx1 + " com corrente baixa" : "");
+          const sit = (i.semCos ? "Sem leitura do logger agora" : i.desl ? "Desligado" : i.fc ? "Sem comunicação" : i.sv && !i.s.length ? "Sem corrente por string na fonte" : r ? r + " string" + (r > 1 ? "s" : "") + " fora" : i.at === 0 ? "Sem geração agora" : i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : i.luz && !i.velha && (i.kw == null || i.kw > 0) ? "Gerando com pouca luz" : "Strings sem contagem agora") : "Todas gerando") + (bx1 && !i.desl && !i.fc ? " · " + bx1 + " com corrente baixa" : "");
           return `<div class="il ${cls} ${gr ? "on" : ""} ${nv.length || (FOCO.u === u.u && FOCO.inv.has(i.n)) ? "pulsa" : ""} ${MARC.has(i.n) ? "marc" : ""}" role="button" tabindex="0" data-inv="${esc(i.n)}" aria-expanded="${gr}" title="${gr ? "Clique para fechar a curva deste inversor" : "Clique para abrir a curva das strings deste inversor aqui embaixo (dá para abrir vários)"}">
             <span><input type="checkbox" class="selinv" data-sel="${esc(i.n)}" ${MARC.has(i.n) ? "checked" : ""} title="Escolher para criar OS" aria-label="Escolher ${esc(i.n)} para criar OS"></span>
             <span class="n">${esc(i.n)}${nv.length ? '<span class="nv">nova</span>' : ""}${osDe(i.n).length || osRecentes(u.u, i.n).length || cri ? `<button class="ferr" data-os="${esc(i.n)}" title="OS de performance deste inversor" aria-label="OS de performance deste inversor"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></button>` : ""}</span>
@@ -4630,11 +4632,11 @@ document.addEventListener("toggle", e => { const c = e.target; if (!c.classList 
 document.addEventListener("change", e => { const x = e.target;
   if (x.classList.contains("aci")) { const r = x.closest(".u"), u = r && todas().find(z => z.u === r.dataset.u && z.g === r.dataset.g);
     if (!u) return;
-    const teto = u.sf || u.sd, v = Math.max(0, Math.min(teto, parseInt(x.value, 10) || 0)), ant = u.sa || 0;
+    const teto = (u.sf || u.sd) + (u.lz || 0), v = Math.max(0, Math.min(teto, parseInt(x.value, 10) || 0)), ant = u.sa || 0;
     x.blur();
     if (!PODE || v === ant) { desenhar(); return; }
     poeAcomp(u, v); desenhar();
-    grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null}).then(() => toast(teto ? "Em acompanhamento: " + v + " de " + u.sf + " fora" : "Acompanhamento zerado: nenhuma string fora agora"))
+    grava("/api/state/tracking", {key: VKEY[u.g] + ":" + u.pid, value: v || null}).then(() => toast(teto ? "Em acompanhamento: " + v + (u.sf || !u.lz ? " de " + u.sf + " fora" : "") : "Acompanhamento zerado: nenhuma string fora agora"))
       .catch(e => { poeAcomp(u, ant); desenhar(); toast("Não gravou o acompanhamento: " + e.message); }); }
   if (x.dataset.sdiaCampo && x.value) { DIA = x.value === HOJE ? null : x.value; desenhar(); }
   if (x.dataset.navdiaCampo && x.value) moverDia(x.dataset.navdiaCampo, 0, x.value);
@@ -4815,7 +4817,7 @@ document.addEventListener("click", e => {
   // strings"): o clique no número abre o campo ali mesmo; Enter ou sair grava (a mesma chave do Tempo real)
   if (q(".aci")) return;
   if ((x = q(".ac.ed[data-ac]"))) { const r = x.closest(".u"), u = todas().find(z => z.u === r.dataset.u && z.g === r.dataset.g);
-    x.innerHTML = `<input class="aci" type="text" inputmode="numeric" value="${u.sa || ""}" aria-label="Strings em acompanhamento de ${esc(u.rot)} (de ${u.sf || u.sd})">`;
+    x.innerHTML = `<input class="aci" type="text" inputmode="numeric" value="${u.sa || ""}" aria-label="Strings em acompanhamento de ${esc(u.rot)} (de ${(u.sf || u.sd) + (u.lz || 0)})">`;
     const c = x.firstChild; c.focus(); c.select(); c.addEventListener("blur", () => setTimeout(arvore, 0)); c.addEventListener("keydown", ev => { if (ev.key === "Enter") c.dispatchEvent(new Event("change", {bubbles: true})); if (ev.key === "Escape") { c.value = u.sa || ""; c.blur(); } ev.stopPropagation(); });
     return; }
   if ((x = q(".dvg[data-dvg]"))) { const r = x.closest(".u"); if (r) { abrirUsina(r.dataset.g, r.dataset.u); } ABA = "cf"; desenhar(); scrollTo(0, 0); return; }

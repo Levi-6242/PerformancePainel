@@ -2633,6 +2633,56 @@ inversor desligado de verdade, "Inversor desligado" com o aviso (a macro diz cr�
 ficam neutros (antes os 10 da Diamantino saíam desligados). A SunOp leva `pot_inv_med` (o `pot_med` dela é o total).
 SolarEdge não tem potência na linha e fica como estava (a 2C do e-mail também não tinha; saiu em 03/10/2026). Teste: `tests/test_pouca_luz_nao_e_desligada.py`.
 
+**O inversor que gera com pouca luz não deve string (28/12/2026**, Levi: "Pode corrigir"). A regra acima só valia com NENHUMA
+string ativa na usina. A Ribeirão Cascalheiras ficou vermelha das 08:54 às 09:03 com "114 strings abaixo", sem defeito: às 08:49
+os nove inversores davam de 11 a 15 kW com as strings a ~0,49 A; quem passou de 0,5 A contou, os outros cinco deviam as strings
+inteiras, e às 09:04 eram 200 de 200. Em 27/12 foi assim em 13 das 21 usinas do banco (amanhecer, temporal da tarde, pôr do
+sol). `_inv_em_pouca_luz`, uma régua só para a linha e a usina aberta de toda fonte com potência por inversor (API PV, com
+SEMP, Alves Lima, CGC e 2C; SunOp; SCADA da Grid; banco):
+
+- **Pouca luz** = a maioria dos inversores LIDOS gerando, com a corrente típica da usina (a mediana das `_corrente_tipica`)
+  abaixo de 1 A **e** a potência abaixo de 1 kW por string esperada. Com sol são 5 kW ou mais por string. Dos lidos: com os
+  outros mudos ou sem potência, um inversor fraco sozinho não diz que falta luz.
+- **Sai da conta só quem gera como os vizinhos**: abaixo de 0,5 A, com pelo menos metade da mediana e um terço do melhor deles,
+  em kW por string. Saem as ativas e as esperadas DELE. O inversor travado a 2,5 kW com os vizinhos a 10 segue devendo as
+  strings, no temporal também.
+- **A usina inteira** (corrente típica abaixo de 0,5 A, todos gerando parecido): ninguém conta, e a linha segue o caminho de cima,
+  "Baixa irradiância". Vale também para quem já passou de 0,5 A: na Santarém 2, às 07:10, quatro inversores mandavam uma
+  entrada só com corrente e 27 a zero. E um inversor sem visão por string não pinta mais essa usina de verde com outro parado:
+  a linha diz o desligado, como a usina aberta já dizia.
+- **A comparação é pela potência, e não pela corrente**: no amanhecer a corrente de um inversor bom caiu a 0,23 da do melhor, e a
+  potência não desceu de 0,39 (a Caxambu às 17:20 de 27/12). A 1ª versão comparava a corrente e escondia inversor travado.
+- As esperadas são as que a usina aberta lê (`_pv_esperadas_por_id`: o de-para por id da conta oem@, depois o nome), e não a
+  média: na Morada Nova, de inversores com 19 e com 6 strings, a média sobrava 20, e dez strings paradas saíam "Normal".
+- **A String Box do cadastro fica de fora** (`STRING_BOX`): a régua dela (22/07/2026) já tira da conta quem não chegou a 0,5 A. Se ela
+  entrasse na "usina inteira", sumiria o inversor parado que a combiner não mostra (a Sarandi 1 tem 10 dos 20 assim), porque a
+  `rampa` só olha os desligados da conta. Quem viu foi a revisão: a repetição dos dias dessas usinas rodou sem a combiner.
+- Leitura mais de 30 min atrás da mais nova da usina não diz da luz de agora (`_leitura_atrasada`): o inversor mudo desde as
+  07:20 tem a corrente do amanhecer, e segue na conta como antes.
+- `None` na corrente típica = não diz nada da luz: sem corrente por string, sem visão, ou só a leitura impossível. A Sol Maior GD V
+  manda a soma das strings num canal só, que passa dos 32,76 A às 7h.
+
+**O que a tela diz.** A causa da linha termina em "1 inversor(es) com pouca luz (14 strings fora da conta)", na usina verde e na
+vermelha, e na agrupada soma as das plantas (`_causa_pouca_luz`). O número vai no rollup, na Entrada e nas partes como
+`strings_pouca_luz` (e os nomes em `inv_pouca_luz`); a leitura que envelhece (telemetria parada) o leva junto. Na Sala, o cartão
+"Strings fora" ganha "14 com pouca luz" (`lz`, recontado pela usina aberta como as strings fora), a coluna Ac. não manda zerar o
+acompanhamento enquanto elas estão fora da conta, e o inversor diz "Gerando com pouca luz", só na leitura de agora. Na usina
+aberta ele fica neutro como o da String Box em rampa (`_neutraliza_pouca_luz`: `rampa`, sem contagem nem diferença, strings
+"inativa"); o banco o dava como "Desligado" a 5 kW. Ticket do inversor em `inv_pouca_luz`, e o da usina inteira enquanto houver
+um, não sai como "para fechar": ninguém viu a string dele voltar.
+
+Provado repetindo 3.338 leituras de 51 usinas no código de antes e no de agora (a manhã de 22/12, o dia 27/12 inteiro e a
+Ribeirão em 28/12): 27 leituras vermelhas a menos em 10 usinas (3 viram atenção, pelas 1 a 4 strings que faltam mesmo); 7 seguem
+vermelhas só pelo inversor parado ou pelas strings que faltam de verdade; nenhum vermelho novo; e a contagem de inversor parado é
+a mesma em todas. Com defeito posto de propósito nas mesmas leituras (um inversor travado a 2,5 kW, das 7h às 17:50), o vermelho
+some em 4 de 2.018.
+
+O que continua: a usina na penumbra perde o vermelho das strings que faltam de verdade enquanto ninguém conta, e ele volta com a
+luz, como já era no amanhecer; e uma string isolada que zera por UMA leitura no temporal segue acusando (São Bento V às 10:10 e
+Goytacazes 1 às 17:50 de 27/12): pediria confirmar em duas leituras.
+
+Teste: `tests/test_vermelho_falso_pouca_luz_28_12.py`.
+
 **O sensor ruim não desculpa a usina parada (28/12/2026).** A luz da estação é a MAIOR leitura entre o POA e a GHI, só dos
 sensores que valem; antes era o POA, qualquer que fosse. A Aparecida do Taboado 2, a zero nos 14 inversores desde 19/12,
 saiu verde como "Baixa irradiância" em 4h20 do dia 27/12: o POA dela lê 1/10 do sol (98 W/m² às 15:30, com a GHI a 772).

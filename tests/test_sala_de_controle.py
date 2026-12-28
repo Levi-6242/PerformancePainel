@@ -1684,7 +1684,8 @@ def test_a_fonte_calada_nao_diz_todas_gerando():
     html = _html()
     assert ('if (u.st === "sem_comm") h += `<div class="aviso" style="border-left:3px solid var(--${pausada(u) ? "info" : "critico"})">'
             '<b>Sem leitura nova da fonte</b>') in html           # em azul quando é a pausa da SunOp (27/12/2026)
-    assert 'i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : "Strings sem contagem agora") : "Todas gerando"' in html
+    assert ('i.at == null && i.s.length ? (u.st === "sem_comm" || u.vc ? "Sem leitura nova da fonte" : i.luz && !i.velha && (i.kw == null || i.kw > 0) ? "Gerando com pouca luz" '
+            ': "Strings sem contagem agora") : "Todas gerando"') in html
 
 
 

@@ -1177,13 +1177,15 @@
       return !!c && !S.ctx.cadErro && !S.ctx.chaveUsina[c] && !S.ctx.cadPor[c] && c !== nk(g.chave_cadastro);
     }
     function htmlCabecalhoGrupo(g) {
-      const gs = S.gsel[g.pid] || {}, lid = lidas(g), sv = g.sem_visao || (lid.length && lid.every(i => i.sem_visao || i.ativas == null));
+      const gs = S.gsel[g.pid] || {}, lid = lidas(g);
+      // ninguém conta agora: ou a fonte não mostra a string, ou a luz é pouca para contar (28/12/2026; a linha de cada um já dizia)
+      const sv = g.sem_visao || (lid.length && lid.every(i => i.sem_visao)), pl = !sv && lid.length && lid.every(i => i.sem_visao || i.ativas == null);
       const opc = '<option value="">Escolha a chave</option>' + opcoesDeChave(g).map(([c, nota]) => `<option value="${esc(c)}"${nk(c) === nk(gs.chave) ? ' selected' : ''}>${esc(c)}${esc(nota)}</option>`).join('');
       const pend = pendenciasTela(g), sl = g.invs.length - lid.length, pp = precisaPonte(g);
       const avs = S.avisosG[g.pid] || [];
       return `<tr class="dp-grupo" data-g="${esc(g.pid)}"><td colspan="10"><div class="dp-gl"><b>${esc(g.usina)}</b>
         <label class="dp-ch">chave do cadastro <select class="cel j-chave${gs.chaveSug && gs.chave ? ' sug' : ''}${gs.chave ? '' : ' falta'}" data-g="${esc(g.pid)}" aria-label="Chave do cadastro de ${esc(g.usina)}">${opc}</select></label>
-        <span>plant ${esc(g.plant_id)}${g.nome_api && g.nome_api !== g.usina ? ` · a API escreve “${esc(g.nome_api)}”` : ''} · ${lid.length} inversores na fonte${sl ? ` · ${sl} do cadastro sem leitura agora` : ''} · ${sv ? 'sem visão por string (as strings corretas vêm do cadastro)' : nf.format(g.strings_ativas || 0) + ' strings com corrente agora'}</span>
+        <span>plant ${esc(g.plant_id)}${g.nome_api && g.nome_api !== g.usina ? ` · a API escreve “${esc(g.nome_api)}”` : ''} · ${lid.length} inversores na fonte${sl ? ` · ${sl} do cadastro sem leitura agora` : ''} · ${sv ? 'sem visão por string (as strings corretas vêm do cadastro)' : pl ? 'pouca luz agora: nenhuma string contada' : nf.format(g.strings_ativas || 0) + ' strings com corrente agora'}</span>
         ${pend.map(p => `<span class="dp-gp${/também está|é de |recusa/.test(p) ? ' red' : ''}">${esc(p)}</span>`).join('')}
         ${pp ? `<span class="dp-gp">ponte pendente: o Nexus já gravou, e a fonte segue ligada a “${esc(g.chave_cadastro || 'nenhuma chave')}”; o Salvar grava só a ponte para “${esc(pp.chave)}”</span>` : ''}
         ${avs.map(a => `<span class="dp-gp${foraDaAba(a) ? ' red' : ''}">Nexus: ${esc(a)}</span>`).join('')}</div></td></tr>`;
