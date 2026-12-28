@@ -95,9 +95,10 @@ def test_as_strings_nao_esperam_os_trackers_nem_a_estacao():
     html = _html()
     ler = html[html.index("async function lerUsina(u, calada) {"):html.index("const SCL = {};")]
     # desde 17/11 os trackers e a estação saem JUNTO com as strings; o que não muda: a usina desenha (pinta) assim que
-    # as strings chegam, antes de esperar o resto
+    # as strings chegam, antes de esperar o resto, e os trackers, quando chegam, redesenham só a aba deles
     assert ler.index("D.drill[u.u] = dr;") < ler.index("    pinta();") < ler.index("await Promise.all(extras);")
-    assert "pinta();" in ler and '.finally(() => pinta("trk"))' in ler
+    trk = html[html.index("async function lerTrks(u, denovo) {"):html.index("const AOVIVO = {};")]
+    assert 'if (SEL.u === u.u && SEL.g === u.g && ABA === "trk") redesenhar();' in trk and trk.count("redesenhar()") == 1
     assert "Lendo os trackers desta usina…" in html and "Lendo a estação desta usina…" in html
 
 
@@ -984,11 +985,10 @@ def test_a_usina_le_strings_trackers_e_estacao_ao_mesmo_tempo():
     juntos e as abas Trackers e ETM desenham com o que já chegou."""
     html = _html()
     ler = html[html.index("async function lerUsina(u, calada) {"):html.index("// (g) O que o SCADA da Grid tem desta usina AGORA")]
-    assert ler.index("if (EPT[sk]) extras.push(pega(EPT[sk]") < ler.index("try { pl = await pega(urlPl, 90000); }")           # os trackers saem antes de esperar as strings
-    assert "  lerEtms(SKEY[u.g]);\n  if (!dr && !FALHOU[u.u]) lerUsina(u);" in html                                                  # e a estação também
-    assert "if (!manter) PRE[u.u] = dr;" in ler and "D.drill[u.u] = dr; delete PRE[u.u];" in ler and "dr.inv = inv; delete dr.cos; dr.em = Date.now()" in ler
-    assert "} catch (e) { delete PRE[u.u];" in ler                                                                    # a usina que falhou não deixa resto
-    assert 'const dr = D.drill[u.u] || ((ABA === "trk" || ABA === "etm") && !FALHOU[u.u] ? PRE[u.u] : undefined), cp = $("corpo");' in html
+    assert "  lerEtms(SKEY[u.g]); lerTrks(u);\n  if (!dr && !FALHOU[u.u]) lerUsina(u);" in html                                    # os três saem juntos
+    assert "    D.drill[u.u] = dr;\n" in ler and "dr.inv = inv; delete dr.cos; dr.em = Date.now()" in ler
+    assert "EPT[sk]" not in ler and ".trk" not in ler and '&& ABA !== "trk" && ABA !== "etm") desenhar(); }' in ler                # e nenhum mora na leitura do outro (27/12/2026)
+    assert 'const dr = D.drill[u.u], cp = $("corpo");' in html
     # os cartões de string: valores no centro e 20% mais estreitos (62 → 50 px)
     assert "button.st{width:auto;min-width:50px;" in html and "align-items:center;justify-content:flex-start;gap:2px;text-align:center;" in html
 
@@ -1029,7 +1029,7 @@ def test_strings_fora_e_a_conta_do_tempo_real_e_a_usina_aberta_reconta():
     assert "const dif=conta.reduce((t,i)=>t+Math.min(0,i.diferenca),0);" in mon                    # a régua de lá
     if not shutil.which("node"):
         pytest.skip("sem o node nesta máquina")
-    js = html[html.index("const naConta = i =>"):html.index("const PRE = {};")]
+    js = html[html.index("const naConta = i =>"):html.index("const AOVIVO = {};")]
     D = {"grupos": [{"id": "athon", "usinas": [{"u": "SMP100", "sf": 3, "sa": 1, "sn": 2}, {"u": "OUTRA", "sf": 9, "sa": 0, "sn": 9}]}]}
     inv = [{"n": "6.1", "dif": 0, "esp": 18, "at": 18}, {"n": "5.2", "dif": -2, "esp": 17, "at": 15}, {"n": "1.1", "dif": 3, "esp": 10, "at": 13},
            {"n": "desligado", "dif": -17, "esp": 17, "at": 0, "desl": True}, {"n": "fora", "dif": -5, "esp": 5, "at": 0, "fora": True}, {"n": "sem conta", "dif": None}]
@@ -1121,7 +1121,7 @@ def test_corrente_das_strings_ao_lado_da_potencia_e_os_trackers_lado_a_lado():
     cs = html[html.index("function correnteStrings(u, dr) {"):html.index("// AS OCORRÊNCIAS DA USINA")]
     assert "if (b === undefined) lerCurva(u, i.n, dia);" in cs and "dr.inv.slice().sort((a, b) => natural(a.n, b.n)).map(um).join(\"\")" in cs
     # desde 17/11 (16h40) vários dias são UM gráfico contínuo (o "lado a lado" virou uma coluna Y por dia: não era isso)
-    assert "${dias.length ? (dias.length > 1 ? grafJunto() : graf(dias[0])) :" in html
+    assert "(dias.length > 1 ? grafJunto() : graf(dias[0])) :" in html
 
 
 def test_o_cartao_criar_os_tem_o_dobro_da_largura():
@@ -1331,7 +1331,7 @@ def test_as_falhas_do_mes_dentro_da_sala():
     assert 'f.src = "/painel/falhas?embed=1&" + new URLSearchParams(Object.assign({g, pid}, c ? {c, ps: ps.join(",")} : {}))' in html   # a carteira vai junto (25/12)
     assert 'f.contentWindow.postMessage({gc: "st-recorte", g, pid, c, ps}, location.origin)' in html     # trocar o recorte não recarrega o quadro
     assert 'if (ev.source !== f.contentWindow) return;' in html                                   # só o quadro das falhas manda na altura, no aviso e na OS
-    assert 'if (d.gc === "st-criar-os") abreJanela(' in html and '!["gp", "dp", "fal"].includes(ABA)' in html
+    assert 'if (d.gc === "st-criar-os") abreJanela(' in html and '!["gp", "dp", "fal", "trk", "etm"].includes(ABA)' in html
 
 
 def test_a_usina_com_logger_no_cos_mostra_as_strings_sem_esperar_a_api_pv():

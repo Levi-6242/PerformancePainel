@@ -255,15 +255,16 @@ token de API; o `/usage/*` não é cobrável e o dia deles é em UTC, consolidad
     do COS (`via_cos`), a hora da fonte não entra na conta: ela é velha por definição.
   - O detalhe (`/api/sunop/plant`) leva `idade_s` sempre, e `retido` já na primeira resposta, que sai antes de a releitura em
     fundo registrar a falha. Na Sala, a cópia segurada (ou com mais de 15 min) não reconta as strings da linha, diz "leitura
-    de 26/12 às 19:30" e é relida por baixo de 6 em 6 s, no máximo cinco vezes (`esperaNova`: a cópia nova pode demorar, e
-    os trackers da usina seguram a leitura). Com a SunOp pausada, só na volta de 5 min em que a pausa já acabou
-    (`soltaSeguradas`), que também relê o detalhe lido ao vivo em outro dia (depois das 7h) e esquece a falha que a pausa
-    causou. Antes, a tela aberta de domingo para segunda ficava com os inversores do sábado.
+    de 26/12 às 19:30" e é relida por baixo de 6 em 6 s, no máximo cinco vezes (`esperaNova`: a cópia nova pode demorar).
+    Com a SunOp pausada, só na volta de 5 min em que a pausa já acabou (`soltaSeguradas`), que também relê o detalhe lido ao
+    vivo em outro dia (depois das 7h) e esquece a falha que a pausa causou. Antes, a tela aberta de domingo para segunda
+    ficava com os inversores do sábado.
   - **As outras abas da usina na pausa.** Trackers sem nenhuma leitura no dia: "nenhuma leitura hoje", e não "0 parados" com
     "Todos os trackers seguindo o alvo" (`trkAgora`; Jacundá 1, 119 trackers que só a SunOp lê), e o cartão do tracker sem
-    leitura no dia é lilás, não verde. Estação: a análise que o servidor segura é a de sábado; a aba diz "sem leitura hoje" e a
-    hora da última, sem alarme, e a visão geral não a lista. Nas outras fontes a regra é a de "A estação acompanha a volta da
-    tela", na seção da Sala.
+    leitura no dia é lilás, não verde. Com leitura no dia, a aba mostra os trackers mesmo com as strings paradas ("cada
+    leitura mora no lugar dela", na seção da Sala). Estação: a análise que o servidor segura é a de sábado; a aba diz "sem
+    leitura hoje" e a hora da última, sem alarme, e a visão geral não a lista. Nas outras fontes a regra é a de "A estação
+    acompanha a volta da tela", na seção da Sala.
   - Teste: `tests/test_sala_sunop_pausada_27_12.py`.
 - **Para não repetir (cota da SunOp):** dia fechado sem dado na fonte é resultado, não pendência; laço que refaz
   dia passado tem teto de tentativas; curva da SunOp vai em lote, nunca usina por usina num laço de dias; credencial
@@ -3824,8 +3825,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
 - **O que o SCADA da Grid tem tem de aparecer** ("Não pode ter informação na API que a gente não tem aqui no tempo
   real"). `/api/sala/scada/raiox` (o que cada usina do supervisório tem; a tabela "Raio-x do SCADA da Grid" na visão
   geral, aba Trackers) e `/api/sala/scada?usina=&fonte=&id=` (os trackers e a estação de AGORA, 1 chamada cada, só do que
-  a usina tem). A tela pede quando a aba Trackers ou a ETM não têm o dado da fonte, ou a fonte da usina está fora (a 2C
-  pela Owen: a Araputanga tem 59 trackers no SCADA e a Ipixuna do Pará, 122). É a leitura da hora, sem a curva do dia.
+  a usina tem). A tela pede quando a fonte não trouxe a leitura de hoje dos trackers ou da estação (a 2C pela Owen: a
+  Araputanga tem 59 trackers no SCADA e a Ipixuna do Pará, 122). É a leitura da hora, sem a curva do dia.
   A usina que já é do supervisório se acha pela chave dela (o nome de lá é outro: "Dermeval Lobao", "PE II").
 - **No Tempo real (vale para todas as telas):** a usina de tracker do scadaGridco aparece só com o agora quando o
   `/historico` do supervisório falha (`_sg_trk_curvas_dia`, `sem_historico`: a Castelo do Piauí, 128 trackers, devolvia
@@ -4488,9 +4489,28 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   - **Trackers novos apontados (17/11):** abrir a aba marcava os novos como vistos e o aviso vermelho sumia sem dizer
     de quem falava; agora eles ficam guardados (`NOVT`) e a aba os lista no alto, marca na tabela e contorna no cartão.
     A dica do gráfico com mais de 60 séries sai em 4 colunas.
-  - **A usina lê tudo ao mesmo tempo (17/11):** as strings, os trackers e a estação saem juntos (`PRE` guarda o `dr`
-    antes de as strings voltarem), e as abas Trackers e ETM desenham com o que já chegou. Antes os trackers só eram
-    pedidos depois das strings: medido na Santa Bárbara I, 2,1 s + 5,1 s em fila viraram 5,1 s no total.
+  - **A usina lê tudo ao mesmo tempo (17/11), e cada leitura mora no lugar dela (27/12/2026).** As strings (`D.drill`), os
+    trackers (`TRKS`, por fonte e usina) e a estação (`ETMS`, por fonte) saem juntas, e cada aba desenha só com a dela. Os
+    trackers já foram pedidos só depois das strings (medido na Santa Bárbara I: 2,1 s + 5,1 s em fila viraram 5,1 s no total) e,
+    até 27/12, moravam dentro da leitura delas e caíam com ela: no domingo, com a SunOp pausada, a MAB100 tinha os 150 trackers
+    lidos até as 17:45 e as abas Trackers e ETM diziam só "Sem leitura nova da fonte".
+    - Cada aba diz só o que ela não leu (`naoLeu`: a pausa, ou o erro com o "Tentar de novo", que pede tudo o que falhou; com as
+      strings pelo logger do COS, a API PV entra na conta, como no "Ler a API PV de novo").
+    - Os trackers são pedidos **sempre que a usina é lida** (abrir, "Tentar de novo", "Ler agora", a virada do dia, depois da OS).
+      Com a usina aberta, são pedidos também uma vez por volta de 5 min, quando falharam ou quando, depois das 7h, ainda não há
+      leitura de hoje (também na pausa). A lista vazia de antes das 7h é pedida mais uma vez com sol: na API PV a madrugada
+      responde igual à usina sem tracker.
+    - A releitura nunca troca a melhor pela pior (`trkVale`: de hoje, de outro dia, nenhuma), e a de outro dia sai com a data
+      ("lido em 26/12 às 23:55"), nunca como se fosse de agora, na aba e no texto da OS. A hora que vem sem data vale o dia em
+      que a tela leu. A lista vazia de antes das 7h diz "ainda não trouxe", e não que a usina não tem trackers.
+    - A curva do gráfico (`lerTrk`) fica com a usina que a pediu: a que chegava atrasada entrava no gráfico da usina aberta agora.
+      A primeira leitura de hoje pede a curva de novo, e a nova só troca a que havia se trouxer leitura. A que falhou diz o dia,
+      e o "Tentar de novo", ou abrir a usina de novo, a pede; num período, os trackers desenhados são os do último dia que tem
+      trackers (o que falhou não some com os dos outros), e sem curva nenhuma a conta "0 parado" não aparece.
+    - Na virada do dia (`viraDia`), o gráfico em "hoje" segue o dia novo e a curva de ontem, lida pela metade, é lida de novo.
+    - Sem leitura de hoje na fonte, o que o SCADA da Grid tem aparece embaixo, nas duas abas.
+    - Fora da aba (a OS, o "Ligar" do chamado, a Potência), os trackers da usina saem de `trkU`.
+    - Teste, com a página inteira no node: `tests/test_sala_trackers_sem_as_strings_27_12.py`.
   - **A linha de botões das Strings fica fixa (17/11):** presa no topo ao rolar (`.barrafix`), com o **Criar OS**
     dos inversores marcados (sem nenhum marcado, a tela diz como marcar; não escolhe por ninguém).
   - **"Strings fora" é a conta do Tempo real (17/11):** esperadas − ativas do inversor NA CONTA (`faltaDe`, a régua do

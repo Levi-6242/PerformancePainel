@@ -114,8 +114,8 @@ let solta; ETM = () => new Promise((r, x) => { solta = x; }); await abre(); R.pu
 solta(new Error("rede")); await passa(0); R.push(estacao());
 ETM = nunca; await passa(5); R.push([pedidos(), estacao()]);""")
     assert "Lendo a estação desta usina" in lendo
-    assert "não traz a leitura de agora da estação" in caiu
-    assert relendo[0] == 2 and "não traz a leitura de agora da estação" in relendo[1] and "Lendo a estação desta usina" not in relendo[1]
+    assert "Não consegui ler a estação desta usina. rede Tentar de novo" in caiu
+    assert relendo[0] == 2 and "Não consegui ler a estação desta usina." in relendo[1] and "Lendo a estação desta usina" not in relendo[1]
 
 
 @pytest.mark.parametrize("fonte", ["nunca", "falha"], ids=["demora", "nao_responde"])
@@ -129,7 +129,7 @@ R[1].push(pedidos("/api/pg/etm/chart")); ETM = () => ({rows: [linha("2026-12-27 
     assert "987 W/m² pico de hoje" in noite and "GHI > POA" in noite.replace("&gt;", ">")
     assert virou[0] == "2026-12-27" and "pico de hoje" not in virou[1] and "987" not in virou[1] and "GHI" not in virou[1]
     assert "Sem leitura da estação neste dia." in virou[1] and virou[3] == 0                      # nem pede a curva: já se sabe que hoje não leu
-    assert "sem leitura hoje" in virou[1] and "A última leitura da estação é de 26/12 às 18:05." in virou[1] and "pausada" not in virou[1]
+    assert "sem leitura hoje" in virou[1] and "A última leitura da estação na fonte é de 26/12 às 18:05." in virou[1] and "pausada" not in virou[1]
     assert 'data-etmh="ini" value="2026-12-27"' in virou[2]
     assert "300 W/m² pico de hoje" in manha[0] and "lido às 09:00" in manha[0] and 'data-etmh="fim" value="2026-12-27"' in manha[1] and "Irradiância do dia" in manha[1]
 
@@ -175,7 +175,7 @@ ETM = () => ({rows: [linha("2026-12-24 09:00", 555, {flags: fl})]}); await abre(
 ETM = () => ({rows: [vazia]}); us[1].plant_id = "101"; await abre("Usina B"); await passa(0);
 R.push([etmDe({}, vazia).velha, etmDe({}, vazia).flags]); R.push(etmDe({sunop_pausa: "domingo"}, linha("2026-12-24 09:00", 555, {flags: fl})));""")
     assert "ETM 1" in com and "COM · Sem comunicação" in com and "última há" not in com and "GHI zerado" not in com and "555" not in com
-    assert "A última leitura da estação é de 24/12 às 09:00." in com
+    assert "A última leitura da estação na fonte é de 24/12 às 09:00." in com
     assert sem == ["sem data", []]
     assert pausa["pausa"] is True and pausa["flags"] == [] and pausa["velha"] == "24/12 às 09:00"    # a pausa é nossa: sem alarme
 

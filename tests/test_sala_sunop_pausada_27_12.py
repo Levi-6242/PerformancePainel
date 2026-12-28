@@ -448,19 +448,19 @@ def _outras_abas(js):
 def test_sem_leitura_no_dia_a_aba_trackers_nao_diz_que_todos_seguem_o_alvo():
     """Jacundá 1 no domingo, 119 trackers que só a SunOp lê: a rota responde a curva vazia, e a aba dizia "0 parados" e
     "Todos os trackers seguindo o alvo"."""
-    monta = re.search(r"if \(tk && tk\.tem_trackers !== false.*?else dr\.trk = \{fora: true, l: \[\]\};", TPL, re.S).group(0)
+    monta = re.search(r"if \(tk && tk\.tem_trackers !== false.*?\]\)\};", TPL, re.S).group(0)
     t = {"id": "Tracker 1", "status": "normal", "atual": None}
     casos = [{"total": 119, "parados": 0, "parados_com": 0, "parados_sem": 0, "severos": 0, "sem_comunicacao": True, "ultima_leitura": None, "trackers": [t]},
              {"total": 40, "parados": 2, "parados_com": 1, "parados_sem": 1, "severos": 3, "sem_comunicacao": False, "ultima_leitura": "2026-12-27 14:50", "trackers": [dict(t, atual=12.5)]},
              # o supervisório sem o histórico do dia diz "sem comunicação" na usina, mas mandou o ângulo de agora
              {"total": 8, "parados": 0, "parados_com": 0, "parados_sem": 0, "severos": 0, "sem_comunicacao": True, "ultima_leitura": "2026-12-27 14:50", "trackers": [dict(t, atual=3.0)]}]
-    r = _outras_abas("const le = tk => { const dr = {}; " + monta + " return dr.trk; };\nconsole.log(JSON.stringify("
+    r = _outras_abas("const le = tk => { let t = {fora: true, l: []}; " + monta + " return t; };\nconsole.log(JSON.stringify("
                      + json.dumps(casos) + ".map((tk, k) => trkAgora(le(tk), {pausa: k ? '' : 'SunOp pausada (domingo)'}))));")
     assert r == ["nenhuma leitura hoje · SunOp pausada (domingo) · 119 trackers",
                  "2 parados (1 com ticket, 1 sem) · 3 com desvio severo · de 40 trackers · lido às 14:50",
                  "0 parados (0 com ticket, 0 sem) · 0 com desvio severo · de 8 trackers · lido às 14:50"]
-    assert 'rec("agora", "Agora", trkAgora(dr.trk, u),' in TPL
-    assert '${dr.trk.mudo ? "Nenhum tracker desta usina mandou leitura hoje." : "Todos os trackers seguindo o alvo."}' in TPL
+    assert 'rec("agora", "Agora", trkAgora(tk, u),' in TPL
+    assert '${tk.mudo ? "A fonte não trouxe leitura de nenhum tracker desta usina hoje." : "Todos os trackers seguindo o alvo."}' in TPL
     # e os cartões abaixo do gráfico saíam verdes, com "sem leitura no dia (sem comunicação)" no passar do mouse
     assert 'cor = COR_T[vazio && x.st === "normal" ? "sem_comunicacao" : x.st] || COR_T.normal;' in TPL
 
@@ -514,7 +514,7 @@ def test_a_ficha_da_usina_pausada_avisa_em_vez_de_dar_erro():
     """No ar, às 18:20 do domingo e logo depois de um reinício, a MAB100 dizia "Não consegui ler esta usina. 2 lote(s) do
     last_values sem resposta": sem sol a pausada é "ok", e o aviso só conhecia a de dia."""
     assert 'pausa: x.fonte_pausada || ""' in TPL
-    assert '(u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.' in TPL
+    assert 'u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.' in TPL
     r = _node("const esc = s => s;\n" + "".join(re.search(rx, TPL).group(0) for rx in (r"const pausada = .*;\n", r"const semNova = .*;\n")) + """
 const p = "SunOp pausada (domingo)", sem = "Sem sol na usina (fora da janela solar)";
 console.log(JSON.stringify([semNova({st: "sem_comm", pausa: p, causa: p + " · última leitura 26/12 23:38"}), semNova({st: "ok", pausa: p, causa: sem}),
