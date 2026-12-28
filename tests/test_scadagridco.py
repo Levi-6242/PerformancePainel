@@ -134,15 +134,44 @@ def test_token_recusado_e_302(monkeypatch):
         sg.get("/api/usinas")
 
 
-def test_rio_do_peixe_o_15_e_copia_do_14_e_fica_de_fora():
-    """Apolo (29/10/2026): 21 equipamentos no supervisório e 20 inversores no cadastro. O 15 repete o 14 minuto a minuto
-    (315 de 316 com sol em 28/10/2026); pelo padrão das strings (20/18/20 por UG) o 11 a 14 são o 2.1 a 2.4 e o 16 a 21
-    o 2.5 a 2.10. O que não está no de-para não vira inversor da usina."""
-    cfg = sg.usina_cfg("apolo", "rio_do_peixe_1_2")
-    assert sg.via("apolo", "rio_do_peixe_1_2") == "mqtt" and cfg["usina"] == "Rio do Peixe I e II"
-    assert [sg.nome_inversor(cfg, str(e)) for e in (1, 10, 11, 14, 15, 16, 21)] == \
-        ["Inversor 1.1", "Inversor 1.10", "Inversor 2.1", "Inversor 2.4", None, "Inversor 2.5", "Inversor 2.10"]
-    assert len(set(cfg["inversores"].values())) == 20 and cfg.get("provisorio")
+def test_rio_do_peixe_renumerada_de_21_para_20_equipamentos():
+    """Apolo: em 29/10/2026 eram 21 equipamentos, com o 15 cópia do 14. Em novembro o supervisório passou a mandar "1" a "20"
+    e renumerou o histórico junto; o tempo real ficou no número velho até 28/12: o 15 sumia (19 inversores de 20) e o 16 ao
+    20 saíam com o nome do vizinho. A chave aqui segue a velha (as trancadas e as decisões da tela estão nela); a pergunta
+    vai com o número novo em qualquer dia, sem `apelidos_desde`."""
+    pid = "rio_do_peixe_1_2"
+    cfg = sg.usina_cfg("apolo", pid)
+    assert sg.via("apolo", pid) == "mqtt" and cfg["usina"] == "Rio do Peixe I e II" and not cfg.get("provisorio")
+    chave = {n: sg.equip_interno("apolo", pid, str(n)) for n in range(1, 21)}
+    assert set(chave.values()) == set(cfg["inversores"]) and len(set(cfg["inversores"].values())) == 20
+    assert [(n, chave[n], sg.nome_inversor(cfg, chave[n])) for n in (1, 5, 6, 14, 15, 16, 20)] == \
+        [(1, "1", "Inversor 1.1"), (5, "5", "Inversor 1.5"), (6, "6", "Inversor 2.1"), (14, "14", "Inversor 3.4"),
+         (15, "16", "Inversor 3.5"), (16, "17", "Inversor 4.1"), (20, "21", "Inversor 4.5")]
+    assert {n: sg.equip_no_supervisorio("apolo", pid, chave[n]) for n in chave} == {n: str(n) for n in chave}      # ida e volta
+    pedidos = []
+
+    def getter(rota, params=None):
+        pedidos.append(params["equipamento"])
+        return {"registros": []}
+    for dia in ("2026-11-14", "2026-12-28"):
+        sg.curva_inversor("apolo", pid, "16", dia, getter=getter)
+    assert pedidos == ["15", "15"]
+
+
+def test_o_tempo_real_e_a_recoleta_dao_o_mesmo_nome_a_cada_equipamento():
+    """Os dois de-para são listas separadas, e em 26/11/2026 só a da recoleta acompanhou a renumeração da Rio do Peixe: por
+    um mês a Sala chamou de 4.1 o que o BD gravava como 4.2. Mudou uma, muda a outra, ou este teste fica vermelho."""
+    from recoleta_fontes import scada
+    rec = {u["scada"]: u["inversores"] for u in scada.USINAS.values()}
+    vistas = []
+    for fonte, f in sg.FONTES.items():
+        for cfg in f["usinas"]:
+            ref = rec.get(cfg.get("scada") or cfg["id"])
+            if ref and cfg.get("inversores"):
+                assert {n: sg.nome_inversor(cfg, sg.equip_interno(fonte, cfg["id"], n)) for n in ref} == ref, cfg["usina"]
+                assert set(cfg["inversores"].values()) == set(ref.values()), cfg["usina"]
+                vistas.append(cfg["id"])
+    assert {"rio_do_peixe_1_2", "dermeval_lobao", "irece_2", "macaiba", "gravata_ii_apolo", "iramaia_ii_apolo"} <= set(vistas)
 
 
 def test_temperatura_interna_do_gateway_da_apolo():

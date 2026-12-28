@@ -42,17 +42,18 @@ def _modbus_fora(n):
                        "stale": True, "updated_at": 0.0, "measurements": {}} for i in range(1, n + 1)]}
 
 
-# Rio do Peixe I e II (Apolo, 29/10/2026): 21 equipamentos no supervisório, 20 no cadastro (1.1-1.10 e 2.1-2.10, com
-# 20/18/20 strings por UG). O 15 é cópia do 14. As entradas vivas ficam espalhadas pelas 28 (no 1, a 2 a 4, 6 a 12...),
-# e a temperatura vem em `temperature_internal`.
+# Rio do Peixe I e II (Apolo) como veio em 28/12/2026, com sol: 20 equipamentos no supervisório ("1" a "20") e 20
+# inversores no cadastro, em quatro grupos de cinco (1.1 a 4.5, com 20 ou 18 strings). As entradas vivas ficam espalhadas
+# pelas 28 (no 1, a 2 a 4, 6 a 12...), e a temperatura vem em `temperature_internal`.
 VIVAS_20 = [2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 21, 22, 23, 25, 26, 27, 28]
 VIVAS_18 = [2, 3, 4, 7, 8, 9, 10, 11, 12, 16, 17, 18, 21, 22, 23, 26, 27, 28]
-RDP_18 = {4, 5, 6, 7, 14, 15, 16, 17, 18}                 # os equipamentos com 18 strings (o 15 = o 14)
+RDP_18 = {4, 5, 6, 7, 14, 15, 16, 17}                     # os equipamentos com 18 strings, pelo nº do supervisório
+RDP_NOME = {n: f"Inversor {(n - 1) // 5 + 1}.{(n - 1) % 5 + 1}" for n in range(1, 21)}  # nº no supervisório → cadastro
 
 
 def _eq_rdp(n, mortas=()):
     vivas = [k for k in (VIVAS_18 if n in RDP_18 else VIVAS_20) if k not in mortas]
-    m = {"active_power": 252.0, "daily_active_energy": 1100.0 + n, "temperature_internal": 40.0}
+    m = {"active_power": 252.0, "daily_active_energy": 1100.0 + n, "temperature_internal": 40.0, "serial_number": f"SN{n}"}
     for i in range(1, 29):
         m[f"string_{i}_current"] = 12.5 if i in vivas else 0.0
     return {"equipamento": str(n), "indice": n, "tipo": "inverter", "communication_fault": 192,
@@ -60,7 +61,7 @@ def _eq_rdp(n, mortas=()):
 
 
 def _rio_do_peixe(mexe=None):
-    eqs = [_eq_rdp(i, **((mexe or {}).get(i) or {})) for i in range(1, 22)]
+    eqs = [_eq_rdp(i, **((mexe or {}).get(i) or {})) for i in range(1, 21)]
     eqs += [{"equipamento": str(i), "tipo": "relay", "communication_fault": 192, "measurements": {"active_power": 0}}
             for i in (1, 2, 3)] + [{"equipamento": "1", "tipo": "tracker_ncu", "communication_fault": 192, "measurements": {}}]
     return {"usina": "rio_do_peixe_1_2", "gateway": {"online": True}, "equipamentos": eqs}
@@ -74,8 +75,7 @@ def _cadastro():
     for u in ("Aquiraz 1 (Salvales)", "Aquiraz 2 (Carosa)", "Quixadá 1 (Hortina)", "Quixadá 2 (Vitesse)"):
         cad[app._nrm(u)] = dict(sal)
     cad[app._nrm("Cascavel (Sunpower)")] = {"Inversor 1.1": 5, "Inversor 1.2": 11, "Inversor 2.1": 9}
-    ug = {1: 20, 2: 20, 3: 20, 4: 18, 5: 18, 6: 18, 7: 18, 8: 20, 9: 20, 10: 20}
-    cad[app._nrm("Rio do Peixe I e II")] = {f"Inversor {g}.{i}": e for g in (1, 2) for i, e in ug.items()}
+    cad[app._nrm("Rio do Peixe I e II")] = {nome: 18 if n in RDP_18 else 20 for n, nome in RDP_NOME.items()}
     # Macaíba (GreenYellow), Gravatá II e Iramaia II (Apolo), 10/11/2026: 14 strings em cada inversor
     cad[app._nrm("Macaiba 1")] = {f"Inversor 1.{i}": 14 for i in range(1, 9)} | {f"Inversor 2.{i}": 14 for i in range(1, 8)}
     for u in ("Gravatá II", "Iramaia II"):
@@ -304,9 +304,9 @@ def test_csv_da_curva(api):
 
 # ── Apolo: a Rio do Peixe I e II (29/10/2026, Levi: "As API que tem as mesmas UFVs da GreenYellow também soltou Rio do
 #    Peixe 1 e 2 que é da Apolo, traga para o tempo real") ────────────────────────────────────────────────────────────
-def test_apolo_tabela_da_rio_do_peixe_sem_a_copia_do_14(api):
-    """20 inversores na linha (o 15 é cópia do 14 e fica de fora), as esperadas do cadastro (384) e diferença 0: pela
-    ordem do cadastro o 18 (18 strings) virava o 2.8 (20 esperadas) e a linha acusava −2 que não existe."""
+def test_apolo_tabela_da_rio_do_peixe_com_os_20_inversores(api):
+    """20 inversores na linha, as esperadas do cadastro (384) e diferença 0. Em 28/12/2026 a Sala dizia 19 e 364: o de-para
+    ainda era o de quando o supervisório mandava 21, com o 15 de fora por ser cópia do 14."""
     d = api.get("/api/apolo/data").get_json()
     assert sorted(r["usina"] for r in d["rows"]) == ["Gravatá II", "Iramaia II", "Rio do Peixe I e II"]
     r = _linha(d, "Rio do Peixe I e II")
@@ -318,22 +318,85 @@ def test_apolo_tabela_da_rio_do_peixe_sem_a_copia_do_14(api):
 
 
 def test_apolo_drill_nomeia_pelo_de_para_e_acusa_a_string_morta(api, monkeypatch):
-    monkeypatch.setattr(sg, "get", lambda rota, params=None, timeout=None: _rio_do_peixe({16: {"mortas": (7,)}}))
+    monkeypatch.setattr(sg, "get", lambda rota, params=None, timeout=None: _rio_do_peixe({15: {"mortas": (7,)}}))
     invs = api.get("/api/apolo/plant/rio_do_peixe_1_2").get_json()["inversores"]
-    por_id = {i["id"]: i for i in invs}
-    assert len(invs) == 20 and "15" not in por_id and [i["nome"] for i in invs][10:12] == ["Inversor 2.1", "Inversor 2.2"]
-    assert por_id["14"]["nome"] == "Inversor 2.4" and por_id["21"]["nome"] == "Inversor 2.10"
-    i25 = por_id["16"]                                          # o 16 é o Inversor 2.5 (18 strings)
-    assert i25["nome"] == "Inversor 2.5" and i25["str_esp"] == 18 and i25["strings_ativas"] == 17 and i25["diferenca"] == -1
-    d = api.get("/api/apolo/data?force=1").get_json()["rows"][0]
+    # o nome de cada um pelo nº de série, que é o do equipamento no supervisório: os 20, e nenhum com o nome do vizinho
+    assert {i["serial"]: i["nome"] for i in invs} == {f"SN{n}": nome for n, nome in RDP_NOME.items()}
+    assert [i["nome"] for i in invs] == list(RDP_NOME.values())
+    i35 = invs[14]                                              # o 15 do supervisório é o Inversor 3.5 (18 strings)
+    assert i35["serial"] == "SN15" and i35["str_esp"] == 18 and i35["strings_ativas"] == 17 and i35["diferenca"] == -1
+    d = next(r for r in api.get("/api/apolo/data?force=1").get_json()["rows"] if r["plant_id"] == "rio_do_peixe_1_2")
     assert d["diferenca"] == -1 and d["strings_ativas"] == 383
 
 
 def test_apolo_curva_da_usina_vai_nos_20_inversores(api):
+    """A curva, as ocorrências, o CSV e a potência ativa andam pela lista do de-para, não pelo que a fonte manda: com o
+    de-para velho o 15 não tinha curva nem ocorrência, e o 21, que não existe mais, era perguntado todo dia."""
     d = api.get("/api/apolo/curva/rio_do_peixe_1_2?data=" + sg.hoje()).get_json()
-    assert len(d["inversores"]) == 20 and "15" not in {iv["id"] for iv in d["inversores"]}
+    assert [iv["nome"] for iv in d["inversores"]] == list(RDP_NOME.values())
     tel = [p for r, p in api.pedidos if r == "/api/telemetria"]
-    assert len(tel) == 20 and "15" not in {p["equipamento"] for p in tel} and {p["usina"] for p in tel} == {"rio_do_peixe_1_2"}
+    assert [p["equipamento"] for p in tel] == [str(n) for n in range(1, 21)] and {p["usina"] for p in tel} == {"rio_do_peixe_1_2"}
+
+
+@pytest.mark.parametrize("n", [15, 16, 20])
+def test_apolo_inversor_parado_da_rio_do_peixe_sai_com_o_nome_dele(api, monkeypatch, n):
+    """É para isto que o nome serve: com o de-para velho o 15 parado não aparecia em lugar nenhum, e o 16 parado saía como o
+    3.5, que é para onde a OS iria."""
+    d = _rio_do_peixe()
+    m = next(e for e in d["equipamentos"] if e["tipo"] == "inverter" and e["equipamento"] == str(n))["measurements"]
+    m.update({k: 0.0 for k in m if k == "active_power" or k.endswith("_current")})
+    monkeypatch.setattr(sg, "get", lambda rota, params=None, timeout=None: d)
+    r = _linha(api.get("/api/apolo/data?force=1").get_json(), "Rio do Peixe I e II")
+    assert (r["qtd_inversores"], r["inv_off"], r["inv_desligados_nomes"]) == (20, 1, [RDP_NOME[n]])
+
+
+# O que a produção tinha gravado da Rio do Peixe em 28/12/2026, tudo pela numeração de quando eram 21 equipamentos (sem o
+# 15, com o 21): as 20 decisões da tela do De-para (17/11/2026) e as 176 strings trancadas (as entradas sem placa).
+RDP_CHAVES = [*range(1, 15), *range(16, 22)]
+RDP_SEM_PLACA = {20: [k for k in range(1, 29) if k not in VIVAS_20], 18: [k for k in range(1, 29) if k not in VIVAS_18]}
+
+
+def _trancadas_da_rio_do_peixe():
+    esp = _cadastro()[app._nrm("Rio do Peixe I e II")]
+    return {f"rio_do_peixe_1_2|{chave}|{k}" for chave, nome in zip(RDP_CHAVES, RDP_NOME.values())
+            for k in RDP_SEM_PLACA[esp[nome]]}
+
+
+def test_apolo_rio_do_peixe_as_trancadas_e_as_decisoes_gravadas_seguem_valendo(api, set_trancadas, monkeypatch):
+    """Mudar só o nome quebraria as trancadas: elas são da chave do equipamento, e com a chave andando um o 4.3 ficaria com
+    duas strings boas trancadas (−2 falso) e o 3.5 com dez entradas sem placa acusadas. A chave fica a de sempre."""
+    import depara as dp
+    assert len(set_trancadas(_trancadas_da_rio_do_peixe())) == 176
+
+    class Livro:
+        def linhas(self, *a, **k):
+            return [dp.linha_inversor("apolo", "rio_do_peixe_1_2", str(c), nome, "2026-11-17T15:20:25Z")
+                    for c, nome in zip(RDP_CHAVES, RDP_NOME.values())]
+    for ligado in (False, True):                                  # com o livro fora do ar vale o código: os dois dizem o mesmo
+        monkeypatch.setattr(app, "DEPARA_LIGADO", ligado)
+        monkeypatch.setattr(app, "_DP_DECISOES", Livro())
+        monkeypatch.setattr(app, "_DP_MEMO", {"linhas": None, "estado": {"usina": {}, "inversor": {}, "apelido": {}}})
+        invs = api.get("/api/apolo/plant/rio_do_peixe_1_2").get_json()["inversores"]
+        assert {i["serial"]: i["nome"] for i in invs} == {f"SN{n}": nome for n, nome in RDP_NOME.items()}
+        for i in invs:
+            por = {st: [int(s["id"]) for s in i["strings"] if s["status"] == st] for st in {s["status"] for s in i["strings"]}}
+            assert set(por) == {"ativa", "trancada"}, (i["nome"], por)              # nenhuma entrada sem placa acusada
+            assert len(por["ativa"]) == i["str_esp"] and i["diferenca"] == 0, (i["nome"], por)     # e nenhuma boa trancada
+    r = _linha(api.get("/api/apolo/data?force=1").get_json(), "Rio do Peixe I e II")
+    assert (r["qtd_inversores"], r["str_esp"], r["strings_ativas"], r["diferenca"]) == (20, 384, 384, 0)
+
+
+def test_apolo_rio_do_peixe_as_telas_do_de_para_dizem_o_numero_do_supervisorio(api):
+    """A chave guardada do 15 do supervisório é "16". Sem o número de hoje ao lado, quem conferisse a tela contra o
+    supervisório "corrigiria" seis inversores certos."""
+    invs = {i["nome"]: i for i in api.get("/api/apolo/plant/rio_do_peixe_1_2").get_json()["inversores"]}
+    assert {n: invs[nome]["nome_api"] for n, nome in RDP_NOME.items()} == {n: f"INV {n}" for n in RDP_NOME}
+    ed = app._dp_editor_sg("apolo", sg.usina_cfg("apolo", "rio_do_peixe_1_2"), {"inversor": {}})
+    por = {x["nome"]: x for x in ed["inversores"]}
+    assert len(por) == len(ed["inversores"]) == 20 and all(x["na_fonte_hoje"] for x in por.values()) and ed["provisorio"] is None
+    assert (por["Inversor 3.5"]["id"], por["Inversor 3.5"]["nome_api"]) == ("16", "equipamento 15")
+    assert (por["Inversor 4.5"]["id"], por["Inversor 4.5"]["nome_api"]) == ("21", "equipamento 20")
+    assert por["Inversor 3.4"]["id"] == "14" and por["Inversor 3.4"]["nome_api"] is None      # do 1 ao 14 é o mesmo número
 
 
 def test_apolo_no_card_no_rollup_e_na_aba_de_falhas(api, monkeypatch):

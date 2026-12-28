@@ -14,8 +14,8 @@ Duas famílias de leitura (MQTT e Modbus), uma fonte por cliente:
   linha por string). Em 06/10/2026 as cinco estavam com `read_error: TimeoutError` desde pelo menos 17/09 — o
   supervisório não lê os inversores, e a usina aparece sem comunicação, que é o que ela está para ele. O nome dos campos
   Modbus foi conferido na Boa Esperança do Sul, Modbus e lendo (`string_NN_i`, `active_power_w`, `daily_energy_kwh`).
-- **Apolo** (29/10/2026) chega pelo mesmo gateway MQTT da GreenYellow: a Rio do Peixe I e II, na lista abaixo com o
-  de-para (o supervisório manda um inversor a mais, cópia de outro); usina nova do cliente entra pela descoberta.
+- **Apolo** (29/10/2026) chega pelo mesmo gateway MQTT da GreenYellow: a Rio do Peixe I e II, a Gravatá II e a Iramaia
+  II, na lista abaixo com o de-para; usina nova do cliente entra pela descoberta.
 - **Trackers** (03/11/2026): `/api/trackers/<usina>` (o agora) e `/api/trackers/<usina>/historico` (a curva do dia), por
   usina — ver a seção "Trackers" abaixo.
 
@@ -100,24 +100,26 @@ FONTES = {
     },
     # Apolo (29/10/2026, Levi: "As API que tem as mesmas UFVs da GreenYellow também soltou Rio do Peixe 1 e 2 que é da
     # Apolo, traga para o tempo real"). Gateway MQTT como a GreenYellow; usina nova do cliente "Apolo" na Info Geral entra
-    # pela descoberta. A Rio do Peixe I e II (rio_do_peixe_1_2) manda 21 equipamentos inversor ("1" a "21", 28 entradas
-    # string_N_current cada), 3 relés e (desde 03/11/2026) 96 trackers, sem estação; o cadastro tem 20 inversores (1.1 a 1.10 na UG 01,
-    # 2.1 a 2.10 na UG 02, 20/18/20 strings) e ela fica AQUI, com o de-para, porque a ordem do cadastro erra: o
-    # equipamento 15 é CÓPIA do 14 (em 28/10/2026, 315 dos 316 minutos com sol iguais em potência e em cada string; o 14
-    # contra o 16, 0), e pela ordem o 15 virava o 2.5, o 18 (18 strings) o 2.8 (20 esperadas, −2 falso) e o 21 ficava sem
-    # inversor. PROVISÓRIO, pelo PADRÃO DAS STRINGS (o nº de entradas com corrente às 13h de 28/10 bate 20/18/20 nas duas
-    # UGs com o 15 fora): o histórico do supervisório começa em 28/10 11:52 e o BD vai até 21/10, sem dia em comum para
-    # fechar pelo valor. Dentro de cada grupo de esperadas iguais vale a ordem dos números. O 15 fica de fora.
+    # pela descoberta. A Rio do Peixe I e II (rio_do_peixe_1_2) manda 20 equipamentos inversor ("1" a "20", 28 entradas
+    # string_N_current cada), 3 relés e 96 trackers, sem estação; o cadastro tem 20 inversores em quatro grupos de cinco (1.1
+    # a 4.5, 384 strings). O equipamento N é o N-ésimo do cadastro, o mesmo de-para da recoleta e do coletor
+    # (`recoleta_fontes/scada.py`), que bateu ao centavo com o export do supervisório da Apolo (12, 14, 17 e 24/11/2026).
+    # O SUPERVISÓRIO A RENUMEROU: em 29/10 eram 21 equipamentos, com o 15 cópia do 14 (315 de 316 minutos iguais) e de fora
+    # daqui; em novembro (achado em 26/11/2026) a cópia saiu, o 16 a 21 viraram 15 a 20, e o histórico foi renumerado junto
+    # (em 14/11 o nº de série e as strings de cada um já respondem pelo número novo). Até 28/12/2026 o tempo real seguiu no
+    # número velho: 19 inversores e 364 strings (o 3.5 sumido, sem curva nem ocorrência) e o 4.1 a 4.5 com o nome do vizinho,
+    # o que mandaria a OS para o equipamento errado. A chave aqui segue a VELHA do 16 em diante (`apelidos`, como na
+    # Demerval): é nela que estão as 176 strings trancadas e as decisões da tela do De-para (17/11/2026). Trocar a chave
+    # deixaria duas strings boas do 4.3 trancadas e dez entradas sem placa do 3.5 acusadas. Sem `apelidos_desde`, porque o
+    # dia velho também responde pelo número novo.
     "apolo": {
         "rotulo": "Apolo",
         "via": "mqtt",
         "usinas": [
             {"id": "rio_do_peixe_1_2", "usina": "Rio do Peixe I e II",
-             "inversores": {**{str(i): f"Inversor 1.{i}" for i in range(1, 11)},
-                            **{str(e): f"Inversor 2.{n}" for n, e in enumerate((11, 12, 13, 14, 16, 17, 18, 19, 20, 21),
-                                                                               start=1)}},
-             "provisorio": "Rio do Peixe I e II: de-para pelo padrão das strings (20/18/20 por UG), sem dia em comum com "
-                           "o BD para fechar pelo valor; o equipamento 15 do supervisório é cópia do 14 e fica de fora"},
+             "inversores": {str(e): f"Inversor {i // 5 + 1}.{i % 5 + 1}"
+                            for i, e in enumerate([*range(1, 15), *range(16, 22)])},
+             "apelidos": {str(n): str(n + 1) for n in range(15, 21)}},
             # Gravatá II e Iramaia II (10/11/2026, Levi: "Usinas da Apolo no tempo real, na nossa API já temos Iramaia e
             # Gravata, por gentileza inserir"). A descoberta não as achava pelo nome: o supervisório escreve "Gravata II
             # Apolo" e "Iramaia II apolo". 10 equipamentos inversor cada ("1" a "10", 28 entradas string_N_current), sem
@@ -264,6 +266,13 @@ def equip_interno(fonte, pid, nome) -> str:
 def equip_no_supervisorio(fonte, pid, equip) -> str:
     """A chave do equipamento aqui → o nome que o supervisório usa HOJE (o que vai na pergunta à API)."""
     return next((n for n, e in _apelidos(fonte, pid).items() if e == str(equip)), str(equip))
+
+
+def rotulo_na_fonte(fonte, pid, equip) -> str:
+    """"INV 15": o equipamento como as telas do De-para o mostram, com o número que ele tem HOJE no supervisório. Na Rio do
+    Peixe a chave daqui é outra (o 15 de lá é o "16"): mostrar a chave faria alguém trocar os inversores de novo."""
+    n = equip_no_supervisorio(fonte, pid, equip)
+    return f"INV {n if n.isdigit() else equip}"
 
 
 _RX_EQUIP = re.compile(r"^\D*?(\d+)(?:\D+(\d+))?\s*$")

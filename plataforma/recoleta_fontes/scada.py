@@ -15,9 +15,10 @@ arquivo do coletor quando ele está na máquina, para não divergirem em silênc
 
 O de-para é o do COLETOR (`USINAS`), não o `ctx.mapa` da aba Equipamentos: é com ele que o coletor grava o BD, e essas
 usinas não têm "Usina/Equipamento Supervisório" no cadastro (plataforma/CLAUDE.md, seção do scadaGridco). O
-`scadagridco.FONTES` do tempo real também não serve: na Rio do Peixe ele liga o cadastro (1.1-1.10 e 2.1-2.10), e a
-coluna do BD é outra (quatro grupos de cinco, 1.1-1.5 ... 4.1-4.5, a numeração de 10/11/2026). O `ctx.mapa` vai só para o
-`comum.montar_resposta` (a conta do dia fora do ar).
+`scadagridco.FONTES` do tempo real é outra lista (a chave de lá pode ser um número antigo do supervisório, com o de hoje
+em `apelidos`), e as duas têm de dar o mesmo nome ao mesmo equipamento: o `tests/test_scadagridco.py` compara, porque em
+26/11/2026 só esta acompanhou a renumeração da Rio do Peixe e o tempo real ficou um mês com o nome do vizinho. O
+`ctx.mapa` vai só para o `comum.montar_resposta` (a conta do dia fora do ar).
 
 A rede é a do cliente da plataforma (`scadagridco.get`): o mesmo `_LOCK` de uma chamada por vez (a regra da Automação: o
 mesmo servidor opera as usinas, lendo relés e inversores em tempo real), o `X-API-Key` e o 302 do token recusado.

@@ -2467,19 +2467,30 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
   usina nova da Apolo que aparecer no supervisório (Ibipeba, Gravatá II e Iramaia II estão no cadastro e ainda não no
   supervisório) entra pela descoberta. Fonte nova nas Fontes do tempo real nasce **não governada** (sem a foto de
   migração): a Rio do Peixe entra direto; para controlar pela tela, tirar a "foto de hoje" da fonte.
-- **Rio do Peixe I e II (`rio_do_peixe_1_2`)**: 21 equipamentos `inverter` ("1" a "21", 28 entradas `string_N_current`,
+- **Rio do Peixe I e II (`rio_do_peixe_1_2`)**: 20 equipamentos `inverter` ("1" a "20", 28 entradas `string_N_current`,
   `active_power` em kW, `daily_active_energy`, temperatura em `temperature_internal`), 3 `relay` (proteção/disjuntor) e
-  96 `tracker_ncu` (desde 03/11/2026; em 29/10 era 1, a NCU). **Sem estação** (sem POA/GHI). O cadastro (aba Equipamentos, sem "Usina Supervisório", liga pelo nome
-  de exibição) tem **20** inversores: 1.1–1.10 (UG 01) e 2.1–2.10 (UG 02), com 20/20/20/18/18/18/18/20/20/20 strings
-  (384). O **15 é cópia do 14** (28/10: 315 de 316 minutos com sol iguais em potência e em cada string; 14 × 16, 0). Por
-  isso ela fica na **lista fixa** do `scadagridco.FONTES["apolo"]` com o de-para (1–10 = 1.1–1.10, 11–14 = 2.1–2.4, 16–21
-  = 2.5–2.10, o 15 de fora): pela ordem do cadastro o 15 virava o 2.5, o 18 (18 strings) o 2.8 (20 esperadas, −2 falso) e
-  o 21 ficava sem inversor. **PROVISÓRIO pelo padrão das strings** (nº de entradas com corrente às 13h de 28/10): o
-  histórico do supervisório começa em 28/10 11:52 e o BD vai até 21/10, sem dia em comum para fechar pelo valor — fechar
-  quando houver. O aviso vai no diagnóstico e no editor do De-para (`provisorio` na usina); o decidido na tela vence. As
-  entradas vivas ficam espalhadas pelas 28 (no inversor 1: 2–4, 6–12, 16–18, 21–23, 25–28): as mortas aparecem no drill
-  como sem corrente até alguém trancá-las; a conta da linha fecha (ativas × esperadas). O gateway fica **fora de madrugada**
-  (29/10 01:10: `online` false, todos `stale` desde 21:48): a linha sai "sem comunicação" à noite.
+  96 `tracker_ncu` (desde 03/11/2026; em 29/10 era 1, a NCU). **Sem estação** (sem POA/GHI). O cadastro (sem "Equipamento
+  Supervisório", liga pelo nome de exibição) tem **20** inversores em quatro grupos de cinco, 1.1 a 4.5: 384 strings, 18 em
+  1.4, 1.5, 2.1, 2.2, 3.4, 3.5, 4.1 e 4.2 e 20 nos outros. **O equipamento N é o N-ésimo do cadastro**, o mesmo de-para da
+  recoleta e do coletor, que bate ao centavo com o export do supervisório da Apolo (12, 14, 17 e 24/11/2026).
+  - **Do 15 ao 20, a chave daqui não é o número do supervisório** (28/12/2026). Até novembro eram 21 equipamentos, com o 15
+    cópia do 14 e de fora do de-para. O supervisório tirou a cópia e renumerou tudo, o histórico junto; em 26/11 isso foi
+    corrigido no coletor e na recoleta, e o tempo real ficou para trás. Até 28/12 a Sala dizia 19 inversores e 364 strings: o
+    3.5 não aparecia (nem curva nem ocorrência: parado, ninguém veria) e o 4.1 a 4.5 saíam com o nome do vizinho, que é o que
+    iria na OS. O conserto é o `apelidos` (o 15 de lá é o "16" daqui, até o 20, que é o "21"), como na Demerval: a chave
+    segue a velha porque é nela que estão as 176 strings trancadas e as decisões da tela (17/11/2026), e assim nada precisou
+    ser gravado. **Não troque a chave para 1 a 20 sem mover as trancadas**: com a leitura de 28/12, o 4.3 fica com −2 falso
+    (as entradas 6 e 25 trancadas) e o 3.5 com dez entradas sem placa acusadas. Sem `apelidos_desde`: em 14/11 o nº de série
+    e as strings de cada um já respondem pelo número novo.
+  - As telas do De-para mostram o número do supervisório ao lado da chave (`scadagridco.rotulo_na_fonte`: "INV 15" na linha
+    "id 16"; no editor, "a API: equipamento 15"). Sem isso, quem conferisse contra o supervisório "corrigiria" seis certos.
+  - **A fonte renumerou ou renomeou? Muda nas DUAS listas, a daqui e a da recoleta**: o
+    `test_o_tempo_real_e_a_recoleta_dao_o_mesmo_nome_a_cada_equipamento` (`tests/test_scadagridco.py`) compara as usinas que
+    estão nas duas. **A tela não acusa sozinha**: nas fontes do scadaGridco os inversores e as strings esperados da linha são
+    os dos equipamentos que chegaram, e a Rio do Peixe passou o mês dizendo 19 de 19 e 364 de 364, diferença 0.
+  - As entradas vivas ficam espalhadas pelas 28 (no 1.1: 2–4, 6–12, 16–18, 21–23, 25–28); as sem placa estão trancadas. O
+    gateway fica **fora de madrugada** (29/10 01:10: `online` false, todos `stale` desde 21:48): a linha sai "sem
+    comunicação" à noite.
 - **Trackers pela API de rastreadores** (03/11/2026, Levi colou a doc nova da Automação: "já adapta para a plataforma").
   Substitui a NCU única de 29/10 ("traga a NCU como tracker e nomeie como NCU", `trackers: {"1": "NCU"}`): a Rio do Peixe
   passou a mandar os **96 trackers do campo** (`tracker_ncu` "1" a "96"), sem NCU agregada — o "1" agora é o tracker 1, e a
@@ -5985,7 +5996,8 @@ Acessos; a chave daqui é uma só). Uma rota por fonte, o MESMO contrato, nada g
   15 cópia do 14) e o de-para velho do coletor (11-14 e 16 = 3.x, 17-21 = 4.x) gravava 4.1-4.4 com o valor do 4.2-4.5
   desde 13/11 e o 3.5 com o do 4.1 desde 16/11. Agora 11-15 = 3.1-3.5 e 16-20 = 4.1-4.5, igual ao coletor, e o
   `FORA_DE_PROPOSITO` ficou vazio. Conferido ao centavo contra o export do supervisório da Apolo (12, 14, 17 e 24/11).
-  O de-para do TEMPO REAL (`scadagridco.FONTES["apolo"]`, 15 de fora) é outro e não foi mexido.
+  O de-para do TEMPO REAL (`scadagridco.FONTES["apolo"]`) só acompanhou em 28/12/2026, com a chave velha e `apelidos` (ver
+  "Rio do Peixe I e II", na seção do scadaGridco); desde então um teste compara os dois.
 - **scada: Ponto Belo e Macaíba 1 desde 14/12/2026** (13 plantas): o coletor as ganhou em 08 e 09/12 (`28ebd58`,
   `1eb2f87`) e a cópia daqui não acompanhou; o `test_igual_ao_coletor_da_noite` ficou vermelho até alguém olhar.
   Vieram o de-para (Ponto Belo 1-10 = 1.1-1.10; Macaíba 1-8 = 1.1-1.8 e 9-15 = 2.1-2.7, as duas "só vazio ou maior"),

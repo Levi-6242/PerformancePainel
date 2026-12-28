@@ -171,9 +171,8 @@ def test_nulo_nao_vira_zero_e_zero_medido_fica_zero():
 
 
 def test_traducao_para_a_coluna_do_bd_pelo_de_para_do_coletor():
-    """A coluna é a do BD (a do coletor), não a do cadastro do tempo real: na Rio do Peixe o 15 é o Inversor 3.5 do BD
-    (no scadagridco.FONTES seria o 2.5) e o 16 o 4.1, desde que o scadaGridco renumerou a usina para 1-20 (26/11/2026;
-    antes o 15 era cópia do 14 e ficava de fora)."""
+    """A coluna é a do BD (a do coletor), pelo número do supervisório: na Rio do Peixe o 15 é o Inversor 3.5 e o 16 o 4.1,
+    desde que o scadaGridco renumerou a usina para 1-20 (26/11/2026; antes o 15 era cópia do 14 e ficava de fora)."""
     assert sc.USINAS["Castelo do Piauí"]["inversores"]["inversor-02-12"] == "Inversor 2.2"
     api = Scada(tele={("rio_do_peixe_1_2", "6", "2026-11-10", "inverter"): _dia_inteiro("6", 610.0),
                       ("rio_do_peixe_1_2", "15", "2026-11-10", "inverter"): _dia_inteiro("15", 715.0),

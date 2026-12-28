@@ -1967,7 +1967,9 @@ def _dp_editor_sg(fonte, cfg, est) -> dict:
     num = lambda e: _sg.grupo_e_numero(e) or (9, 0)                                 # noqa: E731
     todos = sorted(set(equips) | set(codigo) | set(tela) | (set() if codigo else {str(n) for n in range(1, len(cad) + 1)}),
                    key=num)
+    fora = {e: _sg.equip_no_supervisorio(fonte, cfg["id"], e) for e in todos}     # o nome de hoje, onde a chave é outra
     linhas = [{"id": e, "nome": _sg.nome_inversor(cfg, e, list(cad)),
+               "nome_api": f"equipamento {fora[e]}" if fora[e] != e else None,
                "origem": "tela" if tela.get(e) else ("codigo" if e in codigo else "ordem"),
                "na_fonte_hoje": e in equips, "codigo": codigo.get(e)} for e in todos]
     alvos = [{"nome": n, "exibicao": None, "esp": v if isinstance(v, (int, float)) else None}
@@ -2307,7 +2309,7 @@ def api_depara():
                                         f"supervisório (inversor-03-12 = Inversor 2.3); conferir pelo valor"
                                for f in _sg.FONTES for c in _sg.usinas(f)
                                if c.get("descoberta") and c.get("inversores") and c["id"] not in ctx["revistas"]})
-    # usina da lista fixa com o de-para provisório escrito nela (a Rio do Peixe, 29/10/2026: pelo padrão das strings)
+    # usina da lista fixa com o de-para provisório escrito nela (a Macaíba, 10/11/2026: pela ordem, todas com 14 strings)
     ctx["provisorios"].update({c["id"]: c["provisorio"] for f in _sg.FONTES for c in _sg.usinas(f)
                                if c.get("provisorio") and c["id"] not in ctx["revistas"]})
     # SEM DE-PARA = a linha não tem esperadas E o nome dela não alcança usina nenhuma do cadastro. Só reclassifica o
@@ -19426,7 +19428,7 @@ def _sg_avalia(fonte, cfg, leit):
         # inversor lendo e sem string ativa (a noite, ou parado) é "desligado" no drill, sem diferença — como na
         # RenoGrid e na Athon; quem sai da conta da LINHA é só o `fora` (régua de potência, com sol)
         parado = x["ok"] and ativas == 0
-        invs.append({"id": x["equip"], "nome": nome, "nome_api": f"INV {x['equip']}",
+        invs.append({"id": x["equip"], "nome": nome, "nome_api": _sg.rotulo_na_fonte(fonte, pid, x["equip"]),
                      "ultima_leitura": _sg.ts_local(x["ts"]), "falha_comunicacao": not x["ok"] and not fora,
                      "desligado": bool(fora) or parado, "fora_da_conta": bool(fora),
                      "strings_ativas": ativas if x["ok"] else None, "total_strings": len(keys), "str_esp": esp,
@@ -19702,7 +19704,7 @@ def _sg_curva_inversor(fonte, cfg, equip, dia):
             continue
         curva[str(k)] = {"x": [t for t, _v in pts], "y": [round(v, 2) for _t, v in pts]}
         strs.append({"nome": str(k), "ativa": viva, "sub": False, "energia": None})
-    return {"id": str(equip), "nome": nome, "nome_api": f"INV {equip}", "curva": curva, "mediana": None,
+    return {"id": str(equip), "nome": nome, "nome_api": _sg.rotulo_na_fonte(fonte, pid, equip), "curva": curva, "mediana": None,
             "abaixo": 0, "strings": strs}
 
 
