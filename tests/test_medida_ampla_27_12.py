@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """A medida ampliada (27/12/2026): todas as variáveis, bibliotecas, funções e o que o alocador do Linux tem vivo sem dono."""
+import io
 import os
 import struct
 import sys
+import types
 
 import pytest
 
@@ -246,6 +248,24 @@ def test_os_tipos_e_fora_do_linux_nao_mede():
         assert mh.medir({}, {}) is None
 
 
+def test_o_que_ocupa_memoria_se_le_antes_de_percorrer(monkeypatch):
+    # 27/12, 22:59, no servidor: 4.808 MB "vazios" num processo de 2.960
+    ordem = []
+    # os dublês entram no módulo, nunca no `os` do Python inteiro: o pytest também abre arquivo
+    monkeypatch.setattr(mh, "sys", types.SimpleNamespace(platform="linux", maxsize=sys.maxsize))
+    monkeypatch.setattr(mh, "os", types.SimpleNamespace(environ={"PYTHONMALLOC": "malloc"}, O_RDONLY=0, open=lambda *a: 99,
+                                                        close=lambda fd: None))
+    monkeypatch.setattr(mh, "tipos_do_python", dict)
+    monkeypatch.setattr(mh, "open", lambda *a, **k: io.StringIO(""), raising=False)
+    monkeypatch.setattr(mh, "_leitor", lambda fd: None)
+    monkeypatch.setattr(mh, "regioes_do_maps", lambda *a: [])
+    monkeypatch.setattr(mh, "_residentes", lambda r: ordem.append("ocupa") or {})
+    percorre = mh.percorre
+    monkeypatch.setattr(mh, "percorre", lambda *a, **k: ordem.append("percorre") or percorre(*a, **k))
+    assert mh.medir({}, {})["residente_mb"] == 0
+    assert ordem == ["ocupa", "percorre"]
+
+
 # ── o alocador de verdade ──
 @pytest.mark.skipif(not LINUX_MALLOC, reason="só no Linux, com PYTHONMALLOC=malloc")
 def test_no_linux_acha_o_que_ninguem_segura_por_variavel():
@@ -271,3 +291,32 @@ def test_no_linux_acha_o_que_ninguem_segura_por_variavel():
     for e in perdidos:
         libc.free(e)
     assert len(textos) == 50000
+
+
+@pytest.mark.skipif(not LINUX_MALLOC, reason="só no Linux, com PYTHONMALLOC=malloc")
+def test_no_linux_a_pagina_que_ja_voltou_nao_conta_como_ocupada():
+    import ctypes
+    libc = ctypes.CDLL(None)
+    libc.malloc.restype, libc.malloc.argtypes, libc.free.argtypes = ctypes.c_void_p, [ctypes.c_size_t], [ctypes.c_void_p]
+    grandes, pinos = [], []
+    for _ in range(12000):                                      # 1,1 GB em pedaços de 96 KB, cada um seguido de um que fica
+        e = libc.malloc(96 * 1024)
+        ctypes.memset(e, 1, 96 * 1024)
+        grandes.append(e)
+        pinos.append(libc.malloc(64))
+    for e in grandes:
+        libc.free(e)
+    try:
+        for _volta in range(2):                                 # a 2ª não pode herdar o que a 1ª leu
+            libc.malloc_trim(0)
+            marcas = {}
+            mm.paginas_presas([("pinos", pinos)], fora=False, marcas=marcas)
+            ocupa = mm._campos_kb("/proc/self/status")["VmRSS"] / 1024
+            r = mh.medir(marcas["visto"], marcas["paginas"])
+            depois = mm._campos_kb("/proc/self/status")["VmRSS"] / 1024
+            print(ocupa, depois, r)
+            assert r["regioes_mb"] > 1000 and r["residente_mb"] <= ocupa * 1.02
+            assert depois <= ocupa + 40                         # a leitura não faz o processo crescer
+    finally:
+        for e in pinos:
+            libc.free(e)

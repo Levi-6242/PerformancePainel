@@ -299,8 +299,11 @@ def medir(visto: dict, com_dono: dict, cpu_s: float = 90.0) -> dict | None:
         ler = _leitor(fd)
         with open("/proc/self/maps", encoding="ascii", errors="replace") as f:
             regioes = regioes_do_maps(f.read().splitlines(), ler)
+        # ANTES de percorrer: ler por /proc/self/mem uma página que já voltou ao Linux faz ele mostrá-la como presente (a página de
+        # zeros, que não ocupa nada). Na 1ª medida do servidor (27/12, 22:59) deu 4.808 MB vazios num processo de 2.960
+        ocupam = _residentes(regioes)
         p = percorre(ler, regioes, visto, tipos_do_python(), cpu_s=cpu_s)
-        return dict(resumo(p, _residentes(regioes), com_dono), regioes=len(regioes),
+        return dict(resumo(p, ocupam, com_dono), regioes=len(regioes),
                     regioes_mb=round(sum(b - a for a, b in regioes) / 2**20))
     finally:
         os.close(fd)
