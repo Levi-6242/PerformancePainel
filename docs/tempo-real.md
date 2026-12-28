@@ -360,10 +360,14 @@ que conta a menos, falta é string parada — uma não paga a outra".
 - **Portões:** (1) sol — `_macro_eh_dia`, 07–18 h e sol ≥ 8° no estado; (2) a usina gerando — algum inversor
   produzindo; "usina parada é outra ocorrência"; (3) leitura — potência ausente não é desligado, salvo "sem leitura
   hoje". O sinal é a potência, não o `Workstate` da SunOp ("Falha na ventilação" em 217 de 329 inversores gerando, 22/09).
-- **Sem leitura hoje, por fonte:** API PV — fora do `day_inverter`; Athon/Axis — corrente ou potência de outro dia não é
-  de hoje; Banco — última leitura de outro dia; RenoGrid — todas as strings devolvidas sem potência; 2C e-mail — fora do
-  e-mail do dia. Usina **inteira** sem leitura não vira inversor desligado: segue sem comunicação.
-- Campos da linha: `inv_desligados`, `strings_fora`, `inv_desligados_nomes`.
+- **Sem leitura hoje, por fonte:** API PV — fora do `day_inverter`; Athon — corrente ou potência de outro dia não é de
+  hoje; Banco e SCADA da Grid (GreenYellow, Sal Energia, Apolo e Axis) — última leitura de outro dia; RenoGrid — todas
+  as strings devolvidas sem potência; 2C e-mail — fora do e-mail do dia. Usina **inteira** sem leitura não vira inversor
+  desligado: segue sem comunicação.
+- Campos da linha: `inv_desligados`, `strings_fora`, `inv_desligados_nomes` (quem saiu da conta: a tabela e os tickets) e
+  `inv_off`, os parados, que é quem deixa a usina crítica no macro e na Sala (§12.2). O SCADA da Grid e a RenoGrid só o
+  mandam desde 28/12/2026: até ali, inversor parado nelas saía "ok · Normal". O que cada fonte conta nele está no
+  `plataforma/CLAUDE.md`, "Quem pinta a usina é o `inv_off`".
 
 ### 5.4 Sem visão, String Box e pouca luz
 
@@ -691,8 +695,8 @@ abrir duas vezes no livro. A PV Plataforma é só reserva.
   com problema).
 - **Telemetria parada:** com a frota lendo fresco (< 1 h), usina com leitura de mais de 2 h vira sem comunicação.
 - **`_macro_status`**, a primeira que casar: desligada → sem comunicação → sem sol → rampa (crítico se há inversor
-  desligado) → sem produção (mediana < 2 kW de dia) → padrão → sem visão (ok) → inversor desligado (crítico) → falta
-  de strings (≤ −5 crítico, senão atenção) → ok.
+  desligado) → sem produção (mediana < 2 kW de dia) → padrão → sem visão (ok) → inversor parado (`inv_off` > 0, crítico)
+  → falta de strings (≤ −5 crítico, senão atenção) → ok.
 - Laço a cada 120 s no worker; `/api/macro` no web só serve o publicado.
 
 ---
@@ -840,6 +844,10 @@ Em aberto. Cada um foi conferido no código e, quando dá, no dado do servidor d
 8. **O Monitor da Ronda não vê os envios do worker.** `/api/ronda/whats/status` é servida pelo web, que lê
    `whats_enviados.json` e o log só no boot; quem envia (e relê o arquivo) é o laço do worker. Medido em 29/09: a das
    13:00 saiu nas cinco regiões (gravada às 13:08) e o status continuava dizendo que nada tinha saído hoje.
+9. **Inversor parado que ainda não pinta a usina** (28/12/2026, a decidir): na Athon lida pela SunOp o `inv_off` é o
+   contador do supervisório, que diz 0 com inversor a zero; quem não leu nada hoje só entra nele na RenoGrid; e a usina
+   sem visão de strings sai "ok" antes de ele ser olhado. Medido às 10:44, com 0 kWh no BD há dias: MAB200 e MTS100 com
+   3, MTS200, Paranaíba e Fernandópolis 3 com 1, todas "ok"; MAB100 com 2, laranja só pelas strings.
 
 ### 15.2 Riscos lidos no código, a conferir
 
@@ -893,7 +901,7 @@ e o `plataforma/CLAUDE.md`, que é o diário de desenvolvimento.
 | Tema | Arquivos em `tests/` |
 |---|---|
 | Régua de string e tela | `test_strings.py`, `test_strings_destrancar_tela.py`, `test_strings_sem_sol_a_noite.py`, `test_strings_sem_coluna_disponibilidade.py`, `test_strings_problema_trancada.py` |
-| Diferença, desligado, sem leitura | `test_diferenca_por_inversor.py`, `test_inversor_desligado_conta_strings.py`, `test_inversor_desligado_fora_das_esperadas.py`, `test_inversor_sem_leitura_desligado.py`, `test_inversor_sem_leitura_todas_as_abas.py`, `test_padrao_athon_todas_as_abas.py` |
+| Diferença, desligado, sem leitura | `test_diferenca_por_inversor.py`, `test_inversor_desligado_conta_strings.py`, `test_inversor_desligado_fora_das_esperadas.py`, `test_inversor_parado_todas_as_fontes_28_12.py`, `test_status_sala_28_12.py`, `test_inversor_sem_leitura_desligado.py`, `test_inversor_sem_leitura_todas_as_abas.py`, `test_padrao_athon_todas_as_abas.py` |
 | Usina calada, pouca luz, sol | `test_usina_desligada_e_relogio.py`, `test_usina_sem_comunicacao_ou_desligada.py`, `test_pouca_luz_nao_e_desligada.py`, `test_sol.py`, `test_sol_macro_sino.py` |
 | Tickets de strings | `test_tickets_strings.py`, `test_tickets_str_fechar.py`, `test_tickets_str_pela_geracao.py`, `test_tickets_str_por_codigo.py` |
 | Fontes | `test_api_pv_fora_nao_trava_as_outras_fontes.py`, `test_combiner_apipv.py`, `test_combiner_cota_e_sem_visao.py`, `test_sunop_*.py`, `test_solaredge_*.py`, `test_fonte_2capi*.py`, `test_2c_tempo_real_unificado.py`, `test_2c_uniao.py` |

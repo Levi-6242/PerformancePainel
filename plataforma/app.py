@@ -7753,8 +7753,10 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                 or por_planta.get((chave[1], str(u.get("plant_id"))), (None, None))[1]
             if r is not None:
                 vistos.add(str(u.get("plant_id")))
-                if u.pop("via_cos", None):          # a do build era do COS e a de agora pode não ser (18/12/2026)
-                    u.update(qtd_inversores=r.get("qtd_inversores"), inv_off=r.get("inv_off"))
+                u.pop("via_cos", None)              # a do build era do COS e a de agora pode não ser (18/12/2026)
+                # os parados são os da leitura que deu a cor, não os da montagem: com a causa já em 2, a dica da cor da
+                # Xavantina 2 diria "3 inversores parados" (28/12/2026: a montagem das 09:14 e a leitura das 09:18)
+                u.update(qtd_inversores=r.get("qtd_inversores"), inv_off=r.get("inv_off"))
                 u.pop("fonte_sem_resposta", None)
                 u.pop("tabela_de", None)
                 u.pop("fonte_pausada", None)
@@ -18650,21 +18652,39 @@ def _se_fora_da_conta(por_inv, power, nome_disp, sem_leitura_vale: bool = True) 
     return dict(zip(series, _inv_desligados_por_potencia(pw, _macro_eh_dia({"usina": nome_disp}), sem)))
 
 
-def _se_desligados(nome, strings, invs, power, nome_disp):
-    """Linha da usina: → (nomes dos desligados, esperadas deles, ativas deles)."""
+def _se_parou(sl, power, series, esperadas) -> bool:
+    """O inversor fora da conta está PARADO, e não só sem a leitura das strings? É o que pinta a usina de vermelho. A soma
+    das strings dele só prova isso com todas elas lidas, com nenhuma, ou se ele gerou por elas mais cedo e caiu.
+
+    O caso (28/12/2026): do 2.6 da Xavantina 2, desde 17/11, só chegam 2 das 6 strings, as duas sem corrente (29 e 38 W).
+    Em 27/12 elas somaram 0,9 kWh, e o medidor do inversor, 385."""
+    lidas = [st["deviceSerial"] for st in sl if isinstance(power.get(st["deviceSerial"]), (int, float))]
+    if not lidas or len(lidas) >= min(esperadas, len(sl)):
+        return True
+    soma = {}
+    for uuid in lidas:
+        for hora, w in series.get(uuid) or ():
+            soma[hora] = soma.get(hora, 0.0) + w
+    return max(soma.values(), default=0.0) / 1000.0 >= MACRO_POT_INV_MIN
+
+
+def _se_desligados(nome, strings, invs, power, nome_disp, series=None):
+    """Linha da usina: → (nomes dos desligados, esperadas deles, ativas deles, quantos deles estão parados)."""
     por_inv = _se_por_inversor(strings)
     fora = _se_fora_da_conta(por_inv, power, nome_disp)
     inv_nome = {d["deviceSerial"]: d.get("deviceName", d["deviceSerial"]) for d in invs}
     esp_map, eq = ESPERADO_INV.get(nome, {}), EQUIP_NAMES.get(nome, {})
-    nomes, esp_fora, at_fora = [], 0, 0
+    nomes, esp_fora, at_fora, parados = [], 0, 0, 0
     for ser, sl in por_inv.items():
         if not fora.get(ser):
             continue
         n_api = inv_nome.get(ser, ser)
         nomes.append(eq.get(n_api, n_api))
-        esp_fora += esp_map.get(n_api, len(sl)) if esp_map else len(sl)
+        esp = esp_map.get(n_api, len(sl)) if esp_map else len(sl)
+        esp_fora += esp
         at_fora += sum(1 for st in sl if (power.get(st["deviceSerial"]) or 0) > SE_STRING_MIN_W)
-    return nomes, esp_fora, at_fora
+        parados += _se_parou(sl, power, series or {}, esp)
+    return nomes, esp_fora, at_fora, parados
 
 
 def process_site_solaredge(site: dict) -> dict:
@@ -18711,7 +18731,7 @@ def process_site_solaredge(site: dict) -> dict:
     # Inversor DESLIGADO sai da conta — ativas e esperadas —, a régua da Athon (Levi, 24/09/2026: "todas as fontes tem
     # essa legenda em laranja...?"). A SolarEdge não dá a potência do inversor aqui, mas dá a de cada string DELE:
     # somada, é a potência DC do inversor, e é ela que entra na régua (_se_desligados).
-    desl, strings_fora, fora_ativas = _se_desligados(nome, strings, invs, power, nome_disp)
+    desl, strings_fora, fora_ativas, parados = _se_desligados(nome, strings, invs, power, nome_disp, series)
     if desl:
         ativas -= fora_ativas
         str_esp = max(0, str_esp - strings_fora)
@@ -18735,6 +18755,10 @@ def process_site_solaredge(site: dict) -> dict:
         "inv_esp": site.get("inv"),
         "str_esp": str_esp,
         "diferenca": diferenca, "strings_acima_cadastro": acima_cadastro,
+        # os PARADOS, que pintam a usina na Sala (28/12/2026: a Xavantina 1 "ok · Normal" com o 2.4 sem potência nenhuma no
+        # dia). Só entre os que saíram da conta, que pedem um vizinho gerando: a conta crua do `_macro_prod` diria "25
+        # inversor(es) parado(s)" no céu fechado, com todos abaixo de 2 kW e as strings com potência
+        "inv_off": parados,
         "inv_desligados": len(desl), "strings_fora": strings_fora, "inv_desligados_nomes": sorted(desl),
         "temp_media": None,
         "ultima_leitura": ts_max or None,
@@ -19176,7 +19200,11 @@ def _sg_avalia(fonte, cfg, leit):
         if dpi is not None:
             dif, acima = dpi
     pk = sorted(p for p in pots if p is not None)
+    # `inv_off` = os PARADOS: é ele que pinta a usina de vermelho na Sala (`_macro_status`), e esta linha não o levava. Em
+    # 27/12/2026 a Castelo do Piauí passou o dia "ok · Normal" com 3 de 16 inversores a zero. A conta é a da API PV e a do
+    # banco: só quem tem potência lida (quem não leu nada hoje sai das strings, mas não pinta)
     linha.update(strings_ativas=ativas_t, str_esp=str_esp, diferenca=dif, strings_acima_cadastro=acima,
+                 inv_off=_macro_prod(pots)[2],
                  inv_desligados=len(nomes_fora), strings_fora=esp_fora, inv_desligados_nomes=nomes_fora,
                  temp_media=round(sum(temps) / len(temps), 1) if temps else None, **_temp_mais_quente(temps_inv),
                  pot_med=pk[len(pk) // 2] if pk else None, pot_inv_med=pk[len(pk) // 2] if pk else None,

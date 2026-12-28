@@ -2421,7 +2421,9 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
   21/12/2026): a 1ª busca do dia baixa o dia inteiro de uns 100 inversores, um por vez, volta a ser a 1ª a cada reinício, e
   o pacote de todas as usinas esperava por ela (mais de 25 min depois do reinício das 18:55). A usina que ficou sem a vez
   segue com o último registro e vai na frente na volta seguinte; o dia só fecha quando todas passaram.
-- Inversor lendo e sem string ativa (noite) é "desligado" no drill, sem diferença — como na RenoGrid e na Athon.
+- Inversor lendo e sem string ativa (noite) é "desligado" no drill, sem diferença — como na RenoGrid e na Athon. De dia,
+  com os outros gerando, ele sai da conta (`inv_desligados`) e deixa a usina vermelha na Sala (`inv_off`, desde
+  28/12/2026; ver "Quem pinta a usina é o `inv_off`").
 - **Apolo = 3ª fonte (`apolo`, card "Apolo", 29/10/2026)**. Levi: "As API que tem as mesmas UFVs da GreenYellow também
   soltou Rio do Peixe 1 e 2 que é da Apolo, traga para o tempo real". O mesmo gateway MQTT da GreenYellow; igual a ela em
   tudo (card, tabela, drill, Curva das strings, CSV, rollup, aba de Falhas, relatório Potência ativa, De-para de
@@ -2492,7 +2494,8 @@ troca à Automação). Sem token ou com token errado a API responde **302 para o
 - O **Modo de-para do Tempo real** (`_DP_FONTES`, `depara_tabela.js`) não cobre nenhuma fonte do scadaGridco (lê o
   `inv_resumo` das linhas da API PV); o de-para dos inversores delas é o da Base · De-para de equipamentos
   (`/admin/de-para`, `_DP_SG`), onde a Apolo está.
-- Testes: `tests/test_scadagridco.py`, `tests/test_fonte_greenyellow_sal.py`, `tests/test_scadagridco_descoberta.py`.
+- Testes: `tests/test_scadagridco.py`, `tests/test_fonte_greenyellow_sal.py`, `tests/test_scadagridco_descoberta.py`,
+  `tests/test_inversor_parado_todas_as_fontes_28_12.py`.
 
 ## Visão Geração no drill-down do Monitoramento
 
@@ -2516,7 +2519,8 @@ deles (28/12/2026):** no temporal das 15:50 de 27/12 a Piracicaba I tinha dez in
 e o piso inteiro a deixou vermelha com "11 inversor(es) desligado(s)" (era 1), com 12 de 12 online no COS. Sem ninguém acima
 dos 2 kW (a noite, o amanhecer, a usina parada) ele fica inteiro. A linha leva o piso dela (`pot_piso`) e
 `inv_desligados` / `strings_fora` / `inv_desligados_nomes` (a tela mostra "N inv. desligado · M strings fora da
-conta" na célula das esperadas e o status "Inversor desligado"; os tickets leem os nomes). No drill, o inversor
+conta" na célula das esperadas e o status "Inversor desligado"; os tickets leem os nomes), mais o `inv_off`, os parados,
+que é quem pinta a usina na Sala (ver "Quem pinta a usina é o `inv_off`", abaixo). No drill, o inversor
 continua listado, marcado `desligado` e `fora_da_conta`, com `diferenca` None. Usina inteira parada NÃO tira
 ninguém (é "Usina desligada"). De 11/09 a 24/09 a API PV e o Banco faziam o contrário (todas as strings do
 desligado contavam como faltantes). **OS atribuída** (`os_atribuidas`, chave `plant_id|idefinversor`) e OS aberta
@@ -2541,7 +2545,8 @@ inversor 1.3 de Colorado 2 está desligado, a plataforma não conta como desliga
 não é desligado") tem uma exceção, o `sem_leitura` de `_inv_desligados_por_potencia`, e cada fonte diz o que é "nada
 hoje": API PV = inversor do cadastro fora do `day_inverter`, só se a conta fecha pelo nome (`build_summary`); SunOp =
 nenhuma corrente numérica, ou só de outro dia, e a potência de outro dia não vale (`_sunop_regua_hoje`, a mesma na linha
-e no drill); Banco = última leitura de outro dia (a tabela guarda 30 dias); SolarEdge = todas as strings dele
+e no drill); Banco = última leitura de outro dia (a tabela guarda 30 dias); SCADA da Grid
+= última leitura do gateway de outro dia (`_sg_leu_hoje`); SolarEdge = todas as strings dele
 **devolvidas sem potência** — string AUSENTE da resposta é throttling (200 vazio) ou lote falho e não vale; a 2C do e-mail
 (até 03/10/2026) usava o inversor do cadastro fora do e-mail do dia. Usina inteira sem leitura continua
 sendo "sem comunicação" da usina (TIM100 em 25/09: os 50 com a última leitura de 24/09 06:23 — ninguém vira desligado).
@@ -2549,6 +2554,26 @@ Medido em 25/09 com os mesmos dados, antiga × nova: RenoGrid mudou 3 de 7 (Crat
 das cabines 1 a 4; Xavantina 2 −13 → +3, porque o cadastro diz 6 e 7 esperadas nos inversores 3.4 e 3.5, que têm 8
 strings ativas; Elias Fausto −6 → 0), Banco 0 de 22, 2C do e-mail 0 de 4, Athon 0 de 10. O drill do Banco
 recalculava a diferença de todo inversor e devolvia "−4" ao que estava fora da conta — agora fica None.
+
+**Quem pinta a usina é o `inv_off`, os inversores PARADOS (28/12/2026).** O `inv_desligados` tira o inversor da conta das
+strings; o vermelho "N inversor(es) parado(s)" da Sala, da Entrada e do quadro de Comunicação sai do `inv_off`
+(`_macro_status`, `_comm_status_ufv`). A GreenYellow, a Sal Energia, a Apolo, a Axis (`_sg_avalia`) e a RenoGrid só
+mandavam o primeiro: em 27/12 a Castelo do Piauí passou o dia "ok · Normal" com 3 de 16 inversores a zero, e a Demerval
+Lobão a manhã com 1 de 20. **Fonte nova manda os dois** (um teste recusa a linha que só manda o primeiro). O que conta:
+- **API PV, Banco e SCADA da Grid**: quem tem potência lida e não gera pela régua (`_macro_prod`), também com a usina
+  inteira parada. Quem não leu nada hoje sai das strings, mas não conta como parado;
+- **RenoGrid**: a SolarEdge não dá a potência do inversor, só a das strings dele. Conta quem saiu da conta (o que pede um
+  vizinho gerando: no céu fechado, com todos abaixo de 2 kW, a conta crua diria "25 parados") e cuja soma **prova** a
+  parada (`_se_parou`): todas as strings lidas, nenhuma com valor no dia (em 27/12, os 35 assim deram 0 kWh), ou gerou por
+  elas mais cedo e caiu. Leitura parcial que nunca passou de 2 kW não prova: do 2.6 da Xavantina 2 só chegam, desde 17/11,
+  2 das 6 strings, as duas sem corrente, e ele gerou 385 kWh em 27/12. A tabela ainda o chama de desligado;
+- **a decidir**: inversor com 0 kWh no BD há dias que segue sem o vermelho (28/12). A Athon pela SunOp usa o
+  contador do supervisório (`InvsParados`), que diz 0: MAB200 e MTS100 com 3 e MTS200 com 1, "ok · Normal", e MAB100 com
+  2, laranja só pelas strings. Na API PV, quem não leu nada hoje (Paranaíba, 1.1), e a usina sem visão de strings, que o
+  `_macro_status` dá "ok" antes de olhar o `inv_off` (Fernandópolis 3, 3.4).
+A lista da Sala é montada de 30 em 30 min e a cor, refeita a cada leitura: o `inv_off` anda com a cor
+(`_entrada_tr_strings_ao_vivo`), senão a dica diz um número de parados e a causa, outro. Prova:
+`tests/test_inversor_parado_todas_as_fontes_28_12.py`.
 
 **Colunas da tabela de strings (25/09/2026, pedidos do Levi).** Abre pelo **Status**, antes da Usina ("quero a coluna
 de STATUS antes do nome da USINA"), e **não tem mais a Disponib.** ("pode tirar a coluna de disponibilidade das strings
