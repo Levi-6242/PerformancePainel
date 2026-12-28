@@ -3246,22 +3246,30 @@ o usava). Agora, em `_spv_usina_monta`:
 Potência) e o do PDF das strings é a soma do dia abaixo de 90% da mediana da usina (`SPV_SUB_FRAC`), e a soma tem uma parcela
 por leitura: o inversor sem leitura das 9h às 13h saía com todas as strings laranja, sem defeito nenhum. (O laranja da aba
 Strings e da página Strings e trackers é outro, o da leitura de agora: `_classifica_strings`.) `_spv_sol_lido` diz quanto sol
-cada inversor leu contra o típico da usina, nas caixas de junção e em quem manda a própria corrente, cada fonte com a dela:
+cada inversor leu contra o típico da usina, em toda fonte da curva (API PV, caixas de junção, SunOp, scadaGridco e banco), cada
+uma com a dela:
 - **Até 10% de diferença, para mais ou para menos, a soma se corrige; acima, o inversor só se compara consigo mesmo** (sem
   `inv_sub` nem mediana da usina). A string com defeito segue laranja nos dois casos. O típico é a mediana: se a maioria calou
   no mesmo trecho, ela se compara entre si, e quem leu tudo é que fica de fora.
 - **A medida**: cada leitura vale o sol da meia hora dela, que é a mediana, entre quem leu ali, da corrente média por string.
   Só contar leituras não serve: a caixa lê 24 h, e a que travou das 10h às 12h tem 92% delas e 72% da soma. Ver se a meia hora
   teve alguma também não: a comunicação ruim derruba leituras soltas, e nenhuma meia hora fica vazia.
-- **Sem falha de leitura, nenhum número muda**: uma leitura a mais ou a menos na meia hora é só o minuto de cada um, a meia
-  hora que ainda se abre não é falta, e a parte vai em % inteiro. Antiga × nova em 680 usinas inventadas e em três dias reais
-  (`tests/fixtures/strings`): nenhum valor diferente. No quarto, dois inversores que leem o dobro saem da comparação.
+- **Sem falha de leitura, nenhum número muda**: a meia hora que ainda se abre não é falta, a parte vai em % inteiro, e uma
+  leitura a mais ou a menos é só o minuto de cada um. Uma no dia inteiro, e não por meia hora: na SunOp e no banco, de 5 em 5
+  min, uma por meia hora já são 17% da soma. Antiga × nova, nenhum valor diferente: 1.104 usinas inventadas e três dias reais na
+  API PV (no quarto, dois inversores que leem o dobro saem da comparação), dois na SunOp (`tests/fixtures/strings`) e 21 usinas
+  do banco em 27/12.
 - **Leitura a zero é parada, não falta**: o inversor parado que seguiu lendo segue laranja.
-- **Limite**: em quem lê de 5 em 5 min, uma perdida por meia hora já é 17%, e a perda solta pequena ainda pode deixar laranja
-  (a API PV lê a cada minuto, onde ela é 3%).
-- **Ficam sem isto** a SunOp (`_sunop_strings_curva`) e o banco (`_pg_strings_curva`), que comparam a soma do mesmo jeito. A
-  potência por string de dia passado (`_spv_usina_historico`) traz a soma pronta da fonte.
-- Prova: `tests/test_sol_por_inversor_28_12.py`.
+- **Um inversor por vez** (`?inv=`, como a Sala pede a SunOp e o scadaGridco): o pedido só traz a leitura dele, e o sol que os
+  outros leram vem guardado junto da mediana da usina (`parte`, em `_sunop_str_med_cache` e `_pg_str_med_cache`), sem busca a
+  mais. Quem guarda a mediana guarda a `parte`: sem ela, o inversor só se compara consigo. Nessas fontes o sol sai de uma string
+  só de cada inversor (`_str_ref_da_usina`): as irmãs vêm nas mesmas leituras (212 inversores do banco em 26/12, em nenhum a
+  contagem difere). **É a do meio entre as que geram**: no banco, 1 entrada em cada 3 não tem uso (a do meio de todas podia cair
+  numa delas), e numa usina dez das 28 de cada inversor marcam 655,35 A dia e noite (a que mais gerou era uma dessas).
+- **Limite**: no começo da manhã uma leitura vale de 4 a 14% da soma, e a string que já está a uns 95% das vizinhas pode ficar
+  laranja por alguns minutos.
+- **Fica sem isto** a potência por string de dia passado (`_spv_usina_historico`), que traz a soma pronta da fonte.
+- Prova: `tests/test_sol_por_inversor_28_12.py` (API PV e caixas) e `tests/test_sol_por_inversor_sunop_banco_28_12.py`.
 
 ## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
 
@@ -4640,7 +4648,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
       no `_trk_classifica_curso` e no `_trk_promove_semcom`; o `_trk_status_from_curva` e o `_pv_trk_refina_curva`
       passam o conjunto que já calcularam); (3) **a mediana da usina sai das linhas da 1ª consulta da curva** quando a
       usina inteira é pedida (a 2ª consulta, `_pg_str_med_usina`, levava de 0,65 a 4,7 s em produção; igual em 19
-      usinas e 2 dias, soma a soma, `compara_mediana.py`). Com `?inv=`, a consulta de sempre. Em todas, a resposta é a
+      usinas e 2 dias, soma a soma, `compara_mediana.py`). Com `?inv=`, a consulta de sempre, desde 28/12/2026 por meia
+      hora (medida do PC, de 0,5 para 1,3 s; nenhuma tela pede assim ao banco). Em todas, a resposta é a
       mesma de antes (provado com a curva real, nas duas réguas). O resto da varredura (155 funções com chamada cara
       em laço) NÃO se mexe sem medição no servidor.
 - **Os pedidos de 19/11 à tarde (Sala de controle), com o lado do Nexus feito à parte:**

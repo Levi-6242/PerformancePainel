@@ -12562,14 +12562,16 @@ def _sunop_analog_history_api(pathnames: list, start: str, end: str, inst: str =
 
 # ── SunOp: curva diária de corrente por string (botão "Curva do dia") ──────────
 #   Mesma FORMA do SPV (reusa _spvPlotInto). Fonte = histórico analógico das strings.
-_sunop_str_med_cache = {}   # (plant_name, dia) -> {"ts","med"} — mediana das strings da USINA inteira
+_sunop_str_med_cache = {}   # (plant_name, dia) -> {"ts","med","curva","parte"} — mediana das strings da USINA inteira
 
 
 def _sunop_str_med_ent(plant_name: str, dia: str, inst: str = "gridco", hist: dict = None,
                        fonte: str = "sunop") -> dict:
-    """Entrada cacheada {med, curva} da mediana das strings da USINA (todos os inversores):
+    """Entrada cacheada {med, parte, curva} da mediana das strings da USINA (todos os inversores):
       • med   = mediana da energia (∫corrente no dia) de todas as strings — referência p/ comparar
                 inversores ENTRE si (pega o inversor inteiro em baixa).
+      • parte = quanto sol cada inversor leu (`_spv_sol_lido`). Quem pede UM inversor só tem a leitura dele: o
+                sol que os outros leram vem daqui, junto da mediana, sem busca nova (28/12/2026).
       • curva = mediana REAL por instante (HH:MM) da corrente de todas as strings — MESMA referência
                 do gráfico de correlação (mediana dos pares), p/ a Curva do inversor não usar proxy.
     A busca do histórico de todas as strings já era feita p/ 'med', então a curva sai quase de graça.
@@ -12589,7 +12591,7 @@ def _sunop_str_med_ent(plant_name: str, dia: str, inst: str = "gridco", hist: di
     if ent and (time.time() - ent["ts"]) < SUNOP_TTL and "curva" in ent:
         return ent
     meta = _si(inst)["meta"].get(plant_name) if fonte == "sunop" else _athon_meta(plant_name, inst)
-    med = 0.0
+    med, parte = 0.0, {}
     curva = {"x": [], "y": []}
     vivas = {}   # {path: serie}  — strings vivas (não trancadas)
     if meta:
@@ -12597,19 +12599,18 @@ def _sunop_str_med_ent(plant_name: str, dia: str, inst: str = "gridco", hist: di
         allp = [p for ps in inv_strings.values() for p in ps]
         if hist is None:
             hist = _sunop_analog_history(allp, f"{dia}T00:00:00", f"{dia}T23:59:59", inst)
-        somas = []
+        somas = {}
         for inv_name, ps in inv_strings.items():
             for p in ps:
                 if _str_key(plant_name, inv_name, p.split(".")[-1]) in _trancadas:
                     continue
                 serie = hist.get(p, [])
                 if serie:
-                    somas.append(sum(max(0.0, v) for _, v in serie))
+                    somas.setdefault(inv_name, {})[p] = sum(max(0.0, v) for _, v in serie)
                     # timestamp -> "HH:MM" (o _str_grades usa _str_min_of, que só casa HH:MM ancorado —
                     # datetime/ISO cru quebra), mesma conversão do builder da curva por string.
                     vivas[p] = [(str(t)[11:16], max(0.0, v)) for t, v in serie]
-        somas.sort()
-        med = somas[len(somas) // 2] if somas else 0.0
+        med, parte = _str_ref_da_usina(somas, lambda _i, p: _str_por_meia_hora(vivas[p]))
         # mediana REAL por instante na grade STR_EV (06–18h/10min) — reamostra p/ alinhar a fase
         # de loggers diferentes (bucket por HH:MM cru enviesa: cada minuto pega poucas strings). É a
         # MESMA grade/lógica da "mediana dos pares" do gráfico de correlação.
@@ -12620,7 +12621,7 @@ def _sunop_str_med_ent(plant_name: str, dia: str, inst: str = "gridco", hist: di
             vv = sorted(g[i] for g in grids.values() if g[i] is not None)
             gy.append(round(vv[len(vv) // 2], 2) if vv else None)
         curva = {"x": gx, "y": gy}
-    ent = {"ts": time.time(), "med": med, "curva": curva}
+    ent = {"ts": time.time(), "med": med, "curva": curva, "parte": parte}
     # FOTO VAZIA NÃO VIRA REFERÊNCIA CACHEADA. Nenhuma série voltou = falha momentânea (disjuntor
     # da borda aberto, histórico parcial), não "usina sem corrente" — cacheado, deixaria a usina um
     # TTL inteiro sem referência, e o `ref` de quem consome cairia na mediana do PRÓPRIO inversor,
@@ -12790,7 +12791,7 @@ def _sunop_strings_curva(plant_name: str, dia: str, inv=None, inst: str = "gridc
     else:
         med_ent = _sunop_str_med_ent(plant_name, dia, inst,       # referência da USINA (escalar + curva real)
                                      hist=hist if inv is None else None)
-    med_usina = med_ent["med"]
+    med_usina, parte = med_ent["med"], med_ent["parte"]
 
     def _invnum(x):                       # ordena gridco (INV_1) e axis (SKID_1.LVDB_1.INV_3)
         return _sunop_invnum(x)
@@ -12801,7 +12802,7 @@ def _sunop_strings_curva(plant_name: str, dia: str, inv=None, inst: str = "gridc
 
     out = []
     for inv_name in sorted(nomes, key=_invnum):
-        soma, curva = {}, {}
+        soma, curva, leu = {}, {}, parte.get(inv_name)   # sem parte, ele leu bem menos sol que os vizinhos: só se compara consigo
         for p in sorted(meta["inv_strings"][inv_name], key=_pvnum):
             # string trancada (🔒, MPPT sem string) sai da curva — chave igual à da tabela
             # (_strChipSimple/trancaStr): plant_name | inv_name | id (último segmento do path)
@@ -12812,13 +12813,13 @@ def _sunop_strings_curva(plant_name: str, dia: str, inv=None, inst: str = "gridc
                 continue
             num = "".join(c for c in p.split(".")[-1] if c.isdigit()) or "0"
             lbl = f"ST {int(num):02d}"
-            soma[lbl] = sum(max(0.0, v) for _, v in serie)
+            soma[lbl] = sum(max(0.0, v) for _, v in serie) / (leu or 1.0)
             step = max(1, len(serie) // 160); sp = serie[::step]
             curva[lbl] = {"x": [str(t)[11:16] for t, _ in sp], "y": [round(v, 2) for _, v in sp]}
         if not curva:
             continue
         vals = sorted(soma.values()); med = vals[len(vals) // 2] if vals else 0.0
-        ref = med_usina if med_usina > 0 else med   # compara com a USINA inteira (cai p/ inversor se sem base)
+        ref = med_usina if leu and med_usina > 0 else med   # compara com a USINA inteira (cai p/ inversor se sem base)
         strings, abaixo = [], 0
         for lbl in sorted(soma, key=_spv_stnum):
             e = soma[lbl]; sub = (ref > 0 and e < ref * SPV_SUB_FRAC); abaixo += 1 if sub else 0
@@ -12827,7 +12828,7 @@ def _sunop_strings_curva(plant_name: str, dia: str, inv=None, inst: str = "gridc
         out.append({"id": inv_name, "nome": _sunop_inv_display(plant_name, inv_name),
                     "nome_api": inv_name, "curva": curva, "mediana": round(med, 1),
                     "mediana_usina": round(med_usina, 1), "abaixo": abaixo, "strings": strings})
-    _marca_inv_sub(out)
+    _marca_inv_sub([x for x in out if x["id"] in parte])
     return {"plant_id": plant_name, "data": dia, "inversores": out,
             "mediana_usina": round(med_usina, 1),
             "mediana_usina_curva": med_ent.get("curva"),   # mediana REAL da usina por instante
@@ -24531,7 +24532,7 @@ def _pg_snapshot_idade() -> dict:
 #   Mesma FORMA do SPV (API PV) p/ reusar o plot do frontend (_spvPlotInto):
 #   por inversor → curva {ST_xx: {x,y}}, mediana da corrente integrada do dia e
 #   strings em subperformance (< SPV_SUB_FRAC da mediana). Fonte = stg_inverter_string_data.
-_pg_str_med_cache = {}   # (plant_id, dia) -> {"ts","med"} — mediana das strings da USINA inteira (PG)
+_pg_str_med_cache = {}   # (plant_id, dia) -> {"ts","med","parte"} — mediana das strings da USINA inteira (PG)
 
 
 # ── Curva/energia de string do PG: da TABELA CRUA public.raw_inverter (histórico intradiário REAL) ──
@@ -24557,31 +24558,34 @@ _PG_STR_RAW_CTE = """
 
 def _pg_str_med_usina(plant_id: int, dia: str) -> float:
     """Mediana da energia (∫corrente no dia) de TODAS as strings da usina (todos os inversores) no PG.
-    Referência cross-inversor p/ pegar inversor inteiro em baixa — ver _sunop_str_med_usina."""
+    Referência cross-inversor p/ pegar inversor inteiro em baixa — ver _sunop_str_med_usina. A soma vem por meia hora, com
+    quantas leituras: é o sol que cada inversor leu, guardado junto da mediana (`parte`, a `_spv_sol_lido`)."""
     key = (plant_id, dia)
     ent = _pg_str_med_cache.get(key)
     if ent and (time.time() - ent["ts"]) < CACHE_TTL:
         return ent["med"]
-    med = 0.0
+    med, parte = 0.0, {}
     try:
         conn = _pg_conn(); cur = conn.cursor()
         cur.execute("""
-            SELECT t.device_id, t.string_number, SUM(GREATEST(t.string_current, 0)) AS soma
+            SELECT t.device_id, t.string_number, (EXTRACT(HOUR FROM t.ts) * 60 + EXTRACT(MINUTE FROM t.ts))::int / 30 AS meia,
+                   SUM(GREATEST(t.string_current, 0)) AS soma, COUNT(*) AS leituras
             FROM (""" + _PG_STR_RAW_CTE + """) t
             WHERE t.string_current IS NOT NULL
-            GROUP BY t.device_id, t.string_number
+            GROUP BY 1, 2, 3
         """, {"pid": plant_id, "dia": dia})
-        somas = []
-        for dev_id, snum, soma in cur.fetchall():
+        somas, meias = {}, {}
+        for dev_id, snum, meia, soma, leituras in cur.fetchall():
             if _str_key(plant_id, dev_id, str(snum)) in _trancadas:
                 continue
-            somas.append(float(soma) if soma is not None else 0.0)
+            ss = somas.setdefault(dev_id, {})
+            ss[snum] = ss.get(snum, 0) + soma
+            meias.setdefault((dev_id, snum), {})[meia] = [float(soma), leituras]
         conn.close()
-        somas.sort()
-        med = somas[len(somas) // 2] if somas else 0.0
+        med, parte = _str_ref_da_usina(somas, lambda i, s: meias[(i, s)])
     except Exception:
-        med = 0.0
-    _pg_str_med_cache[key] = {"ts": time.time(), "med": med}
+        med, parte = 0.0, {}
+    _pg_str_med_cache[key] = {"ts": time.time(), "med": med, "parte": parte}
     return med
 
 
@@ -24621,37 +24625,40 @@ def _pg_strings_curva(plant_id: int, dia: str, inv=None) -> dict:
     # guardada onde a consulta guardava (`_pg_str_med_cache`). Com um inversor só no pedido, a consulta de sempre.
     _t2 = time.time()
     if _pedido_inv is None:
-        _somas = {}
+        _somas, _por_inv = {}, {}
         for dev_id, _dn, _pn, snum, _ts, curr in recs:
             if curr is None:
                 continue
             _k = (dev_id, snum)
             _somas[_k] = _somas.get(_k, 0) + (curr if curr > 0 else 0)
-        _vals = sorted(float(v) for (dev_id, snum), v in _somas.items()
-                       if _str_key(plant_id, dev_id, str(snum)) not in _trancadas)
-        med_usina = _vals[len(_vals) // 2] if _vals else 0.0
-        _pg_str_med_cache[(plant_id, dia)] = {"ts": time.time(), "med": med_usina}
+        for (dev_id, snum), v in _somas.items():
+            if _str_key(plant_id, dev_id, str(snum)) not in _trancadas:
+                _por_inv.setdefault(dev_id, {})[snum] = v
+        med_usina, parte = _str_ref_da_usina(_por_inv, lambda i, s: _str_por_meia_hora(
+            (f"{t:%H:%M}", max(0.0, v)) for t, v in invs[i]["strings"][str(s)]))
+        _pg_str_med_cache[(plant_id, dia)] = {"ts": time.time(), "med": med_usina, "parte": parte}
     else:
         med_usina = _pg_str_med_usina(plant_id, dia)   # referência da USINA (não do inversor)
+        parte = (_pg_str_med_cache.get((plant_id, dia)) or {}).get("parte") or {}
     _t3 = time.time()
     out = []
     for dev_id in sorted(invs):
         inv = invs[dev_id]
-        soma, curva = {}, {}
+        soma, curva, leu = {}, {}, parte.get(dev_id)      # sem parte, ele leu bem menos sol que os vizinhos: só se compara consigo
         for snum, serie in inv["strings"].items():
             # string trancada (🔒) sai da curva — chave igual à da tabela: pid | dev_id | snum
             if _str_key(plant_id, dev_id, snum) in _trancadas:
                 continue
             serie.sort(key=lambda x: x[0])
             lbl = f"ST {int(snum):02d}" if snum.isdigit() else f"ST {snum}"
-            soma[lbl] = sum(max(0.0, v) for _, v in serie)
+            soma[lbl] = sum(max(0.0, v) for _, v in serie) / (leu or 1.0)
             step = max(1, len(serie) // 160)
             sp   = serie[::step]
             curva[lbl] = {"x": [t.strftime("%H:%M") for t, _ in sp],
                           "y": [round(v, 2) for _, v in sp]}
         vals = sorted(soma.values())
         med  = vals[len(vals) // 2] if vals else 0.0
-        ref  = med_usina if med_usina > 0 else med   # compara com a USINA inteira
+        ref  = med_usina if leu and med_usina > 0 else med   # compara com a USINA inteira
         strings, abaixo = [], 0
         for lbl in sorted(soma, key=_spv_stnum):
             e   = soma[lbl]
@@ -24664,7 +24671,7 @@ def _pg_strings_curva(plant_id: int, dia: str, inv=None) -> dict:
                     "nome_api": inv["nome_api"], "curva": curva,
                     "mediana": round(med, 1), "mediana_usina": round(med_usina, 1),
                     "abaixo": abaixo, "strings": strings})
-    _marca_inv_sub(out)
+    _marca_inv_sub([x for x in out if x["id"] in parte])
     _t4 = time.time()
     return {"plant_id": plant_id, "data": dia, "inversores": out,
             "mediana_usina": round(med_usina, 1),
@@ -29327,26 +29334,53 @@ def _spv_fonte_fora(idusina, data, e):
 
 
 def _spv_sol_lido(leu: dict) -> dict:
-    """{inversor: quanto sol as leituras dele pegaram, sobre o típico da usina (1.0 = o mesmo)}. `leu` = {inversor: {meia hora:
-    [soma da corrente média das strings, leituras]}}. A soma do dia tem uma parcela por leitura, então cada leitura vale o sol
-    da meia hora dela, que é a mediana de quem leu ali. Só contar leituras não serve: a caixa lê 24 h, e a que travou das 10h
-    às 12h tem 92% delas e 72% da soma. Nem ver se a meia hora teve alguma: a comunicação ruim derruba leituras soltas, e
-    nenhuma fica vazia. Uma leitura a mais ou a menos na meia hora é só o minuto de cada um (nenhuma é falta, menos na que
-    ainda se abre), e a parte vai em % inteiro: a usina sem falha de leitura dá 1.0 em todos, e os números dela não mudam."""
+    """{inversor: quanto sol as leituras dele pegaram, sobre o típico da usina (1.0 = o mesmo)}, só de quem se compara com os
+    vizinhos: até 10% de diferença, a soma dele se divide por essa parte; quem não está aqui leu bem menos (ou mais) que eles e
+    só se compara consigo. `leu` = {inversor: {meia hora: [soma da corrente média das strings, leituras]}}. A soma do dia tem
+    uma parcela por leitura, então cada leitura vale o sol da meia hora dela, que é a mediana de quem leu ali. Só contar
+    leituras não serve: a caixa lê 24 h, e a que travou das 10h às 12h tem 92% delas e 72% da soma. Nem ver se a meia hora teve
+    alguma: a comunicação ruim derruba leituras soltas, e nenhuma fica vazia. Uma leitura a mais ou a menos no dia é só o minuto
+    de cada um (a meia hora vazia é falta, menos a que ainda se abre), e a parte vai em % inteiro: a usina sem falha de leitura
+    dá 1.0 em todos, e os números dela não mudam."""
     def med(v):
         return sorted(v)[len(v) // 2]                   # a de cima no par, como em _marca_inv_sub e _spv_med_usina
     sol, vezes = {}, {}
     for h in {h for d in leu.values() for h in d}:
         aqui = [d[h] for d in leu.values() if h in d]
         sol[h], vezes[h] = med([a / n for a, n in aqui]), med([n for _a, n in aqui])
-    agora, pegou = max(sol, default=""), {}
-    for i, d in leu.items():
-        pegou[i] = 0.0
-        for h, a in sol.items():
-            n = d[h][1] if h in d else 0
-            pegou[i] += a * (vezes[h] if abs(n - vezes[h]) <= 1 and (n or h == agora) else n)
-    tipico = med(pegou.values()) if pegou else 0.0
-    return {i: round(p / tipico, 2) if tipico else 1.0 for i, p in pegou.items()}
+    pegou = {i: sum(sol[h] * n for h, (_a, n) in d.items()) for i, d in leu.items()}
+    tipico, uma, parte = med(pegou.values()) if pegou else 0.0, max(sol.values(), default=0.0), {}
+    for i, p in pegou.items():
+        vazia = sum(sol[h] * vezes[h] for h in sol if h not in leu[i] and h != max(sol))
+        if abs(p + vazia - tipico) < 1.5 * uma:         # uma leitura da hora mais forte; sem falha, o banco deu até 1,3
+            p = tipico - vazia
+        parte[i] = round(p / tipico, 2) if tipico else 1.0
+    return {i: p for i, p in parte.items() if SPV_SUB_FRAC <= p <= 2 - SPV_SUB_FRAC}
+
+
+def _str_ref_da_usina(somas: dict, serie_de) -> tuple:
+    """(mediana da soma do dia das strings da usina, a `_spv_sol_lido` dos inversores), nas fontes que mandam cada string por si:
+    a SunOp, o scadaGridco e o banco. `somas` = {inversor: {string: soma do dia}}, sem as trancadas; `serie_de(inversor,
+    string)` = {meia hora: [soma, leituras]}. Quem diz o sol que o inversor leu é uma string só: as irmãs vêm nas mesmas
+    leituras, e contar todas custaria o dia inteiro outra vez. É a do meio entre as que geram: a do meio de todas pode ser uma
+    entrada sem uso, e a que mais gerou, uma travada em 655,35 A dia e noite."""
+    leu = {}
+    for i, ss in somas.items():
+        fila = sorted((v, s) for s, v in ss.items() if v > 0) or sorted((v, s) for s, v in ss.items())
+        leu[i] = serie_de(i, fila[len(fila) // 2][1])
+    parte = _spv_sol_lido(leu)
+    vals = sorted(float(v) / parte[i] for i, ss in somas.items() if i in parte for v in ss.values())
+    return (vals[len(vals) // 2] if vals else 0.0), parte
+
+
+def _str_por_meia_hora(serie) -> dict:
+    """[("HH:MM", A)] de uma string → {meia hora: [soma, leituras]}, o formato da `_spv_sol_lido`."""
+    d = {}
+    for h, v in serie:
+        x = d.setdefault((h[:2], h[3:] >= "30"), [0.0, 0])
+        x[0] += v
+        x[1] += 1
+    return d
 
 
 def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) -> dict:
@@ -29425,7 +29459,7 @@ def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) 
     for da_caixa in (True, False):
         grupo = [x for x in ordem if bool(by_inv[x["id"]][0].get("caixa")) == da_caixa]
         parte = _spv_sol_lido({x["id"]: x.pop("leu") for x in grupo})
-        grupo = [x for x in grupo if SPV_SUB_FRAC <= parte[x["id"]] <= 2 - SPV_SUB_FRAC]
+        grupo = [x for x in grupo if x["id"] in parte]
         for x in grupo:
             for d in [x] + x["strings"]:
                 d.update({k: round(d[k] / parte[x["id"]], 1) for k in ("mediana", "media", "energia") if k in d})
