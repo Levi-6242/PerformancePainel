@@ -28756,7 +28756,8 @@ def _spv_analise_inversor(idinv, nome, recs, data, notas, full=False, plant_id=N
     O campo 'energia' carrega a corrente integrada do dia (índice relativo, não kWh);
     o que importa p/ subperformance é o 'pct' vs mediana, que é adimensional.
     full=True inclui TAMBÉM as strings inativas na curva (cada string ganha flag 'ativa');
-    mediana/subperformance seguem só nas ativas."""
+    mediana/subperformance seguem só nas ativas.
+    A chave interna `leu` ({meia hora: [soma da corrente média das ativas, leituras]}) é do `_spv_sol_lido`."""
     recs = [r for r in recs if r.get("conteudojson")]
     if not recs:
         return None
@@ -28786,6 +28787,7 @@ def _spv_analise_inversor(idinv, nome, recs, data, notas, full=False, plant_id=N
     plot_keys = ipv_keys if full else reais             # full = inclui inativas na curva
 
     soma  = {k: 0.0 for k in reais}                     # média/sub só nas ativas
+    leu   = {}
     curva = {k: {"x": [], "y": []} for k in plot_keys}
     step  = max(1, len(recs) // 160)                    # downsample p/ ~160 pts na curva
     # Temperatura e potência do INVERSOR (Temp/Pac do day_inverter), na mesma grade da curva — para a visão de
@@ -28803,14 +28805,22 @@ def _spv_analise_inversor(idinv, nome, recs, data, notas, full=False, plant_id=N
                 temp["x"].append(hhmm); temp["y"].append(round(_t, 1))
             if isinstance(_p, (int, float)):
                 pac["x"].append(hhmm); pac["y"].append(round(_p, 2))
+        amps, lidas = 0.0, 0
         for k in plot_keys:
             v = cj.get(k)
             if isinstance(v, (int, float)):
                 if k in ativa_set:
-                    soma[k] += max(0.0, v)
+                    amp = max(0.0, v)
+                    soma[k] += amp
+                    amps += amp
+                    lidas += 1
                 if emt:
                     curva[k]["x"].append(hhmm)
                     curva[k]["y"].append(round(v, 2))
+        if lidas:                                       # a leitura a zero conta: é parada, não falta de leitura
+            meia = leu.setdefault(hhmm[:3] + ("0" if hhmm[3:] < "30" else "3"), [0.0, 0])
+            meia[0] += amps / lidas
+            meia[1] += 1
 
     vals = sorted(soma.values())
     med  = vals[len(vals) // 2] if vals else 0.0
@@ -28829,7 +28839,7 @@ def _spv_analise_inversor(idinv, nome, recs, data, notas, full=False, plant_id=N
     nota = notas.get(f"{data}|{idinv}", "")
     return {"id": idinv, "nome": nome, "n_strings": len(reais),
             "mediana": round(med, 1), "media": round(avg, 1), "abaixo": abaixo,
-            "strings": strings, "curva": curva_fmt, "nota": nota,
+            "strings": strings, "curva": curva_fmt, "nota": nota, "leu": leu,
             "temp": temp if temp["x"] else None, "pac": pac if pac["x"] else None}
 
 
@@ -29316,17 +29326,27 @@ def _spv_fonte_fora(idusina, data, e):
     return jsonify(_spv_fonte_fora_payload(idusina, data, e)), 502
 
 
-def _spv_sol_das_caixas(by_inv: dict) -> dict:
-    """{idinversor: parte do sol do dia que a caixa dele leu, de 0 a 1}. O sol é a corrente mediana das caixas em cada 10 min.
-    Contar leituras não serve: a caixa lê 24 h, e a que travou das 10h às 12h tem 92% delas e só 72% da soma."""
-    faixas = {}
-    for i, regs in by_inv.items():
-        for r in regs:
-            tot = sum(v for k, v in parse_cj(r["conteudojson"]).items() if k.startswith("Ipv") and v > 0)
-            faixas.setdefault(r["tsleitura_new"][11:15], {}).setdefault(i, []).append(tot)
-    sol = {f: _median([sum(v) / len(v) for v in d.values()]) for f, d in faixas.items()}
-    total = sum(sol.values())
-    return {i: sum(s for f, s in sol.items() if i in faixas[f]) / total if total else 0.0 for i in by_inv}
+def _spv_sol_lido(leu: dict) -> dict:
+    """{inversor: quanto sol as leituras dele pegaram, sobre o típico da usina (1.0 = o mesmo)}. `leu` = {inversor: {meia hora:
+    [soma da corrente média das strings, leituras]}}. A soma do dia tem uma parcela por leitura, então cada leitura vale o sol
+    da meia hora dela, que é a mediana de quem leu ali. Só contar leituras não serve: a caixa lê 24 h, e a que travou das 10h
+    às 12h tem 92% delas e 72% da soma. Nem ver se a meia hora teve alguma: a comunicação ruim derruba leituras soltas, e
+    nenhuma fica vazia. Uma leitura a mais ou a menos na meia hora é só o minuto de cada um (nenhuma é falta, menos na que
+    ainda se abre), e a parte vai em % inteiro: a usina sem falha de leitura dá 1.0 em todos, e os números dela não mudam."""
+    def med(v):
+        return sorted(v)[len(v) // 2]                   # a de cima no par, como em _marca_inv_sub e _spv_med_usina
+    sol, vezes = {}, {}
+    for h in {h for d in leu.values() for h in d}:
+        aqui = [d[h] for d in leu.values() if h in d]
+        sol[h], vezes[h] = med([a / n for a, n in aqui]), med([n for _a, n in aqui])
+    agora, pegou = max(sol, default=""), {}
+    for i, d in leu.items():
+        pegou[i] = 0.0
+        for h, a in sol.items():
+            n = d[h][1] if h in d else 0
+            pegou[i] += a * (vezes[h] if abs(n - vezes[h]) <= 1 and (n or h == agora) else n)
+    tipico = med(pegou.values()) if pegou else 0.0
+    return {i: round(p / tipico, 2) if tipico else 1.0 for i, p in pegou.items()}
 
 
 def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) -> dict:
@@ -29396,16 +29416,19 @@ def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) 
                 pass
     ordem = sorted(results.values(),
                    key=lambda x: [int(p) for p in re.findall(r"\d+", x["nome"])] or [9999])
-    # A soma do dia depende de quantas leituras houve: a caixa de junção lê a cada ~2 min e o inversor a cada 1. Juntas, as
-    # strings boas de quem lê menos sairiam "corrente baixa"; por isso cada fonte se compara só com a dela (28/12/2026). E a
-    # caixa que travou ou calou parte do dia soma menos: até 10% do sol, a soma dela se corrige; acima, não se compara com as
-    # vizinhas (fica a comparação dentro do próprio inversor)
-    med_usina, sol = 0.0, _spv_sol_das_caixas({i: rr for i, rr in by_inv.items() if rr[0].get("caixa")})
-    caixas = [x for x in ordem if sol.get(x["id"], 0.0) >= SPV_SUB_FRAC]
-    for x in caixas:
-        for d in [x] + x["strings"]:
-            d.update({k: round(d[k] / sol[x["id"]], 1) for k in ("mediana", "media", "energia") if k in d})
-    for grupo in (caixas, [x for x in ordem if x["id"] not in sol]):
+    # A soma do dia tem uma parcela por leitura. A caixa de junção lê a cada ~2 min e o inversor a cada 1: juntas, as strings
+    # boas de quem lê menos sairiam "corrente baixa"; por isso cada fonte se compara só com a dela (28/12/2026). E quem ficou
+    # parte do dia sem mandar leitura soma menos, caixa ou inversor: o calado das 9h às 13h saía com todas as strings laranja.
+    # Até 10% de diferença no sol que leu, a soma dele se corrige; acima, não se compara com os vizinhos (fica a comparação
+    # dentro do próprio inversor)
+    med_usina = 0.0
+    for da_caixa in (True, False):
+        grupo = [x for x in ordem if bool(by_inv[x["id"]][0].get("caixa")) == da_caixa]
+        parte = _spv_sol_lido({x["id"]: x.pop("leu") for x in grupo})
+        grupo = [x for x in grupo if SPV_SUB_FRAC <= parte[x["id"]] <= 2 - SPV_SUB_FRAC]
+        for x in grupo:
+            for d in [x] + x["strings"]:
+                d.update({k: round(d[k] / parte[x["id"]], 1) for k in ("mediana", "media", "energia") if k in d})
         if grupo:
             _marca_inv_sub(grupo)   # sinaliza inversores abaixo da mediana dos pares da usina
             med_usina = _spv_med_usina(grupo)   # pct/sub de cada string vs a USINA inteira (cross-inversor)

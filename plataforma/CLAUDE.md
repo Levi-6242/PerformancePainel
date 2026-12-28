@@ -3230,9 +3230,8 @@ o usava). Agora, em `_spv_usina_monta`:
   **A consulta da caixa de um dia passado não foi provada na API de verdade** (as 720 leituras medidas em 16/09 eram do dia;
   os testes não podem chamar a API PV).
 - **A soma do dia só se compara dentro da mesma fonte**: ela depende de quantas leituras houve, a caixa lê a cada ~2 min e o
-  inversor a cada 1. Juntas, a string boa de quem lê menos sairia laranja. **E entre as caixas conta o sol que cada uma leu**
-  (`_spv_sol_das_caixas`), não as leituras: ela lê 24 h, e a que travou das 10h às 12h tem 92% das leituras e 72% da soma. Até
-  10% do sol perdido (`SPV_SUB_FRAC`) a soma se corrige; acima, o inversor só se compara consigo mesmo.
+  inversor a cada 1. Juntas, a string boa de quem lê menos sairia laranja. Dentro da fonte, conta o sol que cada um leu
+  ("A string de corrente baixa", logo abaixo).
 - **Quem fica sem curva diz por quê** (`faltando[].caixa`, também hoje): `sem_leitura`, `congelada` (com a hora; também a que
   leu a madrugada em zero e travou depois), `sem_corrente` (nenhuma string passou de 1 A), `fora`, `cota`. A tela escreve em
   `CAIXA_PORQUE`. A falha que passa (`fora`, `cota` e o `motivo_api` de `SPV_PASSA`) tem "Tentar de novo", e as outras também
@@ -3242,6 +3241,27 @@ o usava). Agora, em `_spv_usina_monta`:
   os outros. Item único só vale para outro nome na rota que responde um inversor por vez (`?inv=`) ou na usina de um só.
 - A `unidade` que a API PV manda é o nome da medida (`corrente`, `potencia`): a Sala e a tela das Falhas escrevem A e W.
 - Prova: `tests/test_curva_da_caixa_de_juncao_28_12.py` (a rota) e `tests/test_sala_curva_da_caixa_28_12.py` (a tela).
+
+**A string de corrente baixa se mede pelo sol que o inversor leu (28/12/2026).** O laranja da Corrente das strings (aba
+Potência) e o do PDF das strings é a soma do dia abaixo de 90% da mediana da usina (`SPV_SUB_FRAC`), e a soma tem uma parcela
+por leitura: o inversor sem leitura das 9h às 13h saía com todas as strings laranja, sem defeito nenhum. (O laranja da aba
+Strings e da página Strings e trackers é outro, o da leitura de agora: `_classifica_strings`.) `_spv_sol_lido` diz quanto sol
+cada inversor leu contra o típico da usina, nas caixas de junção e em quem manda a própria corrente, cada fonte com a dela:
+- **Até 10% de diferença, para mais ou para menos, a soma se corrige; acima, o inversor só se compara consigo mesmo** (sem
+  `inv_sub` nem mediana da usina). A string com defeito segue laranja nos dois casos. O típico é a mediana: se a maioria calou
+  no mesmo trecho, ela se compara entre si, e quem leu tudo é que fica de fora.
+- **A medida**: cada leitura vale o sol da meia hora dela, que é a mediana, entre quem leu ali, da corrente média por string.
+  Só contar leituras não serve: a caixa lê 24 h, e a que travou das 10h às 12h tem 92% delas e 72% da soma. Ver se a meia hora
+  teve alguma também não: a comunicação ruim derruba leituras soltas, e nenhuma meia hora fica vazia.
+- **Sem falha de leitura, nenhum número muda**: uma leitura a mais ou a menos na meia hora é só o minuto de cada um, a meia
+  hora que ainda se abre não é falta, e a parte vai em % inteiro. Antiga × nova em 680 usinas inventadas e em três dias reais
+  (`tests/fixtures/strings`): nenhum valor diferente. No quarto, dois inversores que leem o dobro saem da comparação.
+- **Leitura a zero é parada, não falta**: o inversor parado que seguiu lendo segue laranja.
+- **Limite**: em quem lê de 5 em 5 min, uma perdida por meia hora já é 17%, e a perda solta pequena ainda pode deixar laranja
+  (a API PV lê a cada minuto, onde ela é 3%).
+- **Ficam sem isto** a SunOp (`_sunop_strings_curva`) e o banco (`_pg_strings_curva`), que comparam a soma do mesmo jeito. A
+  potência por string de dia passado (`_spv_usina_historico`) traz a soma pronta da fonte.
+- Prova: `tests/test_sol_por_inversor_28_12.py`.
 
 ## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
 
