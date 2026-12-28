@@ -782,6 +782,10 @@ const avisoNaoLeu = (u, frase, motivo, mais) =>
   u.pausa || u.fora ? `<div class="aviso"><b>Sem leitura nova da fonte</b>${semNova(u)}.${mais || ""}</div>`
   : `<div class="erro"><b>${frase}</b> ${esc(motivo)} ` +
     '<button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>';
+// a curva que falhou, ou que ainda pode vir (`tentar`), se pede de novo onde ela aparece
+const denovoCurva = (c, k) => c.erro || c.tentar ? ` <button class="btnl" data-curvanovo="${esc(k)}">Tentar de novo</button>` : "";
+// a que parou na leitura de mais cedo, porque a de agora falhou, diz que parou ali
+const notaCurva = (c, botao) => c.nota ? `<div class="mais">${esc(c.nota)}${botao}</div>` : "";
 function correnteStrings(u, dr) {
   // sem a lista de inversores a vista fica no lugar e diz qual leitura faltou; as outras da Potência não precisam dela
   const falta = dr && dr.inv.length ? "" : dr ? '<div class="aviso">A leitura desta usina não trouxe inversor nenhum.</div>'
@@ -791,7 +795,7 @@ function correnteStrings(u, dr) {
   const dia = POT.fim, opt = SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}, nS = n => String(n).replace(/^\D+/, "").replace(/^0+(?=\d)/, "");
   const um = i => { const b = D.curvas[u.u + "|" + i.n + "|" + dia]; if (b === undefined) lerCurva(u, i.n, dia);
     const cv = b && Object.keys(b.s).length ? b : null, tit = `<div class="lt" style="margin:14px 0 2px">${esc(i.n)}</div>`;
-    if (!cv) return tit + `<div class="mais">${!b ? esc(lendoCurva(u, dia)) : b.erro ? esc(b.erro) : "Sem curva por string deste inversor neste dia" + (b.porque ? ": " + esc(b.porque) + "." : ".")}</div>`;
+    if (!cv) return tit + `<div class="mais">${!b ? esc(lendoCurva(u, dia)) : (b.erro ? esc(b.erro) : "Sem curva por string deste inversor neste dia" + (b.porque ? ": " + esc(b.porque) + "." : ".")) + denovoCurva(b, u.u + "|" + i.n + "|" + dia)}</div>`;
     const deCos = cv.cos ? `<div class="mais" style="margin:0 0 2px">Pelo logger do COS${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, de ${cv.cos.passo} em ${cv.cos.passo} min, com a numeração das entradas dele${cv.cos.semConf ? " (não conferida agora com a fonte: " + esc(cv.cos.semConf) + ")" : ""}</div>` : "";
     // A cor (Levi, 17/11/2026: "quando a string está nula ou com baixa performance não está destacando as cores"): o
     // estado da leitura de agora (com a tranca feita na tela), quando o dia é hoje; e, onde ela não diz, o que a própria
@@ -799,7 +803,7 @@ function correnteStrings(u, dr) {
     const st = {}; if (dia === HOJE) i.s.forEach(s => { const k = u.u + "|" + i.n + "|" + s[0]; st[nS(s[0])] = k in TRANCA ? (TRANCA[k] ? "trancada" : (s[2] === "trancada" ? "ativa" : s[2])) : s[2]; });
     const ser = Object.keys(cv.s).map(n => { const v0 = st[nS(n)], c0 = cv.e[n], e = v0 === "sem_corrente" || v0 === "baixa_perf" ? v0 : v0 === "trancada" ? "" : c0 ? (c0[2] === false ? "sem_corrente" : c0[3] ? "baixa_perf" : "") : "", r = e === "sem_corrente" || e === "baixa_perf";
       return {nome: n, sn: nS(n), x: cv.s[n][0].map(mm), y: cv.s[n][1], cor: e === "sem_corrente" ? "var(--critico)" : e === "baixa_perf" ? "var(--severo)" : "var(--neutro)", forte: r, larg: r ? 2 : 1, op: r ? 1 : .55}; });
-    return `<div data-hlbox="1">${tit}${deCos}${linhas(ser, "Corrente das strings · " + i.n, cv.un || "A", Object.assign({alto: 170}, opt))}</div>`; };
+    return `<div data-hlbox="1">${tit}${deCos}${linhas(ser, "Corrente das strings · " + i.n, cv.un || "A", Object.assign({alto: 170}, opt))}${notaCurva(cv, denovoCurva(cv, u.u + "|" + i.n + "|" + dia))}</div>`; };
   return `<div class="painel"><h3>Corrente das strings de cada inversor · ${dm(dia)}${dia === HOJE ? " (hoje)" : ""}</h3>
     <div class="diasel" style="gap:8px"><span>Dia</span><input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-pot="fim" value="${dia}" max="${HOJE}">
       <button class="btnl" data-pv="usina">Por usina</button><button class="btnl" data-pv="inv">Por inversor</button><button class="btnl on" data-pv="str">Corrente das strings</button>
@@ -1172,9 +1176,9 @@ function grafOcorr(u, o) {
     if (!i) { g += `<div class="gi"><p>${esc(n)}: este inversor não está na leitura de agora da usina.</p></div>`; return; }
     if (bruta === undefined) lerCurva(u, n, o.dia);
     const cv = bruta && Object.keys(bruta.s).length ? bruta : null, marc = new Set(o.ss.filter(e => e.inv === n).map(e => ocN(e.s)));
-    if (!cv) { g += `<div class="gi"><p>${esc(n)}: ${!bruta ? "lendo a curva…" : bruta.erro ? esc(bruta.erro) + denovoOc(u.u + "|" + n + "|" + o.dia) : "a fonte não trouxe curva por string neste dia" + (bruta.porque ? " (" + esc(bruta.porque) + ")" : "") + "."}</p></div>`; return; }
+    if (!cv) { g += `<div class="gi"><p>${esc(n)}: ${!bruta ? "lendo a curva…" : bruta.erro ? esc(bruta.erro) + denovoOc(u.u + "|" + n + "|" + o.dia) : "a fonte não trouxe curva por string neste dia" + (bruta.porque ? " (" + esc(bruta.porque) + ")" : "") + "." + (bruta.tentar ? denovoOc(u.u + "|" + n + "|" + o.dia) : "")}</p></div>`; return; }
     const ser = Object.keys(cv.s).map(nm => { const sn = ocN(nm), r = marc.has(sn); return {nome: nm, sn, x: cv.s[nm][0].map(mm), y: cv.s[nm][1], cor: r ? "var(--critico)" : "var(--neutro)", forte: r, larg: r ? 2.2 : 1.1, op: r ? 1 : .55}; });
-    g += `<div class="gi"><div class="mais" style="margin:0 0 4px"><b style="color:var(--tinta)">${esc(n)}</b> · curva das strings em ${dm(o.dia)} · em vermelho, as desta ocorrência</div>${linhas(ser, "Curva por string · " + n, cv.un || "A", Object.assign({alto: 200}, opt))}</div>`; });
+    g += `<div class="gi"><div class="mais" style="margin:0 0 4px"><b style="color:var(--tinta)">${esc(n)}</b> · curva das strings em ${dm(o.dia)} · em vermelho, as desta ocorrência</div>${linhas(ser, "Curva por string · " + n, cv.un || "A", Object.assign({alto: 200}, opt))}${notaCurva(cv, denovoOc(u.u + "|" + n + "|" + o.dia))}</div>`; });
   if (o.invs.length > 3) g += `<div class="mais">Mais ${o.invs.length - 3} inversor${o.invs.length - 3 > 1 ? "es" : ""} nesta ocorrência: abra pela aba Strings.</div>`;
   if (o.ts.length) { const ids = new Set(o.ts.map(e => String(e.id))), dv = diaVolta(o);
     [o.dia].concat(dv && dv !== o.dia ? [dv] : []).forEach((d, k) => { if (EPT[SKEY[u.g]]) lerTrkF(u, d); const c = trkDoDia(u, d);
@@ -2213,9 +2217,11 @@ async function lerEtms(sk, u) {
   if (s.lendo || s.volta === VOLTA) return;
   s.lendo = true; s.volta = VOLTA;
   try { const e = await pega(EPE[sk] + (u ? "?pid=" + encodeURIComponent(u.pid) : ""), u ? 60000 : 90000), veio = e.rows || [], novas = veio.filter(r => !r.falhou);      // a que não respondeu não é estação sem leitura
-    // a falha da fonte também chega como lista vazia, usina faltando ou "sem dados": nenhuma apaga a leitura que havia
-    s.rows = !u ? novas.map(r => (r.sem_dados && s.rows.find(x => id(x) === id(r))) || r).concat(s.rows.filter(x => !novas.some(r => r.plant_id === x.plant_id)))
-      : novas.some(r => !r.sem_dados) || !s.rows.length ? novas : s.rows;
+    // a falha da fonte também chega como lista vazia, usina faltando ou "sem dados": nenhuma apaga a leitura que havia, nem
+    // quando só uma das duas estações da usina falhou (MAB100 e TIM100, 28/12/2026)
+    const comAsQueHavia = novas.map(r => (r.sem_dados && s.rows.find(x => id(x) === id(r))) || r);
+    s.rows = !u ? comAsQueHavia.concat(s.rows.filter(x => !novas.some(r => r.plant_id === x.plant_id)))
+      : novas.some(r => !r.sem_dados) || !s.rows.length ? comAsQueHavia : s.rows;
     s.sunop_pausa = e.sunop_pausa; s.erro = u && veio.length && !novas.length ? "a fonte não respondeu" : ""; } catch (e) { s.erro = String(e && e.message || e); }
   s.lendo = false; s.foi = true;
   if (u ? SEL.u === u.u && ["us", "etm", "gp", "pot"].includes(ABA) : !SEL.u && VG === "etm" && !etmFontes().some(k => (ETMS[k] || {}).lendo)) redesenhar();
@@ -2982,6 +2988,8 @@ const CAIXA_PORQUE = {sem_leitura: "a corrente por string desta usina vem das ca
   sem_corrente: "nenhuma string deste inversor passou de 1 A na caixa de junção neste dia",
   fora: "a API PV não respondeu com a leitura das caixas de junção, de onde vem a corrente por string desta usina",
   cota: "a corrente por string desta usina vem das caixas de junção, e a cota de consultas da API PV está na reserva até a meia-noite"};
+const CAIXA_VELHA = {fora: "a API PV não respondeu de novo agora", cota: "a cota de consultas da API PV está na reserva até a meia-noite"};
+const SPV_PASSA = /^(cota_api|erro_rede|resposta_invalida|http_5\d\d)$/;      // a falha que passa: vale pedir de novo, também o dia passado
 const daFalta = (d, invNome, id) => ((d && d.faltando) || []).find(x => x && (x.nome === invNome || (id != null && String(x.id) === String(id))));
 function semCurvaPorque(d, invNome, porqueCos, id) {
   const p = [], m = d && d.motivo_api, f = daFalta(d, invNome, id), mot = (d && d.motivo) || (f && f.motivo);
@@ -2989,7 +2997,7 @@ function semCurvaPorque(d, invNome, porqueCos, id) {
   if (m) p.push("API PV: " + (SPV_PORQUE[m] || (/^http_\d+$/.test(m) ? "respondeu HTTP " + m.slice(5) : m)));
   if (mot === "token_vencido") p.push("a reserva em potência (PV Plataforma) está com o token vencido" + (d.token_exp ? " desde " + d.token_exp : "") + ": renove na tela Tokens");
   else if (mot === "sem_token") p.push("a reserva em potência (PV Plataforma) está sem token: cole um na tela Tokens");
-  else if (f && f.motivo === "sem_curva_na_fonte") p.push("a fonte respondeu sem curva deste inversor");
+  else if (f && f.motivo === "sem_curva_na_fonte") p.push((m ? "a reserva em potência (PV Plataforma)" : "a fonte") + " respondeu sem curva deste inversor");
   else if (d && d.msg && !m) p.push(String(d.msg).replace(/\.$/, ""));
   if (porqueCos) p.push(porqueCos);
   return p.join("; ");
@@ -3034,9 +3042,14 @@ async function lerCurva(u, invNome, dia) {
     const ek = u.u + "|" + dia, pedir = () => pedirCurva(sk, url, () => { ESPERA_CURVA[ek] = 1; if (!digitando()) { if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta(); } });
     const d = await (CURVAP[url] || (CURVAP[url] = (EM_FILA.includes(sk) ? (FILA_CURVA = FILA_CURVA.then(pedir, pedir)) : pedir()).finally(() => { delete CURVAP[url]; }))), lista = d.inversores || [];
     const guarda = (x, nome) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = [(c.x || []).slice(), (c.y || []).map(v => v == null ? null : +v)]; });
-      D.curvas[u.u + "|" + nome + "|" + dia] = {s, e: Object.fromEntries((x.strings || []).map(z => [z.nome, [z.energia, z.pct, z.ativa, !!z.sub]])), un: x.unidade || d.unidade || "A"}; };
+      const ate = x.caixa_velha ? Object.values(s).map(c => c[0][c[0].length - 1] || "").sort().pop() : "";
+      D.curvas[u.u + "|" + nome + "|" + dia] = {nota: ate ? `A curva vai só até as ${ate}: ${CAIXA_VELHA[x.caixa_velha]}.` : "", tentar: !!ate, s, e: Object.fromEntries((x.strings || []).map(z => [z.nome, [z.energia, z.pct, z.ativa, !!z.sub]])), un: {corrente: "A", potencia: "W"}[x.unidade || d.unidade] || x.unidade || d.unidade || "A"}; };      // a API PV manda o nome da medida
     lista.forEach(x => { const nome = (dr.inv.find(i => String(i.id) === String(x.id) || i.n === x.nome) || {}).n; if (nome) guarda(x, nome); });
-    if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (lista.length === 1 ? lista[0] : null); if (x) guarda(x, invNome); else D.curvas[k] = {s: {}, e: {}, vazia: true, porque: semCurvaPorque(d, invNome, porqueCos, iv.id), tentar: ["fora", "cota"].includes((daFalta(d, invNome, iv.id) || {}).caixa)}; }
+    // com outro nome só vale quando não podia ser de outro: na resposta da usina inteira, a única caixa que respondeu dava a curva
+    // dela a todos os inversores (28/12/2026). E a de hoje se pede de novo: a caixa sem corrente às 7h tem curva à tarde
+    const soEle = lista.length === 1 && (dr.inv.length === 1 || url.includes("?inv=")), falta = daFalta(d, invNome, iv.id);
+    if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (soEle ? lista[0] : null); if (x) guarda(x, invNome);
+      else D.curvas[k] = {s: {}, e: {}, vazia: true, porque: semCurvaPorque(d, invNome, porqueCos, iv.id), tentar: SPV_PASSA.test(d.motivo_api || "") || !!falta && !!falta.caixa && (dia === HOJE || ["fora", "cota"].includes(falta.caixa))}; }
   } catch (e) { D.curvas[k] = {s: {}, e: {}, erro: curvaErro(e, u, dia, porqueCos), demorou: !!(e && e.demorou)}; }
   delete ESPERA_CURVA[u.u + "|" + dia];
   if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta();
@@ -3601,16 +3614,16 @@ function planilhaOc(u) {
 }
 // exportar: as datas (ou as horas) na 1ª coluna e os inversores pivotados; abre no Excel
 async function exportar(qual) {
-  const u = usinas()[0], Pt = D.pot, dr = D.drill[u.u], br = d => d.slice(8) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4);
+  const u = usinas()[0], Pt = (D.potd && D.potd.usina === u.u && D.potd.dias[POT.fim]) || {inv: {}}, dr = D.drill[u.u], br = d => d.slice(8) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4);
   let corpo;
   if (qual === "ger") { corpo = GERPR.excel(u); if (!corpo) { toast("Ainda não há o que exportar: a leitura não chegou"); return; } }
   else if (qual === "oc") corpo = planilhaOc(u);
-  // a potência que não chegou deixa em `D.pot` a da usina aberta antes: o Excel saía com o nome desta e os números daquela
-  else if (Pt.usina !== u.u || !Object.keys(Pt.inv).length) {      // 28/12/2026
+  // o que está na tela, e não a última potência que chegou: essa pode ser da usina aberta antes, ou de outro dia (28/12/2026)
+  else if (!Object.keys(Pt.inv).length) {
     toast("Ainda não há o que exportar: a leitura não chegou"); return; }
   else { const np = Object.keys(Pt.inv), ts = [...new Set(np.flatMap(n => Pt.inv[n].map(v => v[0])))].sort((a, b) => a - b), mp = {}; np.forEach(n => { mp[n] = Object.fromEntries(Pt.inv[n]); });
-    const e = Pt.dia === HOJE ? etmU(u) : D.potd && D.potd.usina === u.u ? D.potd.irr[Pt.dia] : null, ex = e && e.x ? e.x.map(mm) : [];      // a irradiância do MESMO dia da potência
-    corpo = {arquivo: "Potência " + u.u + " " + Pt.dia, abas: [{nome: "Potência (kW)", cabecalho: ["Hora"].concat(np, ["Usina"]), linhas: ts.map(m => [hm(m)].concat(np.map(n => mp[n][m] ?? null), [+np.reduce((a, n) => a + (mp[n][m] || 0), 0).toFixed(2)]))}]
+    const e = POT.fim === HOJE ? etmU(u) : D.potd.irr[POT.fim], ex = e && e.x ? e.x.map(mm) : [];      // a irradiância do MESMO dia da potência
+    corpo = {arquivo: "Potência " + u.u + " " + POT.fim, abas: [{nome: "Potência (kW)", cabecalho: ["Hora"].concat(np, ["Usina"]), linhas: ts.map(m => [hm(m)].concat(np.map(n => mp[n][m] ?? null), [+np.reduce((a, n) => a + (mp[n][m] || 0), 0).toFixed(2)]))}]
       .concat(ex.length ? [{nome: "Irradiação (W por m²)", cabecalho: ["Hora", "POA", "GHI"], linhas: ex.map((m, k) => [hm(m), (e.poa || [])[k] ?? null, (e.ghi || [])[k] ?? null])}] : [])}; }
   try { const r = await fetch("/api/sala/exportar", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
     if (!r.ok) { const j2 = await r.json().catch(() => ({})); throw new Error(j2.motivo || "a rota respondeu " + r.status); }
@@ -4315,13 +4328,13 @@ function detalhe(u, bx) {
     const graf = i => { const bruta = D.curvas[u.u + "|" + i.n + "|" + dia];
       if (bruta === undefined) lerCurva(u, i.n, dia);
       const cv = bruta && Object.keys(bruta.s).length ? bruta : null;
-      if (!cv) return `<div class="gi"><p>${!bruta ? esc(lendoCurva(u, dia)) : (bruta.erro ? esc(bruta.erro) : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")) + (bruta.erro || bruta.tentar ? ` <button class="btnl" data-curvanovo="${esc(u.u + "|" + i.n + "|" + dia)}">Tentar de novo</button>` : "")}</p></div>`;
+      if (!cv) return `<div class="gi"><p>${!bruta ? esc(lendoCurva(u, dia)) : (bruta.erro ? esc(bruta.erro) : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")) + denovoCurva(bruta, u.u + "|" + i.n + "|" + dia)}</p></div>`;
       const stDe = {}; i.s.forEach(s => { stDe[numS(s[0])] = est(i, s); });
       // a trancada sai do gráfico na hora em que é trancada (Levi, 23/11/2026: "assim que eu tranco já é para sumir do gráfico")
       const ser = Object.keys(cv.s).filter(n => stDe[numS(n)] !== "trancada").map(n => { const e = stDe[numS(n)] || (cv.e[n] && cv.e[n][2] === false ? "sem_corrente" : ""), ruim = e === "sem_corrente" || e === "baixa_perf";
         return {nome: n, sn: numS(n), x: cv.s[n][0].map(mm), y: cv.s[n][1], cor: e === "sem_corrente" ? "var(--critico)" : e === "baixa_perf" ? "var(--severo)" : "var(--neutro)", forte: ruim, larg: ruim ? 2.2 : 1.1, op: ruim ? 1 : .6}; });
       // sem a legenda das strings no gráfico (elas estão logo abaixo, com a corrente): só o que as cores dizem
-      return `<div class="gi">${linhas(ser, "Curva por string · " + i.n, cv.un || "A", Object.assign({alto: 210}, SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}))}
+      return `<div class="gi">${linhas(ser, "Curva por string · " + i.n, cv.un || "A", Object.assign({alto: 210}, SOLAR ? {x0: 360, x1: 1080} : {x0: 0, x1: 1440}))}${notaCurva(cv, denovoCurva(cv, u.u + "|" + i.n + "|" + dia))}
         <div class="mais" style="margin-top:2px">Cinza = gerando · <b style="color:var(--severo)">laranja</b> = corrente baixa · <b style="color:var(--critico)">vermelho</b> = sem corrente · o mouse na string abaixo destaca a dela em azul.</div>
         ${cv.cos ? `<div class="mais">Curva do <b>logger do COS</b>${cv.cos.logger ? " (" + esc(cv.cos.logger) + ")" : ""}, gravada de ${cv.cos.passo} em ${cv.cos.passo} min: este inversor é o <b>${esc(cv.cos.inv)}</b> de lá, ligado pelo nome${cv.cos.semConf ? ` (a numeração das strings não foi conferida agora com a fonte: ${esc(cv.cos.semConf)}; o desenho é o das entradas do logger)` : !cv.cos.vivo ? ` e conferido numa leitura anterior${cv.cos.guard === "numeracao" ? " (string parada igual nas duas: a numeração está provada)" : " (as duas leituras tinham todas as strings com corrente: isso não prova que é o mesmo inversor nem a numeração; a prova é uma string parada igual nas duas)"}` : cv.cos.zer ? ` e conferido (${cv.cos.zer} ${cv.cos.zer === 1 ? "string parada é a mesma" : "strings paradas são as mesmas"} nas duas leituras)` : ` (as ${cv.cos.viv} strings com corrente são as mesmas nas duas leituras: sem string parada, isso não prova que é o mesmo inversor nem a numeração)`}. <button class="btnl" data-curvafonte="${esc(i.n)}" style="margin-left:6px">Ver pela ${esc((NOME[u.g] || "").split(" · ")[1] || "fonte da usina")}</button></div>` : ""}</div>`; };
     // os inversores por cabine (o N de "Inversor N.M"), cada cabine recolhe

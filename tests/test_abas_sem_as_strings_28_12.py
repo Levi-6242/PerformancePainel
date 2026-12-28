@@ -170,6 +170,21 @@ POTENCIA = POT_OK; delete D.potd.dias[HOJE]; await ver("pot"); await exportar("p
     assert leu == [["Potência Usina A 2026-12-26", [["09:00", 80, 82, 162], ["10:00", 95, 97, 192]]]]
 
 
+def test_o_excel_da_potencia_leva_o_dia_que_esta_na_tela():
+    """Na volta a um dia já lido, e no dia que falhou, o arquivo saía com a última potência que tinha chegado, de outro dia."""
+    voltou, falhou = _pagina(r"""
+ROTAS["/api/sala/exportar"] = () => ({}); STR = boa;
+POTENCIA = u => { const dia = /ini=([\d-]+)/.exec(u)[1]; if (dia === "2026-12-24") throw new Error("rede");
+  return {grandeza: "Potência ativa", dias: [{dia, inversores: [{nome: "Inversor 1.1", pontos: [[540, +dia.slice(8)]]}]}]}; };
+const saiu = async () => { CORPOS.length = 0; await exportar("pot");
+  return CORPOS.filter(c => c[0] === "/api/sala/exportar").map(c => [c[1].arquivo, c[1].abas[0].linhas]); };
+const dia = async (...a) => { moverDia("pot", ...a); await passa(1); };
+await abre(); await ver("pot"); await dia(-1); await dia(1); R.push(await saiu());
+await dia(0, "2026-12-24"); R.push([await saiu(), $("toast").textContent]);""")
+    assert voltou == [["Potência Usina A 2026-12-26", [["09:00", 26, 26]]]]
+    assert falhou[0] == [] and "Ainda não há o que exportar" in falhou[1]
+
+
 def test_a_linha_aberta_das_ocorrencias_tem_o_tentar_de_novo():
     """A lista sai do pacote; a curva por string, sem gráfico guardado, precisa da lista de inversores: diz isso ali mesmo."""
     falhou, desenhos, voltou, pausada = _pagina(r"""

@@ -270,7 +270,7 @@ async function lerCurva(o, dia) {
   if (CURVAS[k] !== undefined) return;
   CURVAS[k] = null;
   try {
-    const guarda = (x, kk) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = (c.x || []).map((h, i) => [minuto(h), c.y[i] == null ? null : +c.y[i]]).filter(p => p[1] != null); }); CURVAS[kk] = {s, un: x.unidade || "A"}; };
+    const guarda = (x, kk) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = (c.x || []).map((h, i) => [minuto(h), c.y[i] == null ? null : +c.y[i]]).filter(p => p[1] != null); }); CURVAS[kk] = {s, un: {corrente: "A", potencia: "W"}[x.unidade] || x.unidade || "A"}; };
     let url, porNome = true;
     if (ehApiPv(sk, u.pid)) url = "/api/spv/usina/" + encodeURIComponent(u.pid) + "?full=1&data=" + dia.slice(8, 10) + "/" + dia.slice(5, 7) + "/" + dia.slice(0, 4);
     else if (sk === "pg") url = "/api/pg/curva/" + encodeURIComponent(u.pid) + "?data=" + dia;

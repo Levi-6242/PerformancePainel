@@ -28643,15 +28643,19 @@ def _spv_nome_api(idusina) -> str:
 
 def _spv_caixas(idusina, token, data: str, iso: str, hoje: bool):
     """(curvas, congeladas, motivo) das caixas de junção no dia: {idinversor: {IpvN: [(HH:MM, A)]}}, {idinversor: desde
-    quando repete a mesma leitura} e, quando a leitura não veio, por quê: "cota" ou "fora"."""
+    quando repete a mesma leitura} e, quando a leitura não veio, por quê: "cota" ou "fora". Com a de agora falhando, as curvas
+    são as da cópia de mais cedo, com o motivo junto."""
     def congeladas(por_inv):
         return {i: str(d.get("congelada_desde") or "")[11:16] for i, d in (por_inv or {}).items() if d.get("congelada")}
     if hoje:
+        vale = time.time() - CACHE_TTL
         por_inv = _pv_combiner_usina(idusina, validade=CACHE_TTL)
         ent = _pv_comb_cache.get(idusina) or {}
+        falhou = "fora" if _pv_cota_permite() else "cota"
         if ent.get("dia") != iso:                            # de manhã cedo a cópia ainda é a de ontem: não é o dia de hoje
-            return {}, {}, "fora" if _pv_cota_permite() else "cota"
-        return compacto.abre(ent.get("curvas")) or {}, congeladas(por_inv), None
+            return {}, {}, falhou
+        # a consulta que falha devolve a cópia velha calada: a das 05:40 dizia, às 14h, que nenhuma string passou de 1 A
+        return compacto.abre(ent.get("curvas")) or {}, congeladas(por_inv), falhou if ent["ts"] < vale else None
     k = (int(idusina), data)
     ent = _spv_caixa_hist.get(k)
     if not ent:
@@ -28696,8 +28700,8 @@ def _spv_sem_string_propria(records, iso: str, string_box: bool) -> list:
 
 def _spv_das_caixas(inversores, lidas, iso: str):
     """(registros, porque): a curva da caixa de cada um dos `inversores` no formato do registro dele, com a hora da caixa e
-    a marca `caixa`; e, de quem ficou sem, por quê: "sem_leitura", "congelada" (com `caixa_desde`), "sem_corrente"
-    (nenhuma string passou de STRING_JANELA_MIN_A), "fora" ou "cota"."""
+    a marca `caixa`; e, de quem ficou sem, por quê: "sem_leitura", "congelada" (com `caixa_desde`; também a que leu a
+    madrugada em zero e travou depois), "sem_corrente" (nenhuma string passou de STRING_JANELA_MIN_A), "fora" ou "cota"."""
     curvas, congeladas, motivo = lidas
     regs, porque = [], {}
     for i in inversores:
@@ -28709,7 +28713,7 @@ def _spv_das_caixas(inversores, lidas, iso: str):
                     por_hora.setdefault(hm, {})[k] = v
             regs += [{"idefinversor": i, "tsleitura_new": f"{iso} {hm}:00", "conteudojson": cj, "caixa": True}
                      for hm, cj in por_hora.items()]
-        elif not motivo and not c and i in congeladas:
+        elif not motivo and i in congeladas:
             porque[i] = {"caixa": "congelada", "caixa_desde": congeladas[i]}
         else:
             porque[i] = {"caixa": motivo or ("sem_corrente" if c else "sem_leitura")}
@@ -28731,7 +28735,7 @@ def _spv_dia_passado(idusina, token, data: str, iso: str, string_box: bool, nome
                 outros, motivo = _spv_day_records_por_inversor(idusina, token, ler_data(data, "%d/%m/%Y"),
                                                                [i for i, _n in faltam])
             regs += [x for x in outros if str(x.get("tsleitura_new") or "").startswith(iso)]
-            return regs, motivo, porque, faltam, False
+            return regs, motivo, porque, faltam, bool(motivo)
     recs, motivo = _spv_day_records_hist(idusina, token, data)
     porque, sem = {}, _spv_sem_string_propria(recs or [], iso, string_box) if iso else []
     if sem:
@@ -29243,6 +29247,8 @@ def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
                 x.update(porque.get(x["id"]) or {})
             tempos["potencia_s"] = round(time.time() - t1, 1)
             corrente["historico"] = "api_pv"
+            if faltam and motivo_api:
+                corrente["motivo_api"] = motivo_api         # a consulta de quem a caixa não trouxe falhou
             corrente["tempos"] = _spv_tempos(tempos, t0, idusina, data)
             falhou = [x for x in corrente.get("faltando") or [] if x.get("motivo") != "sem_curva_na_fonte"]
             if not falhou and not caixa_falhou:
@@ -29276,7 +29282,7 @@ def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
         payload = {"idusina": idusina, "data": data, "inversores": [],
                    "msg": "Sem dados de inversores para esta usina/data (API PV)."}
         return payload, 200
-    sem, porque, lidas = _spv_sem_string_propria(records, iso, string_box), {}, None
+    sem, porque, lidas, tem = _spv_sem_string_propria(records, iso, string_box), {}, None, set()
     if sem:
         lidas = junto.result() if junto else _spv_caixas(idusina, token, data, iso, True)
         regs, porque = _spv_das_caixas(sem, lidas, iso)
@@ -29286,7 +29292,11 @@ def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
     faltando = [{"id": i, "nome": n, **porque[i]} for i, n in payload.pop("_sem_corrente", None) or [] if i in porque]
     if faltando:
         payload["faltando"] = faltando                  # quem ficou sem curva diz por quê, também hoje
-    if not (lidas and lidas[2]):            # a caixa que não respondeu não fica guardada: o "Tentar de novo" lê de novo
+    if lidas and lidas[2]:                  # a caixa que não respondeu não fica guardada: o "Tentar de novo" lê de novo
+        for x in payload["inversores"]:
+            if x["id"] in tem:
+                x["caixa_velha"] = lidas[2]             # e a curva da cópia de mais cedo diz que parou ali
+    else:
         _spv_cache[key] = {"ts": agora, "payload": payload}
     return payload, 200
 
@@ -29302,6 +29312,19 @@ def _spv_fonte_fora_payload(idusina, data, e) -> dict:
 
 def _spv_fonte_fora(idusina, data, e):
     return jsonify(_spv_fonte_fora_payload(idusina, data, e)), 502
+
+
+def _spv_sol_das_caixas(by_inv: dict) -> dict:
+    """{idinversor: parte do sol do dia que a caixa dele leu, de 0 a 1}. O sol é a corrente mediana das caixas em cada 10 min.
+    Contar leituras não serve: a caixa lê 24 h, e a que travou das 10h às 12h tem 92% delas e só 72% da soma."""
+    faixas = {}
+    for i, regs in by_inv.items():
+        for r in regs:
+            tot = sum(v for k, v in parse_cj(r["conteudojson"]).items() if k.startswith("Ipv") and v > 0)
+            faixas.setdefault(r["tsleitura_new"][11:15], {}).setdefault(i, []).append(tot)
+    sol = {f: _median([sum(v) / len(v) for v in d.values()]) for f, d in faixas.items()}
+    total = sum(sol.values())
+    return {i: sum(s for f, s in sol.items() if i in faixas[f]) / total if total else 0.0 for i in by_inv}
 
 
 def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) -> dict:
@@ -29372,9 +29395,15 @@ def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) 
     ordem = sorted(results.values(),
                    key=lambda x: [int(p) for p in re.findall(r"\d+", x["nome"])] or [9999])
     # A soma do dia depende de quantas leituras houve: a caixa de junção lê a cada ~2 min e o inversor a cada 1. Juntas, as
-    # strings boas de quem lê menos sairiam "corrente baixa"; por isso cada fonte se compara só com a dela (28/12/2026)
-    med_usina, da_caixa = 0.0, {i for i, rr in by_inv.items() if rr[0].get("caixa")}
-    for grupo in ([x for x in ordem if x["id"] in da_caixa], [x for x in ordem if x["id"] not in da_caixa]):
+    # strings boas de quem lê menos sairiam "corrente baixa"; por isso cada fonte se compara só com a dela (28/12/2026). E a
+    # caixa que travou ou calou parte do dia soma menos: até 10% do sol, a soma dela se corrige; acima, não se compara com as
+    # vizinhas (fica a comparação dentro do próprio inversor)
+    med_usina, sol = 0.0, _spv_sol_das_caixas({i: rr for i, rr in by_inv.items() if rr[0].get("caixa")})
+    caixas = [x for x in ordem if sol.get(x["id"], 0.0) >= SPV_SUB_FRAC]
+    for x in caixas:
+        for d in [x] + x["strings"]:
+            d.update({k: round(d[k] / sol[x["id"]], 1) for k in ("mediana", "media", "energia") if k in d})
+    for grupo in (caixas, [x for x in ordem if x["id"] not in sol]):
         if grupo:
             _marca_inv_sub(grupo)   # sinaliza inversores abaixo da mediana dos pares da usina
             med_usina = _spv_med_usina(grupo)   # pct/sub de cada string vs a USINA inteira (cross-inversor)

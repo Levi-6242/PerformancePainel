@@ -165,7 +165,8 @@ console.log(JSON.stringify({
 
 
 def test_o_recado_da_curva_tem_o_tentar_de_novo_e_a_espera_dita():
-    assert 'data-curvanovo="${esc(u.u + "|" + i.n + "|" + dia)}">Tentar de novo</button>' in SALA
+    assert 'data-curvanovo="${esc(k)}">Tentar de novo</button>' in SALA
+    assert 'denovoCurva(bruta, u.u + "|" + i.n + "|" + dia)' in SALA
     assert "ESPERA_CURVA[u.u + \"|\" + dia] ? " in SALA
     assert "if ((x = q(\"[data-curvanovo]\")))" in SALA
 

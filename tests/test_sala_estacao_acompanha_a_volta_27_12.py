@@ -108,6 +108,23 @@ R.push([pedidos(), estacao()]); ETM = () => ({rows: [linha("2026-12-26 10:10", 9
     assert voltou[0] == 3 and "987 W/m² pico de hoje" in voltou[1]
 
 
+def test_das_duas_estacoes_a_que_falha_numa_volta_fica_com_a_leitura_que_tinha():
+    """A MAB100 e a TIM100 têm duas (28/12/2026): com uma delas lida, a falha da outra apagava a leitura boa dela, e a aba dizia
+    "sem leitura hoje" até a volta em que ela respondesse."""
+    antes, falhou, voltou = _pagina("""
+const de = (k, mais) => Object.assign(mais, {usina: "Usina A · ESTM_" + k, etm_est: "ESTM_" + k});
+const lida = (k, hora, pico) => de(k, linha("2026-12-26 " + hora, pico)), leu = async (...rows) => { ETM = () => ({rows}); };
+await leu(lida(1, "10:00", 500), lida(2, "10:00", 900)); await abre(); R.push(estacao());
+await leu(lida(1, "10:05", 510), de(2, Object.assign({}, vazia))); await passa(5); R.push(estacao());
+await leu(lida(1, "10:10", 520), lida(2, "10:10", 920)); await passa(5); R.push(estacao());""")
+    def leitura(k, hora, pico):
+        return rf"ESTM {k} · lido às {hora} .*?POA {pico} W/m² pico de hoje"
+    assert re.search(leitura(1, "10:00", 500) + ".*?" + leitura(2, "10:00", 900), antes), antes
+    assert re.search(leitura(1, "10:05", 510) + ".*?" + leitura(2, "10:00", 900), falhou), falhou
+    assert "sem leitura hoje" not in falhou
+    assert re.search(leitura(1, "10:10", 520) + ".*?" + leitura(2, "10:10", 920), voltou), voltou
+
+
 def test_a_primeira_leitura_que_falha_nao_fica_piscando_a_cada_volta():
     lendo, caiu, relendo = _pagina("""
 let solta; ETM = () => new Promise((r, x) => { solta = x; }); await abre(); R.push(estacao());
@@ -191,7 +208,9 @@ def test_a_os_e_o_excel_nao_levam_a_leitura_de_outro_dia():
 ROTAS["/os/_nexus/sessao"] = () => ({}); ROTAS["/api/sala/exportar"] = () => ({}); const obs = async () => { osDaEstacao(); await passa(0); return OS_ULTIMA.p.get("obs"); };
 us[0].etm_alarmes = ["GHI zerado no mês"];
 await abre(); ETM = () => ({rows: [linha("2026-12-26 10:05", 987, {flags: [{t: "POA zerado", tipo: "crit", sensor: "POA", info: "pico 0 W/m²"}]})]}); await passa(5); R.push(await obs());
-const u = usinas()[0]; D.pot = {usina: u.u, dia: "2026-12-26", inv: {"Inversor 1": [[540, 10]]}}; await exportar("pot"); D.pot.dia = "2026-12-25"; await exportar("pot");
+const lido = {inv: {"Inversor 1": [[540, 10]]}};
+D.potd = {usina: usinas()[0].u, dias: {"2026-12-26": lido, "2026-12-25": lido}, irr: {}, sem: ""};
+POT.fim = "2026-12-26"; await exportar("pot"); POT.fim = "2026-12-25"; await exportar("pot");
 ETM = falha; await passa(14 * 60); R.push(await obs()); R.push(CORPOS.filter(c => c[0] === "/api/sala/exportar").map(c => c[1].abas.map(a => a.nome)));""")
     assert hoje == "Estação meteorológica com anomalia (POA: POA zerado (pico 0 W/m²)), verificar"
     assert ontem == "Estação meteorológica com anomalia (GHI zerado no mês), verificar"          # sem leitura hoje: os sinais do mês

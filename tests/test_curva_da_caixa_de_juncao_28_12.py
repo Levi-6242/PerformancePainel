@@ -45,6 +45,7 @@ class _Fonte:
 
     def __init__(self, inversor=(), caixas=(), devs=DEVS):
         self.inversor, self.caixas, self.devs, self.pedidos = list(inversor), caixas, devs, []
+        self.inversor_fora = False                                  # a consulta de um inversor só, no dia passado
 
     def post(self, url, headers=None, json=None, timeout=None):
         tipo = "hoje" if url.endswith("/day_inverter") else json["data_type"]
@@ -55,6 +56,8 @@ class _Fonte:
             return self.caixas if isinstance(self.caixas, _Resp) else _Resp(200, list(self.caixas))
         if tipo == "inverter" and json.get("idinverter") is None:
             return _Resp(400, {}, text='{"error": "Resposta grande demais"}')      # a usina de 20 inversores
+        if tipo == "inverter" and self.inversor_fora:
+            return _Resp(503, {})
         if tipo == "inverter":
             return _Resp(200, [r for r in self.inversor if r["idefinversor"] == json["idinverter"]])
         return _Resp(200, self.inversor)
@@ -212,6 +215,33 @@ def test_a_caixa_que_nao_respondeu_nao_fica_guardada_e_volta_na_proxima(usina, m
     assert _inv(usina(_Fonte(TODOS, CAIXAS)), "Inversor 2.2")
 
 
+@pytest.mark.parametrize("motivo, permite", [("fora", True), ("cota", False)])
+def test_a_copia_da_manha_nao_responde_pela_leitura_que_falhou(usina, monkeypatch, motivo, permite):
+    """A caixa lida às 05:40, sem corrente ainda, e a consulta do meio-dia que falha: a tela dizia "nenhuma string deste
+    inversor passou de 1 A neste dia" ao lado das strings com 8 A, e a resposta ficava guardada."""
+    usina(_Fonte(TODOS, _da_caixa("A2350000021", S21, ini=5, ate=6) + _da_caixa("A2350000022", S22, ini=5, ate=6, idc=791)))
+    app._pv_comb_cache[PLATINA]["ts"] -= 3600
+    app._spv_cache.clear()
+    monkeypatch.setattr(app, "_pv_cota_permite", lambda: permite)
+    d = usina(_Fonte(TODOS, _Resp(503, {})))
+    assert d["inversores"] == [] and {x["caixa"] for x in d["faltando"]} == {motivo}
+    assert not app._spv_cache, "guardada, o 'Tentar de novo' mostraria a mesma falha"
+
+
+@pytest.mark.parametrize("motivo, permite", [("fora", True), ("cota", False)])
+def test_a_curva_que_para_na_copia_da_manha_diz_que_parou_ali(usina, monkeypatch, motivo, permite):
+    usina(_Fonte(TODOS, _da_caixa("A2350000021", S21, ate=9)))
+    app._pv_comb_cache[PLATINA]["ts"] -= 3600
+    app._spv_cache.clear()
+    monkeypatch.setattr(app, "_pv_cota_permite", lambda: permite)
+    i = _inv(usina(_Fonte(TODOS, _Resp(503, {}))), "Inversor 2.1")
+    assert i["curva"]["ST 01"]["x"][-1] == "09:00" and i["caixa_velha"] == motivo and not app._spv_cache
+    monkeypatch.setattr(app, "_pv_cota_permite", lambda: True)
+    monkeypatch.setattr(app, "_pv_comb_falhou", {})
+    i = _inv(usina(_Fonte(TODOS, CAIXAS)), "Inversor 2.1")
+    assert i["curva"]["ST 01"]["x"][-1] == "12:00" and "caixa_velha" not in i and app._spv_cache
+
+
 def test_com_a_cota_na_reserva_diz_a_cota_e_nao_pede(usina, monkeypatch):
     monkeypatch.setattr(app, "_pv_cota_permite", lambda: False)
     fonte = _Fonte(TODOS, CAIXAS)
@@ -227,6 +257,45 @@ def test_a_caixa_congelada_diz_desde_quando(usina):
     d = usina(_Fonte(_do_inversor(I21) + _do_inversor(I22), _da_caixa("A2350000021", S21) + cong))
     assert _inv(d, "Inversor 2.1") and _inv(d, "Inversor 2.2") is None
     assert d["faltando"] == [{"id": I22, "nome": "Inversor 2.2", "caixa": "congelada", "caixa_desde": "06:00"}]
+
+
+def test_a_caixa_que_travou_depois_da_meia_noite_diz_que_travou(usina):
+    """A madrugada lida em zero ficava na curva, e a caixa travada às 05:30 saía como "nenhuma string passou de 1 A"."""
+    cong = _da_caixa("A2350000022", [6.14, 1.0, 2.0], ini=0, idc=791)
+    for r in cong:
+        if r["tsleitura"][11:16] >= "05:30":
+            r["conteudojson"].update(Ipv1=6.14, Ipv2=1.0, Ipv3=2.0)
+    d = usina(_Fonte(_do_inversor(I21) + _do_inversor(I22), _da_caixa("A2350000021", S21, ini=0) + cong))
+    assert d["faltando"] == [{"id": I22, "nome": "Inversor 2.2", "caixa": "congelada", "caixa_desde": "05:30"}]
+
+
+def _sem(leituras, ini, fim):
+    """As leituras da caixa sem o trecho de `ini` a `fim`: o que ela travou ou calou não entra na curva."""
+    return [r for r in leituras if not ini <= r["tsleitura"][11:16] <= fim]
+
+
+@pytest.mark.parametrize("calou", [("00:00", "11:05"), ("10:00", "12:00")], ids=["a_manha", "duas_horas_do_meio_dia"])
+def test_a_caixa_que_perdeu_parte_do_sol_nao_deixa_laranja_as_strings_boas(usina, calou):
+    """Platina 1, 1.18 (02/12/2026): a caixa parada de 00:00 a 11:05. A soma do dia dela é menor porque ela leu menos, e as
+    strings, iguais às vizinhas, saíam em laranja. Contar leitura não serve: a caixa lê 24 h, e duas horas do meio do dia são 8%
+    das leituras e um terço da soma. A que é fraca de verdade segue marcada."""
+    dia = dict(dia=ONTEM, ini=0, ate=23)
+    caixas = (_da_caixa("A2350000021", [15.0] * 4, **dia) + _sem(_da_caixa("A2350000022", [15.0] * 4, idc=791, **dia), *calou)
+              + _da_caixa("A2350000023", [15.0, 15.0, 15.0, 12.0], idc=792, **dia))
+    d = usina(_Fonte([], caixas), ONTEM)
+    assert {i["nome"]: [s["nome"] for s in i["strings"] if s["sub"]] for i in d["inversores"]} == {
+        "Inversor 2.1": [], "Inversor 2.2": [], "Inversor 2.3": ["ST 04"]}
+    assert not any(i.get("inv_sub") for i in d["inversores"]) and d["total_abaixo"] == 1
+
+
+def test_a_caixa_que_perdeu_pouco_sol_se_compara_no_mesmo_trecho(usina):
+    """Meia hora perto do meio-dia são 8% da soma: a string a 97% das vizinhas cairia abaixo dos 90%, e a fraca segue fraca."""
+    dia = dict(dia=ONTEM, ini=0, ate=23)
+    caixas = (_da_caixa("A2350000021", [15.0] * 4, **dia) + _da_caixa("A2350000023", [15.0] * 4, idc=792, **dia)
+              + _sem(_da_caixa("A2350000022", [14.55, 14.55, 14.55, 12.9], idc=791, **dia), "11:30", "11:35"))
+    i = _inv(usina(_Fonte([], caixas), ONTEM), "Inversor 2.2")
+    assert [(s["nome"], s["pct"], s["sub"]) for s in i["strings"]] == [
+        ("ST 01", 97, False), ("ST 02", 97, False), ("ST 03", 97, False), ("ST 04", 86, True)]
 
 
 def test_a_caixa_que_so_leu_zero_nao_e_falta_de_leitura(usina):
@@ -296,6 +365,20 @@ def test_dia_passado_com_a_caixa_fora_nao_fica_guardado(usina):
     assert _inv(usina(fonte, ONTEM), "Inversor 2.2"), "a caixa voltou, e a tela segue sem o 2.2"
 
 
+def test_dia_passado_com_a_consulta_de_um_inversor_fora_nao_fica_guardado(usina, monkeypatch):
+    """A caixa traz dois dos três, a consulta do terceiro dá 503 e a reserva responde sem curva: o dia ficava guardado sem ele,
+    e a tela dizia que a fonte respondeu."""
+    monkeypatch.setattr(app, "_spv_trygenerate_st", lambda inv, data: (None, "sem_curva_na_fonte"))
+    caixas = _da_caixa("A2350000021", S21, dia=ONTEM, ate=18) + _da_caixa("A2350000022", S22, dia=ONTEM, ate=18, idc=791)
+    fonte = _Fonte(_do_inversor(I23, dia=ONTEM, ate=18, ipvs=S21), caixas)
+    fonte.inversor_fora = True
+    d = usina(fonte, ONTEM)
+    assert [x["nome"] for x in d["faltando"]] == ["Inversor 2.3"] and d["motivo_api"] == "http_503" and not app._spv_cache
+    fonte.inversor_fora = False
+    d = usina(fonte, ONTEM)
+    assert _inv(d, "Inversor 2.3") and not d.get("faltando") and "motivo_api" not in d and app._spv_cache
+
+
 def test_o_inversor_cadastrado_duas_vezes_sai_uma_vez_so(usina, monkeypatch):
     """Tanabi 2 (25/09/2026): o mesmo inversor aparece duas vezes na fonte, com o mesmo número de série, e só um dos nomes
     está no cadastro."""
@@ -335,9 +418,3 @@ def test_a_tela_diz_que_a_corrente_vem_da_caixa_de_juncao():
     assert "não respondeu com a leitura das caixas de junção" in fora and "cota" in cota
     assert "caixas de junção" in ontem and ontem.endswith("a reserva em potência (PV Plataforma) está com o token vencido: "
                                                          "renove na tela Tokens")
-
-
-def test_a_falha_passageira_da_caixa_tem_o_tentar_de_novo():
-    """Sem o botão, a caixa que não respondeu uma vez deixava o inversor sem curva até recarregar a página."""
-    assert 'tentar: ["fora", "cota"].includes((daFalta(d, invNome, iv.id) || {}).caixa)' in SALA
-    assert 'bruta.erro || bruta.tentar ? ` <button class="btnl" data-curvanovo=' in SALA

@@ -3208,17 +3208,29 @@ o usava). Agora, em `_spv_usina_monta`:
 - **De quem é a curva da caixa**: o inversor com no máximo uma `Ipv` com corrente no dia inteiro (a Tanabi manda uma só, a soma
   dele), em usina String Box do cadastro ou com o inversor gerando: é a porta do drill (`_spv_sem_string_propria`). Quem manda a
   própria corrente fica com ela; sem caixa, fica o que era antes.
-- **Hoje**: a `_pv_combiner_usina`, com a validade da tela (5 min), junto com o `day_inverter` na String Box do cadastro. A cópia
-  guardada de outro dia não serve. Leitura que falhou não fica guardada, para o "Tentar de novo" ler de verdade.
+- **Hoje**: a `_pv_combiner_usina`, com a validade da tela (5 min), junto com o `day_inverter` na String Box do cadastro. A
+  cópia guardada de outro dia não serve. Leitura que falhou não fica guardada, para o "Tentar de novo" ler de verdade. **A
+  cópia de mais cedo não responde pela consulta que falhou agora** (a das 05:40 dizia, às 14h, que nenhuma string passou de
+  1 A): quem não tem curva nela diz `fora` ou `cota`, e quem tem leva `caixa_velha`, que a tela escreve ("A curva vai só até
+  as 09:28: a API PV não respondeu de novo agora").
 - **Dia passado**: a caixa vai na frente, com 1 consulta da cota para a usina inteira; o caminho do inversor custava uma por
-  inversor na usina de 20 para não achar nada. Só o inversor que ela não trouxe é perguntado um a um e, sem corrente, vai para a
-  potência. Fica em `_spv_caixa_hist`, num bloco só. **A consulta da caixa de um dia passado não foi provada na API de verdade**
-  (as 720 leituras medidas em 16/09 eram do dia; os testes não podem chamar a API PV).
+  inversor na usina de 20 para não achar nada. Só o inversor que ela não trouxe é perguntado um a um e, sem corrente, vai para
+  a potência; se essa consulta falha, o dia não fica guardado e o `motivo_api` diz. Fica em `_spv_caixa_hist`, num bloco só.
+  **A consulta da caixa de um dia passado não foi provada na API de verdade** (as 720 leituras medidas em 16/09 eram do dia;
+  os testes não podem chamar a API PV).
 - **A soma do dia só se compara dentro da mesma fonte**: ela depende de quantas leituras houve, a caixa lê a cada ~2 min e o
-  inversor a cada 1. Juntas, a string boa de quem lê menos sairia laranja.
-- **Quem fica sem curva diz por quê** (`faltando[].caixa`, também hoje): `sem_leitura`, `congelada` (com a hora), `sem_corrente`
-  (nenhuma string passou de 1 A), `fora`, `cota`. A tela escreve em `CAIXA_PORQUE`; `fora` e `cota` têm "Tentar de novo".
-- Prova: `tests/test_curva_da_caixa_de_juncao_28_12.py`.
+  inversor a cada 1. Juntas, a string boa de quem lê menos sairia laranja. **E entre as caixas conta o sol que cada uma leu**
+  (`_spv_sol_das_caixas`), não as leituras: ela lê 24 h, e a que travou das 10h às 12h tem 92% das leituras e 72% da soma. Até
+  10% do sol perdido (`SPV_SUB_FRAC`) a soma se corrige; acima, o inversor só se compara consigo mesmo.
+- **Quem fica sem curva diz por quê** (`faltando[].caixa`, também hoje): `sem_leitura`, `congelada` (com a hora; também a que
+  leu a madrugada em zero e travou depois), `sem_corrente` (nenhuma string passou de 1 A), `fora`, `cota`. A tela escreve em
+  `CAIXA_PORQUE`. A falha que passa (`fora`, `cota` e o `motivo_api` de `SPV_PASSA`) tem "Tentar de novo", e as outras também
+  enquanto o dia é hoje (às 7h a caixa ainda não passou de 1 A): na aba Strings, na linha aberta das Ocorrências e na Corrente
+  das strings.
+- **A curva é só de quem ela diz ser**: a resposta traz a usina inteira, e a única caixa que respondeu dava a curva dela a todos
+  os outros. Item único só vale para outro nome na rota que responde um inversor por vez (`?inv=`) ou na usina de um só.
+- A `unidade` que a API PV manda é o nome da medida (`corrente`, `potencia`): a Sala e a tela das Falhas escrevem A e W.
+- Prova: `tests/test_curva_da_caixa_de_juncao_28_12.py` (a rota) e `tests/test_sala_curva_da_caixa_28_12.py` (a tela).
 
 ## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
 
@@ -4272,7 +4284,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     só, escolhida sem dizer). Essas saem direto da SunOp, num pedido só: o acervo do gêmeo guarda uma estação por usina e
     entregava o número de uma com o nome da outra. A AIML é a previsão da SunOp, e não uma estação. Com a SunOp pausada, 503
     com o motivo, nunca "sem leitura". Na aba (`etmEstacoes`), os picos, os sinais e o gráfico de cada uma, e de qual é a
-    irradiação da usina. Prova: `tests/test_curva_de_cada_estacao_28_12.py`.
+    irradiação da usina. A que falha sozinha numa volta fica com a leitura que tinha, com a hora dela. Prova:
+    `tests/test_curva_de_cada_estacao_28_12.py`.
   - **A estação acompanha a volta da tela (27/12/2026).** A lista das estações era lida uma vez por página: com a Sala aberta
     o dia inteiro, a aba ETM seguia com a análise da hora em que a página abriu e, no dia seguinte, com o pico da véspera como
     "pico de hoje". Agora cada volta de 5 min (`VOLTA`) pede de novo, uma vez, só o que está na tela
@@ -4682,8 +4695,8 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     - **Só a Strings e a Conferir fontes esperam as strings (28/12/2026).** A tela tinha a lista das abas que NÃO precisavam
       delas, e cada aba nova nascia presa: as Ocorrências sumiam até 27/12, a Potência e o Abaixo dos demais até 28/12, com
       leitura própria e o aviso "Não consegui ler esta usina". Agora a lista é a das que precisam. Dentro da Potência, a
-      Corrente das strings diz o que faltou a ela (`correnteStrings`), e o Excel recusa a potência que não chegou: saía com o
-      nome desta usina e os números da aberta antes. Prova: `tests/test_abas_sem_as_strings_28_12.py`.
+      Corrente das strings diz o que faltou a ela (`correnteStrings`), e o Excel leva o dia que está na tela: levava a última
+      potência que chegou, da usina aberta antes ou de outro dia. Prova: `tests/test_abas_sem_as_strings_28_12.py`.
     - Os trackers são pedidos **sempre que a usina é lida** (abrir, "Tentar de novo", "Ler agora", a virada do dia, depois da OS).
       Com a usina aberta, são pedidos também uma vez por volta de 5 min, quando falharam ou quando, depois das 7h, ainda não há
       leitura de hoje (também na pausa). A lista vazia de antes das 7h é pedida mais uma vez com sol: na API PV a madrugada
