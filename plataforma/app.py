@@ -47,6 +47,7 @@ except Exception:
     psycopg2 = None
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
+import medida_heap
 import medida_memoria
 import compacto
 import dias_em_bloco
@@ -29529,13 +29530,15 @@ def _ler_status_proprio() -> str:
         return ""
 
 
-# Quem prende a memória já solta (27/12/2026): quantas páginas de 4 KB cada uma das maiores variáveis toca
-# (`medida_memoria.paginas_presas`). Percorre os objetos um a um (de 20 a 60 s de processador) e traz do swap o que
-# estiver lá, então só duas vezes por subida, com 1 h e com 4 h no ar, e só com folga: longe da válvula de 6,5 GB e com
-# memória livre na máquina. O relatório leva a última, com a hora dela. Só no worker.
+# Quem prende a memória já solta (27/12/2026): quantas páginas de 4 KB cada variável toca (`medida_memoria.paginas_presas`) e o
+# que o alocador do Linux tem vivo sem dono achado (`medida_heap`). Percorre os objetos um a um (um a três minutos de
+# processador, com pausas) e traz do swap o que estiver lá, então só duas vezes por subida, com 1 h e com 4 h no ar, e só com
+# folga: longe da válvula de 6,5 GB e com memória livre na máquina. O relatório leva a última, com a hora dela. Só no worker.
+# A 1ª versão olhava as 30 maiores variáveis e deixou 1.827 de 3.432 MB sem dono (27/12, 12:36): agora vão todas, e também as
+# bibliotecas, as funções e o próprio alocador.
 PRESAS_PASSADAS = (6, 24)                  # passadas de 10 min do faxineiro
-PRESAS_VARIAVEIS = 30
 PRESAS_TETO_MB, PRESAS_LIVRE_MB = 4500, 2500
+PRESAS_CPU_S = 120.0                       # de processador, em cada uma das duas partes
 _PRESAS = {"passada": 0, "ultima": None}
 
 
@@ -29551,12 +29554,19 @@ def _presas_passada():
         return None
     medidas = _RELATORIO_ESTADO.get("medidas") or {}
     alvo = []
-    for nome in sorted(medidas, key=lambda n: -medidas[n]["mb"])[:PRESAS_VARIAVEIS]:
+    for nome in sorted(medidas, key=lambda n: -medidas[n]["mb"]):       # a maior primeiro: o objeto de duas fica com ela
         modulo, _, variavel = nome.rpartition(".")
         valor = getattr(_sys.modules.get(modulo), variavel, None)
-        if valor is not None:
+        if valor is not None and valor is not _PRESAS:
             alvo.append((nome, valor))
-    _PRESAS["ultima"] = dict(medida_memoria.paginas_presas(alvo), total_mb=round(ocupa))
+    marcas = {}
+    ultima = dict(medida_memoria.paginas_presas(alvo, cpu_s=PRESAS_CPU_S, resto=medida_memoria.resto_do_processo(_RAIZ),
+                                                marcas=marcas), total_mb=round(ocupa))
+    try:
+        ultima["alocador"] = medida_heap.medir(marcas.get("visto") or {}, marcas.get("paginas") or {}, cpu_s=PRESAS_CPU_S)
+    except Exception as e:                              # noqa: BLE001 — sem ela, a das variáveis vale sozinha
+        print(f"[janitor] leitura do alocador falhou: {e}")
+    _PRESAS["ultima"] = ultima
     return _PRESAS["ultima"]
 
 

@@ -19,8 +19,10 @@ dizer quanto falta explicar. Só observa: nenhum dado é lido por conteúdo, gua
 """
 import collections
 import ctypes
+import gc
 import heapq
 import itertools
+import os
 import sys
 import threading
 import time
@@ -297,18 +299,11 @@ def _filhos_de(o):
         if mgr is not None:
             return list(mgr.arrays) + list(mgr.axes)
         return [x for x in (getattr(o, "_ndarray", None), getattr(o, "_data", None)) if x is not None]
-    filhos = []
-    d = getattr(o, "__dict__", None)
-    if isinstance(d, dict):
-        filhos.append(d)
-    for cls in t.__mro__:
-        slots = cls.__dict__.get("__slots__", ())
-        for nome in (slots,) if isinstance(slots, str) else slots or ():
-            if isinstance(nome, str) and nome not in ("__dict__", "__weakref__"):
-                v = getattr(o, nome, None)
-                if v is not None:
-                    filhos.append(v)
-    return filhos
+    # O que o próprio objeto diz ao coletor que segura: atributos, `__slots__`, o cache do lru_cache, o que a função guardou no
+    # fecho, as variáveis do gerador. Pelo `__dict__` seria preciso criar o dicionário de cada objeto que ainda não tem um (do
+    # Python 3.13 em diante os atributos moram no objeto), e a medida gastaria a memória que veio medir. O tipo só entra
+    # quando se seguem as classes (`paginas_presas`, `resto`).
+    return gc.get_referents(o)
 
 
 def _marca(mapa, ende, n):
@@ -338,17 +333,49 @@ def _mb_paginas(mapa) -> float:
     return sum(m.bit_count() for m in mapa.values()) * PAGINA / 2**20
 
 
-def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fora: bool = True) -> dict:
+def _pacote(nome: str) -> str:
+    return nome.partition(".")[0].lstrip("_") or nome
+
+
+def resto_do_processo(pasta: str) -> list:
+    """[(nome, valores)] do que mora fora das variáveis da plataforma: as funções e as classes dela (cache de decorador, valor
+    padrão, fecho) e as variáveis de cada biblioteca, uma linha por pacote. `pasta`: a raiz da plataforma."""
+    raiz, casa, libs = os.path.normcase(pasta), [], {}
+    for nome, m in list(sys.modules.items()):
+        try:
+            valores = list(vars(m).values())
+        except TypeError:
+            continue
+        arq = getattr(m, "__file__", None) if type(m) is types.ModuleType else None
+        arq = os.path.normcase(os.path.abspath(arq)) if arq else ""
+        if arq.startswith(raiz) and "site-packages" not in arq:  # o ambiente do Python pode morar dentro da pasta
+            casa.extend(valores)
+        else:
+            libs.setdefault(_pacote(nome), []).extend(valores)
+    return ([("Funções e classes da plataforma", casa)] if casa else []) + [(f"Biblioteca {n}", v) for n, v in libs.items()]
+
+
+def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fora: bool = True, resto=(),
+                   teto: int = 40, marcas: dict | None = None) -> dict:
     """Quanto cada variável `[(nome, valor)]` segura em páginas, da primeira para a última (o objeto de duas fica com a
     primeira). {"variaveis": [{"nome", "objetos", "dado_mb", "paginas_mb", "so_dela_mb"}], "tocadas_mb": as páginas com
     algo vivo achado, "fora": o que as funções em execução nas outras threads seguram, com as que mais pesam,
-    "parcial", "cpu_s"}. `so_dela_mb` menos o dado é o que voltaria ao
+    "parcial", "cpu_s"}. Passando de `teto` linhas, ficam as que mais prendem e uma só com todas as outras juntas. `resto`:
+    mais candidatos, seguindo também funções e classes (`resto_do_processo`). `marcas` recebe o que foi visto e as páginas
+    tocadas, para a leitura do alocador (`medida_heap`, na plataforma) dizer o que ficou de fora. `so_dela_mb` menos o dado é o que voltaria ao
     sistema se ela coubesse num bloco só. Percorre tudo, sem amostra: é para rodar poucas vezes por dia."""
     c0, t0 = time.thread_time(), time.monotonic()
     # o que já foi visto, um bit a cada 16 bytes: um conjunto com o id() de milhões de objetos ocuparia centenas de MB
     visto: dict = {}
     estado = {"parou": False}
-    mapas, linhas = [], []
+    mapas, linhas, bytes_de = [], [], []
+    # as variáveis de um módulo só entram pelo módulo: toda função aponta para elas, e sem isto a primeira função levaria tudo
+    pula = set(_PULA_DIC)
+    for m in list(sys.modules.values()):
+        try:
+            pula.add(id(vars(m)))
+        except TypeError:
+            pass
 
     def acabou():
         if time.thread_time() - c0 >= cpu_s or time.monotonic() - t0 >= relogio_s:
@@ -356,7 +383,7 @@ def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fo
         time.sleep(0.001)                                   # deixa os outros laços passarem
         return estado["parou"]
 
-    def percorre(raiz, mapa):
+    def percorre(raiz, mapa, fica_de_fora=PULAR):
         # o caminho curto (texto, número, tupla: quase tudo) vai por extenso: são milhões de objetos
         n, b, pilha, ja, tam_de, faltam = 0, 0, [raiz], visto, sys.getsizeof, VOLTA
         while pilha:
@@ -389,11 +416,15 @@ def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fo
                 if t is tuple:
                     pilha.extend(o)
                 continue
-            if issubclass(t, PULAR) or e in _PULA_DIC:
+            if issubclass(t, fica_de_fora) or e in pula:
                 continue
             try:
                 for ende, tam in _blocos_de(o):
                     _marca(mapa, ende, tam)
+                    c = ja.get(ende >> 20)                  # a área à parte também fica marcada, para a `medida_heap`
+                    if c is None:
+                        c = ja[ende >> 20] = bytearray(8192)
+                    c[(ende >> 7) & 8191] |= 1 << ((ende >> 4) & 7)
                     bloco = max(32, (tam + 23) // 16 * 16)
                     b += bloco
                 n += 1
@@ -408,12 +439,15 @@ def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fo
         mapa: dict = {}
         n, b = percorre(valor, mapa)
         mapas.append(mapa)
+        bytes_de.append(b)
         linhas.append({"nome": nome, "objetos": n, "dado_mb": round(b / 2**20, 1), "paginas_mb": round(_mb_paginas(mapa), 1),
                        "ao_menos": estado["parou"]})
+    # As funções em execução vêm antes do `resto`: o que elas seguram também se alcança pela biblioteca de threads, e o nome da
+    # função diz mais que o dela
     # O que as funções em execução seguram nas outras threads (não é variável de módulo, e o relatório nunca via). Pelas
     # variáveis delas, e NUNCA pelo `gc.get_objects()`: ele devolve lista e tupla ainda pela metade, e ler uma delas
     # derruba o processo (aconteceu no teste, 27/12/2026)
-    resto = None
+    correndo = None
     if fora and not estado["parou"]:
         quem, mapa, n, b = [], {}, 0, 0
         eu = threading.get_ident()
@@ -427,16 +461,51 @@ def paginas_presas(candidatos, cpu_s: float = 90.0, relogio_s: float = 900.0, fo
                 quadro = quadro.f_back
         quadro = None
         mapas.append(mapa)
-        resto = {"objetos": n, "dado_mb": round(b / 2**20, 1), "paginas_mb": round(_mb_paginas(mapa), 1),
-                 "quem": sorted(quem, key=lambda q: -q["mb"])[:6]}
+        correndo = {"objetos": n, "dado_mb": round(b / 2**20, 1), "paginas_mb": round(_mb_paginas(mapa), 1),
+                    "quem": sorted(quem, key=lambda q: -q["mb"])[:6]}
+    mapa_correndo = mapas.pop() if correndo else None
+    for nome, valores in resto:
+        if estado["parou"]:
+            break
+        mapa, n, b = {}, 0, 0
+        for v in valores:
+            n1, b1 = percorre(v, mapa, types.ModuleType)
+            n, b = n + n1, b + b1
+        if n:
+            mapas.append(mapa)
+            bytes_de.append(b)
+            linhas.append({"nome": nome, "objetos": n, "dado_mb": round(b / 2**20, 1), "paginas_mb": round(_mb_paginas(mapa), 1),
+                           "ao_menos": estado["parou"]})
+    if correndo:
+        mapas.append(mapa_correndo)
     uma, mais = {}, {}
     for mapa in mapas:
         for c, m in mapa.items():
             u = uma.get(c, 0)
             mais[c] = mais.get(c, 0) | (u & m)
             uma[c] = u | m
-    for linha, mapa in zip(linhas + ([resto] if resto else []), mapas):
+    for linha, mapa in zip(linhas + ([correndo] if correndo else []), mapas):
         linha["so_dela_mb"] = round(_mb_paginas({c: m & ~mais[c] for c, m in mapa.items()}), 1)
-    return {"quando": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "variaveis": linhas, "fora": resto,
+    if marcas is not None:
+        marcas.update(visto=visto, paginas=uma)
+    if len(linhas) > teto:
+        # Milhares de variáveis pequenas: cada uma prende quase nada, e juntas podem prender muito. A soma das linhas perderia a
+        # página que duas pequenas dividem, então as outras se contam como uma só. As maiores também saem à parte: a grande e
+        # compacta "prende" menos que zero, e somada às pequenas esconderia o que elas prendem (prova no Linux, 27/12/2026)
+        prendem = sorted(range(len(linhas)), key=lambda i: linhas[i]["dado_mb"] - linhas[i]["so_dela_mb"])[:teto - teto // 2]
+        maiores = sorted(set(range(len(linhas))) - set(prendem), key=lambda i: -linhas[i]["dado_mb"])
+        ordem = prendem + maiores
+        juntas, alheias, das_outras = {}, {}, set(ordem[teto:])
+        for i, mapa in enumerate(mapas):
+            alvo = juntas if i in das_outras else alheias
+            for c, m in mapa.items():
+                alvo[c] = alvo.get(c, 0) | m
+        outras = [linhas[i] for i in ordem[teto:]]
+        linhas = [linhas[i] for i in sorted(ordem[:teto])] + [{
+            "nome": f"Outras {len(outras)} variáveis, juntas", "objetos": sum(v["objetos"] for v in outras),
+            "dado_mb": round(sum(bytes_de[i] for i in das_outras) / 2**20, 1), "paginas_mb": round(_mb_paginas(juntas), 1),
+            "so_dela_mb": round(_mb_paginas({c: m & ~alheias.get(c, 0) for c, m in juntas.items()}), 1),
+            "ao_menos": any(v["ao_menos"] for v in outras)}]
+    return {"quando": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "variaveis": linhas, "fora": correndo,
             "tocadas_mb": round(_mb_paginas(uma)), "parcial": estado["parou"], "cpu_s": round(time.thread_time() - c0, 1),
             "segundos": round(time.monotonic() - t0, 1)}

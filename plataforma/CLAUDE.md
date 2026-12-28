@@ -464,6 +464,12 @@ O tamanho de uma variável não diz quanto ela prende, então o worker passou a 
 objetos um a um. Sai no relatório (`presas`) e no Raio-X, "Quem prende a memória já liberada". **Nunca pelo
 `gc.get_objects()`**: ele devolve lista e tupla ainda pela metade, e ler uma derrubou o processo no teste; o que as funções
 seguram vem das variáveis delas (`sys._current_frames`). Prova: `tests/test_paginas_presas_27_12.py`.
+**A medida ampliada** (27/12/2026): olhando só as 30 maiores variáveis, 1.827 de 3.432 MB ficaram "sem dono", e isso não dizia
+se era dado pequeno, biblioteca ou página vazia. Agora vão todas as variáveis (as que menos prendem numa linha só), o cache
+escondido em função e as bibliotecas (`resto_do_processo`), e `medida_heap.py` percorre os pedaços da glibc por
+`/proc/self/mem`: cada página fica com dono, só com dado sem dono (pelo tipo escrito no próprio pedaço) ou vazia. Só vale com
+`PYTHONMALLOC=malloc`. Os filhos de um objeto vêm do `gc.get_referents`, não do `__dict__`: no Python 3.13+ pedir o
+`__dict__` cria um dicionário para cada objeto. Prova: `tests/test_medida_ampla_27_12.py` (o último só roda no Linux).
 **O registro das falhas de strings não se abre inteiro** (`dias_em_bloco.py`, 27/12/2026). `falhas_strings.json` crescia
 ~235 MB de memória por mês e a conta das falhas e os backfills o seguravam até o fim. `_falhas_persistir_mortas` devolve um
 `DiasEmBloco`: lê-se como o dicionário, um dia aberto por vez, e a gravação copia o texto dos dias que não mudaram (arquivo

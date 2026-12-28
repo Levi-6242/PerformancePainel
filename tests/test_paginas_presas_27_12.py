@@ -139,15 +139,30 @@ def test_o_worker_mede_com_1h_e_com_4h_no_ar(monkeypatch):
     feitas = []
     _maquina(monkeypatch, 3000, 6000)
     monkeypatch.setattr(app, "_RELATORIO_ESTADO", {"medidas": {"app._trk_eventos": {"mb": 9}, "app.nao_existe": {"mb": 5}}})
-    monkeypatch.setattr(app.medida_memoria, "paginas_presas", lambda alvo: feitas.append([n for n, _v in alvo]) or {"ok": 1})
+    monkeypatch.setattr(app.medida_memoria, "paginas_presas",
+                        lambda alvo, resto=(), marcas=None, **k: (feitas.append([n for n, _v in alvo]),
+                                                                  marcas.update(visto={1: 2}, paginas={3: 4}), {"ok": 1})[-1])
+    lidas = []
+    monkeypatch.setattr(app.medida_heap, "medir", lambda visto, paginas, **k: lidas.append((visto, paginas)) or {"regioes": 2})
     assert [i for i in range(1, 80) if app._presas_passada()] == [6, 24]
-    assert feitas[0] == ["app._trk_eventos"] and app._PRESAS["ultima"] == {"ok": 1, "total_mb": 3000}
+    assert feitas[0] == ["app._trk_eventos"] and app._PRESAS["ultima"] == {"ok": 1, "total_mb": 3000,
+                                                                                         "alocador": {"regioes": 2}}
+    assert lidas == [({1: 2}, {3: 4})] * 2
+
+
+def test_a_leitura_do_alocador_que_falha_nao_leva_a_das_variaveis(monkeypatch):
+    _maquina(monkeypatch, 3000, 6000, passada=5)
+    monkeypatch.setattr(app, "_RELATORIO_ESTADO", {"medidas": {"app._trk_eventos": {"mb": 9}}})
+    monkeypatch.setattr(app.medida_memoria, "resto_do_processo", lambda pasta: [])
+    monkeypatch.setattr(app.medida_heap, "medir", lambda *a, **k: 1 / 0)
+    r = app._presas_passada()
+    assert r["variaveis"][0]["nome"] == "app._trk_eventos" and "alocador" not in r
 
 
 @pytest.mark.parametrize("worker_mb,livre_mb", [(4600, 6000), (3000, 2000), (0, 6000)])
 def test_sem_folga_ou_fora_do_linux_nao_mede(monkeypatch, worker_mb, livre_mb):
     _maquina(monkeypatch, worker_mb, livre_mb, passada=5)
-    monkeypatch.setattr(app.medida_memoria, "paginas_presas", lambda alvo: pytest.fail("não era para medir"))
+    monkeypatch.setattr(app.medida_memoria, "paginas_presas", lambda *a, **k: pytest.fail("não era para medir"))
     assert app._presas_passada() is None
 
 
