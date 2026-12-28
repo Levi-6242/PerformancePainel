@@ -177,8 +177,8 @@ def test_a_curva_vazia_da_api_pv_diz_o_motivo():
     so_msg = {"inversores": [], "msg": "Sem dados de inversores para esta usina/data (API PV)."}
     script = js + "\nconsole.log(JSON.stringify([semCurvaPorque(" + json.dumps(d) + ", 'Inversor 1.3', 'COS: não há logger desta usina no Monitoramento do COS'), semCurvaPorque(" + json.dumps(so_msg) + ", 'Inversor 1', ''), semCurvaPorque({motivo_api: 'http_503'}, 'x', '')]));"
     a, b, c = _node(script)
-    assert a == ("API PV: a cota de consultas históricas da conta está na reserva (800 por dia, o resto fica para a coleta da "
-                 "noite; volta à meia-noite); a reserva em potência (PV Plataforma) está com o token vencido desde 30/11/2026 "
+    assert a == ("API PV: a cota de consultas históricas da conta está na reserva (o resto fica para a coleta da noite; volta à "
+                 "meia-noite); a reserva em potência (PV Plataforma) está com o token vencido desde 30/11/2026 "
                  "08:37: renove na tela Tokens; COS: não há logger desta usina no Monitoramento do COS")
     assert b == "Sem dados de inversores para esta usina/data (API PV)"
     assert c == "API PV: respondeu HTTP 503"
@@ -186,7 +186,7 @@ def test_a_curva_vazia_da_api_pv_diz_o_motivo():
 
 def test_a_tela_mostra_o_porque_e_de_onde_veio_a_curva():
     assert "let porqueCos = \"\";" in SALA and "if (c && c.s) { D.curvas[k] = c;" in SALA and 'porqueCos = (c && c.porque) || "";' in SALA
-    assert "vazia: true, porque: semCurvaPorque(d, invNome, porqueCos)}" in SALA
+    assert "vazia: true, porque: semCurvaPorque(d, invNome, porqueCos, iv.id)" in SALA
     # Potência › Corrente das strings e a aba Strings: o porquê no lugar do "sem curva" mudo
     assert '"Sem curva por string deste inversor neste dia" + (b.porque ? ": " + esc(b.porque) + "." : ".")' in SALA
     assert '"A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")' in SALA

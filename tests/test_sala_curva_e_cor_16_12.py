@@ -183,6 +183,7 @@ def spv(monkeypatch):
         time.sleep(0.6)
         return [{"idefinversor": 1}], None
     monkeypatch.setattr(app, "_pv_token_for", lambda idu: "tok")
+    monkeypatch.setattr(app, "_spv_nome_api", lambda idu: "")               # a lista de usinas da API, dublada
     monkeypatch.setattr(app, "_spv_day_records_hist", hist)
     monkeypatch.setattr(app, "_spv_payload_corrente",
                         lambda idu, tok, data, recs, full: {"idusina": idu, "data": data, "faltando": [],

@@ -3164,6 +3164,26 @@ com o inversor gerando igual aos vizinhos (as mesmas 6 em 7 dias de novembro). D
 Conferido nos dados reais: das 20 curvas da usina, 19 idênticas à função antiga; a do 1.18 deixa de acusar as 6. Teste:
 `tests/test_combiner_congelada_02_12.py`.
 
+**A curva por string da String Box vem da caixa de junção (28/12/2026)**, com o Inversor 2.2 da Santo Antônio da
+Platina 2 aberto: "como tem dados de tempo real e não tem curva?". A lista tirava o número da combiner, e o gráfico lia só o
+registro do inversor, que nessa usina tem 13 mil leituras no dia e nenhuma `Ipv`; quem não tinha corrente era jogado fora sem
+motivo, e a tela dizia que a fonte não trouxe a curva. O dia inteiro da caixa já vinha na mesma consulta (só a régua das falhas
+o usava). Agora, em `_spv_usina_monta`:
+- **De quem é a curva da caixa**: o inversor com no máximo uma `Ipv` com corrente no dia inteiro (a Tanabi manda uma só, a soma
+  dele), em usina String Box do cadastro ou com o inversor gerando: é a porta do drill (`_spv_sem_string_propria`). Quem manda a
+  própria corrente fica com ela; sem caixa, fica o que era antes.
+- **Hoje**: a `_pv_combiner_usina`, com a validade da tela (5 min), junto com o `day_inverter` na String Box do cadastro. A cópia
+  guardada de outro dia não serve. Leitura que falhou não fica guardada, para o "Tentar de novo" ler de verdade.
+- **Dia passado**: a caixa vai na frente, com 1 consulta da cota para a usina inteira; o caminho do inversor custava uma por
+  inversor na usina de 20 para não achar nada. Só o inversor que ela não trouxe é perguntado um a um e, sem corrente, vai para a
+  potência. Fica em `_spv_caixa_hist`, num bloco só. **A consulta da caixa de um dia passado não foi provada na API de verdade**
+  (as 720 leituras medidas em 16/09 eram do dia; os testes não podem chamar a API PV).
+- **A soma do dia só se compara dentro da mesma fonte**: ela depende de quantas leituras houve, a caixa lê a cada ~2 min e o
+  inversor a cada 1. Juntas, a string boa de quem lê menos sairia laranja.
+- **Quem fica sem curva diz por quê** (`faltando[].caixa`, também hoje): `sem_leitura`, `congelada` (com a hora), `sem_corrente`
+  (nenhuma string passou de 1 A), `fora`, `cota`. A tela escreve em `CAIXA_PORQUE`; `fora` e `cota` têm "Tentar de novo".
+- Prova: `tests/test_curva_da_caixa_de_juncao_28_12.py`.
+
 ## Trackers: só se julga depois que a frota começa a rastrear (27/11/2026)
 
 Levi, com a Sete Lagoas (2C) dizendo "43 trackers novos ... parou em 27/11": "provavelmente era início do dia, que estava

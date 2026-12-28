@@ -153,6 +153,7 @@ def test_dia_passado_com_inversor_faltando_nao_fica_no_cache_para_sempre(monkeyp
     monkeypatch.setattr(app, "DASH_PASSWORD", "")
     monkeypatch.setattr(app, "_spv_cache", {})
     monkeypatch.setattr(app, "_pv_token_for", lambda idusina: "tok")
+    monkeypatch.setattr(app, "_spv_nome_api", lambda idusina: "")            # a lista de usinas da API, dublada
     monkeypatch.setattr(app, "_spv_day_records_hist", lambda idusina, token, data: ([], "sem_dados_api"))
     chamadas = []
 

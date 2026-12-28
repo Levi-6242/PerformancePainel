@@ -13641,13 +13641,14 @@ def _pv_cota_permite() -> bool:
     return True
 
 
-def _pv_combiner_usina(plant_id, force=False) -> dict:
+def _pv_combiner_usina(plant_id, force=False, validade=None) -> dict:
     """Combiner de TODA a usina em UMA chamada. → {idinversor: {"strings", "ts", "idcombiner"}}.
 
-    Cacheado por usina (CACHE_TTL). Falha devolve o último bom, nunca envenena com {} — senão a
-    String Box PISCA para "sem visão", o mesmo cuidado que a fonte antiga já tinha."""
+    Cacheado por usina (`_pv_comb_ttl`; `validade` em segundos = a de quem abriu a curva na tela, que quer o dia até
+    agora). Falha devolve o último bom, nunca envenena com {} — senão a String Box PISCA para "sem visão", o mesmo
+    cuidado que a fonte antiga já tinha."""
     ent = _pv_comb_cache.get(plant_id)
-    if ent and not force and (time.time() - ent["ts"]) < _pv_comb_ttl():
+    if ent and not force and (time.time() - ent["ts"]) < (validade or _pv_comb_ttl()):
         return ent["por_inv"]
     prev = (ent or {}).get("por_inv") or {}
     if not force and (time.time() - _pv_comb_falhou.get(plant_id, 0.0)) < PV_COMB_ESPERA_FALHA_S:
@@ -28499,14 +28500,14 @@ def _spv_day_records_hist(idusina, token, data: str):
     return recs, None
 
 
-def _spv_day_records_por_inversor(idusina, token, d):
+def _spv_day_records_por_inversor(idusina, token, d, ids=None):
     """(registros, motivo) do dia de uma usina grande demais para uma consulta só, um inversor por vez. A Tupi Paulista
     (20 inversores) dava `400 {"error": "Resposta grande demais", ... "um único dispositivo (idinverter ou device_id)"}`
     em todo dia passado (04/10/2026, na conferência da 2C sem o e-mail); por inversor, 1.440 registros cada. Os ids vêm
     do de-para da 2C (`PV_INV_NOMES`: a conta oem@ não lista dispositivos) ou do `plant_devices`. O registro por inversor
     vem sem o `idefinversor` e é carimbado aqui. Custa 1 consulta da cota histórica por inversor, e um inversor que
-    falha derruba o dia: dia pela metade não vale."""
-    ids = list(_pv_inv_nomes_de(idusina).keys())
+    falha derruba o dia: dia pela metade não vale. `ids` = só estes (os que a caixa de junção não trouxe)."""
+    ids = list(ids or _pv_inv_nomes_de(idusina).keys())
     if not ids:
         try:
             ids = list((_pv_dev_names(idusina, token) or {}).keys())
@@ -28546,6 +28547,125 @@ def _spv_day_records_por_inversor(idusina, token, d):
                 x["idefinversor"] = inv
         recs.extend(x for x in lote if isinstance(x, dict))
     return recs, None
+
+
+# A CURVA POR STRING DA USINA DE STRING BOX (28/12/2026, na Santo Antônio da Platina 2: "como tem dados de tempo real
+# e não tem curva?"). O registro do inversor dessas usinas não traz corrente por string: ela vem da caixa de junção (o
+# `combiner` da API PV), de onde a lista já tira os números. A curva lia só o registro do inversor e jogava fora, calada,
+# quem não tinha corrente: nas 38 String Box ela nunca existiu, e a tela culpava a fonte. A consulta da caixa traz o dia
+# INTEIRO da usina de uma vez (~1 leitura a cada 2 min): a de hoje é a mesma que a lista usa; a do dia passado é a mesma,
+# com o dia, e fica guardada num bloco só (dia fechado não muda; prazo e teto no `_JANITOR_REG`).
+_spv_caixa_hist = {}          # (idusina, "DD/MM/AAAA") → {"ts": último uso, "bloco": (curvas, congeladas)}
+
+
+def _spv_nome_api(idusina) -> str:
+    try:
+        return next((p["nome"].strip() for p in get_plants(get_token()) if p["id"] == idusina), "")
+    except Exception:                                        # noqa: BLE001 — sem a lista, a usina segue sem nome
+        return ""
+
+
+def _spv_caixas(idusina, token, data: str, iso: str, hoje: bool):
+    """(curvas, congeladas, motivo) das caixas de junção no dia: {idinversor: {IpvN: [(HH:MM, A)]}}, {idinversor: desde
+    quando repete a mesma leitura} e, quando a leitura não veio, por quê: "cota" ou "fora"."""
+    def congeladas(por_inv):
+        return {i: str(d.get("congelada_desde") or "")[11:16] for i, d in (por_inv or {}).items() if d.get("congelada")}
+    if hoje:
+        por_inv = _pv_combiner_usina(idusina, validade=CACHE_TTL)
+        ent = _pv_comb_cache.get(idusina) or {}
+        if ent.get("dia") != iso:                            # de manhã cedo a cópia ainda é a de ontem: não é o dia de hoje
+            return {}, {}, "fora" if _pv_cota_permite() else "cota"
+        return compacto.abre(ent.get("curvas")) or {}, congeladas(por_inv), None
+    k = (int(idusina), data)
+    ent = _spv_caixa_hist.get(k)
+    if not ent:
+        if not _pv_cota_permite():
+            return {}, {}, "cota"
+        try:
+            r = _http().post(f"{PV_V2_BASE}/custom_query",
+                             headers={"x-access-token": token, "Content-Type": "application/json"},
+                             json={"id": idusina, "data_type": "combiner", "period": iso[:4] + iso[5:7], "day": int(iso[8:])},
+                             timeout=90)
+            _pv_cota_le(r)
+            rows = r.json() if r.status_code == 200 else None
+        except Exception as e:                               # noqa: BLE001 — sem a caixa, a curva segue o caminho de antes
+            print(f"[spv] caixas de junção {idusina} {data}: {type(e).__name__}: {str(e)[:120]}")
+            return {}, {}, "fora"
+        devs = _pv_plant_devices(idusina) if rows and isinstance(rows, list) else []
+        if not isinstance(rows, list) or (rows and not devs and idusina not in _pv_devs_cache):
+            return {}, {}, "cota" if r.status_code == 429 else "fora"      # a lista de dispositivos que falhou também é falha
+        parada = _pv_comb_parse(rows, devs, agora=f"{iso} 23:59:59", max_idade_h=24)
+        ent = _spv_caixa_hist[k] = {"ts": 0.0, "bloco": compacto.guarda((_pv_comb_curvas(rows, devs, iso), congeladas(parada)))}
+    ent["ts"] = time.time()
+    curvas, cong = compacto.abre(ent["bloco"])
+    return curvas, cong, None
+
+
+def _spv_sem_string_propria(records, iso: str, string_box: bool) -> list:
+    """Os inversores cuja corrente por string não vem no registro deles: no dia inteiro, no máximo UMA `Ipv` leu corrente
+    (a Tanabi manda uma só, a soma do inversor), e a usina é String Box no cadastro ou ele gerou. É a porta do detalhe
+    (`_pv_plant_inversores_busca`), que olha a última leitura; aqui, o dia."""
+    reais, gera = {}, set()
+    for r in records:
+        i = r.get("idefinversor")
+        if len(reais.setdefault(i, set())) > 1 or not str(r.get("tsleitura_new") or iso).startswith(iso):
+            continue                                         # já achou duas strings dele: não abre os outros registros
+        cj = parse_cj(r.get("conteudojson"))
+        reais[i].update(k for k, v in cj.items()
+                        if k.startswith("Ipv") and isinstance(v, (int, float)) and v > STRING_SEM_CORRENTE_A)
+        if isinstance(cj.get("Pac"), (int, float)) and cj["Pac"] >= MACRO_POT_INV_MIN:
+            gera.add(i)
+    return [i for i, ks in reais.items() if i is not None and len(ks) <= 1 and (string_box or i in gera)]
+
+
+def _spv_das_caixas(inversores, lidas, iso: str):
+    """(registros, porque): a curva da caixa de cada um dos `inversores` no formato do registro dele, com a hora da caixa e
+    a marca `caixa`; e, de quem ficou sem, por quê: "sem_leitura", "congelada" (com `caixa_desde`), "sem_corrente"
+    (nenhuma string passou de STRING_JANELA_MIN_A), "fora" ou "cota"."""
+    curvas, congeladas, motivo = lidas
+    regs, porque = [], {}
+    for i in inversores:
+        c = curvas.get(i) or {}
+        if any(v > STRING_JANELA_MIN_A for pts in c.values() for _h, v in pts):
+            por_hora = {}
+            for k, pts in c.items():
+                for hm, v in pts:
+                    por_hora.setdefault(hm, {})[k] = v
+            regs += [{"idefinversor": i, "tsleitura_new": f"{iso} {hm}:00", "conteudojson": cj, "caixa": True}
+                     for hm, cj in por_hora.items()]
+        elif not motivo and not c and i in congeladas:
+            porque[i] = {"caixa": "congelada", "caixa_desde": congeladas[i]}
+        else:
+            porque[i] = {"caixa": motivo or ("sem_corrente" if c else "sem_leitura")}
+    return regs, porque
+
+
+def _spv_dia_passado(idusina, token, data: str, iso: str, string_box: bool, nome_api: str):
+    """(registros, motivo_api, porque, faltam, caixa_falhou) do DIA PASSADO. Na String Box a caixa de junção vai na frente:
+    1 consulta traz a usina inteira, e o caminho do inversor custava uma por inversor (a API recusa a usina de 20) para
+    não achar nada. Quem a caixa não trouxe (`faltam`) segue pelo registro dele e, depois, pela potência."""
+    lidas = _spv_caixas(idusina, token, data, iso, False) if string_box and iso else None
+    if lidas and lidas[0]:
+        invs = _spv_inversores_hist(idusina, token, nome_api)       # os do cadastro: o mesmo inversor pode vir duas vezes
+        regs, porque = _spv_das_caixas([i for i, _n in invs], lidas, iso)
+        if regs:
+            tem = {r["idefinversor"] for r in regs}
+            faltam, outros, motivo = [(i, n) for i, n in invs if i not in tem], [], None
+            if faltam:
+                outros, motivo = _spv_day_records_por_inversor(idusina, token, ler_data(data, "%d/%m/%Y"),
+                                                               [i for i, _n in faltam])
+            regs += [x for x in outros if str(x.get("tsleitura_new") or "").startswith(iso)]
+            return regs, motivo, porque, faltam, False
+    recs, motivo = _spv_day_records_hist(idusina, token, data)
+    porque, sem = {}, _spv_sem_string_propria(recs or [], iso, string_box) if iso else []
+    if sem:
+        lidas = lidas or _spv_caixas(idusina, token, data, iso, False)
+        regs, porque = _spv_das_caixas(sem, lidas, iso)
+        tem = {r["idefinversor"] for r in regs}
+        recs = [r for r in recs if r.get("idefinversor") not in tem] + regs
+    if lidas and lidas[2] and not motivo:
+        motivo = "cota_api" if lidas[2] == "cota" else "erro_rede"
+    return recs, motivo, porque, [], bool(lidas and lidas[2])
 
 
 def _spv_analise_inversor(idinv, nome, recs, data, notas, full=False, plant_id=None) -> dict:
@@ -29027,19 +29147,29 @@ def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
     # DIAS ANTERIORES → CORRENTE pela API PV (custom_query v2) quando ela tem o histórico; POTÊNCIA pela PV Plataforma
     # (trygenerate) no inversor, ou na usina, que não tiver (Levi, 28/09/2026). Histórico é imutável: cacheia p/ sempre
     # quando vier completo; vazio por falha de busca (token? fonte fora?) não cacheia → retenta depois.
+    nome_api = _spv_nome_api(idusina)
+    string_box = _spv_is_stringbox(nome_api)
+    try:
+        iso = ler_data(data, "%d/%m/%Y").strftime("%Y-%m-%d")
+    except ValueError:
+        iso = ""
     if data != hoje:
         t1 = time.time()
-        recs, motivo_api = _spv_day_records_hist(idusina, token, data)
+        recs, motivo_api, porque, faltam, caixa_falhou = _spv_dia_passado(idusina, token, data, iso, string_box, nome_api)
         tempos["api_pv_s"] = round(time.time() - t1, 1)
         corrente = _spv_payload_corrente(idusina, token, data, recs, full) if recs else None
         if corrente and corrente.get("inversores"):
             t1 = time.time()
-            _spv_completa_com_potencia(corrente, corrente.pop("_sem_corrente", []), idusina, data, full)
+            sem = corrente.pop("_sem_corrente", [])
+            ja = {i for i, _n in sem} | {x["id"] for x in corrente["inversores"]}
+            _spv_completa_com_potencia(corrente, sem + [x for x in faltam if x[0] not in ja], idusina, data, full)
+            for x in corrente.get("faltando") or []:
+                x.update(porque.get(x["id"]) or {})
             tempos["potencia_s"] = round(time.time() - t1, 1)
             corrente["historico"] = "api_pv"
             corrente["tempos"] = _spv_tempos(tempos, t0, idusina, data)
             falhou = [x for x in corrente.get("faltando") or [] if x.get("motivo") != "sem_curva_na_fonte"]
-            if not falhou:
+            if not falhou and not caixa_falhou:
                 _spv_cache[key] = {"ts": agora, "payload": corrente}
             return corrente, 200
         if corrente is not None and not motivo_api:
@@ -29055,7 +29185,13 @@ def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
         if payload.get("inversores") and not falhou:
             _spv_cache[key] = {"ts": agora, "payload": payload}
         return payload, 200
-    # HOJE → corrente via day_inverter (inalterado)
+    # HOJE → corrente via day_inverter e, no inversor que não a manda, a da caixa de junção (28/12/2026). Na String Box do
+    # cadastro as duas leituras (~10 s cada) vão juntas; sem o `with`, que faria a falha de uma esperar pela outra
+    junto = None
+    if string_box:
+        ex = ThreadPoolExecutor(max_workers=1)
+        junto = ex.submit(_spv_caixas, idusina, token, data, iso, True)
+        ex.shutdown(wait=False)
     try:
         records = _spv_day_records(idusina, token, data)
     except Exception as e:                                                     # noqa: BLE001
@@ -29064,9 +29200,18 @@ def _spv_usina_monta(idusina, data: str, full: bool, key, hoje: str):
         payload = {"idusina": idusina, "data": data, "inversores": [],
                    "msg": "Sem dados de inversores para esta usina/data (API PV)."}
         return payload, 200
+    sem, porque, lidas = _spv_sem_string_propria(records, iso, string_box), {}, None
+    if sem:
+        lidas = junto.result() if junto else _spv_caixas(idusina, token, data, iso, True)
+        regs, porque = _spv_das_caixas(sem, lidas, iso)
+        tem = {r["idefinversor"] for r in regs}
+        records = [r for r in records if r.get("idefinversor") not in tem] + regs
     payload = _spv_payload_corrente(idusina, token, data, records, full)
-    payload.pop("_sem_corrente", None)
-    _spv_cache[key] = {"ts": agora, "payload": payload}
+    faltando = [{"id": i, "nome": n, **porque[i]} for i, n in payload.pop("_sem_corrente", None) or [] if i in porque]
+    if faltando:
+        payload["faltando"] = faltando                  # quem ficou sem curva diz por quê, também hoje
+    if not (lidas and lidas[2]):            # a caixa que não respondeu não fica guardada: o "Tentar de novo" lê de novo
+        _spv_cache[key] = {"ts": agora, "payload": payload}
     return payload, 200
 
 
@@ -29150,8 +29295,13 @@ def _spv_payload_corrente(idusina, token, data: str, records: list, full: bool) 
                 pass
     ordem = sorted(results.values(),
                    key=lambda x: [int(p) for p in re.findall(r"\d+", x["nome"])] or [9999])
-    _marca_inv_sub(ordem)   # sinaliza inversores abaixo da mediana dos pares da usina
-    med_usina = _spv_med_usina(ordem)   # pct/sub de cada string vs a USINA inteira (cross-inversor)
+    # A soma do dia depende de quantas leituras houve: a caixa de junção lê a cada ~2 min e o inversor a cada 1. Juntas, as
+    # strings boas de quem lê menos sairiam "corrente baixa"; por isso cada fonte se compara só com a dela (28/12/2026)
+    med_usina, da_caixa = 0.0, {i for i, rr in by_inv.items() if rr[0].get("caixa")}
+    for grupo in ([x for x in ordem if x["id"] in da_caixa], [x for x in ordem if x["id"] not in da_caixa]):
+        if grupo:
+            _marca_inv_sub(grupo)   # sinaliza inversores abaixo da mediana dos pares da usina
+            med_usina = _spv_med_usina(grupo)   # pct/sub de cada string vs a USINA inteira (cross-inversor)
     return {"idusina": idusina, "data": data, "inversores": ordem,
             "total_abaixo": sum(i["abaixo"] for i in ordem),
             "mediana_usina": med_usina, "unidade": "corrente",
@@ -30468,6 +30618,8 @@ _JANITOR_REG = [
     ("SunOp hist trackers", "_sunop_trk_hist", 12, 300),
     ("SunOp hist strings",  "_sunop_str_hist", 12, 300),
     ("SPV (strings PV)",    "_spv_cache", 12, 300),
+    ("Caixa de junção, dia passado", "_spv_caixa_hist", 1, 6),
+    ("Caixa de junção, hoje", "_pv_comb_cache", 48, 150),     # no web só entra a usina aberta, e ficava até o reinício
     ("Combiner (plataforma)", "_plat_view_cache", 6, 1000),
     # leves, por dia
     ("PG mediana strings",  "_pg_str_med_cache", 48, 2000),

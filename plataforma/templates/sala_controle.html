@@ -2914,14 +2914,23 @@ function raioxHtml() {
 }
 // O PORQUÊ DA CURVA VAZIA (08/12/2026): a Morada Nova de 07/12 dizia só "Sem curva por string deste inversor neste dia",
 // e a resposta da API PV trazia o motivo (a cota histórica na reserva e o token da reserva em potência vencido em 30/11).
-const SPV_PORQUE = {cota_api: "a cota de consultas históricas da conta está na reserva (800 por dia, o resto fica para a coleta da noite; volta à meia-noite)",
+const SPV_PORQUE = {cota_api: "a cota de consultas históricas da conta está na reserva (o resto fica para a coleta da noite; volta à meia-noite)",
   sem_dados_api: "não tem leitura de inversor desta usina neste dia", sem_strings_api: "não manda corrente por string desta usina",
   erro_rede: "não respondeu", resposta_invalida: "respondeu fora do formato", data_invalida: "data inválida"};
-function semCurvaPorque(d, invNome, porqueCos) {
-  const p = [], m = d && d.motivo_api, f = ((d && d.faltando) || []).find(x => x && x.nome === invNome);
+// A usina de String Box (28/12/2026, a Santo Antônio da Platina 2): a corrente por string dela vem da caixa de junção, e
+// não do inversor. Quem ficou sem curva diz o que houve com a caixa (`caixa`, do servidor), em vez de só "a fonte não trouxe".
+const CAIXA_PORQUE = {sem_leitura: "a corrente por string desta usina vem das caixas de junção, e a deste inversor não mandou leitura válida à API PV neste dia",
+  congelada: "a caixa de junção deste inversor repete a mesma leitura desde {desde}, e leitura parada não vale para a curva",
+  sem_corrente: "nenhuma string deste inversor passou de 1 A na caixa de junção neste dia",
+  fora: "a API PV não respondeu com a leitura das caixas de junção, de onde vem a corrente por string desta usina",
+  cota: "a corrente por string desta usina vem das caixas de junção, e a cota de consultas da API PV está na reserva até a meia-noite"};
+const daFalta = (d, invNome, id) => ((d && d.faltando) || []).find(x => x && (x.nome === invNome || (id != null && String(x.id) === String(id))));
+function semCurvaPorque(d, invNome, porqueCos, id) {
+  const p = [], m = d && d.motivo_api, f = daFalta(d, invNome, id), mot = (d && d.motivo) || (f && f.motivo);
+  if (f && CAIXA_PORQUE[f.caixa]) p.push(CAIXA_PORQUE[f.caixa].replace("{desde}", f.caixa_desde || "cedo"));
   if (m) p.push("API PV: " + (SPV_PORQUE[m] || (/^http_\d+$/.test(m) ? "respondeu HTTP " + m.slice(5) : m)));
-  if (d && d.motivo === "token_vencido") p.push("a reserva em potência (PV Plataforma) está com o token vencido" + (d.token_exp ? " desde " + d.token_exp : "") + ": renove na tela Tokens");
-  else if (d && d.motivo === "sem_token") p.push("a reserva em potência (PV Plataforma) está sem token: cole um na tela Tokens");
+  if (mot === "token_vencido") p.push("a reserva em potência (PV Plataforma) está com o token vencido" + (d.token_exp ? " desde " + d.token_exp : "") + ": renove na tela Tokens");
+  else if (mot === "sem_token") p.push("a reserva em potência (PV Plataforma) está sem token: cole um na tela Tokens");
   else if (f && f.motivo === "sem_curva_na_fonte") p.push("a fonte respondeu sem curva deste inversor");
   else if (d && d.msg && !m) p.push(String(d.msg).replace(/\.$/, ""));
   if (porqueCos) p.push(porqueCos);
@@ -2969,7 +2978,7 @@ async function lerCurva(u, invNome, dia) {
     const guarda = (x, nome) => { const s = {}; Object.entries(x.curva || {}).forEach(([n, c]) => { s[n] = [(c.x || []).slice(), (c.y || []).map(v => v == null ? null : +v)]; });
       D.curvas[u.u + "|" + nome + "|" + dia] = {s, e: Object.fromEntries((x.strings || []).map(z => [z.nome, [z.energia, z.pct, z.ativa, !!z.sub]])), un: x.unidade || d.unidade || "A"}; };
     lista.forEach(x => { const nome = (dr.inv.find(i => String(i.id) === String(x.id) || i.n === x.nome) || {}).n; if (nome) guarda(x, nome); });
-    if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (lista.length === 1 ? lista[0] : null); if (x) guarda(x, invNome); else D.curvas[k] = {s: {}, e: {}, vazia: true, porque: semCurvaPorque(d, invNome, porqueCos)}; }
+    if (D.curvas[k] == null) { const x = lista.find(z => z.nome === invNome || String(z.id) === String(iv.id)) || (lista.length === 1 ? lista[0] : null); if (x) guarda(x, invNome); else D.curvas[k] = {s: {}, e: {}, vazia: true, porque: semCurvaPorque(d, invNome, porqueCos, iv.id), tentar: ["fora", "cota"].includes((daFalta(d, invNome, iv.id) || {}).caixa)}; }
   } catch (e) { D.curvas[k] = {s: {}, e: {}, erro: curvaErro(e, u, dia, porqueCos), demorou: !!(e && e.demorou)}; }
   delete ESPERA_CURVA[u.u + "|" + dia];
   if (SEL.u === u.u) desenhar(); else if (!SEL.u) ocPinta();
@@ -4243,7 +4252,7 @@ function detalhe(u, bx) {
     const graf = i => { const bruta = D.curvas[u.u + "|" + i.n + "|" + dia];
       if (bruta === undefined) lerCurva(u, i.n, dia);
       const cv = bruta && Object.keys(bruta.s).length ? bruta : null;
-      if (!cv) return `<div class="gi"><p>${!bruta ? esc(lendoCurva(u, dia)) : bruta.erro ? esc(bruta.erro) + ` <button class="btnl" data-curvanovo="${esc(u.u + "|" + i.n + "|" + dia)}">Tentar de novo</button>` : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")}</p></div>`;
+      if (!cv) return `<div class="gi"><p>${!bruta ? esc(lendoCurva(u, dia)) : (bruta.erro ? esc(bruta.erro) : "A fonte não trouxe curva por string deste inversor neste dia" + (bruta.porque ? ": " + esc(bruta.porque) + "." : ".")) + (bruta.erro || bruta.tentar ? ` <button class="btnl" data-curvanovo="${esc(u.u + "|" + i.n + "|" + dia)}">Tentar de novo</button>` : "")}</p></div>`;
       const stDe = {}; i.s.forEach(s => { stDe[numS(s[0])] = est(i, s); });
       // a trancada sai do gráfico na hora em que é trancada (Levi, 23/11/2026: "assim que eu tranco já é para sumir do gráfico")
       const ser = Object.keys(cv.s).filter(n => stDe[numS(n)] !== "trancada").map(n => { const e = stDe[numS(n)] || (cv.e[n] && cv.e[n][2] === false ? "sem_corrente" : ""), ruim = e === "sem_corrente" || e === "baixa_perf";

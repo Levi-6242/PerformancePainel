@@ -245,7 +245,9 @@ lista vazia. **Não existe consulta do mês inteiro.**
   - o `sn` é "CMB" + o `device_esn` do inversor, o que dá um de-para exato;
   - cobertura parcial: 10 de 20 usinas String Box; na Tanabi 2, 4 de 20 inversores;
   - conferido contra a PV Plataforma: 3 de 4 combiners bateram, diferença de 0,00 A. Custa 9,4 s por usina, contra
-    ~25 s **por inversor** na Plataforma.
+    ~25 s **por inversor** na Plataforma;
+  - desde 28/12/2026 também desenha a curva por string da String Box, hoje e no dia passado (o dia passado ainda não foi
+    medido na API de verdade).
 
 ### 3.7 `POST /trackers` (descoberto em 22/09)
 
@@ -391,7 +393,7 @@ principal as usinas da oem@.
 |---|---|
 | Tabela de strings (também alimenta a Entrada, o macro/Painel NOC e o sino) | `plants`, `day_inverter` por usina, `combiner` (String Box), `plant_devices` |
 | Drill por inversor | `day_inverter`, `plant_devices`, `combiner` (Plataforma de reserva) |
-| Curva das strings | hoje: `day_inverter` + `plant_devices`; dia passado: **PV Plataforma** (`trygenerate`) |
+| Curva das strings | hoje: `day_inverter` + `plant_devices`; dia passado: `custom_query` `inverter`; String Box: `custom_query` `combiner`, nos dois; sem corrente na API, a potência da PV Plataforma (`trygenerate`) |
 | Strings sem corrente, ocorrências (caiu → voltou), Perdas → Strings | `day_inverter` hoje; dia passado pela Plataforma |
 | ETM (estação meteorológica) | `day_meteo` (dia passado devolve "sem histórico" na tela) |
 | PR por inversor | `day_inverter` + `plant_devices`; String Box, `day_meteo` |
@@ -426,7 +428,7 @@ max(2 kW, 5% da mediana dos pares), de dia; sem sol (elevação < 8° no estado 
 | Trackers (`_pv_trk_loop`) | laço próprio; o dia de cada usina é baixado no máximo a cada 30 min | fora do ciclo desde 22/09: a varredura levava 897 s |
 | Padrão por inversor, qualidade | 1×/h | |
 | Sino de strings | a cada 30 min, 05:40–18:20 | |
-| Combiner | 5 min; em falha mantém a leitura anterior | leitura com mais de 6 h é descartada |
+| Combiner | tabela: 1×/h de dia e a cada 12 h à noite (`_pv_comb_ttl`); curva aberta na tela: 5 min; em falha mantém a leitura anterior | leitura com mais de 6 h é descartada |
 | `plant_devices` | 30 min | |
 
 **Não há pausa noturna para a API PV** (a pausa da noite é só da SunOp). No web, cache vencido é servido como
@@ -533,7 +535,7 @@ principal.
 | usina com 3+ inversores a menos no dia | 502 da API sob carga | recoleta direcionada da usina, fora de pico |
 | dia inteiro zerado | a API devolveu `eday=0` (caso de 05/09) | a trava recusa; recoletar mais tarde |
 | "0 ok / 1101 sem corresp." no coletor | etapa da principal rodando autenticada na oem@ | um processo por dia |
-| detalhe sem strings de dia passado | `day_inverter` só tem hoje | dia passado sai da PV Plataforma (`trygenerate`) |
+| detalhe sem strings de dia passado | `day_inverter` só tem hoje | `custom_query` `inverter` (~8 dias) ou `combiner` (String Box); sem corrente, a PV Plataforma (`trygenerate`) |
 | usina "sumiu" da coleta | renome na API ou saída do `/plants` | casar por `plant_id`; conferir o alerta de `Sem_Correspondencia` |
 | IPOA de um dia muito baixo | estação cobrindo só parte do dia | trava de meteorologia que cobre o dia (caminho oem@) |
 | payload de ETM inteiro vazio | uma usina devolveu erro em objeto | ver [§12](#12-riscos-e-pontos-abertos) |
@@ -684,7 +686,7 @@ Linhas conferidas em 23/09/2026 (commit `4474d65`); podem andar com o tempo.
 | Padrão por inversor | `coletar_dia` em `plataforma/inv_padrao.py` (~160), `_inv_padrao_loop` (~11901) |
 | Qualidade | `plataforma/qualidade.py`, `_qualidade_usina` (~11943), `_qualidade_loop` (~12017) |
 | PR | `_pv_pr_collect` (~18162), `_pv_pr_compute` (~18239), rota `/api/pv/pr` (~18319) |
-| Curva das strings | rota `/api/spv/usina/<id>` (`api_spv_usina`, ~18766), dia passado em `_spv_usina_historico` (~18728) |
+| Curva das strings | rota `/api/spv/usina/<id>` (`api_spv_usina`), montagem em `_spv_usina_monta`; caixa de junção em `_spv_caixas`; dia passado em `_spv_dia_passado` e, em potência, `_spv_usina_historico` |
 | Aquecimento no worker | `_prewarm_loop` (~19542) |
 
 **Coletor** (`C:\Users\Levi Maia\OneDrive - GRID CO\Área de Trabalho\temp\coleta API PV\src\`)
