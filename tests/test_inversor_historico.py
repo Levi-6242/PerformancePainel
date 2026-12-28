@@ -25,8 +25,19 @@ def cliente(monkeypatch):
 
 def _sem_outras_fontes(monkeypatch):
     monkeypatch.setattr(app, "_bdperf_inv_dias", lambda u, a, m: {})
+    monkeypatch.setattr(app, "_bdperf_aba", lambda u: None)
+    monkeypatch.setattr(app, "_bdthopen_aba", lambda u: None)
     monkeypatch.setattr(app, "_pv_pr_cache", {"detail": {}})
-    monkeypatch.setattr(app, "_pot_inv", lambda *a, **k: None)      # cadastro real fora do teste
+    _cadastro(monkeypatch, {})                                      # cadastro real fora do teste
+
+
+def _cadastro(monkeypatch, usinas):
+    """{usina: {nome na fonte: (nome de exibição, kWp)}}, nos mapas do load_equipamentos: desde 27/12/2026 o nome e o kWp do
+    histórico saem do cadastro, e não do PR de hoje da frota inteira (que na Athon é pedido à SunOp, paga)."""
+    monkeypatch.setattr(app, "EQUIP_NAMES", {u: {s: n for s, (n, _p) in invs.items()} for u, invs in usinas.items()})
+    monkeypatch.setattr(app, "POWER_INV", {u: {app._nrm(k): p for s, (n, p) in invs.items() for k in (s, n)} for u, invs in usinas.items()})
+    monkeypatch.setattr(app, "USINA_DISPLAY", {})
+    monkeypatch.setattr(app, "USINA_GRUPO", {})
 
 
 def test_pg_dia_a_dia_com_ipoa_meta_e_pr(monkeypatch):
@@ -37,10 +48,8 @@ def test_pg_dia_a_dia_com_ipoa_meta_e_pr(monkeypatch):
         "2026-09-01": {"ipoa": 5.0, "inv": {"INV 1": 2400.0, "INV 2": 1600.0}},
         "2026-09-02": {"ipoa": 2.5, "inv": {"INV 1": 1200.0}},
         "2026-09-07": {"ipoa": 1.0, "inv": {"INV 1": 100.0, "INV 2": 100.0}}} if u == "Ipixuna 1" else {})
-    monkeypatch.setattr(app, "_pg_pr_get", lambda dia, force=False: ([], {20: [
-        {"id": 171, "nome": "Inversor 1.1", "nome_api": "INV 1", "pot_kwp": 600.0},
-        {"id": 172, "nome": "Inversor 1.2", "nome_api": "INV 2", "pot_kwp": 400.0}]}))
     _sem_outras_fontes(monkeypatch)
+    _cadastro(monkeypatch, {"Ipixuna 1": {"INV 1": ("Inversor 1.1", 600.0), "INV 2": ("Inversor 1.2", 400.0)}})
     d = app._inv_historico("pg", 20, "Ipixuna 1", 2026, 9, agora=app.datetime(2026, 9, 7, 15, 0))
     assert [x["data"] for x in d["dias"]] == ["2026-09-01", "2026-09-02"]        # o dia em curso (15h) fica de fora
     d1 = d["dias"][0]
@@ -58,9 +67,8 @@ def test_pg_dia_a_dia_com_ipoa_meta_e_pr(monkeypatch):
     # depois das 19h o dia em curso conta
     d2 = app._inv_historico("pg", 20, "Ipixuna 1", 2026, 9, agora=app.datetime(2026, 9, 7, 21, 0))
     assert d2["dias"][-1]["data"] == "2026-09-07" and d2["dias"][-1]["ipoa"] == 1.0   # IPOA do dia veio da própria aba
-    # de manhã o PR de hoje ainda está vazio: a potência (e a fatia da meta) vem do cadastro, não da hora do dia
-    monkeypatch.setattr(app, "_pg_pr_get", lambda dia, force=False: ([], {}))
-    monkeypatch.setattr(app, "_pot_inv", lambda u, a, b=None: {"INV 1": 600.0, "INV 2": 400.0}.get(a))
+    # o cadastro sem o nome de exibição: a potência (e a fatia da meta) é achada pelo nome da fonte
+    monkeypatch.setattr(app, "EQUIP_NAMES", {})
     d3 = app._inv_historico("pg", 20, "Ipixuna 1", 2026, 9, agora=app.datetime(2026, 9, 7, 8, 0))
     assert d3["rateio"] == "potencia" and d3["inversores"]["INV 1"]["meta"] == 5760.0   # 2 dias × 4.800 × 0,6; nome = o da fonte
 
@@ -92,8 +100,8 @@ def test_base_com_nan_nao_vaza_para_o_json(monkeypatch):
     monkeypatch.setattr(app, "INFO_GERAL", {})
     monkeypatch.setattr(app, "_bdthopen_inv_dias", lambda u, a, m: {"2026-09-01": {"ipoa": None, "inv": {"Inversor 2.1": 775.2}}})
     # potência do inversor também pode vir NaN do cadastro — e NaN é truthy: passava no all() e sujava a fatia da meta
-    monkeypatch.setattr(app, "_pg_pr_get", lambda dia, force=False: ([], {33: [{"id": 181, "nome": "Inversor 2.1", "nome_api": "Inversor 2.1", "pot_kwp": nan}]}))
     _sem_outras_fontes(monkeypatch)
+    _cadastro(monkeypatch, {"Ipixuna 2": {"Inversor 2.1": ("Inversor 2.1", nan)}})
     d = app._inv_historico("pg", 33, "Ipixuna 2", 2026, 9, agora=app.datetime(2026, 9, 7, 21, 0))
     x = d["dias"][0]
     assert x["ipoa"] is None                                                     # aba sem IPOA = sem medição, não "sem sol"
@@ -109,7 +117,7 @@ def test_solaredge_le_a_mesma_aba_e_sem_aba_diz_o_motivo(monkeypatch):
     monkeypatch.setattr(app, "api_g_diario", lambda: _R({"pontos": [], "meta": None, "pot": None, "meta_ger": None, "meta_poa": None}))
     monkeypatch.setattr(app, "INFO_GERAL", {})
     _sem_outras_fontes(monkeypatch)
-    monkeypatch.setattr(app, "_se_pr_get", lambda dia, force=False: ([], {4425864: [{"id": "7B0C4F8D", "nome": "Inversor 1.1", "nome_api": "Inverter 1", "pot_kwp": 123.0}]}))
+    _cadastro(monkeypatch, {"Colider 1": {"Inverter 1": ("Inversor 1.1", 123.0)}})
     monkeypatch.setattr(app, "_bdperf_inv_dias", lambda u, a, m: {"2026-09-06": {"ipoa": 6.1, "inv": {"Inversor 1.1": 572.2}}} if u == "Colider 1" else {})
     d = app._inv_historico("solaredge", 4425864, "Colider 1", 2026, 9, agora=app.datetime(2026, 9, 7, 12, 0))
     x = d["dias"][0]

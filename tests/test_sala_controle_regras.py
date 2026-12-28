@@ -159,7 +159,7 @@ def test_o_excel_sai_com_as_datas_na_primeira_coluna_e_os_inversores_em_colunas(
 
 
 @pytest.mark.parametrize("corpo", [None, {}, {"abas": []}, {"abas": [{"nome": "x"}]},
-                                   {"abas": [{"cabecalho": ["a"], "linhas": [["x"]]}] * 5},
+                                   {"abas": [{"cabecalho": ["a"], "linhas": [["x"]]}] * 6},
                                    {"abas": [{"cabecalho": ["a"] * 401, "linhas": []}]},
                                    {"abas": [{"cabecalho": ["a"], "linhas": ["não é linha"]}]}])
 def test_exportar_fora_do_formato_e_recusado(corpo):
@@ -180,7 +180,7 @@ def test_raio_x_conta_tracker_e_estacao_por_usina_e_serve_ao_casamento_pelo_nome
                           {"tipo": "inverter", "equipamento": "inv-01"}, {"tipo": "tracker", "equipamento": "t1"},
                           {"tipo": "tracker_ncu", "equipamento": "t2"}, {"tipo": "weather", "equipamento": "e1"}, {"tipo": "relay"}]}]})
     assert l[0] == {"id": "a", "nome": "Usina A 1 e 2", "via": "mqtt", "inv_total": 2, "equipamentos": ["inv-01"],
-                    "tipos": {"inverter": 1, "tracker": 1, "tracker_ncu": 1, "weather": 1, "relay": 1}, "trackers": 2, "estacoes": 1}
+                    "tipos": {"inverter": 1, "tracker": 1, "tracker_ncu": 1, "weather": 1, "relay": 1}, "trackers": 2, "estacoes": 1, "medidores": 0}
     assert (l[1]["id"], l[1]["nome"], l[1]["via"], l[1]["trackers"]) == ("b", "b", "modbus", 0)
     assert S.usina_do_scada("Usina A 2", l)["trackers"] == 2
 

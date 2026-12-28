@@ -2724,8 +2724,9 @@ Desde 11/09/2026 a base do histórico/energia por inversor (`/api/<fonte>/invers
 é escolhida pelo **cliente**, não pela fonte: usina Thopen (fonte `pg`, carteira do 5080 ou cliente 'Thopen' na
 Info Geral — `_inv_usina_thopen`) lê a aba diária do **BD_Thopen** primeiro, BD_Performance de reserva; as
 demais só BD_Performance (`_inv_dias_por_base`). Colorado 2, Barretos, Ceilândia, Ouro Branco… são API PV e
-caíam no BD_Performance, que não tem aba por inversor para elas. Sub-usina sem aba própria cai na da usina
-**física** filtrada pelo bloco (`Barretos 2` → aba `Barretos`, só os `Inversor 2.x`). No Diagnóstico v2 a linha
+caíam no BD_Performance, que não tem aba por inversor para elas. Sub-usina sem aba própria lê a da usina
+**física**, nas duas bases, só com os inversores dela (os do cadastro; de reserva, os do bloco do nome); se nenhum
+casa, fica vazia: ver "O PR do mês por inversor". No Diagnóstico v2 a linha
 do dia do "Histórico do mês" abre um drill-down com a curva daquele dia (mesmos endpoints da aba Curvas; ETM da
 fonte para POA/GHI/POA-RI; `temp`/`pac` do inversor só na API PV e só HOJE — `_spv_analise_inversor`), séries
 ligáveis por chip; a coluna **% disp** refaz no front a régua do Gerencial (`disponibilidade.py`: só Religamento,
@@ -3657,7 +3658,7 @@ O painel de desvio de inversores da Gabriela (Performance), logo abaixo da Anál
 levar partes para a Análise. **Regras, fontes e o que mudou do painel dela: `docs/analise-de-inversores.md`.** O livro de
 cada carteira (`_ai_livro`) fica em memória por versão do `bd_api` (~15 MB cada; a outra carteira parada 20 min sai) e
 em disco (`cache_analise_inversores_<carteira>.pkl`, relido em 0,1 s): a 1ª leitura do BD_Thopen levou 133 s no web em
-pleno período solar (16/12/2026); o worker (`_ai_prepara_loop`) lê de noite, fora das 06–18 h, quando o BD muda. Strings e kWp por inversor = `ESPERADO_INV_DISP`/`POWER_INV_DISP` (Equipamentos + estrutura do Nexus); o ✎
+pleno período solar (16/12/2026); o worker (`_ai_prepara_loop`) lê de noite, fora das 06–18 h, quando o BD muda (no mesmo laço, depois dela, a tabela do PR do mês: `_pr_mes_passada`). Strings e kWp por inversor = `ESPERADO_INV_DISP`/`POWER_INV_DISP` (Equipamentos + estrutura do Nexus); o ✎
 é a observação do inversor da Análise. Rotas só leitura em `/api/analise/inversores/*` (o gestor lê). Prova:
 `tests/test_analise_inversores_16_12.py` (o exemplo do guia, TIM100 2.8 em 02/11/2026: −6,8%).
 
@@ -3744,8 +3745,8 @@ real faz hoje tem de estar aqui, transformado.
 - a usina, SÓ ao abrir (`lerUsina`): as rotas da fonte dela, com as mesmas chaves do Monitoramento (`SKEY`, `VKEY`,
   `PLANT` e trackers), mais `/api/state` (acompanhamento e comentários) e `/api/os-performance`;
 - a curva por string e a dos trackers, por dia, quando se pede (`lerCurva`, `lerTrk`);
-- a estação (ETM): a lista da fonte (`EPE`), uma vez por volta de 5 min, da usina aberta ou, na aba ETM da visão geral, das
-  fontes do recorte (`lerEtms`).
+- a estação (ETM), uma vez por volta de 5 min (`lerEtms`): da usina aberta, só a dela (`EPE` com `?pid=`, que traz a curva de 5
+  min); na aba ETM da visão geral, a lista das fontes do recorte.
 **Entrega 2 (16/11/2026): as ações gravam, pelas rotas do Tempo real.** Nenhuma rota de gravação nova.
 - **Quem grava:** o `window.gcEu.grava` das outras telas (`PODE`). O perfil de gestor e a chave de leitura só leem: a
   tela ganha a classe `soleitura` (somem a caixa de marcar, a barra de OS e o campo de comentário) e o portão do
@@ -3796,9 +3797,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   não usa isso não"): o elemento, o `sino()`, os cliques dele e o estilo. O novo por pessoa segue (a marca "nova" no
   inversor, o número na árvore e o sino do Nexus, `sala_novas`, que pergunta `/api/sala/novas`).
   O gestor também marca (é o que a pessoa olhou, não dado da Performance: `POSTS_DE_CONSULTA_GESTOR`).
-- **Geração e PR**: `/api/<fonte>/inversores/historico/<id>` (0,4 s a frio com o servidor assentado; os 212 s medidos às
-  16:11 de 16/11 eram a largada depois de um deploy, ver "O deploy no meio do dia" abaixo; a resposta vale 10 min) e,
-  só quando a pessoa pede, o PR de hoje da fonte (`/api/<fonte>/pr/<id>`; na API PV custa). **Potência**:
+- **Geração e PR**: `/api/<fonte>/inversores/historico/<id>` (tabela pronta em disco, feita de noite pelo worker: ver "O PR
+  do mês por inversor"). Desde 27/12/2026 o PR de hoje sai da leitura que a ficha já tem (antes a tela pedia a tabela de PR da frota
+  inteira, `/api/<fonte>/pr/<id>`): ver "A ficha da usina". **Potência**:
   `/api/relatorio/potencia-ativa` de hoje (as fontes com histórico por inversor). **Exportar Excel**: `/api/sala/exportar`
   (`sala_controle.planilha`: .xlsx de verdade, datas na 1ª coluna, um inversor por coluna, a irradiação noutra aba).
 - **O que aconteceu com o inversor** (clicar nele na Geração): a disponibilidade do inversor e a da usina são as do
@@ -3823,12 +3824,14 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   NOME dela (`.gn`; 16/11, noite: "Só aparece a visão da fonte caso eu clique no nome da fonte").
 - **Trancar várias strings de uma vez:** o clique na string só ESCOLHE (`SELS`); a barra tem Trancar N / Destrancar N,
   com UMA confirmação (e o aviso de OS/ticket por inversor) e um POST por inversor.
-- **Prontuário da usina:** o botão abre `/t/comando/usinas/abrir?nome=` do Nexus em outra aba (o Nexus acha pelo nome).
+- **Prontuário da usina:** o botão, à direita do título desde 27/12/2026, abre `/t/comando/usinas/abrir?nome=` do Nexus em outra aba (o Nexus acha pelo nome).
+  Desde 27/12/2026 ele e o Criar OS ficam ao lado do título (`#acoesU`), não na barra das abas.
 - **O que o SCADA da Grid tem tem de aparecer** ("Não pode ter informação na API que a gente não tem aqui no tempo
   real"). `/api/sala/scada/raiox` (o que cada usina do supervisório tem; a tabela "Raio-x do SCADA da Grid" na visão
-  geral, aba Trackers) e `/api/sala/scada?usina=&fonte=&id=` (os trackers e a estação de AGORA, 1 chamada cada, só do que
-  a usina tem). A tela pede quando a fonte não trouxe a leitura de hoje dos trackers ou da estação (a 2C pela Owen: a
-  Araputanga tem 59 trackers no SCADA e a Ipixuna do Pará, 122). É a leitura da hora, sem a curva do dia.
+  geral, aba Trackers) e `/api/sala/scada?usina=&fonte=&id=` (os trackers, a estação e, desde 27/12/2026, o medidor de
+  AGORA, 1 chamada para os trackers e 1 para os outros dois, só do que a usina tem). A tela pede quando a fonte não trouxe a
+  leitura de hoje dos trackers ou da estação (a 2C pela Owen: a Araputanga tem 59 trackers no SCADA e a Ipixuna do Pará, 122).
+  É a leitura da hora, sem a curva do dia.
   A usina que já é do supervisório se acha pela chave dela (o nome de lá é outro: "Dermeval Lobao", "PE II").
 - **No Tempo real (vale para todas as telas):** a usina de tracker do scadaGridco aparece só com o agora quando o
   `/historico` do supervisório falha (`_sg_trk_curvas_dia`, `sem_historico`: a Castelo do Piauí, 128 trackers, devolvia
@@ -4021,7 +4024,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     A API PV sem logger continua nos 13 s da primeira leitura: é o tempo do portal, e pré-carregar gastaria a fonte paga.
   - **Geração e PR** (pergunta do Levi): a geração por inversor do mês vem dos BDs do banco (`_inv_dias_por_base`: a
     usina da Thopen lê a aba diária do BD_Thopen e, de reserva, o BD_Performance; as demais, só o BD_Performance); o
-    IPOA e as metas, da base diária da cascata. Só o "hoje" (`lerPr`, `/api/<fonte>/pr/`) vem da fonte ao vivo.
+    IPOA e as metas, da base diária da cascata. A parte de uma usina lê a da usina física, só com os inversores dela
+    (27/12/2026: a Santo Antônio da Platina 1 não tinha PR porque era pedida pelo nome da parte). O "Hoje" sai da
+    leitura da ficha, sem pedido à fonte.
   - Prova: os sete últimos testes de `tests/test_sala_de_controle.py`; a tela na cópia local (lista, curva, destaque,
     ETM da Gravatá II, engrenagem) com dado real lido do servidor e o COS de mentira.
 - **Retornos de 16/11 (23h30), a visão limpa e as abas novas** (`tests/test_sala_de_controle.py`, os nove últimos):
@@ -4098,8 +4103,10 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     guardada 10 min hoje e 6 h dia passado). Usina sem leitura de agora da estação ganha o bloco "Histórico da estação".
   - **A estação acompanha a volta da tela (27/12/2026).** A lista das estações era lida uma vez por página: com a Sala aberta
     o dia inteiro, a aba ETM seguia com a análise da hora em que a página abriu e, no dia seguinte, com o pico da véspera como
-    "pico de hoje". Agora cada volta de 5 min (`VOLTA`) pede a lista de novo, uma vez por fonte e só da que está na tela
-    (`lerEtms`); o servidor responde do que já montou, sem ir à fonte. Enquanto a nova não chega fica a que havia, e lista vazia,
+    "pico de hoje". Agora cada volta de 5 min (`VOLTA`) pede de novo, uma vez, só o que está na tela
+    (`lerEtms`): a lista da fonte, na visão geral, ou a estação da usina aberta (`ETMS["fonte|planta"]`, com a curva de 5 min; a
+    lista inteira pesa perto de 180 KB). Enquanto a da usina não chega a ficha desenha com a linha da lista, se houver, e segura o PR
+    de hoje: essa linha não traz a curva, e o sensor travado passaria (`daLista`). O servidor responde do que já montou, sem ir à fonte. Enquanto a nova não chega fica a que havia, e lista vazia,
     usina faltando ou "sem dados" não apagam a leitura boa: o título diz a hora dela ("lido às 14:05"). A estação se monta ao
     desenhar, com o dia de agora (`etmU`, `etmDe`): **leitura de outro dia nunca tem pico, curva nem temperatura de hoje**. Vira
     "sem leitura hoje", com a data da última, e do sinal dela só fica o "sem comunicação". Na virada do dia (`viraDia`) isso vale
@@ -4424,8 +4431,9 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
   - **Cabeçalho fixo:** as abas (da usina e da visão geral) moram no `#abasFix`, fora do `#corpo` e acima do quadro das
     Falhas do mês, `position:sticky` no alto da coluna (`fixaAbas`, chamada no fim do `desenhar`, move o `.abas` que o
     desenho acabou de pôr no `#corpo`); a barra do dia das strings gruda logo abaixo (`top: var(--abasH)`).
-  - **Criar OS no alto, ao lado do Prontuário (`botaoCriarOS`, `criarOSTopo`, `acaoCriarOS`)**, no mesmo estilo
-    (`btnl`). Age pela aba aberta: Strings → a OS de recomposição dos inversores marcados (a caixa ou o botão direito na
+  - **Criar OS no alto, ao lado do Prontuário** (desde 27/12/2026 os dois à direita do título, no `#acoesU`; `botaoCriarOS`,
+    `criarOSTopo`, `acaoCriarOS`), no mesmo estilo
+    (`btnl`); desde 27/12/2026 os dois ficam à direita do título da usina (`cabecalho`), fora da barra das abas. Age pela aba aberta: Strings → a OS de recomposição dos inversores marcados (a caixa ou o botão direito na
     linha; a linha fica verde, `.il.marc`); Trackers → a de tracker parado dos trackers separados com o botão direito
     (no cartão abaixo do gráfico ou nas tabelas "Agora" e "Quando parou", `MARCT`, `data-trkm`), com a observação da
     leitura de agora (`obsTracker`); ETM → direto a OS da estação (`osDaEstacao`); Abaixo dos demais → a OS de
@@ -4449,14 +4457,15 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     de-para do Criar OS do Tempo real (`/api/os-creator/fractall-usinas`, a "Usina Fractall" do cadastro; conferido em
     produção para PEII, PEIII, SMP100, Taguaí, Rio do Peixe I e II, Marialva). Sem de-para, vai o nome da Sala, e o OS
     Creator diz no aviso do topo que não achou a usina (Nexus c3ce30e8).
-  - **O de-para editável (`linhasDp`, `pedidoDp`, `salvarDp`):** o "Editar o de-para" põe a própria tabela em edição: o
-    inversor do Fracttal (INVR), a cabine (CABN) e as strings esperadas. A base é o cadastro do Nexus
+  - **O de-para editável (`linhasDp`, `pedidoDp`, `salvarDp`):** o "Editar o de-para" põe a própria tabela em edição, só a da
+    parte aberta (27/12/2026): o inversor do Fracttal (INVR), a cabine (CABN) e as strings esperadas. A base é o cadastro do Nexus
     (`/t/base/equipamentos/depara/estado`); grava pelo remendo do Modo de-para (`/salvar`, só administrador, o selo da
     usina), só o que mudou; campo vazio não apaga; o inversor sem o nome na fonte e a chave sem usina no Registro viram
     aviso (vão a Base › Equipamentos). O nome na fonte e o da plataforma não mudam por aqui (regra do Nexus). O editor
     de antes (a ligação da usina com a fonte) ficou no botão "Ligação com a fonte". Só nas usinas com a marca COS (API PV com logger); as outras da API PV continuam esperando
     a fonte até o detalhe do ciclo voltar (`PV_DET_CICLO`, montado só com cache). Prova: abrir uma usina da API PV com
-    a marca COS e ver o quadro antes de a lista de inversores chegar.
+    a marca COS e ver o quadro antes de a lista de inversores chegar. Trocar de usina sai da edição, e o que se digita vai
+    para a memória na hora (o redesenho de 5 min apagava).
   - **17/11, 16h40:** vários dias de trackers são UM gráfico contínuo (`grafJunto`, `o.dias` no `linhas`: a data no
     eixo e na dica; o "lado a lado" da tarde virou uma coluna Y por dia e foi desfeito); a curva das fontes do SCADA
     da Grid e da SunOp vai **em fila** (`EM_FILA`, `FILA_CURVA`: a Corrente das strings pedia todos os inversores juntos
@@ -4564,13 +4573,41 @@ concluída em 09/11 para as strings 6, 8, 12, 16 e 18, as mesmas que estavam for
     (`DVGI`, faixa "Comunicação:"), também na usina pintada pelo COS (`euSem` conta o `u.vc`). No mesmo dia o selo
     "COS" ao lado do nome virou um **traço fino** azul (`.cosm`, 2 px, a dica e o `aria-label` seguem): "esse selo causa
     muita poluição visual". Prova: `tests/test_sala_sem_redundancia_cos_10_12.py` (roda o `calcDvg` no node).
-  - **De-para real** (`/api/sala/depara?usina=`, da mesma carga do `/api/admin/de-para/cadastro`, só leitura): a tabela
-    do cadastro (na fonte, na plataforma, no Fracttal, cabine, strings esperadas, kWp) ao lado de quem lê agora; o que a
-    fonte manda e o cadastro não conhece vai marcado. O editor ficou atrás do botão "Editar o de-para" (administrador).
+  - **De-para real, por parte** (`/api/sala/depara?usina=<usina física>`, da mesma carga do
+    `/api/admin/de-para/cadastro`: só leitura, tudo da memória do servidor). Serve para responder "esta usina está ligada à
+    fonte?" e mostrar o que o cadastro diz de cada inversor dela (na fonte, na plataforma, no Fracttal, cabine, strings
+    esperadas, kWp) ao lado do estado dele na leitura aberta. O caso (Levi, 27/12/2026, na Santo Antônio da Platina 1):
+    "mostrou que está sendo uma parte sem leitura, uma parte que está lendo [...] O 1 parece que não tem ligação, é isso?".
+    As duas estavam ligadas e gerando: a rota responde pela usina FÍSICA (duas chaves, com os mesmos INVERSOR01 a
+    INVERSOR20 na fonte) e a leitura é a da planta aberta, então metade da tabela dizia "sem leitura agora" sempre (1.705
+    inversores em 101 das 208 telas daquele dia, mesmo com todos lendo).
+    - **A ligação tem uma regra só**, `_dp_plantas_das_chaves` (a do editor da administração, `_dp_ligacoes`): a rota a
+      devolve em cada chave (`plantas: [{fonte, id, usina}]`) e a tela não a refaz. A Sala lê também a Axis do
+      scadaGridco (`_axs_cache`), que o editor não lê: sem ela a PEIII e a Ponto Belo sairiam como "falta ligar".
+    - **Cada chave é uma de cinco** (`partesDp`): `esta` (a planta aberta: a tabela é só dela), `outra` (tem linha na Sala:
+      botão "Abrir o de-para dela"), `junto` (a parte somada na linha de outra, sem linha dela), `sem_ligacao` e
+      `nao_conferida`. "Falta ligar" só se afirma com a tabela da fonte na memória (`fontes_lidas`; a da Thopen pede a
+      API PV E o banco); sem ela a tela diz que não deu para conferir. A planta sem ligação sai pela parte de mesmo nome,
+      dita assim: antes o "INVERSOR01" cru casava nas duas partes e as 40 linhas diziam "lendo", justo quando faltava ligar.
+    - **A marca é o estado do inversor** (`estadoDp`, com as palavras da aba Strings), nunca um "lendo" só porque ele veio
+      na resposta: a API PV manda também o que não leu hoje.
+    - **A hora é a da leitura, não a da resposta** (`lidaEm`, `marcaCalados`, `quandoLeu`): o banco e a SolarEdge respondem na
+      hora com o valor de horas atrás, e "20 de 20 com leitura às 18:20" escondia o inversor calado desde as 10:26. Passou do
+      que a fonte costuma levar (`LEITURA_VALE_MIN`), a tela diz "sem leitura desde 10:26" e ele sai da conta. A releitura
+      que falha é dita, com a hora da que vale.
+    - **Editar usa o MESMO recorte da tela**: o campo casa com a linha pelo índice (`data-k`), e cortar só o desenho
+      gravaria no inversor errado (o 3º da Platina 2 era o 23º da lista das duas).
+    - **Frescor**: o de-para vale 2 min (`DP_VALE_MS`). Depois de salvar, a plataforma só vê o valor novo quando relê o
+      cadastro (a cópia dela vale 60 s e o vigia passa de minuto em minuto): a tela relê na hora, aos 70 e aos 130 s, e diz
+      se a tabela ainda é a de antes (`valeuDp`; a cabine volta da rota com outro nome, e o sinal dela é o `carregado_em`
+      ter mudado). `conferido_em` é a última conferência com o Nexus; `carregado_em`, a última vez que algo mudou. A leitura
+      dos inversores com mais de 15 min é pedida de novo ao ABRIR a aba; com ela aberta, só nas fontes que o servidor
+      responde da memória (API PV e banco da Thopen), porque a SolarEdge e a SunOp têm cota.
+    - Prova: `tests/test_sala_depara_por_parte_27_12.py` (a rota com o app e a tela no node, com a Platina de 27/12).
   - **PR do mês e geração contra a meta ao lado do nome** (`prDoMes`): os números da aba Geração e PR; a usina é a soma
     dos inversores pela mesma conta, feita no servidor (`_inv_historico` → `da_usina`). A geração do mês é lida quando
-    a usina abre. **Geração e PR leem dos BDs do banco** (BD_Thopen, com o BD_Performance de reserva), em memória: 0,4 s;
-    a lentidão de 16/11 foi a largada depois de dez subidas.
+    a usina abre. **Geração e PR leem dos BDs do banco** (BD_Thopen, com o BD_Performance de reserva), pela
+    tabela pronta do mês.
   - **Ocorrências** (aba nova, só nas usinas do SCADA da Grid e do banco): cada string sem corrente e cada tracker
     parado do pacote de falhas do mês, em lista (quando, equipamento, o que foi, até quando, perda); o que começou até
     **10 min** depois do PRIMEIRO do grupo fica na mesma linha (`OC_TOL_MIN`, não em cadeia). O clique abre o gráfico (a
@@ -5006,7 +5043,8 @@ visão geral da Sala, depois do Resumo do dia (25/12/2026).
 
 **Onde mora.** `mural_perdas.py` (a conta, pura), `_mural_*` no `app.py` (quem lê e grava, tudo no worker), a rota
 `GET /api/painel/falhas/mural?mes=` e `templates/_sala_mural.html` (a tela, incluída no fim da `sala_controle.html`: usa
-as funções da Sala, CSS com `m-`, atributos `data-m...`; não vai para `/static`, que sob o Nexus é o do Nexus).
+as funções da Sala, CSS com `m-`, atributos `data-m...`; não vai para `/static`, que sob o Nexus é o do Nexus). Com
+`&usina=<nome>` (repetível, 27/12/2026) a rota devolve só as quedas daquela usina, para o mural da ficha.
 
 **De onde vem** (nada novo nas fontes): trackers parados, desvios e strings = o pacote do mês da aba Falhas; desligamentos
 = as ocorrências do COS (`fato_normalizacao` + abertas), as mesmas linhas da Disponibilidade; rendimento = a geração
@@ -5039,6 +5077,408 @@ tracker (a Barretos, em 55): o rótulo diz a planta. O nome do inversor na fonte
 `tirado` = a soma do pacote nos três meses; dezembro = 3,46 GWh (desligamentos 2,39, trackers 0,72, strings 0,28, desvio
 0,07). Contra a geração medida, só 85 dos 1.717 MWh de desligamento com medição caem em dia em que a usina gerou bem mais
 do que a parada permitiria (a maior: Canarana 1, 15 e 17/12): é registro do COS a conferir, o Mural não corrige sozinho.
+
+## O PR do mês por inversor: a tabela pronta e a parte da usina física (27/12/2026)
+
+**Para que serve.** Levi: "Esse PR está demorando muito para calcular. Ele está calculando em tempo real, é isso?
+Poderia ter uma tabela que reiniciasse todo dia, já calculando esse PR, os dados que chegam. [...] Eu tentei no caso de
+Santo Antônio da Platina e não carregou PR, é porque não tem ETM. Se não tiver, aí já avisa logo. Não deixa a pessoa
+esperando." `/api/<fonte>/inversores/historico/<pid>?usina=&mes=` levava de 3 a 30 s (212 s depois de um reinício);
+agora a resposta já está calculada em disco.
+
+**De onde vem o dado.** Só dos BDs do banco (BD_Thopen para a Thopen, com o BD_Performance de reserva; as demais,
+BD_Performance) e do cadastro em memória. Nenhum pedido a fonte: até 27/12 abrir uma usina montava o PR de hoje da frota
+inteira (na Athon, pela SunOp, paga) só para saber nome e kWp. O dia em curso fica fora; a tela junta o de hoje à parte.
+Não é base nova (decisão de 08/09/2026): apagada a pasta, tudo se refaz dos BDs.
+
+**A tabela** (`pr_do_mes.py`; em `app.py`, "A tabela pronta do PR do mês"). Um arquivo por usina e mês,
+`cache_pr_dia/AAAA-MM/<fonte>_<pid>_<nome>.json.gz`: a 1ª linha é a ficha (versão dos BDs, dia, cadastro, regra da
+conta), a 2ª é a resposta. A rota lê a memória, depois o disco, e só então calcula. A que ficou para trás responde na
+hora com o `montado_em` dela e `refazendo: true`, e se refaz por trás, uma vez só. O web pergunta a versão dos BDs ao
+banco de 10 em 10 min, sem baixar nada. `force=1` recalcula. **Mudou a conta do `_inv_historico`? Some 1 em
+`_PR_MES_REGRA`**, senão os meses fechados ficam com o número antigo. Ficam 13 meses em disco.
+
+**Quem prepara.** O worker, no `_ai_prepara_loop`, logo depois da Análise de inversores (`_pr_mes_passada`): todas as
+usinas da Sala e as partes (240), mês corrente e o anterior se faltar, só fora das 06 às 18 h, com uma leitura de cada
+BD. De dia há uma exceção: o dia anterior ainda não entrou na tabela e o BD já o tem (o fechamento das 23:30 leva até 6
+h); vale também para a pasta vazia. Num PC: 480 tabelas em 37 s, 240 na noite seguinte em 19 s, memória igual antes e
+depois. Para saber se rodou: `logs/pr_do_mes.log` e `cache_pr_dia/passada.json`.
+
+**As regras, e o caso que criou cada uma:**
+- **A parte é o NOME, não o id.** A Sala abre "Santo Antônio da Platina 2" e as bases são da física "Santo Antonio do
+  Platina": pela parte vinham 10 dias sem PR, e a física tinha 26 dias e PR 69,2%. A física usa o id da pior parte dela,
+  por isso o id não decide (só quando a Sala põe " · <id>" no nome).
+- **A parte leva os inversores dela ou nada, nunca a usina inteira.** Primeiro os do cadastro da planta; sem nenhum
+  igual, os do bloco do nome. A Pacaembu 1.2 (2.1 a 2.4 no cadastro, 1.1 a 1.6 na aba) fica vazia, com o motivo escrito.
+- **Potência e metas da parte são a fração dela no kWp da física.** Com a meta toda, metade dos inversores pareceria ir
+  a metade da meta. A soma das partes fecha com a física.
+- **O kWp de cada inversor da usina em partes é o do cadastro** (`_inv_kwp_da_fisica`), na escala da potência da usina, para o PR
+  da usina inteira não mudar. O denominador é o cadastro TODO, com a irmã que não leu dentro: antes a potência era dividida em
+  partes iguais entre quem apareceu na aba, e a parte muda dava o kWp dela às outras (Areia Branca 1.1, 621,7 em vez de 532,2 kWp,
+  PR 68,6 em vez de 80,1%; Embu Guaçu 3, 80,4 em vez de 92,8%). Nas 210 tabelas de dezembro, 117 ficaram iguais e nenhuma perdeu
+  número. Sem o kWp de todos no cadastro, vale a conta de antes.
+- **`pot_inversores` = {inversor: kWp} vai sempre**, com ou sem dia fechado: no dia 1 do mês a ficha não tinha a potência de
+  ninguém, e o PR e o kWh/kWp de hoje sumiam.
+- **A passada da manhã é por BD.** Atrasado só o BD_Thopen, refazem-se só as tabelas que saem dele: a comparação era uma só, e as
+  240 se refaziam por causa de uma base.
+- **Mês fora de 2020-01 até 31 dias à frente é recusado** (400): a data digitada pela metade pedia os meses de 1903 para cá.
+- **O nome entra na chave da memória e do arquivo.** Só com o id, quem pedia a Altair recebia a Altair 2, e a Lyon, a
+  Sol Maior GD V (5 de 126 respostas colhidas da produção em 27/12).
+- **Parada o mês todo com sol medido é PR 0, não "sem PR"** (Segredo 1.3, 1.4 e 1.5).
+- **Leitura que falhou não vira tabela**, nem a conta feita com o cadastro vazio (25 e 26/08/2026). Processo que subiu
+  sem as metas (02/09/2026) não cobre a tabela de quem as tem.
+- **A aba é achada também pela grafia tolerante** (Demerval Lobao = "Demerval Lobão"; Areia Branca = Pacaembu no
+  BD_Thopen).
+
+No PC a pasta fica no TEMP, fora do OneDrive (`_p_cache_do_dia`).
+
+**Para a tela.** `n_dias` 0: mostrar o `motivo`. `sem_ipoa`: há geração e não há PR. `usina_base` diz de que usina
+física saiu a base. `fechado_ate` é o último dia com geração, ou com zero e sol medido.
+
+**Como provar.** `tests/test_pr_do_mes_27_12.py`. Mudou a conta? Guarde antes as respostas da rota e compare número a
+número depois, por inversor e dia: em 27/12 foram 126 de produção (157.870 números iguais) e 240 da conta antiga, e
+nenhuma usina inteira perdeu número.
+
+## A ficha da usina: aba Usina, Geração e PR do mês, mural da usina (27/12/2026)
+
+**Para que serve.** Levi: "O que eu sinto falta também é ter uma aba escrito usina. Que aí vai dar um resumo da usina em si
+[...] quantas strings esperadas, quantas estão fora, os trackers, ter a curva da usina [...] em comparação com a
+irradiância [...] em vez de alarmes a gente pode colocar as ocorrências. Pela última ocorrência. E aí ser tipo o mural da
+usina"; "geração e PR mostrar sempre o mês acumulado. E tem um botão de hoje e escolher período"; "Se não tiver [estação],
+aí já avisa logo. Não deixa a pessoa esperando". **Usina** é a 1ª aba e a que abre no clique (quem aponta um inversor, um
+tracker ou a estação segue abrindo a aba do problema). Criar OS e Prontuário ficam ao lado do título; a "Falhas do mês" saiu
+da ficha (era a Ocorrências mais velha) e segue na visão geral, com o período livre e o Excel.
+
+**Onde mora.** `templates/_sala_usina.html`, incluída no fim da `sala_controle.html`: `USINA` (a aba, e o "Mapa por inversor"
+da Potência) e `GERPR` (Geração e PR). As contas são funções puras entre `// ── as contas ──` e `// ── a tela ──`: o teste as
+roda no node. A curva é a de `/api/sala/curva-dia` (ver "A curva de hoje"), as quedas do COS são as do Mural
+(`/api/painel/falhas/mural?mes=&usina=<nome>`, que devolve só as da usina; o nome da parte e o da usina física).
+
+**As regras, e o caso que criou cada uma:**
+- **A aba não espera a fonte.** Cada bloco enche quando o dado dele chega; nenhum deles faz a fonte ler. A Athon nunca gasta
+  a SunOp por causa desta aba: sem curva guardada, o botão leva à Potência, e é a pessoa quem clica.
+- **A curva da usina soma só o que dá para somar.** Buraco de até 15 min do inversor é a reta entre as leituras DELE (a
+  Aparecida do Taboado 2 lê em minutos alternados: 99% dos blocos tinham alguém sem ler); mais que isso, ele sai da soma e a
+  tela diz quem e desde quando. Somar quem já leu desenhava um dente a cada atraso.
+- **As duas escalas são casadas:** 1.000 W/m² ficam na altura da potência que a usina dá na meta de PR. A azul abaixo da
+  amarela é usina rendendo abaixo da meta. Sem kWp, sem meta ou com o POA ruim, cada uma na sua escala.
+- **Vermelho é só 0 kW com sol:** metade dos outros gerando 10% ou mais, ou a estação lendo 100 W/m² ou mais (POA ou GHI, o
+  maior). Sem estação, usina inteira em zero só acusa das 08 às 16 h. Quem acorda até 1 h depois dos outros não é parada
+  (11 dos 20 inversores da Santo Antônio da Platina 1 às 06:45).
+- **As paradas de hoje saem desse vermelho** (`paradasDeHoje`), porque o pacote do Mural só tem o COS até ontem: 15 min ou
+  mais, ou qualquer tamanho com 80% da usina em zero (a São Bento V caiu 5 min três vezes antes da maior); juntas quando
+  param e voltam juntas; três ou mais dos mesmos inversores viram uma linha. "Voltou" é potência de novo, nunca o anoitecer.
+  Conferido com as 168 curvas reais de 27/12: 35 usinas com parada, e as que eu já tinha provado à mão estão todas lá.
+- **A parada que já vem de antes é a queda em aberto do COS** (`foraDoCos`), com a OS dela e "0 kW hoje": a Piracicaba I trazia
+  o inversor 1.5 "sem OS" hoje e, embaixo, em aberto desde 24/12 com a OS 23340, e quem lesse a primeira abria outra. O nome
+  casa pelo número quando a usina é a do COS (o "1.9" dele é o 2.9 da Nova Londrina 2); na parte de uma usina, só o nome igual.
+  Cabine e grupo não dizem quais inversores são: a linha fica, com "ver Cabine 2 em aberto" (Tanabi 2). Queda em aberto no COS
+  com o inversor gerando leva "mas gerou hoje" (Araçoiaba da Serra 2, 1.4: 2.302 kWh em 27/12).
+- **A linha da curva nunca diz "sem OS"**: ninguém procurou a OS dela. O "sem OS" é só das fontes que têm a OS.
+- **Estação que lê sol antes do amanhecer não serve** (`defeito`: acima de 40 W/m² às 05:00, 60 às 05:05, 80 às 05:10, 100 às
+  05:15). Às 05:00 de 27/12 a Nova Londrina lia 469 W/m², as cinco Altair, 509, e o Junco, 51; a maior das 179 boas lia 6, e 42 às
+  05:15. Com elas dizendo que havia sol, o amanhecer e o pôr do sol viravam queda (7 usinas, 17 linhas falsas). O sensor com
+  defeito sai do gráfico, do PR de hoje e da conta do "há sol"; se os dois da estação são ruins, vale o horário, como sem estação.
+- **Há PR de hoje só se a estação serve** (`solServe`; a tela diz o motivo): sensor parado (Castelo do Piauí, 1.018,3 W/m²
+  desde 00:00 = 17,1 kWh/m²), o de cima, estação que começou tarde ou parou (União 1 e 2, a partir das 16:34), POA em 0 com a usina
+  gerando (Marajoara I, até as 08:00: o PR saía 89,8%) ou abaixo da metade do GHI (Aparecida do Taboado 2, 13%). De madrugada, antes da
+  curva começar (05:00), estação que já somou irradiação também não serve: a Altair 1 lê 510 W/m² no escuro e saía "PR hoje 0%"
+  (28/12/2026, 01:28).
+  PR de hoje = energia do dia dos inversores / (kWp x irradiação até agora). Os dias fechados vêm do BD.
+- **Quem rende bem abaixo dos outros leva cor** (kWh/kWp de hoje contra a mediana da usina: −5% amarelo, −10% laranja, −20%
+  vermelho; só com três inversores ou mais e mediana de 0,5 para cima). O inversor 2.3 da Barretos 2 rendia 8% dos outros
+  desde 07/12 e, por não zerar, não aparecia em lugar nenhum.
+- **A mesma parada sai uma vez só no mural:** a do inversor (pela curva) e a ocorrência "20 strings sem corrente" dele, com até
+  30 min entre os inícios, são uma linha (Paranaíba, inversor 1.4).
+- **A energia de hoje é a do contador do inversor**; enquanto a fonte não responde, a soma da curva, dita como "pela curva"
+  (Tupi Paulista: 33.890 kWh pela curva, 33.863 no contador). Curva que já começa alta ou com 1 h de buraco não soma.
+- **A aba ETM também mostra a irradiação acumulada do mês** (a dos dias fechados, a que o PR usa) e a de hoje, e a estação
+  pedida pela metade sem leitura cai na linha da irmã (`linhaDaEstacao`; Santo Antônio da Platina 1 e 2 dividem uma).
+- **A usina que ninguém leu hoje não mostra o dia de ontem** (`semHoje`: a SunOp pausada, ou a leitura que o servidor segurou
+  desde ontem). Energia, potência, strings fora, trackers parados e irradiância viram "—" com o motivo, e não o 0 que ninguém
+  leu: no domingo, 27/12, a energia de sábado saía em "Geração hoje" na Athon. O mês segue, que vem do BD. A pausa do teto do dia
+  é outra coisa: a usina foi lida hoje, e a leitura fica com a hora dela.
+- **"De N esperadas" é o total do cadastro**, com todos os inversores: `str_cad`, que o detalhe da API PV manda também para o
+  inversor fora da conta. O `str_esp` some na rampa e na String Box à noite (as 20 da Barretos 2), e o da linha da usina desconta
+  desligado e OS. Um inversor fora do cadastro e o total não é dito.
+- **A usina calada não diz "0 strings fora" nem "0 trackers parados"**: sem leitura agora é "—", com o motivo.
+- **Na usina dividida, o mural diz primeiro o que caiu:** "Usina inteira · Desligamento nas 2 partes", "Cabine 2 · Desligamento de SKID,
+  em Altair". A queda do COS é da usina física; com o nome dela na frente saía "Santo Antonio do Pla…" cortado, sem o equipamento.
+- **Sem o pacote de falhas, o mural diz que não leu**, e não "nenhuma ocorrência neste mês". No "Hoje", a base do mês fora do
+  ar não faz a tela pedir de novo a cada desenho: a falha redesenha, e o desenho pedia outra vez, sem fim.
+- **O mural é do mês corrente:** quem abre uma ocorrência por ele põe `OC.mes = ""`, senão a lista abre no mês que ficou
+  escolhido na aba Ocorrências, sem a linha clicada.
+- **A usina aberta se relê sozinha a cada ciclo de 5 min** (`releAberta`, nas abas Usina e De-para), só nas fontes de graça e
+  rápidas (`RELE_DE_GRACA`: API PV, banco da Thopen, GreenYellow, Sal Energia e Apolo). A 2C (13 s) se relê ao abrir a aba. **A
+  SunOp e a SolarEdge, ao abrir a aba com a leitura de mais de 30 min** (`RELE_COM_COTA`): com 5, cada troca de aba pagava. No Hoje
+  da Geração e PR a SunOp nem isso: a curva e a estação guardadas trazem a energia e o PR até agora (o passeio pelas abas, em 2 h 30
+  com uma Athon aberta, custava 4 leituras; custa 1). Quem
+  respondeu "sem trackers" depois das 8 h não é perguntado de novo. Aba de tempo real parada na hora do clique enganava.
+- **Nas que não se releem (Athon, 2C), a energia de hoje é o contador da leitura mais a curva dali em diante** (`kwhDesde`, "pela
+  curva"). Na RenoGrid, cuja curva é CC, a geração leva "até as HH:MM".
+- **A irradiação do PR de hoje para na hora da energia** (`ipoaAte`, `etmDoPr`), em todas as fontes. A estação anda com a volta de 5
+  min e os inversores podem ficar para trás: a energia das 12:00 sobre o sol das 14:55 dava 58% do PR de verdade. A hora da energia
+  é o fim da curva, quando ela sai de lá; senão a última leitura dos inversores (`inv.hora`), e a tela a escreve ("até 12:00").
+- **A lista pode somar mais inversores do que a planta aberta traz** (a linha "Mandaguaçu": 40 e 8): a ficha diz.
+- **O "agora" do inversor é a leitura, enquanto ela é a mais nova.** Com a curva mais de 10 min à frente do detalhe, vale a
+  curva; o inversor que calou não empresta o último valor para a coluna.
+- **"Agora" tem prazo** (`potVale`, `solVale`): a potência vale o prazo de leitura da fonte (30 min; 60 na SolarEdge) e a estação, 1 h.
+  Passou disso, "última leitura às HH:MM". A Saturnino 1, calada desde as 08:14, ainda dizia "chovendo agora" às 18:45. A curva acaba às
+  19:00 e dali em diante só o zero segue valendo: 58 das 142 estações acabavam o dia lendo sol.
+- **PR acima de 130% sai "sem PR", com o motivo e a conta à vista** (`PR_MAX`, `semPrAlto`; no mês, no dia, no período e no
+  cabeçalho): é a irradiação medida abaixo da real, a régua do sensor que a casa já usa. A Paranavaí de dezembro saía "288,2% · meta
+  84,4%" em verde, com 8,6 kWh/m² em 5 dias.
+- **O Hoje da Geração e PR segue as regras da aba Usina:** se relê, diz até que hora vai (inversores no título, estação no número
+  dela), usa a curva quando a fonte não responde e só compara os inversores com 0,5 kWh/kWp de mediana (ao amanhecer, 9 dos 19 do Rio
+  do Peixe saíam em vermelho).
+- **O contador de outro dia não é a geração de hoje**: a SunOp manda o último valor, de qualquer dia (a regra das strings, que
+  faltava na energia).
+- **Quem calou mais de 1 h antes dos outros segue na geração e sai do PR e da comparação**, com "sem leitura desde HH:MM": um de
+  quatro iguais, mudo desde as 11:00, levava o PR da usina de 80 a 68%. Só conta quem calou antes das 17:00: no fim do dia cada
+  inversor desliga na sua hora (Sol Maior GD III, seis às 18:50 e um às 19:55). E só quem gerou hoje: o que está em 0 kWh e se cala é
+  parado, e é ele que derruba a usina (Junco 1, 27/12: cinco dos dez em zero, calados das 10:50 às 12:30, e a usina ia de 1,23 para 2,45).
+- **O período com dias faltando no meio diz quais** (`diasSem`): a Corrego Sapucaia 1, sem 12 a 15/12, dizia "dezembro · 01 a 26/12".
+  A geração e a meta desses dias ficam as duas fora da soma. O dia a dia do inversor só existe no mês atual.
+- **A leitura que falhou ao abrir se repete de 5 em 5 min**, menos na SunOp e na SolarEdge: "a fonte não respondeu agora" ficava
+  até o clique. Também com o quadro do logger do COS no lugar dela (118 das 149 usinas da API PV têm logger): ele só cobre a falha, se
+  renova junto e sai quando a fonte volta. A que a API PV deixou de listar (`fora`) é do logger, e ninguém pergunta por ela.
+- **A geração do mês é relida** na virada do dia e a cada 30 min da usina aberta (`lerGer(u, 1)`), e a curva de ontem sai da tela
+  quando o dia vira: a página fica aberta a noite toda na sala.
+- **A data do período se digita.** Vale ao sair do campo, no Enter ou depois de 1,5 s parado, e só dentro dos 11 meses que há: o
+  campo avisa a cada dígito, e com o ano em "0002" a tela pedia 1.488 meses.
+- **Sem as quedas do COS o mural diz** ("Não consegui ler", "ainda não estão prontas"), e o fim de cada linha usa as palavras da
+  aba Ocorrências (`voltaHtml`): a mesma parada saía "em aberto" numa e "sem leitura para confirmar" na outra.
+- **A Ipixuna do Pará (2C) é uma linha com três plantas da API PV.** A ficha lia a primeira: 8 dos 20 inversores, 1.790 dos 4.826 kW.
+  `?inteira=1` no detalhe e na potência de outros dias traz as três, a curva junta os três arquivos e cada inversor leva a planta
+  dele (`pidInv`), que é a chave da trava, do furto e da curva da string. Faltou uma, a leitura inteira falha. O Monitoramento abre
+  planta por planta e segue sem isso.
+- **À noite, inversor sem leitura não é "sem comunicação"**: com todos calados e a usina fora de `sem_comm`, a tela não acusa.
+- **A estação que a API PV não respondeu sai com `falhou`** (27/12/2026: depois do reinício das 21:25, 124 das 136 viraram "sem
+  dados" e a ficha dizia "sem leitura hoje" da Canarana 2, que leu o dia todo). A análise guarda no lugar dela a última boa DO DIA
+  (`_etm_segura_falhou`); sem ela, o `?pid=` da usina aberta lê a estação na hora, no máximo uma vez a cada 5 min
+  (`_etm_da_aberta`; o Nexus não dispara leitura).
+- **Falhar não é não ter.** A leitura da estação que não respondeu diz "Não consegui ler a estação agora", com o motivo e o
+  "Tentar de novo" (`etmS(u).erro`); "sem estação nesta fonte" é só de quem respondeu sem ela. Na Canarana 2 a leitura passou de 60 s
+  e a ficha dizia que a usina não tinha estação.
+- **Sem a potência instalada no cadastro não há PR nem kWh/kWp, e a tela diz isso** (`semPotencia`): a Aparecida do Taboado tinha
+  7,42 kWh/m² e 2.208 kWh, com o PR em "—" e nenhuma palavra. Com só alguns inversores sem potência, o PR e o kWh/kWp da usina
+  contam a energia de quem tem (somar a energia de todos sobre a potência de alguns inflava o número).
+- **O mês lido só entra se a usina ainda é a aberta** (`lerGer`): quem trocava de usina com a leitura em curso via o mês da
+  anterior tomar o lugar do da nova, que ficava em "Lendo…" (Xavantina 2, na varredura das 201). Só há lugar para o mês de uma: quem
+  volta a uma usina já lida pede o mês dela de novo (`detalhe`), senão a ficha ficava sem PR do mês nem kWh/kWp (Barretos 1, 2, 1).
+- **O eixo da potência sai em números redondos** (`teto`), com ou sem irradiância: a Tupi Paulista mostrava 5.005,1 kW.
+- **"Desligado" só se conta das 08 às 16 h**: com o sol posto todo inversor desliga (Castelo do Piauí, "16 desligados" às 20:00).
+- **O Excel leva até cinco abas** (resumo, geração, PR, kWh por kWp e irradiação): o limite do servidor era quatro e recusava o
+  do mês inteiro. O teste passa o corpo da tela pela conta do servidor.
+- **O medidor** existe em quatro usinas do SCADA da Grid (Castelo do Piauí, Cedro, Demerval Lobão e Iramaia II). O raio-x diz
+  quem tem, e só essas leem `/api/sala/scada`: o supervisório atende um pedido por vez. Relê de 5 em 5 min com a usina aberta. A
+  leitura que falha diz isso, com "Tentar de novo", e se repete sozinha na volta de 5 min (o bloco sumia calado até recarregar a
+  página); a Cedro 1 e a 2 são uma usina lá, e a lista é das duas.
+
+**Como provar.** `tests/test_sala_aba_usina_27_12.py` (as contas no node, com os casos acima) e
+`tests/test_mural_da_usina_27_12.py`. Na tela, com dado real: a Canarana 2 de 27/12 (0 kW desde as 09:10 com 1.000 W/m²).
+
+### A Ocorrências da ficha completa, sem a Falhas do mês, e os botões no título (27/12/2026)
+
+Levi, 27/12/2026: "Eu acho que as abas Falhas do mês é basicamente a mesma coisa de ocorrências. Eu acho que essa
+falhas do mês está até defasado em relação a ocorrências"; "Os botões criar OS e prontuário da usina tem que ficar em
+cima, em paralelo com o título, não ocupando espaço das abas".
+
+- **A Falhas do mês saiu só da ficha da usina.** Em Todas as fontes, numa fonte e numa carteira ela continua (o quadro
+  `#falmes`, a rota `/painel/falhas?embed=1` e o pacote emprestado pelo `salaBruto`). Só lá ficaram: o período livre
+  que cruza meses, a marca e o filtro de crônico, a OS de várias paradas de uma vez, trocar o dia da curva, a
+  qualidade do dado e o aviso do recálculo do pacote.
+- **A Ocorrências da ficha é o feed da visão geral recortado na usina.** Mesmo pacote (`/api/painel/falhas?mes=`),
+  mesma `feedTodas` e as mesmas peças: os meses (`feedMeses`, até 4), a etiqueta e o cartão da OS (`osTag`,
+  `cartaoOs`), Desconsiderar e Devolver (`descBotao`, `descNota` com a usina), a linha do cadastro incompleto
+  (`cadNota` com a usina) e o "Mostrar mais" de 50 em 50 (antes cortava em 80). Os cliques são do `cliqueFeed`. Peça
+  nova que sirva às duas entra como função usada nos dois ramos, nunca como cópia.
+- **No mês fechado saem o Criar OS, o Desconsiderar e o aviso da OS de string** (o `avisoOs` compara com as paradas do mês
+  corrente). Ligar e Desligar OS continuam, e a situação da OS de string é a do dia do pacote, não a de agora. O número da
+  aba é sempre o de agora.
+- **O mês da ficha é `OC.mes`, o do feed é `FEED.mes`** (`mesOc()` diz qual vale). Com um só, abrir uma usina apagava o mês e
+  os filtros de quem estava no feed, e a ficha abria no mês do feed. Quem abrir uma ocorrência na ficha sem passar por
+  `abrirUsina` tem de pôr `OC.mes = ""`, senão a linha não aparece.
+- **"Sem OS" só depois de ler as OS.** Com uma das fontes delas fora (o livro de vínculos, o de chamados, ou o pacote sem as OS
+  de tracker ou de string), `osFalta` diz qual faltou: a etiqueta vira "OS ?" e o Excel, "não lida".
+- **A volta que ninguém viu não ganha hora.** O pacote de outubro e de novembro gravava o nascer do sol no fim dela, e a tela
+  dizia "voltou às 06:00" em 276 das 509 linhas de string de novembro: `montar` corta para o dia (`SEM_HORA`).
+- **A memória da `feedTodas` leva a usina**, as trancadas pelo valor e, na ficha, a leitura da usina. Sem a usina na
+  chave, uma ficha herdava a lista da outra enquanto as duas eram lidas.
+- **A lista não espera a fonte:** sai do pacote, então aparece com a usina ainda sendo lida ou com a fonte fora. O
+  texto da OS de string sai da leitura, e o Criar OS da linha espera por ela. Com a fonte fora, nem a linha aberta nem
+  o mouse na ficha pedem a usina de novo (uma linha aberta fazia 11 pedidos em 5 s); quem tenta é o botão da aba
+  Strings.
+- **Sem dado não se diz "nenhuma":** pacote do mês não lido = "Não consegui ler as falhas do mês agora", sem contagem.
+  O mês que falhou se tenta de novo clicando nele (vale no feed). O cadastro incompleto fica à vista na ficha por
+  causa de Aparecida do Taboado: 16 entradas sem corrente em 2 inversores fora do cadastro e zero ocorrências.
+- **As quedas de inversor e de usina entram na aba, em qualquer mês** (`USINA.quedasDe`): as do COS (o pacote do Mural) e as que só
+  a curva de potência viu ("O gráfico pronto de cada ocorrência", abaixo). A lista e a conta são as do mural da aba Usina
+  (`muralLinhas`). Nelas não há Criar OS nem Desconsiderar, e "sem OS" só sai na do COS: a da curva ninguém procurou.
+- **Excel (`exportar("oc")`, `planilhaOc`):** a lista inteira do mês e do filtro, não só as linhas à vista; uma aba
+  com as ocorrências e outra com cada string e cada tracker (sol parado, desvio de pico e avisos da conta, que eram da
+  Falhas do mês). Hora que ninguém leu e perda de tracker mudo saem em branco; OS que não deu para ler sai "não lida",
+  nunca "sem OS".
+- **Criar OS e Prontuário moram no `#acoesU`**, à direita do título, postos por `cabecalho()` só com a usina aberta. O
+  título some ao rolar: em Trackers e em Abaixo dos demais, com item separado, o Criar OS se repete ao lado do Limpar,
+  na faixa que gruda embaixo das abas (nas Strings, a faixa do rodapé já tinha).
+- **Estilo só por nome próprio (`#acoesU`, `.ocu`):** a folha da Sala vai inteira para a Strings e trackers e para o
+  mural da ronda (`_sala_css`), e regra nova em `.topo` ou `.oc` mudaria as três. As colunas se ajustam pela largura
+  da LISTA (`@container`), não da janela, porque a lateral leva 430 px.
+- **Como provar:** `tests/test_sala_ficha_ocorrencias_27_12.py`. Ele roda a tela INTEIRA no node
+  (`tests/ferramentas/sala_no_node.js`, um navegador de mentira com as respostas dubladas) e clica no que a tela
+  desenhou; a ferramenta serve para qualquer aba da Sala. Com o pacote real de 27/12 14:57: nas 203 usinas, as 2.300
+  linhas que a aba mostrava ficaram iguais, mais 25 que o corte de 80 escondia; o feed de dezembro (1.400 linhas) e o
+  de novembro (1.204) saíram com o HTML idêntico.
+
+### A curva de hoje
+
+**A curva de potência de HOJE sai das voltas, sem pedido à fonte (27/12/2026, `curva_dia.py`, `/api/sala/curva-dia`).** Levi:
+"Poderia ter uma tabela que reiniciasse todo dia, já calculando [...], os dados que chegam". Pela fonte
+(`/api/relatorio/potencia-ativa`) a 1ª leitura levava de 9,5 a 22,8 s na API PV, de 19 a 25 s na GreenYellow e na Apolo, e
+gastava cota na SunOp. Cada volta da tabela já lê a potência de cada inversor: os ganchos (`_curva_dia_soma`) guardam esse
+ponto em `cache_curva_dia/<fonte>_<id>.json` (168 blocos de 5 min por inversor, das 05h às 19h) e a rota só lê o arquivo.
+- Vale a hora da LEITURA, não a da volta. Bloco preenchido não muda; sem leitura é nulo, nunca 0; leitura de outro dia não
+  entra. O arquivo recomeça no dia seguinte: não é histórico (decisão de 08/09/2026). O dia de quem teve queda se guarda
+  antes disso, na seção seguinte.
+- Só o worker (ou o processo único) grava; o "Atualizar" do web refaz a tabela e não grava. A falha da curva não derruba a
+  linha da usina: sai `[curva-dia]` no log, uma vez por volta e fonte.
+- O id e o nome são os do drill, que é por onde a tela casa: o inversor que ele não lista fica fora, e o desconsiderado no
+  de-para sai na hora, mesmo já estando no arquivo do dia.
+- **O arquivo que existe e não abre não é "não há arquivo".** O antivírus e o OneDrive seguram o arquivo por um instante, e
+  tomar isso por ausência fazia a volta recomeçar do zero e gravar por cima: a manhã da Athon, da Axis, do banco e do SCADA
+  não voltava mais, porque elas só trazem a leitura de agora. Tenta 4 vezes em 0,4 s; se não abrir, a volta pula a usina.
+- Na API PV os pontos saem de TODOS os registros que a leitura traz (`pv_trecho.le(..., ve=)`), não dos dois da tabela: o
+  trecho cobre as voltas perdidas, e a leitura do dia inteiro, de hora em hora, completa a curva depois de um reinício. A 2C
+  pelo SCADA e a RenoGrid também trazem o dia inteiro. Nas outras é a foto da volta: o que se perdeu com o worker parado
+  fica nulo.
+- **RenoGrid: potência CC, a soma das strings de 15 em 15 min.** Nela o valor novo troca o do bloco (`refaz`): o quarto
+  recém-fechado chega parcial e sobe na volta seguinte (Xavantina 2, 25/09/2026: 10,5 kW, e 13,3 vinte minutos depois). O
+  quarto com menos strings que o último que valeu espera até 45 min, e o inversor com string AUSENTE da resposta fica para a
+  outra volta: o limite de pedidos da SolarEdge responde 200 vazio a um lote de 50 strings, sem contar como falha. Ela só diz
+  "HH:MM": a volta que atravessa a meia-noite trazia o dia de ontem inteiro, e hora que ainda não chegou não entra.
+- Leitura sem potência por inversor (a Sal Energia pode vir assim) e o PC em modo ronda não têm curva: a rota responde
+  `vazia` com o motivo.
+- **`relogio_h` = horas a somar para pôr a curva no horário de Brasília**, e a tela soma (`noFuso`): a Diamantino 1 e 2, cujo
+  registrador anda 1 h atrás, e as RenoGrid do Mato Grosso (Colíder 1 e 2, Xavantina 2), porque a SolarEdge fala na hora da
+  usina. O detalhe por inversor da API PV soma a mesma hora: sem isso os inversores da Diamantino saíam todos "sem
+  comunicação" com a usina gerando.
+**Fonte nova: um gancho na volta dela com `[(id do drill, nome, hora da leitura, kW)]` e a chave em `_CURVA_DIA_FONTES`.
+Nunca um pedido a mais por causa da curva.** Quem soma a usina usa o último valor recente de cada inversor: bloco a bloco dá
+zigue-zague, porque a mesma volta cai em blocos vizinhos. Custo medido no PC (143 usinas de 16 inversores, 17h às 18h): 1,3 s
+de processador por volta de 5 min, 2,3 MB na pasta, e a rota responde em 4 ms. `CURVA_DIA=0` no ambiente desliga. A pasta: no
+servidor, a de cache; no Windows, o TEMP (`_p_cache_do_dia`), porque no PC a da plataforma está no OneDrive, que subiria 143
+arquivos a cada volta. Prova: `tests/test_curva_do_dia_27_12.py` (fonte por fonte, a volta com e sem o gancho dá a mesma
+tabela).
+
+### O gráfico pronto de cada ocorrência (27/12/2026, `prova_ocorrencia.py`, `/api/sala/provas`)
+
+Levi: "quando a ocorrência fosse registrada, tivesse um motor ali processando esses dados, para que quando a pessoa fosse
+averiguar, já carregasse como é que ficou o gráfico". Abrir a linha ia à fonte (de 5 a 48 s, com cota na SunOp e na SolarEdge);
+agora a linha já traz a miniatura e abre na hora, com quem caiu contra a referência dele.
+
+**O que se guarda.** `provas_ocorrencias/AAAA-MM/<planta>.jsonl.gz` (é DADO, `_p_dado`: dia que passou ninguém refaz), uma linha por dia,
+parte e fonte, em blocos de 5 min das 05h às 19h:
+- `s`, as strings sem corrente, contra a mediana das outras do inversor; com menos de 3 vivas ou de 1/4 delas, a das strings dos outros
+  inversores. Usina inteira sem corrente não tem referência.
+- `t`, os trackers parados, contra o alvo da fonte (SunOp, 2C, banco, SCADA Grid); sem alvo, a mediana dos que giraram, se forem 25% da
+  usina ou mais. Na Tanabi 1 (27/12/2026) eram 5 de 65, que saltaram a 31° e lá travaram: melhor sem referência.
+- `q`, a potência de todos os inversores no dia em que algum caiu, com a irradiância (`c5`) da estação. A leitura vai CRUA, sem os buracos
+  preenchidos e com 1 casa abaixo de 10 kW: com o inteiro, 2,1 kW virava 2, abaixo do zero da tela, e a Aparecida 3 ganhava no dia
+  seguinte duas quedas que não existiram. A estação da Axis pelo SCADA da Grid (`_axs_etm_cache`) entra só na `_prova_sol`: na
+  `_ETM_ANALISES` ela também mudaria a Entrada ("estação no ar e inversores mudos").
+
+`s` e `t`: só o dia em que caiu; nos seguintes vai só `fim`, quem terminou o dia parado. No dia 1 guarda-se de novo quem vem parado do mês
+passado, e a string que voltou e caiu outra vez no dia (`trechos`) é parada nova. `q`: também o dia inteiro em zero, porque é por ele que a
+tela sabe que a parada de vários dias é uma só. Quem decide guardar (`_caiu`) erra para mais; o que é queda quem diz é a tela.
+13 meses, como o PR do mês (`poda`): é a exceção que o Levi aceitou à decisão de 08/09/2026 de não ter histórico próprio, e guarda
+ocorrência, nunca o dia normal. Medido com dezembro real: menos de 5 MB por mês, a frota toda.
+
+**Quando.** Nenhum pedido a mais e nenhuma thread nova: `s` e `t` saem de quem acabou de julgar a parada, com a curva que ele já tem na
+mão (`_falhas_registra`, `_trk_eventos_do_dia`, as retroativas e a 2C no `falhas_job`); a mesma parada só se regrava de 15 em 15 min.
+`q` sai da curva de hoje no laço do COS, às 19:10 e de novo às 04:00, quando o Mural já tem os desligamentos do dia
+(`_prova_quedas_em_dia`, a marca em `fechado.json`). O Mural se pergunta pelos dois nomes: a tabela diz "Guatambu 1 (127)" e o COS,
+"Guatambu"; só com o da tabela, 83 das 143 usinas da API PV não casavam. Só o worker grava. A falha daqui nunca derruba o registro: sai `[prova]` no log.
+`PROVA_OCORRENCIA=0` no ambiente desliga.
+
+**Na tela** (`_sala_prova.html`, `PROVA`). A ficha pede o mês da usina (`doMes`); a lista de todas pede só os dias das linhas à vista
+(`dasLinhas`). O de hoje e o de ontem se releem de 5 em 5 min.
+- Casa pelo nome inteiro da string: na RenoGrid a "1.12" e a "11.2" têm os mesmos algarismos. O do inversor tolera "INVERSOR 1.4" e "1.4".
+- A ocorrência de antes do motor usa o 1º dia guardado enquanto ela dura, e o gráfico diz de que dia é (a tela pede
+  `?desde=<usina>|<dia>`; é também como a parada que atravessou o mês acha o gráfico do mês em que começou). A que amanheceu parada
+  desde a véspera usa o da véspera. Sem nada guardado: "sem curva guardada" na lista, e a linha abre pela fonte, como antes.
+- **O que não deu para ler não vira "não há".** Rota ou Mural fora: a coluna diz "não consegui ler agora", o recado da aba e a 1ª linha
+  do Excel dizem o que faltou (`USINA.faltou`). Antes as linhas sumiam caladas.
+- **Quem também estava parado não é referência.** A mediana é dos outros ENQUANTO geravam; com menos de dois, a irradiância na altura da
+  potência instalada. Na Ipixuna 2 dois dos três "outros" estavam mortos havia dias, e a referência era zero.
+- **A linha desenha quem ela nomeia.** Com vários inversores, sai o que segue parado, com a hora e a volta DELE; os demais se contam.
+- **O texto do tracker sai da curva dele** (`cadaUm`), das 07:00 às 17:00: ficou parado, voltou a andar, andou e travou de novo, ou
+  andou o dia todo. A hora do registro pode ser de outra parada: nos 148 gráficos de 27/12/2026, 15 diziam "parado" de quem girou
+  com os outros. Sair da posição da noite não é voltar a andar.
+- **As quedas (`quedasDaCurva`, em `_sala_usina.html`) seguem cada inversor de um dia para o outro**, e só depois se juntam em linha os que
+  pararam e voltaram na mesma hora. É a mesma conta para hoje e para os dias que passaram: das 25 linhas de 27/12/2026, as 25 saem iguais
+  em 28/12 (antes, 7 sumiam à meia-noite). Quem já amanheceu parado sai "ou antes", sem hora: a do 1º sol não é a da falha.
+- **O COS só cobre a parada que ele registrou** (`doCos`): começou até 1 h depois dela e acabou no máximo 1 h antes. O inversor que
+  não voltou com a usina tem linha própria. O desligamento esquecido em aberto só cobre quem amanheceu parado. A queda do COS
+  que começa de noite mostra o dia seguinte. Com 5 ou mais strings do inversor em ocorrência, fica a das strings (`mesmaParada`).
+- A cabine do COS não diz quais inversores são os dela: o gráfico usa os que pararam na hora dela (até 20 min; vários juntos, até 1 h).
+- A Ipixuna do Pará são três plantas: a rota devolve as irmãs junto, e a tela soma as quedas.
+- **O número da aba Ocorrências soma as quedas em aberto** (`ocAbertas`), então a ficha pede o Mural, os guardados do mês e a curva de hoje em
+  qualquer aba, uma vez.
+
+**Como provar.** `tests/test_prova_ocorrencia_27_12.py` (o que se guarda), `tests/test_prova_ganchos_27_12.py` (os ganchos e a rota) e
+`tests/test_sala_prova_27_12.py` (a Sala inteira no node, lendo o que o motor escreve). Mudou régua de queda: rodar com as curvas reais de
+um dia e comparar a lista "hoje" com a de "amanhã"; têm de ser iguais. Fonte nova: chamar `_prova_strings` ou
+`_prova_trackers` onde ela julga a parada, com o mesmo nome de inversor e de string que vai para o registro.
+
+### Os dados da aba "Usina" da ficha da Sala (27/12/2026)
+
+Levi: "quantas strings esperadas, quantas estão fora, os trackers, ter a curva da usina [...] em comparação com a
+irradiância. Também tem sensor de chuva, sensor de temperatura. [...] Tem a opção de medidor [...] mostra a bateria
+dos trackers." Nenhum pedido novo às fontes: tudo já chegava nas respostas e era descartado.
+
+- **Uma usina por pedido**: as rotas `/api/<fonte>/etm/analise` aceitam `?pid=<plant_id>` e devolvem só a linha dela,
+  com a curva de 5 em 5 min (`c5`: 168 blocos das 05:00 às 19:00, null onde não houve leitura). A lista inteira custa
+  perto de 200 KB com 140 usinas; uma usina, 3 KB. Sem `pid`, a lista de sempre mais `ipoa_dia`, `ipoa_ate` e `clima`:
+  a curva e as plantas irmãs ficam só no cache. Um ajudante só (`_etm_resposta`) serve todas as fontes; fonte nova
+  passa por ele. A Platina 1 e a 2 são "(641)" e viram um card: o `?pid=` acha a que o card escondeu, e sem leitura
+  dela sai a do card, com o `plant_id` da irmã.
+- **A IPOA é a da conta do PR do dia de cada fonte** (`IPOA_REGUA`), senão a ficha e o PR diriam dois números da mesma
+  estação: buraco de até 30 min na API PV e no SCADA, 60 min no banco da Thopen e na SunOp. Caso: Platina 1, 27/12 às
+  16:04, 7,829 kWh/m² nos dois. Diferença conhecida: a leitura de erro do sensor (-666, 6393 W/m²) fica fora da ficha,
+  e o `_ipoa_from_meteo` do PR ainda a aceita.
+- **Clima**: a última leitura plausível de cada medida, a no máximo 30 min da mais nova da usina. **O sensor que mente
+  no dia sai nulo, mesmo com o último número na faixa** (`_clima_mente`; o banco da Thopen em 27/12, 18:05): três
+  leituras fora do possível (Ibaté 2, ar de -1,8 a 158 °C, "7,6" na hora; Piracicaba I, vento de -27 a 59 m/s), o
+  mesmo número por 6 h (Aparecida 3, 23,6 °C o dia inteiro; a umidade fica de fora, que passa o dia de chuva em 100%)
+  ou o código de erro do gateway (6553,5) em mais de uma leitura em cada dez. A Santo Inácio XII manda duas séries no
+  mesmo equipamento, uma com o módulo em 10 °C ao meio-dia: sai sem número. **O contador de chuva zera no máximo uma vez
+  no dia** (`_chuva_do_dia`): a Ibaté 1 alternava 0 e 1,13 mm e a conta dava 60 mm num dia sem chuva; a leitura solta em 0
+  da Ipixuna 1 dava "29,6 mm hoje". **"Não choveu" pede estação viva** (`_estacao_parada`: a Aparecida 3 repetia as mesmas
+  medidas nas 208 leituras do dia) e um contador que já tenha marcado algo: só zeros não provam pluviômetro. A POA só
+  negativa o dia todo (Ipixuna do Pará, -1) é sensor que não mede, e sai vazia em vez de 0. O que a estação
+  não tem não vem vazio: a GreenYellow manda 0 ou "0" em texto (vento 0 em 1.440 leituras num dia) e o banco da Thopen
+  manda "-". Por isso as colunas novas da consulta não levam `::float`: um "-" derrubaria a consulta inteira e a aba
+  da Thopen junto. O acumulado de chuva é contador da vida toda (2.230 mm na usina 16): `chuva_mm` é o quanto cresceu
+  hoje. Na API PV a chuva em mm não vale (`Chu` constante, `chuTotal` com saltos): só se diz que há pluviômetro.
+- **Cedro**: tem uma estação por sensor, e cada uma manda 0 no que não mede. A IPOA e a curva vêm da estação que mede
+  cada sensor (`_sg_etm_por_sensor`); o clima junta todas.
+- **Bateria do tracker** (`crgBat`, só API PV): é porcentagem, porque o mesmo registro traz a tensão (`tBat`) e a
+  corrente (`cBat`) à parte. Na Tupi Paulista o registrador vem sem escala (581 = 58,1%). Zero em todos os trackers é
+  usina que não informa, não frota descarregada.
+- **Medidor do SCADA** (`medidores_de_agora`): vem na mesma chamada `/api/mqtt/<id>` da estação. Em 27/12, no raio-x:
+  Castelo do Piauí, Cedro e Demerval Lobão com 4, Iramaia II com 2. Nenhum pacote real tinha sido visto quando foi
+  escrito: medida desconhecida aparece com a própria chave e sem unidade, para completar `MEDIDAS_MEDIDOR`.
+- **O web só tem a análise que o worker publica**: no servidor o `_swr` não refaz cache vencido, e a análise que falta
+  em `_persist_registry` fica parada na hora do 1º pedido até o reinício. Era assim com a Alves Lima, que o worker
+  montava e não publicava (`alveslima_analise`, 27/12). E com a Axis pelo SCADA (`_axs_etm_cache`: Marialva, PE II,
+  Linhares 1), que desde 16/11 só o 1º pedido do web montava. Fonte nova com estação: ponha no ciclo do worker
+  (`_prewarm_loop`) e no registro; o teste `test_o_web_recebe_do_worker_a_analise_de_toda_fonte_que_o_worker_monta`
+  cobra os dois.
+- **Prova**: `tests/test_dados_da_aba_usina_27_12.py` (a IPOA contra a conta do PR das três fontes, a curva real da
+  Platina 1, a contagem de pedidos a cada fonte e a resposta sem `pid` contra o retrato
+  `tests/fixtures/etm_analise_antes_27_12.json`). Mudou a análise da estação de propósito? Regrave o retrato com
+  `ETM_GRAVA_RETRATO=1`.
 
 ## Resumo do dia, carteiras da Thopen e a OS criada na linha (25/12/2026)
 
@@ -5599,7 +6039,8 @@ travas do inversor.**
   `/api/painel/falhas/ciclo` devolve e a tela avisa em vermelho quando o último recálculo falhou. Pacote velho? Abrir
   essa rota antes de qualquer coisa.
 - **Dentro da Sala de controle (18/11):** era o pedido original ("indo para todas as fontes da sala de controle") e eu
-  tinha feito só a tela separada. A Sala tem a aba **"Falhas do mês"** em "Todas as fontes", numa fonte e numa usina:
+  tinha feito só a tela separada. A Sala tem a aba **"Falhas do mês"** em "Todas as fontes" e numa fonte (na usina ela saiu
+  em 27/12/2026: era a Ocorrências mais velha):
   é esta tela com `?embed=1` num quadro (`#falmes`, fora do `#corpo` da Sala, que é refeito a cada desenho), sem a
   lateral e o título. O recorte vem da lateral da Sala (na URL e depois por mensagem `st-recorte`, sem recarregar); a
   altura (`st-altura`), o aviso (`st-toast`) e o Criar OS (`st-criar-os`, a janela é a da Sala) vão por mensagem.

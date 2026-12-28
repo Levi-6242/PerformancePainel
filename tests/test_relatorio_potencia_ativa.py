@@ -557,3 +557,24 @@ def test_renogrid_pela_rota_diz_a_grandeza_e_recusa_a_usina_que_o_tempo_real_nao
 def test_a_pagina_escreve_a_grandeza_da_fonte():
     assert "const gr = f.grandeza || 'Potência ativa';" in TPL and "Não é a potência ativa (CA) do inversor." in TPL
     assert "${gr.toLowerCase()} de cada inversor em kW" in TPL
+def test_a_usina_inteira_da_2c_junta_as_tres_plantas(cli, monkeypatch):
+    """A ficha da Sala pede `inteira=1`: a Ipixuna do Pará são três plantas da API PV numa linha só, e a aba Potência mostrava 8 dos
+    20 inversores. A tela do relatório, que escolhe a planta, segue como era."""
+    foi = []
+
+    def _dia(familia, fonte, pid, dia, agora=None):
+        foi.append(pid)
+        if falta == pid:
+            return pa.dia_que_falhou(dia, "a API PV não respondeu", agora)
+        n = {18771915: 1, 18771929: 2, 18771930: 3}[pid]
+        return {"dia": dia.isoformat(), "situacao": "ok", "motivo": "", "faltaram": [], "inversores": [{"nome": f"Inversor {n}.1", "pontos": [[600, 100.0 * n]]}]}
+    monkeypatch.setattr(app, "_pa_dia", _dia)
+    monkeypatch.setattr(app, "_pa_usina_conhecida_api_pv", lambda fonte, pid: True)
+    falta = None
+    ler = lambda **q: cli.get(ROTA, query_string=dict({"fonte": "2capi", "usina": 18771915, "ini": "2026-10-12", "fim": "2026-10-12"}, **q)).get_json()["dias"][0]  # noqa: E731
+    assert [i["nome"] for i in ler()["inversores"]] == ["Inversor 1.1"] and foi == [18771915]
+    d = ler(inteira=1)
+    assert [i["nome"] for i in d["inversores"]] == ["Inversor 1.1", "Inversor 2.1", "Inversor 3.1"] and d["situacao"] == "ok"
+    falta = 18771930                                                                       # uma falhou: o dia inteiro diz que falhou
+    d = ler(inteira=1)
+    assert d["situacao"] == "falhou" and not d["inversores"] and "não respondeu" in d["motivo"]

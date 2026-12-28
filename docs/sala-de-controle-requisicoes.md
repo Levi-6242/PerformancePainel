@@ -19,8 +19,8 @@ o COS faz as requisições". Os tempos são medidos em produção, com o servido
 | Entrada (todas as usinas) | resumo em memória, refeito pelo servidor | 0,2 a 0,4 s | igual | sim (um pedido, tudo) |
 | Usina (inversores e strings de agora) | cópia do Tempo real | 0,2 s | igual | sim |
 | Pacote de falhas do mês | arquivo do servidor | 0,5 s | igual | sim (gravado antes) |
-| Geração e PR do mês (banco) | BDs em memória | 0,4 s | 0,3 s | sim |
-| Geração e PR do mês (GreenYellow) | BDs em memória | 7,6 s | 0,3 s | sim; a 1ª depois da subida é lenta |
+| Geração e PR do mês (todas as fontes, 27/12/2026) | tabela pronta em disco, feita dos BDs de noite | a medir no servidor (era 0,4 s no banco, 7,6 s na GreenYellow e até 30 s na RenoGrid) | 0,3 s | sim |
+| Gráfico das ocorrências (27/12/2026) | arquivo da usina no mês, guardado quando a parada é registrada; a que vem de antes, `?desde=` | a medir no servidor (era a curva na fonte, de 5 a 48 s) | igual | sim (gravado antes) |
 | Potência do dia (banco) | banco da Thopen | 3,5 s | 0,3 s | sim (cópia e um pedido no ar) |
 | Potência do dia (GreenYellow) | scadaGridco, um inversor por pedido | 23 s | 0,9 s | em parte: a fonte não tem a rota por usina |
 | Curva de strings (banco) | banco da Thopen, a usina inteira | 7 a 18 s | 0,5 s | passou a ter cópia em 16/11 |

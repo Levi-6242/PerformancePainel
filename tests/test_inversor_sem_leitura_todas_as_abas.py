@@ -81,6 +81,19 @@ def test_renogrid_drill_concorda_com_a_linha(site_se):
     assert invs["Inversor 1"]["fora_da_conta"] is False and invs["Inversor 1"]["diferenca"] == 0
 
 
+def test_renogrid_diz_a_hora_da_ultima_potencia(site_se, monkeypatch, freeze_now):
+    """A SolarEdge repete a última potência do dia: a Colíder 1, parada desde as 10:00 de 27/12/2026, aparecia "com leitura" na
+    hora em que a página abria. A hora está na série da mesma resposta, no fuso da usina (a Colíder é de Cuiabá)."""
+    freeze_now(datetime(2026, 12, 27, 16, 30))
+    site, _ = site_se
+    site["timezone"] = "America/Cuiaba"
+    monkeypatch.setitem(app._se_serie_ultima, site["id"], {f"S{i}.{s}": [("08:45", 900.0), (h, 2500.0)] for i, h in ((1, "15:00"), (2, "09:00")) for s in (1, 2, 3, 4)})
+    lida = {i["nome"]: i["ultima_leitura"] for i in app._se_plant_inversores(site["id"])}
+    assert lida == {"Inversor 1": "2026-12-27 16:00", "Inversor 2": "2026-12-27 10:00", "Inversor 3": None}
+    monkeypatch.setitem(app._se_serie_ultima, site["id"], None)
+    assert {i["ultima_leitura"] for i in app._se_plant_inversores(site["id"])} == {None}, "sem a série não se inventa a hora"
+
+
 def test_renogrid_string_que_nem_voltou_na_resposta_nao_e_desligado(site_se):
     """Ausente do mapa não é "sem potência": é leitura que não veio (o throttling da SolarEdge responde 200 vazio)."""
     site, estado = site_se

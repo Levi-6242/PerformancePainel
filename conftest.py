@@ -175,6 +175,12 @@ ARQUIVOS_DE_ESTADO = (
     "COS_RETRATO_PATH",
     # a PASTA dos arquivos do gêmeo pelo SCADA da Grid (30/11/2026): <pid>/<dia>.json
     "GEMEO_SG_DIR",
+    # a PASTA da curva de potência de hoje, um arquivo por usina (27/12/2026)
+    "CURVA_DIA_DIR",
+    # a PASTA da tabela do PR do mês por inversor (27/12/2026): <mês>/<fonte>_<pid>_<usina>.json.gz
+    "_PR_MES_DIR",
+    # a PASTA do gráfico pronto das ocorrências (27/12/2026): <mês>/<usina>.jsonl.gz
+    "PROVA_DIR",
     # gravados direto em plataforma/
     "_TOKENS_RT_PATH", "_ENTRADA_TRK_ULTIMO", "_SUNOP_PLANTS_ARQ", "_TUNNEL_URL_FILE",
 )
@@ -213,6 +219,12 @@ def _estado_de_runtime_isolado(tmp_path, monkeypatch):
     if isinstance(grav, dict):
         monkeypatch.setitem(grav, "ultima", 0.0)
         monkeypatch.setitem(grav, "pendente", False)
+    # o PR do mês (27/12/2026) pergunta ao banco, por trás e de 10 em 10 min, se os BDs mudaram: "perguntou agora mesmo"
+    if isinstance(getattr(app, "_PR_MES_BANCO", None), dict):
+        monkeypatch.setattr(app, "_PR_MES_BANCO", {"ts": float("inf"), "perf": None, "thopen": None})
+        # e guarda o que leu do BD_Performance por versão: o livro de mentira de um teste não pode valer no seguinte
+        monkeypatch.setattr(app, "_BDPERF_ABAS", {"lidas": (None, ())})
+        monkeypatch.setattr(app, "_BDPERF_MEMO", type(app._BDPERF_MEMO)())
     if isinstance(getattr(app, "_trk_hoje_gravacao", None), dict):
         monkeypatch.setattr(app, "_trk_hoje_gravacao", {"ultima": 0.0, "pendente": False})
         monkeypatch.setattr(app, "_sala_vivo_mem", {"mt": None, "d": {}})

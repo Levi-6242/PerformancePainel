@@ -1,0 +1,831 @@
+{% raw %}
+<!-- A ABA USINA E A GERAÇÃO E PR DA FICHA (27/12/2026). Levi: "O que eu sinto falta também é ter uma aba escrito usina. Que
+     aí vai dar um resumo da usina em si. Ou seja, quantas strings esperadas, quantas estão fora, os trackers, ter a curva da
+     usina [...] em comparação com a irradiância [...] em vez de alarmes a gente pode colocar as ocorrências. Pela última
+     ocorrência. E aí ser tipo o mural da usina, sabe? Fazer algo bem legal"; "Primeiro ele dá os dados gerais, depois ele
+     mostra por inversor".
+     A aba abre no clique e não espera a fonte: a curva é a que o servidor guarda das leituras que ele já faz
+     (/api/sala/curva-dia), e cada bloco enche quando o dado dele chega. Incluído pela sala_controle.html depois do script
+     dela (usa `linhas`, `faltaDe`, `ocorrenciasDe`, `ocEquip`, `voltaHtml`). -->
+<style>
+  .us-kpis{grid-template-columns:minmax(0,1.1fr) minmax(0,1.12fr) minmax(0,.95fr) minmax(0,.95fr) minmax(0,1.2fr);margin:14px 0}
+  .us-kpis .d-kpi{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}.us-kpis .d-kpi b{font-size:21px}.us-kpis .d-kpi b.cr{color:var(--critico)}.us-kpis .d-kpi>div{min-height:42px}
+  .us-kpis .d-kpi em i.q{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .us-duo{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:14px;margin-bottom:14px}
+  .us-duo>.d-bl{margin:0;min-width:0;display:flex;flex-direction:column}
+  .us-bl .d-bl>header small:last-child{margin-left:auto}
+  .us-g{padding:10px 14px 12px}.us-g .lin{margin-top:4px}.us-g .lin i.tr{height:0;border-top:2px dashed;background:none!important;border-radius:0}
+  .us-n{margin:6px 0 0;font-size:12px;color:var(--mudo)}.us-n b{color:var(--tinta);font-weight:600}
+  .us-vz{padding:26px 14px;color:var(--mudo);font-size:12.5px;border-top:1px solid var(--linha)}
+  /* o mural da usina: uma linha por ocorrência, a última em cima; a cor é do tipo de perda (a mesma do Mural) */
+  .us-oc{display:grid;grid-template-columns:8px 74px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:7px 14px;border:0;border-top:1px solid var(--linha);background:none;text-align:left;cursor:pointer;font-size:12.5px}
+  .us-oc:hover{background:rgba(148,163,184,.06)}.us-oc>i{width:8px;height:8px;border-radius:2px}.us-oc .q{color:var(--mudo);font-variant-numeric:tabular-nums;line-height:1.3}.us-oc .q b{display:block;color:var(--tinta);font-weight:600}
+  .us-oc .t{min-width:0;line-height:1.35}.us-oc .t b,.us-oc .t small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.us-oc .t b{font-weight:600}.us-oc .t small{color:var(--mudo);font-size:11.5px}.us-oc.hj .t small{white-space:normal}
+  .us-oc .o{font-size:11.5px;color:var(--mudo);white-space:nowrap;text-align:right;line-height:1.35;font-variant-numeric:tabular-nums}.us-oc .o small{display:block;font-size:11.5px}.us-oc .o .sem{color:var(--severo);font-weight:600}
+  .us-pe{margin-top:auto;display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--linha);color:var(--mudo);font-size:12px}.us-pe .btnl{margin-left:auto;white-space:nowrap}
+  /* os inversores: a faixa do dia é o mapa de calor dele, das 05 às 19 h */
+  .us-in{display:grid;grid-template-columns:minmax(104px,150px) minmax(180px,1fr) 78px 84px 74px 84px;gap:12px;align-items:center;min-height:30px;width:100%;padding:0 14px;border:0;border-top:1px solid var(--linha);background:none;text-align:left;font-size:12.5px;color:inherit}
+  button.us-in{cursor:pointer}button.us-in:hover{background:rgba(148,163,184,.06)}
+  .us-in>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.us-in .r{text-align:right;font-variant-numeric:tabular-nums}
+  .us-in b{font-weight:600}.us-in.cb{min-height:28px;color:var(--fraco);font-size:10px;text-transform:uppercase;letter-spacing:.05em;border-top:0}
+  .us-in.tt{color:var(--mudo)}.us-in.tt b{color:var(--tinta)}
+  .us-in .hr{position:relative;height:14px;overflow:visible;letter-spacing:0;text-transform:none}.us-in .hr i{position:absolute;transform:translateX(-50%);font-style:normal}
+  .us-fx{display:block;width:100%;height:16px;background:rgba(148,163,184,.08);border-radius:3px;overflow:hidden}
+  .us-fx .n0{fill:transparent}.us-fx .m{fill:var(--fraco)}.us-fx .z{fill:var(--critico)}
+  .us-fx .n1{fill:color-mix(in srgb,var(--c-ger) 16%,var(--sup))}.us-fx .n2{fill:color-mix(in srgb,var(--c-ger) 28%,var(--sup))}.us-fx .n3{fill:color-mix(in srgb,var(--c-ger) 40%,var(--sup))}.us-fx .n4{fill:color-mix(in srgb,var(--c-ger) 52%,var(--sup))}
+  .us-fx .n5{fill:color-mix(in srgb,var(--c-ger) 64%,var(--sup))}.us-fx .n6{fill:color-mix(in srgb,var(--c-ger) 76%,var(--sup))}.us-fx .n7{fill:color-mix(in srgb,var(--c-ger) 88%,var(--sup))}.us-fx .n8{fill:var(--c-ger)}
+  .us-lg{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:11.5px;color:var(--mudo)}.us-lg span{display:inline-flex;align-items:center;gap:6px}.us-lg svg{width:54px;height:10px;border-radius:2px}
+  .us-md{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0}.us-md>div{padding:10px 14px;border-top:1px solid var(--linha);border-right:1px solid var(--linha);font-size:12.5px;min-width:0}
+  .us-md h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;justify-content:space-between;gap:8px}.us-md p{margin:0;display:flex;justify-content:space-between;gap:10px;color:var(--mudo);line-height:1.7}.us-md p b{color:var(--tinta);font-weight:600;font-variant-numeric:tabular-nums}
+  /* a Geração e PR */
+  .gp-sep{width:1px;align-self:stretch;background:var(--linha2);margin:0 6px}
+  .gp-tot{display:flex;flex-wrap:wrap;gap:10px 34px;margin:14px 0 12px}.gp-tot small{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mudo);font-weight:600}.gp-tot b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}.gp-tot em{font-style:normal;color:var(--mudo);font-size:12px;margin-left:6px}
+  .gp-l{display:grid;grid-template-columns:minmax(92px,130px) minmax(120px,1fr) 100px 84px 70px 116px;gap:12px;align-items:center;width:100%;padding:4px 6px;border:0;background:none;color:inherit;text-align:left;border-radius:6px;font-size:12.5px}
+  button.gp-l{cursor:pointer}button.gp-l:hover{background:rgba(148,163,184,.08)}.gp-l.sel{background:rgba(163,217,0,.08)}
+  .gp-l .tr{height:14px;background:var(--fundo);border-radius:4px;overflow:hidden}.gp-l .tr i{display:block;height:100%;border-radius:4px;background:var(--c-ger)}
+  .gp-l .tr{position:relative;overflow:visible}.gp-l .tr u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--tinta);opacity:.75;border-radius:1px}
+  .gp-mu{display:block;color:var(--fraco);font-size:10.5px;line-height:1.2}
+  .gp-l .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.gp-l b{font-weight:600}.gp-l.cb{color:var(--fraco);font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+  /* No notebook: os nomes das abas da usina numa linha só e, no cartão, o complemento embaixo do número (ao lado, a 1366 de
+     largura, o "PR hoje 58,9%" saía "PR hoje 5…") */
+  @media(min-width:1340px){.abas:not(.vg) .aba{white-space:nowrap}}
+  @media(max-width:1500px){.us-duo{grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr)}.us-in{gap:9px}.abas:not(.vg){gap:0}.abas:not(.vg) .aba{padding-left:7px;padding-right:7px}
+    .us-kpis .d-kpi>div{align-items:flex-start;flex-direction:column;gap:6px}.us-kpis .d-kpi em{max-width:100%}.us-kpis .d-kpi em i{white-space:normal}}
+  @media(max-width:1250px){.us-duo{grid-template-columns:1fr}}
+  @media(max-width:1100px){.us-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.us-kpis .d-kpi:last-child{grid-column:1/-1}}
+  @media(max-width:640px){.us-in{grid-template-columns:78px minmax(0,1fr) 62px 62px}.us-in>span:nth-child(5),.us-in>span:nth-child(6){display:none}
+    .gp-l{grid-template-columns:86px minmax(0,1fr) 74px 66px}.gp-l>span:nth-child(4),.gp-l>span:nth-child(5){display:none}.us-oc{grid-template-columns:8px 58px minmax(0,1fr) auto;padding:7px 10px}}
+</style>
+<script>
+const USINA = (() => {
+  // ── as contas ── (puras: `tests/test_sala_aba_usina_27_12.py` as roda no node)
+  const INI = 300, PASSO = 5, ATRASO = 3, TONS = 8, UMA_HORA = 12;
+  const ultimoBloco = inv => { let f = -1; inv.forEach(i => { for (let b = i.kw.length - 1; b > f; b--) if (i.kw[b] != null) { f = b; break; } }); return f; };
+  const comLeitura = inv => inv.filter(i => i.kw && i.kw.some(v => v != null));
+  // O ATRASO DE LEITURA NÃO É FALTA DE LEITURA. Até 15 min entre duas leituras do mesmo inversor, vale a reta entre elas (a
+  // que o gráfico por inversor já desenha). É a mesma folga do servidor (`potencia_ativa.LACUNA_MAX_MIN`). Aparecida do
+  // Taboado 2, 27/12/2026: os 14 inversores leem em minutos alternados, e 99% dos blocos tinham algum deles sem ler.
+  const semAtraso = inv => inv.map(i => { const kw = i.kw.slice(); let a = -1;
+    i.kw.forEach((v, k) => { if (v == null) return; if (a >= 0 && k - a - 1 <= ATRASO) for (let q = a + 1; q < k; q++) kw[q] = i.kw[a] + (v - i.kw[a]) * (q - a) / (k - a); a = k; });
+    return Object.assign({}, i, {kw}); });
+  // A CURVA DA USINA SOMA SÓ O QUE DÁ PARA SOMAR. Somar cada bloco com quem já leu desenhava um dente para baixo a cada
+  // atraso (20 inversores de 100 kW, um atrasado 5 min, e a usina "caía" 100 kW sem ter caído). Os últimos blocos esperam
+  // quem ainda não leu; quem fica mudo mais de 15 min sai da soma, e a tela diz quem e desde quando (`fora`), em vez de
+  // fingir que a usina inteira caiu ou de inventar o que faltou.
+  function somaUsina(inv0) {
+    const inv = semAtraso(comLeitura(inv0)), fim = ultimoBloco(inv), tem = [], espera = new Set(), fora = [], b = [], y = [];
+    for (let k = 0; k <= fim; k++) tem.push(inv.some(i => i.kw[k] != null));
+    const ini = tem.indexOf(true);
+    inv.forEach(i => { let a = -1;
+      for (let k = Math.max(0, ini); k <= fim + 1; k++) { const sem = k <= fim && i.kw[k] == null;
+        if (sem) { if (a < 0) a = k; continue; }
+        if (a < 0) continue;
+        let de = a, ate = k - 1; a = -1;
+        while (de <= ate && !tem[de]) de++; while (ate >= de && !tem[ate]) ate--;
+        if (de > ate) continue;                                          // ninguém leu: é da usina, não deste inversor
+        const n = ate - de + 1;
+        if (de > ini && n <= ATRASO) { for (let q = de; q <= ate; q++) espera.add(q); }
+        else if (de > ini || n >= UMA_HORA) fora.push({nome: i.nome, de, ate}); } });
+    let ult = -1;
+    for (let k = 0; k <= fim; k++) { if (!tem[k] || espera.has(k)) continue;
+      if (ult >= 0 && k - ult - 1 > ATRASO) { b.push(ult + 1); y.push(null); }        // a usina toda muda: a linha quebra
+      ult = k; b.push(k); y.push(inv.reduce((s, i) => s + (i.kw[k] || 0), 0)); }
+    return {b, y, fora, n: inv.length, fim, ini};
+  }
+  // AS DUAS ESCALAS CASADAS. A irradiância e a potência só se comparam de olho se a mesma altura quiser dizer a mesma
+  // coisa: 1.000 W/m² em cima da potência que a usina deve dar com 1.000 W/m² na meta de PR dela (kWp × meta). Assim a
+  // linha azul abaixo da amarela é usina rendendo abaixo da meta. Sem kWp ou sem meta, cada uma na sua escala.
+  // O alto do eixo se arredonda para as quatro divisões saírem inteiras (a Tupi Paulista marcava 5.005,1 · 3.753,8 · 2.502,5 kW)
+  const teto = v => { const q = v / 4, p = 10 ** Math.floor(Math.log10(q)); return Math.round(4 * p * [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 10].find(n => n * p >= q * .9999 && (n !== 1.25 || p > 10)) * 1e6) / 1e6; };
+  function escala(maxKw, maxW, kwp, prMeta) {
+    const q = kwp && prMeta ? kwp * prMeta / 1000 : 0;
+    if (!q) return {hi: teto(maxKw), h2: maxW, casada: false};
+    const hi = teto(Math.max(maxKw, maxW * q));
+    return {hi, h2: hi / q, casada: true};
+  }
+  // A FAIXA DO DIA DE CADA INVERSOR (o mapa de calor). O tom é o kW por kWp na régua da usina (o maior do dia, com 0,5 de
+  // piso para o dia escuro não parecer cheio); sem o kWp de todos, o kW contra o maior da usina. Vermelho é SÓ o
+  // 0 kW com sol: os outros gerando 10% ou mais, ou a estação lendo irradiância. Sem estação, só com a maior parte da usina
+  // também em zero, das 08 às 16 h. De manhã e à noite ninguém fica vermelho. Quem ainda não gerou hoje só acusa uma hora depois do sol
+  // dele (o amanhecer na Santo Antônio da Platina 1; sem isso, de 16 a 31 das 168 usinas acusavam entre 05:30 e 06:30 uma
+  // parada que sumia sozinha); passada a hora, está parado desde cedo. Sem leitura é um traço, nunca zero.
+  const HORA_DE_SOL = k => k >= 36 && k < 132;
+  function faixas(inv0, temSol) {
+    const estacao = !!temSol; temSol = temSol || HORA_DE_SOL;
+    const inv = semAtraso(comLeitura(inv0)), fim = ultimoBloco(inv), por = {};
+    const comKwp = inv.length > 0 && inv.every(i => i.kwp > 0), rz = (i, k) => i.kw[k] == null ? null : i.kw[k] / (comKwp ? i.kwp : 1);
+    let ini = -1; for (let k = 0; k <= fim && ini < 0; k++) if (inv.some(i => i.kw[k] != null)) ini = k;
+    const tudo = []; inv.forEach(i => { for (let k = 0; k <= fim; k++) { const v = rz(i, k); if (v > 0) tudo.push(v); } });
+    tudo.sort((a, b) => a - b);
+    const alto = tudo.length ? tudo[Math.min(tudo.length - 1, Math.ceil((tudo.length - 1) * .98))] : 0, teto = Math.max(alto, comKwp ? .5 : 0) || 1, um = comKwp ? 1 : teto;
+    inv.forEach(i => { const t = [], zero = []; let pico = null, lt = -1;
+      for (let k = fim; k >= 0 && lt < 0; k--) if (i.kw[k] != null) lt = k;
+      for (let k = Math.max(0, ini); k <= (fim - lt <= ATRASO ? lt : fim); k++) { const v = rz(i, k); let q;      // o último bloco dele ainda pode chegar
+        if (v == null) q = "m";
+        else { if (!pico || i.kw[k] > pico[1]) pico = [k, i.kw[k]];
+          q = Math.max(0, Math.min(TONS, Math.round(TONS * v / teto)));
+          if (v <= .005 * um) { const o = inv.filter(x => x !== i).map(x => rz(x, k)).filter(x => x != null); const md = o.length ? mediana(o) : 0; if (md >= .1 * um || (temSol(k) && (estacao || md <= .005 * um))) q = "z"; } }
+        const u = t[t.length - 1];
+        if (u && u[2] === q) u[1]++; else t.push([k, 1, q]); }
+      const z0 = t.findIndex(x => x[2] === "z");
+      if (z0 >= 0 && !t.slice(0, z0).some(x => x[2] > 0)) { const ac = t.findIndex((x, k) => k > z0 && x[2] > 0);              // ainda não tinha gerado hoje
+        if ((ac < 0 ? lt + 1 : t[ac][0]) - t[z0][0] <= UMA_HORA) t.forEach((x, k) => { if (x[2] === "z" && (ac < 0 || k < ac)) x[2] = 0; }); }
+      t.forEach(x => { if (x[2] === "z") zero.push([x[0], x[1]]); });
+      const uz = zero[zero.length - 1];
+      por[i.id] = {t, zero, pico, ult: lt, desde: uz && uz[0] + uz[1] - 1 === lt ? uz[0] : null}; });
+    return {por, fim, ini, teto, comKwp, um, estacao};
+  }
+  // As paradas de HOJE, tiradas do vermelho das faixas: o pacote do Mural só tem as quedas do COS até ontem, e "o que caiu
+  // hoje?" é a primeira pergunta. Vale de 15 min em zero para cima (somados os dois lados do buraco de leitura), a que segue em
+  // aberto também: uma leitura em zero não é parada. Com a usina inteira, de qualquer tamanho e na hora (São Bento V: três
+  // quedas de 5 min antes da maior). Quem parou e voltou junto é uma parada só; três ou mais dos mesmos inversores viram uma
+  // linha. "Voltou" é potência de novo: escurecer com ele parado não é volta, nem o buraco de leitura no meio faz duas.
+  // Na última leitura uns já voltaram e outros não: por 15 min ainda é a mesma parada. `vivos` = quem a leitura da usina,
+  // mais nova que a curva, mostra gerando.
+  function quemParou(l0, inv, total) {                                         // `total` = os inversores da usina, os sem leitura também
+    const curto = i => i.n.replace(/^inversor\s*/i, ""), n = (a, b) => natural(a.n, b.n), ord = inv.slice().sort(n), l = l0.slice().sort(n), p = ord.indexOf(l[0]), seg = l.length > 2 && l.every((x, k) => ord[p + k] === x), todos = l.length === inv.length && l.length >= .8 * (total || inv.length);
+    return {eq: todos && l.length > 1 ? "Usina inteira" : l.length === 1 ? l[0].n : l.length + " inversores", det: todos || l.length === 1 ? "" : seg ? curto(l[0]) + " a " + curto(l[l.length - 1]) : l.length <= 4 ? l.map(curto).join(", ") : ""};
+  }
+  function paradasDe(inv, f) {
+    const l = [], gera = (i, k) => i.kw[k] > .005 * f.um * (f.comKwp ? i.kwp : 1);
+    const todos = (a, b) => { for (let k = a; k < b; k++) if (inv.length > 1 && inv.filter(i => i.kw[k] != null && !gera(i, k)).length >= .8 * inv.length) return true; return false; };   // um já pode ter sido lido voltando
+    inv.forEach(i => { let ate = -1; const acordou = i.kw.findIndex((v, k) => v != null && gera(i, k));
+      f.por[i.id].zero.forEach(([a, n]) => { if (a < ate) return;                                                  // ainda é a mesma: ele não voltou a gerar
+        let v = null; for (let k = a + n; k < i.kw.length && v == null; k++) if (i.kw[k] != null && gera(i, k)) v = k;
+        ate = v == null ? 1e9 : v;
+        if (f.por[i.id].zero.reduce((s, [b, q]) => s + (b >= a && b < ate ? q : 0), 0) < ATRASO && !todos(a, a + n)) return;
+        l.push({i, a, volta: v, cedo: acordou < 0, nasceu: acordou < 0 || acordou > a}); }); });      // `cedo` = nem gerou hoje; `nasceu` = já amanheceu parado
+    return l;
+  }
+  // `l` = as paradas ({i, a, volta, cedo}); `fim` = o último bloco lido, só no dia de hoje. A volta de outro dia passa de 288
+  function agrupa(l, inv, total, fim, vivos) {
+    const ev = [], agora = q => q == null || fim - q <= ATRASO, junta = (e, s) => e.volta == null && s.volta == null ? e.p[0].ate === s.ate : (agora(e.volta) && agora(s.volta)) || (e.volta != null && s.volta != null && Math.abs(e.volta - s.volta) <= ATRASO);
+    l.forEach(s => { const g = ev.find(e => Math.abs(e.a - s.a) <= 1 && e.cedo === s.cedo && junta(e, s));
+      if (g) { g.l.push(s.i); g.p.push(s); if (s.volta == null) g.volta = null; } else ev.push({a: s.a, volta: s.volta, l: [s.i], p: [s], vezes: 1, cedo: s.cedo}); });
+    const junto = [], quase = (a, b) => { const c = a.filter(i => b.includes(i)).length; return c >= .8 * (a.length + b.length - c); };
+    ev.sort((a, b) => a.a - b.a).forEach(e => { const g = junto.find(l => l[0].cedo === e.cedo && quase(l[0].l, e.l)); if (g) g.push(e); else junto.push([e]); });
+    return junto.flatMap(l => l.length < 3 ? l : [Object.assign({}, l[0], {l: l.map(e => e.l).sort((a, b) => b.length - a.length)[0], p: l.flatMap(e => e.p), volta: l[l.length - 1].volta, ult: l[l.length - 1].a, vezes: l.length})])
+      .sort((a, b) => (b.ult || b.a) - (a.ult || a.a)).map(e => Object.assign(e, {viva: e.volta == null && (e.p.every(s => s.viva) || (!!vivos && e.l.every(i => vivos.has(i.id))))}, quemParou(e.l, inv, total)));
+  }
+  const paradasDeHoje = (inv0, f, vivos, total) => { const inv = inv0.filter(i => f.por[i.id]); return agrupa(paradasDe(inv, f), inv, total, f.fim, vivos); };
+  // o registrador em outro fuso (a Diamantino 1 e 2): a curva vem na hora dele, com as horas a somar
+  function noFuso(c) {
+    const q = c && c.relogio_h ? Math.round(c.relogio_h * 60 / PASSO) : 0; if (!q) return c;
+    return Object.assign({}, c, {inv: c.inv.map(i => Object.assign({}, i, {kw: i.kw.map((v, k) => i.kw[k - q] ?? null)}))});
+  }
+  // ── a geração e o PR: a mesma conta do servidor (`_inv_historico`), para qualquer pedaço do período ──
+  function montaG(g) {
+    const dias = g.dias || [], G = {dias: dias.map(x => x.data), ipoa: dias.map(x => x.ipoa ?? null), inv: {}, meta: {}, kwp: {}, prMeta: g.pr_meta ?? null};
+    const col = (n, c) => dias.map(x => { const v = (x.inv || {})[n]; return v && v[c] != null ? v[c] : null; });
+    Object.keys(g.inversores || {}).forEach(n => { G.inv[n] = col(n, "ger"); G.meta[n] = col(n, "meta"); G.kwp[n] = g.inversores[n].pot_kwp || null; });
+    Object.entries(g.pot_inversores || {}).forEach(([n, v]) => { if (v && !G.kwp[n]) G.kwp[n] = v; });      // no dia 1 do mês não há dia fechado, e a potência vem à parte
+    return G;
+  }
+  // vários meses num só: o kWp é o de cada mês (`kd`), porque o cadastro muda de um para o outro
+  function juntaG(l) {
+    if (l.length === 1) return l[0];
+    const G = {dias: [], ipoa: [], inv: {}, meta: {}, kwp: {}, kd: [], prMeta: null}, nomes = [...new Set(l.flatMap(g => Object.keys(g.inv)))];
+    nomes.forEach(n => { G.inv[n] = []; G.meta[n] = []; });
+    l.forEach(g => { if (g.prMeta != null) G.prMeta = g.prMeta;
+      g.dias.forEach((d, k) => { G.dias.push(d); G.ipoa.push(g.ipoa[k]); G.kd.push(g.kwp); nomes.forEach(n => { G.inv[n].push((g.inv[n] || [])[k] ?? null); G.meta[n].push((g.meta[n] || [])[k] ?? null); }); });
+      Object.keys(g.kwp).forEach(n => { if (g.kwp[n]) G.kwp[n] = g.kwp[n]; }); });
+    return G;
+  }
+  // PR ACIMA DE 130% NÃO EXISTE: é a irradiação medida abaixo da real (a régua do sensor que a casa já usa). A Paranavaí de dezembro de
+  // 2026 saía "PR do mês 288,2% · meta 84,4%", em verde. Sai sem PR, com o motivo e a conta à vista.
+  const PR_MAX = 1.3, prAlto = v => "a irradiação medida está abaixo da real (a conta daria " + (v * 100).toLocaleString("pt-BR", {maximumFractionDigits: 1}) + "%)";
+  const semPrAlto = (inv, tot) => { if (tot.pr > PR_MAX) { tot.prAlto = tot.pr; tot.pr = null; inv.forEach(x => { x.pr = null; }); } return {inv, tot}; };
+  function doPeriodo(G, idx) {
+    const inv = Object.keys(G.inv).sort(natural).map(n => { const x = {n, kwh: null, dias: 0, kwp: G.kwp[n] || null, y: null, pr: null, gi: 0, ip: 0, meta: 0, gm: 0};
+      idx.forEach(k => { const g = G.inv[n][k]; if (g == null) return;
+        const kwp = (G.kd && G.kd[k][n]) || G.kwp[n], i = G.ipoa[k], m = ((G.meta || {})[n] || [])[k];
+        x.kwh = (x.kwh || 0) + g; x.dias++;
+        if (m != null) { x.meta += m; x.gm += g; }
+        if (i > .5 && kwp) { x.gi += g; x.ip += i * kwp; } });
+      if (x.kwh != null && x.kwp) x.y = x.kwh / x.kwp;
+      if (x.ip) x.pr = x.gi / x.ip;
+      x.pctMeta = x.meta ? x.gm / x.meta * 100 : null; return x; });
+    const soma = (l, c) => l.reduce((a, x) => a + (x[c] || 0), 0), s = c => soma(inv, c), cp = inv.filter(x => x.y != null), kwpT = soma(cp, "kwp"), dias = idx.filter(k => inv.some(x => G.inv[x.n][k] != null));
+    return semPrAlto(inv, {kwh: s("kwh"), kwp: kwpT, y: kwpT ? soma(cp, "kwh") / kwpT : null, pr: s("ip") ? s("gi") / s("ip") : null, meta: s("meta"), pctMeta: s("meta") ? s("gm") / s("meta") * 100 : null,
+      dias: dias.length, diasPr: dias.filter(k => G.ipoa[k] > .5).length, ipoa: dias.reduce((a, k) => a + (G.ipoa[k] || 0), 0)});
+  }
+  // o dia em curso: a energia de cada inversor é a da leitura que a ficha já tem, e a irradiação, a da estação até agora
+  // A irradiação de hoje só serve ao PR se a estação leu o dia. Em 27/12/2026 o POA do Castelo do Piauí estava parado em
+  // 1.018,3 W/m² desde 00:00 (17,1 kWh/m²) e a estação da União 1 e 2 só leu a partir das 16:34 (0,11 kWh/m²): os dois
+  // dariam um PR falso. Devolve o motivo, ou "" quando serve. Buraco de até 30 min a própria conta da irradiação atravessa.
+  // `ate` = o último bloco em que os inversores leram: estação que parou antes deles também não serve.
+  const SETE_H = 24;
+  const sensorParado = p => { for (let k = 0, n = 1; k < (p || []).length; k++) { n = k && p[k] != null && p[k] === p[k - 1] ? n + 1 : 1; if (n >= UMA_HORA && p[k] > 50) return p[k]; } return null; };
+  // O QUE A IRRADIÂNCIA TEM DE IMPOSSÍVEL, ou "" quando o sensor serve: parado no mesmo valor, ou lendo sol antes do amanhecer. Em
+  // 27/12/2026, às 05:00, a Nova Londrina 1 e 2 lia 469 W/m², as cinco Altair, 509, e o Junco, 51; a maior das boas (a Fazenda Limão,
+  // no litoral) tinha 6 às 05:00 e 42 às 05:15. Com elas dizendo que havia sol, o amanhecer e o pôr do sol viravam queda no mural.
+  const hh = b => { const m = INI + b * PASSO; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+  function defeito(s) {
+    const y = (s && s.y) || [], w = v => Math.round(v).toLocaleString("pt-BR") + " W/m²", p = sensorParado(y); if (p != null) return "está parado em " + w(p);
+    const k = y.findIndex((v, k) => v != null && s.x[k] >= INI && s.x[k] < INI + 20 && v > 40 + 4 * (s.x[k] - INI));
+    return k < 0 ? "" : "leu " + w(y[k]) + " às " + hh((s.x[k] - INI) / PASSO) + ", antes do sol";
+  }
+  // o POA contra o GHI do dia, ou null quando não dá para comparar: a Aparecida do Taboado 2 lia 110 W/m² com o GHI em 1.000
+  const poaDoGhi = c => { let p = 0, g = 0, n = 0; ((c && c.poa) || []).forEach((v, k) => { const w = (c.ghi || [])[k]; if (v != null && w >= 200) { p += v; g += w; n++; } }); return n >= UMA_HORA ? p / g : null; };
+  // `pot` = a curva da usina ({b, y} da `somaUsina`): é ela que mostra a estação em 0 com sol (a Marajoara I, até as 08:00)
+  // Ao amanhecer a irradiação ainda não sustenta um PR (a mesma régua de 0,5 kWh/m² do mês): em 27/12/2026, às 06:30, a Matão 2
+  // tinha 0,04 e a tela dizia "a estação ficou 0h00 sem ler".
+  const CEDO = "a irradiação de hoje ainda é de ";
+  function solServe(e, ate, pot) {
+    if (!e || !(e.ipoa > 0)) return "sem POA";
+    const cedo = e.ipoa > .5 ? "" : CEDO + e.ipoa.toLocaleString("pt-BR", {maximumFractionDigits: 2}) + " kWh/m²" + (e.corte ? " (até " + e.ipoaAte + ", a hora da energia)" : "");
+    const p = (e.c5 && e.c5.poa) || []; let ult = -1; p.forEach((v, k) => { if (v != null) ult = k; });
+    if (ult < 0) return cedo || ((e.ipoaAte || "12:00") < "05:00" ? "a estação marca sol antes de amanhecer" : "");      // sem a curva de 5 min não há mais o que conferir
+    const ruim = defeito({x: p.map((_, k) => INI + k * PASSO), y: p}); if (ruim) return ruim.startsWith("está") ? ruim.replace("está", "sensor") : "a estação " + ruim;
+    const fim = Math.max(ult, ate || 0);
+    let fora = 0, maior = [0, 0];
+    for (let k = SETE_H, n = 0; k <= fim + 1; k++) { if (k <= fim && p[k] == null) { n++; continue; } if (n > 6) { fora += n; if (n > maior[1]) maior = [k - n, n]; } n = 0; }
+    if (fim < SETE_H || fora <= .1 * (fim - SETE_H + 1)) {
+      const q = poaDoGhi(e.c5), alto = Math.max(0, ...((pot && pot.y) || [])); let z = [0, 0], n = 0;
+      if (q != null && q < .5) return "o POA está em " + Math.round(q * 100) + "% do GHI";
+      (pot && pot.b || []).forEach((b, j) => { n = alto > 0 && pot.y[j] >= .1 * alto && p[b] != null && p[b] <= 10 ? n + 1 : 0; if (n > z[1]) z = [b - n + 1, n]; });
+      return z[1] > 6 ? "a estação marcou 0 com a usina gerando (" + hh(z[0]) + " às " + hh(z[0] + z[1] - 1) + ")" : cedo;
+    }
+    const [a, n] = maior;
+    return a === SETE_H ? "a estação só leu a partir das " + hh(a + n) : a + n > ult ? "a estação parou de ler às " + hh(ult) : "a estação ficou " + Math.floor(n * PASSO / 60) + "h" + String(n * PASSO % 60).padStart(2, "0") + " sem ler";
+  }
+  // A IRRADIAÇÃO DO PR DE HOJE PARA NA HORA DA ENERGIA (27/12/2026). A estação é relida a cada volta de 5 min, e os inversores podem ter
+  // ficado para trás (a fonte que parou de mandar): a energia das 12:00 sobre o sol das 14:55 dava 58% do PR de verdade. Sai da soma o que
+  // a estação leu depois de `ate` (em minutos do dia); sem a curva de 5 min ou sem a hora da energia, vale a do dia.
+  function ipoaAte(e, ate) {
+    if (!e || e.ipoa == null) return {ipoa: null, ipoaAte: ""};
+    const p = (e.c5 && e.c5.poa) || [], q = ate == null ? p.length : Math.floor((ate - INI) / PASSO); let s = 0, a = 0, ult = -1;
+    p.forEach((v, k) => { if (v != null) ult = k; });
+    for (let k = 0; k <= ult; k++) { a = p[k] == null ? a : Math.max(0, p[k]); if (k > q) s += a * PASSO / 6e4; }
+    return s > 0 ? {ipoa: Math.max(0, e.ipoa - s), ipoaAte: hh(q), corte: true} : {ipoa: e.ipoa, ipoaAte: e.ipoaAte || ""};
+  }
+  // Há sol neste bloco? Pelo POA ou pelo GHI, o que ler mais (o sensor com defeito não conta). A estação que não leu nada o dia
+  // todo não prova que está escuro: devolve null, e vale o horário.
+  function solDe(S) {
+    const l = S ? [S.poa, S.ghi].filter(s => s && s.y.some(v => v > 50) && !defeito(s)) : []; if (!l.length) return null;
+    const w = {}; l.forEach(s => s.x.forEach((x, k) => { const b = Math.floor((x - INI) / PASSO); if (s.y[k] != null && !(w[b] >= s.y[k])) w[b] = s.y[k]; }));
+    return k => { for (let q = k; q >= k - 6; q--) if (w[q] != null) return w[q] >= 100; return HORA_DE_SOL(k); };
+  }
+  // kWh de hoje pela curva, enquanto o contador do dia não chega: a fonte leva segundos (ou não responde) e a curva já está no
+  // servidor. Confere com o contador em ±1% (27/12/2026: Tupi Paulista 33.890 × 33.863 kWh). Sem número quando a curva já começa alta (guardada
+  // só a partir do meio do dia) ou tem mais de 1 h de buraco: contaria a menos.
+  function kwhDaCurva(kw) {
+    const mx = Math.max(0, ...kw.filter(v => v != null)); let s = 0, a = -1, buraco = 0;
+    for (let k = 0; k < kw.length; k++) { if (kw[k] == null) continue;
+      if (a < 0) { if (k > 18 && kw[k] > .05 * mx) return null; }
+      else if (k - a <= 4) s += (kw[a] + kw[k]) / 2 * (k - a) * PASSO / 60; else buraco += k - a;
+      a = k; }
+    return a < 0 || buraco > UMA_HORA ? null : s;
+  }
+  // a energia da curva do bloco `d` (a hora da leitura) em diante. Quem calou não soma, e buraco de mais de 1 h não se emenda
+  function kwhDesde(kw, d) { let s = 0, a = -1;
+    kw.forEach((v, k) => { if (v == null) return; if (a >= 0 && k > d && k - a <= UMA_HORA) s += (kw[a] + v) / 2 * (k - Math.max(a, d)) * PASSO / 60; a = k; });
+    return s; }
+  // a régua de sempre contra a mediana da usina: até −5% normal, −10% observar, −20% crítico. Só o que pede ação ganha cor
+  const corDesvio = d => d == null || d > -5 ? "" : d <= -20 ? "var(--critico)" : d <= -10 ? "var(--severo)" : "var(--alerta)";
+  // quanto cada um rendeu hoje contra os outros (%); com a mediana abaixo de 0,5 kWh/kWp (cedo ou dia escuro) não se julga
+  function contraOsOutros(inv) {
+    const y = i => i.eday != null && i.kwp && !i.mudo ? i.eday / i.kwp : null, l = inv.map(y).filter(v => v != null), m = mediana(l.filter(v => v > 0));
+    return Object.fromEntries(inv.map(i => [i.id, y(i) == null || l.length < 3 || m < .5 ? null : (y(i) / m - 1) * 100]));
+  }
+  // A parada do inversor `n` que já está no mural pelas strings dele (a Paranaíba 1.4, 27/12/2026: "20 strings sem corrente" e
+  // "em 0 kW", as duas às 12:00): é o mesmo caso, e a linha das strings tem a perda e a OS. `ini` = [dia, minuto] em que parou; `nasceu`
+  // = já amanheceu parado, e aí vale a que começou antes e ainda durava naquele dia
+  const mesmaParada = (o, n, ini, nasceu) => o.ss.filter(s => s.inv === n).length >= 5 &&
+    ((o.t.length > 10 && o.t.slice(0, 10) === ini[0] && Math.abs(mm(o.t.slice(11, 16)) - ini[1]) <= 30) ||
+     (!!nasceu && (o.t.slice(0, 10) < ini[0] || (o.t.slice(0, 10) === ini[0] && !(mm(o.t.slice(11, 16)) > ini[1] + 120))) && (o.aberta || !o.fim || o.fim.slice(0, 10) >= ini[0])));
+  // A PARADA QUE VEM DE ANTES JÁ É UMA QUEDA DO COS, com a OS dela. Em 27/12/2026 a Piracicaba I trazia o inversor 1.5 "sem OS" hoje
+  // e, embaixo, em aberto desde 24/12 com a OS 23340: quem lesse a primeira abria outra. Dos inversores `l`, que amanheceram
+  // parados: `por` = os de cada queda em aberto; `resta` = os que o COS não tem; `talvez` = a cabine ou o grupo em aberto, que não
+  // diz quais são os dele. Na usina que é a do COS (`inteira`), o nome que ela não tem vale pelo número: o COS conta de 1.1 em diante, e o
+  // "1.9" da Nova Londrina 2 é o 2.9. Na parte de uma usina o "1.9" pode ser da irmã: só o nome igual.
+  function foraDoCos(l, abertas, nomes, inteira) {
+    const semZero = s => s.replace(/(^|\D)0+(?=\d)/g, "$1"), cod = n => semZero(String(n).toLowerCase().replace(/^inv(ersor)?\.?\s*/, "")), num = n => semZero((String(n).match(/\d+/g) || [""]).pop());
+    const dono = new Map(), tem = new Set(nomes.map(cod)); let talvez = "";
+    abertas.forEach(x => { const inteiraX = /^usina inteira$/i.test(x.eq); if (!inteiraX && !/^inv/i.test(x.eq)) { talvez = talvez || x.eq; return; }
+      const m = inteiraX ? l : tem.has(cod(x.eq)) || !inteira ? nomes.filter(n => cod(n) === cod(x.eq)) : nomes.filter(n => num(n) === num(x.eq));
+      if (inteiraX || m.length === 1) l.forEach(n => { if (m.includes(n) && !dono.has(n)) dono.set(n, x); }); });
+    return {resta: l.filter(n => !dono.has(n)), por: abertas.map(x => ({x, l: l.filter(n => dono.get(n) === x)})).filter(p => p.l.length), talvez};
+  }
+  // a causa da Sala no cartão: sem o nome da gravidade, que é a cor do ponto, e sem o detalhe de medida, que fica na dica
+  const causaCurta = (rs, cz) => String(cz || rs || "").replace(/ \((?:última leitura|-?\d+ pp)[^)]*\)/g, "")
+    .replace(/(\d+) inversor\(es\) (\S+?)\(s\)/g, (_, n, q) => n + (n === "1" ? " inversor " + q : " inversores " + q + "s"));
+  // a irradiação acumulada do mês: os dias fechados que a base tem medidos (a do PR). Dia sem medição não é dia sem sol
+  function irradDoMes(G, hoje) {
+    const k = G.dias.map((d, i) => i).filter(i => G.dias[i].slice(0, 7) === hoje.slice(0, 7) && G.dias[i] < hoje && G.ipoa[i] > 0);
+    return k.length ? {soma: k.reduce((a, i) => a + G.ipoa[i], 0), dias: k.length, ate: G.dias[k[k.length - 1]]} : null;
+  }
+  function deHoje(l, kwp, ipoa) {
+    // quem calou no meio do dia (`mudo`) segue na geração, com o que contou, e sai do PR e do kWh/kWp: a energia dele parou de chegar, não
+    // de sair (um de quatro iguais, mudo desde as 11:00, levava o PR da usina de 80 a 68%)
+    const inv = l.slice().sort((a, b) => natural(a.n, b.n)).map(i => { const p = kwp[i.n] || null, g = i.eday == null ? null : +i.eday, v = g != null && p && !i.mudo;
+      return {n: i.n, kwh: g, kwp: p, y: v ? g / p : null, pr: v && ipoa > .5 ? g / (p * ipoa) : null, mudo: i.mudo || ""}; });
+    const c = inv.filter(x => x.kwh != null), cp = c.filter(x => x.kwp && !x.mudo), kwpT = cp.reduce((a, x) => a + x.kwp, 0), kwhP = cp.reduce((a, x) => a + x.kwh, 0);
+    return semPrAlto(inv, {kwh: c.length ? c.reduce((a, x) => a + x.kwh, 0) : null, n: c.length, kwp: kwpT, y: kwpT ? kwhP / kwpT : null, pr: kwpT && ipoa > .5 ? kwhP / (kwpT * ipoa) : null});
+  }
+  // sem a potência instalada não há PR nem kWh/kWp: a Aparecida do Taboado (27/12/2026) tem a irradiação e a geração, e os
+  // inversores dela não estão no cadastro. A tela dizia só "—"
+  function semPotencia(l) {
+    const c = l.filter(x => x.kwh != null), n = c.filter(x => !x.kwp).length; if (!n) return "";
+    return n === c.length ? "Sem PR nem kWh/kWp: a potência instalada desta usina não está no cadastro."
+      : `O PR e o kWh/kWp deixam de fora ${plu(n, "inversor", "inversores")} sem potência instalada no cadastro.`;
+  }
+  // ── a tela ──
+  const contas = {somaUsina, escala, faixas, montaG, juntaG, doPeriodo, deHoje, semPotencia, irradDoMes, corDesvio, mesmaParada, kwhDaCurva, prAlto, PR_MAX, solServe, ipoaAte, solDe, sensorParado, defeito, foraDoCos, paradasDe, paradasDeHoje, noFuso, INI, PASSO, CEDO};
+  const POR_PAG = 30, MURAL_N = 6, FRESCO = 270e3, MURAL_MS = 10 * 60e3;
+  const CUR = {}, MUR = {}, V = {pag: 1, de: ""};
+  let FX = null;                                                          // as faixas desenhadas, para a dica do mouse
+  const ch = u => u.g + "|" + u.pid, horaB = b => hm(INI + b * PASSO);
+  const repinta = (u, aba) => { if (SEL.u !== u.u) return; if (ABA === (aba || "us") || (!aba && ABA === "oc")) redesenhar(); else if (!aba) ocPinta(); };      // nas outras abas, só se o número da Ocorrências mudar
+  // a 2C aparece na Sala como "owen", e a potência dela vem da API da 2C (a planta de id numérico)
+  const fonteCurva = u => u.g === "2c" && /^\d+$/.test(String(u.pid)) ? "2capi" : SKEY[u.g];
+  // a curva de hoje que o servidor já tem: 0,1 s, e relida na volta de 5 min da tela
+  function lerCurva(u) {
+    const c = CUR[ch(u)] || (CUR[ch(u)] = {d: null, em: 0, lendo: false, erro: ""});
+    // virou o dia com a página aberta: relê, uma vez. Pelo relógio, e não pelo `HOJE`, que só troca na volta de 5 min: a curva
+    // do dia novo era tomada por velha e pedida de novo sem parar (27/12/2026)
+    const hj = isoDe(new Date()); if (c.d && c.d.dia && c.d.dia !== hj && c.virou !== hj) { c.d = null; c.em = 0; c.virou = hj; }
+    if (c.lendo || Date.now() - c.em < FRESCO) return c;
+    c.lendo = true;
+    pega("/api/sala/curva-dia?fonte=" + encodeURIComponent(fonteCurva(u)) + "&id=" + encodeURIComponent(u.pid), 30000)
+      .then(d => { c.d = noFuso(d); c.erro = ""; }, e => { c.erro = String(e && e.message || e); })
+      .finally(() => { c.lendo = false; c.em = Date.now(); repinta(u); repinta(u, "gp"); });
+    return c;
+  }
+  // as quedas de inversor, cabine e usina que o Mural já tem do COS (até ontem: hoje entra quando o dia fechar)
+  function lerMural(u, mes = HOJE.slice(0, 7)) {
+    const k = ch(u) + "|" + mes, c = MUR[k] || (MUR[k] = {d: null, em: 0, lendo: false});
+    if (c.lendo || Date.now() - c.em < MURAL_MS) return c;
+    c.lendo = true;
+    pega("/api/painel/falhas/mural?mes=" + mes + [...new Set([u.u, u.fis])].filter(Boolean).map(n => "&usina=" + encodeURIComponent(n)).join(""), 60000)
+      .then(d => { c.d = d; c.erro = false; }, () => { c.erro = true; }).finally(() => { c.lendo = false; c.em = Date.now(); repinta(u); });
+    return c;
+  }
+  // NINGUÉM LEU A USINA HOJE: a cópia que o servidor segurou desde ontem, ou a SunOp pausada sem leitura nenhuma à mão. A energia, a
+  // potência e as strings dela são de outro dia: nada disso aparece como de hoje, e o 0 que ninguém leu vira "—" (27/12/2026). Na
+  // pausa pelo teto do dia a usina FOI lida de manhã, e o que ela contou até ali é de hoje. Vale `u.pausa`, e não `pausada(u)`: sem
+  // sol a usina pausada sai "ok".
+  const semHoje = (u, dr) => dr && dr.em && dr.inv ? deOutroDia(dr) : !!u.pausa;
+  // o inversor da leitura da usina com a curva dele: pelo id; sem ele, pelo nome; no quadro do logger, pelo número
+  function junta(u, dr, cv) {
+    const l0 = cv && cv.inv || [], G = D.ger && D.ger.usina === u.u ? D.ger : null, usados = new Set(), ontem = semHoje(u, dr);
+    const acha = i => l0.find(x => String(x.id) === String(i.id)) || l0.find(x => x.nome === i.n) || (chaveInv(i.n) && l0.find(x => chaveInv(x.nome) === chaveInv(i.n)));
+    const kwp = (x, n) => (x && x.kwp) || (G && G.kwp[n]) || null;
+    // a leitura dos inversores ficou mais de 10 min atrás da curva (a Athon, que não se relê sozinha): o "agora" é o fim da curva
+    const fim = Math.max(-1, ...l0.map(x => { let k = x.kw.length - 1; while (k >= 0 && x.kw[k] == null) k--; return k; })), le = dr && dr.em ? new Date(dr.em) : null, passou = !!(dr && dr.retido && !dr.cos) || (!!le && fim >= 0 && INI + fim * PASSO > le.getHours() * 60 + le.getMinutes() + 10);
+    const l = (dr && dr.inv || []).map(i => { const x = acha(i); if (x) usados.add(x);
+      return {id: x ? x.id : "d" + i.id, nome: i.n, n: i.n, kw: x ? x.kw : [], kwp: kwp(x, i.n), esp: naConta(i) ? i.esp : null, cad: i.cad,
+        ...(ontem ? {agora: null, eday: null, fora: null, desl: false, fc: false} : {agora: i.kw == null || i.fc || i.velha || passou ? null : +i.kw, eday: i.lt && !deHojeMs(i.lt) ? null : i.eday, lt: i.lt, fora: faltaDe(i), desl: i.desl, fc: i.fc || !!i.velha})}; });
+    if (!l.length) l0.forEach(x => l.push({id: x.id, nome: x.nome, n: x.nome, kw: x.kw, kwp: kwp(x, x.nome), agora: null, eday: null, fora: null, esp: null}));
+    // a energia: o contador da leitura; sem ele, a soma da curva; com a curva à frente da leitura, o contador mais a curva dali em
+    // diante (a Athon aberta às 10:00 dizia às 13:00 a geração das 10:00). A CC da RenoGrid não emenda com a energia
+    if (cv && /ativa/i.test(cv.grandeza || "")) { if (l.every(i => i.eday == null)) l.forEach(i => { i.eday = kwhDaCurva(i.kw); i.daCurva = i.eday != null; });
+      else if (passou && le) l.forEach(i => { if (i.eday != null) { i.eday = +i.eday + kwhDesde(i.kw, (le.getHours() * 60 + le.getMinutes() - INI) / PASSO); i.daCurva = "mais"; } }); }
+    // a última notícia de cada um: a leitura dele ou o fim da curva. Mais de 1 h atrás dos outros é quem calou. Os outros contam só até
+    // as 18:00: no fim do dia cada inversor desliga na sua hora (na Sol Maior GD III, seis às 18:50 e um às 19:55), e o que falta dele
+    // na geração já é pouco. O que não gerou hoje e se cala segue na conta: está parado, e é ele que derruba a usina (na Junco 1, cinco
+    // em 0 kW calaram das 10:50 às 12:30, e a usina ia de 1,23 para 2,45 kWh/kWp)
+    const ult = l.map(i => { let k = i.kw.length - 1; while (k >= 0 && i.kw[k] == null) k--; return Math.max(i.lt && deHojeMs(i.lt) ? mm(horaMs(i.lt)) : -1, k < 0 ? -1 : INI + k * PASSO); }), mx = Math.min(1080, Math.max(-1, ...ult));
+    l.forEach((i, k) => { if (ult[k] >= 0 && mx - ult[k] > 60 && i.eday > 0) i.mudo = hm(ult[k]); });
+    // a hora da energia: o fim da curva, quando ela sai de lá; a última leitura dos inversores; ou a hora em que o servidor leu
+    const daC = l.some(i => i.daCurva), lts = l.filter(i => i.eday != null && i.lt && deHojeMs(i.lt)).map(i => mm(horaMs(i.lt)));
+    l.hora = daC ? INI + fim * PASSO : lts.length ? Math.max(...lts) : dr && dr.em && !dr.cos && deHojeMs(lidaEm(dr)) ? mm(horaMs(lidaEm(dr))) : null;
+    l.ate = l.hora == null || (dr && dr.cos && !daC) ? "" : hm(l.hora);
+    return l.sort((a, b) => natural(a.n, b.n));
+  }
+  // os inversores com a energia de hoje, para a Geração e PR
+  const deAgora = (u, dr) => junta(u, dr, lerCurva(u).d);
+  // a estação para a conta do PR de hoje: a irradiação só até a hora da energia destes inversores
+  const etmDoPr = (u, inv) => { const e = etmU(u); return e && Object.assign({}, e, {ipoaAte: "", corte: false}, ipoaAte(e, inv.hora)); };
+  const OUTRA = '<button class="btnl" data-denovo2="etm" style="margin-left:6px">Tentar de novo</button>';
+  const kW = v => nf(v, v < 10 ? 1 : 0), energia = k => k >= 1e4 ? [nf(k / 1e3, 1), "MWh"] : [nf(k, k < 10 ? 1 : 0), "kWh"];
+  const cel = (aba, rot, num, un, sub, cls, dica) => `<button class="d-kpi" data-kpi="${aba}" title="${esc(dica)}"><span>${rot}</span><div><b class="${cls || ""}">${num}${un ? `<small>${un}</small>` : ""}</b><em>${sub.filter(Boolean).map(s => Array.isArray(s) ? `<i class="q" title="${esc(s[1])}">${s[0]}</i>` : `<i title="${esc(String(s).replace(/<[^>]+>/g, ""))}">${s}</i>`).join("")}</em></div></button>`;
+  // O "AGORA" É DE AGORA (27/12/2026): com a SunOp no teto do dia desde as 13:00, às 15:30 a coluna ainda dizia 40 kW; a estação da
+  // Embu Guaçu 2, calada desde as 09:55, tinha "Irradiância agora 106 W/m²" à noite. A potência vale 30 min (na SolarEdge, 1 h, a régua
+  // da leitura) e a estação, 1 h. A curva acaba às 19:00: dali em diante só o zero segue valendo (58 das 142 estações acabavam o dia
+  // lendo sol, e a Cidade Gaúcha dizia "Irradiância agora 23 W/m²" às 20:35).
+  const passaram = (min, zero) => { const d = new Date(Date.now()), a = d.getHours() * 60 + d.getMinutes(); return (zero ? Math.min(1140, a) : a) - min; };
+  const potVale = (u, b, v) => b != null && b >= 0 && passaram(INI + b * PASSO, !(v >= 1)) <= (LEITURA_VALE_MIN[SKEY[u.g]] || 30) + PASSO;
+  const ultimo = a => { for (let k = (a || []).length - 1; k >= 0; k--) if (a[k] != null) return [k, a[k]]; return null; };
+  // o que a estação disse por último: a média de 5 min do servidor; sem ela, a curva que a ficha já lia
+  function sol(e) {
+    if (!e) return null;
+    const c = e.c5, f = n => { const y = (c ? c[n] : e[n]) || [], s = {x: c ? y.map((q, k) => (c.ini || INI) + k * 5) : (e.x || []).map(mm), y}; return Object.assign(s, {ruim: defeito(s)}); };
+    return {poa: f("poa"), ghi: f("ghi")};
+  }
+  // o motivo de o PR de hoje não sair ("" = sai): até quando os inversores leram vem da curva; sem ela, da hora da leitura
+  const semSol = (u, dr, e = etmU(u)) => { if (e && e.daLista) return etmLendo(u) ? "a estação está sendo lida" : "não consegui ler a curva da estação agora";      // sem ela o sensor travado passaria
+    const cv = ((CUR[ch(u)] || {}).d || {}).inv || [], d = new Date((dr && dr.em) || Date.now()); let k = -1;
+    cv.forEach(x => { for (let q = x.kw.length - 1; q > k; q--) if (x.kw[q] != null) { k = q; break; } });
+    return solServe(e, Math.min(150, k >= 0 ? k : Math.floor((d.getHours() * 60 + d.getMinutes() - INI) / PASSO)), somaUsina(cv)); };
+  function kpis(u, dr, inv, sm, S) {
+    const mudo = u.st === "sem_comm" || !!u.pausa, e = etmU(u), doPr = etmDoPr(u, inv), semPr = semSol(u, dr, doPr), lendoE = etmLendo(u), errE = etmS(u).erro, kwpT = inv.length && inv.every(i => i.kwp) ? inv.reduce((a, i) => a + i.kwp, 0) : 0, lidos = inv.filter(i => i.agora != null);
+    const up = sm.y.length ? [sm.b[sm.b.length - 1], sm.y[sm.y.length - 1]] : null, pot = mudo ? null : lidos.length ? lidos.reduce((a, i) => a + i.agora, 0) : up && up[1] != null && potVale(u, up[0], up[1]) ? up[1] : null;
+    const semL = lidos.length && lidos.length < inv.length ? inv.length - lidos.length : 0, W = S && !S.poa.ruim && S.poa.y.some(v => v > 0) ? ultimo(S.poa.y) : null, solVale = (s, q) => !!q && passaram(s.x[q[0]], !(q[1] >= 1)) <= 60;
+    const agoraW = W && solVale(S.poa, W) ? W[1] : null, velhaW = W && agoraW == null ? "última leitura às " + hm(S.poa.x[W[0]]) : "";
+    const gh = S && !S.ghi.ruim && solVale(S.ghi, ultimo(S.ghi.y)) ? ultimo(S.ghi.y) : null, parada = pot != null && kwpT && pot <= .005 * kwpT && Math.max(agoraW || 0, gh ? gh[1] : 0) > 200;
+    // a causa de string tem o seu número ao lado: aqui fica o que explica a potência
+    const rs = u.pausa ? "" : SIT[u.st] || "", cz = (u.pausa && !pausada(u) ? u.pausa : u.causa) || "", sit = u.st && (u.st !== "ok" || u.pausa) && !/string/i.test(cz) ? [`${u.st === "ok" ? "" : `<span class="pt ${u.st}"></span>`}${esc(causaCurta(rs, cz))}`, [rs, cz !== rs ? cz : ""].filter(Boolean).join(": ")] : "";
+    const ontem = semHoje(u, dr), semLer = ontem ? "sem leitura hoje" : mudo && !u.sf ? "sem leitura agora" : "";
+    const h = [cel("pot", "Potência agora", pot == null ? "—" : kW(pot), pot == null ? "" : "kW", [pot != null && kwpT ? nf(pot / kwpT * 100) + "% da instalada" : "", semL ? [nf(semL) + " inv. sem leitura", plu(semL, "inversor sem leitura", "inversores sem leitura") + " nesta volta"] : "", sit, mudo || !sit ? (up ? "curva até " + horaB(up[0]) : "") : ""], parada ? "cr" : "", (kwpT ? "Potência instalada: " + nf(kwpT, 0) + " kWp. " : "") + "Clique para ver os outros dias")];
+    const antiga = inv.hora != null && !ontem && Math.min(1080, passaram(0)) - inv.hora > 30 ? "até as " + hm(inv.hora) : "";
+    const hj = deHoje(inv, Object.fromEntries(inv.map(i => [i.n, i.kwp])), semPr ? null : doPr.ipoa), en = hj.tot.kwh == null ? null : energia(hj.tot.kwh), falta = semPr || (hj.tot.prAlto ? prAlto(hj.tot.prAlto) : "");
+    h.push(cel("gp", "Geração hoje", en ? en[0] : "—", en ? en[1] : "", [hj.tot.pr != null ? `PR hoje ${nf(hj.tot.pr * 100, 1)}%` : hj.tot.y != null ? nf(hj.tot.y, 2) + " kWh/kWp" : "", !falta ? nf(doPr.ipoa, 2) + " kWh/m²" : !dr || lendoE ? "" : ontem ? "sem leitura hoje" : "sem PR hoje", inv.some(i => i.daCurva) ? ["pela curva", "Pela curva de potência: a fonte não mandou a energia do dia, ou a leitura dela é mais antiga que a curva"] : antiga], "", "A energia que os inversores contam hoje" + (falta ? !dr || lendoE ? "" : ". Sem PR: " + (falta === "sem POA" ? "a usina não tem POA hoje" : falta) : ", sobre a irradiação da estação" + (doPr.ipoaAte ? " até " + doPr.ipoaAte : "")) + ". Clique para o mês acumulado"));
+    // as esperadas da usina são as do cadastro, com todos os inversores (o desligado, o da rampa e o sem visão também)
+    const esp = (inv.length && inv.every(i => i.cad > 0) && inv.reduce((a, i) => a + i.cad, 0)) || u.esp || 0;
+    h.push(cel("str", "Strings fora", semLer ? "—" : u.sf ? nf(u.sf) : "0", "", [semLer, esp ? (semLer ? "" : "de ") + nf(esp) + " esperadas" : "", u.sa ? nf(u.sa) + " em acompanhamento" : u.sd ? [nf(u.sd) + " com mais de 2 h", nf(u.sd) + " com mais de 2 h sem corrente hoje"] : ""], u.sn ? "ac" : "", "Strings sem corrente agora. Clique para ver quais"));
+    const t = trkU(u), bt = t.bat;                                  // os trackers têm leitura própria
+    const cego = u.tp || (t.fora && !t.lendo) ? "" : (t.lendo ? ontem : trkVale(t) === 1) ? "nenhuma leitura hoje" : mudo ? "sem leitura agora" : "";       // o 0 de quem ninguém leu
+    if (cego) h.push(cel("trk", "Trackers parados", "—", "", [cego, t.total ? nf(t.total) + " trackers" : ""], "", "Clique para ver"));
+    else h.push(t.fora && !t.lendo && !u.tp ? cel("trk", "Trackers", "—", "", [t.erro ? "a leitura falhou" : "sem trackers na fonte"], "", "Clique para ver")
+      : cel("trk", "Trackers parados", nf(u.tp), "", [t.total ? "de " + nf(t.total) : "", u.tp && u.to ? nf(u.to) + " com OS" : "", bt && bt.min != null ? `bateria mínima ${nf(bt.min)}${esc(bt.unidade || "%")}${bt.min_id ? " (" + esc(trkRot(bt.min_id)) + ")" : ""}` : ""], u.tp > u.to ? "ac" : "", "Clique para ver quais"));
+    // o tempo de AGORA, da mesma leitura: a estação da Saturnino 1, calada desde as 08:14, dizia "chovendo agora" às 18:45
+    const cl = e && e.clima || {}, ts = String(cl.ts || ""), c = ts && (ts.slice(0, 10) !== isoDe(new Date(Date.now())) || passaram(mm(ts.slice(11, 16))) > 60) ? {} : cl, g = (v, r, un, d) => v == null ? "" : r + " " + nf(v, d || 0) + un;
+    const chuva = c.chove ? "chovendo agora" : c.chuva_mm != null ? (c.chuva_mm > 0 ? "chuva hoje " + nf(c.chuva_mm, 1) + " mm" : "sem chuva hoje") : "";
+    h.push(!e && !lendoE ? cel("etm", "Estação", "—", "", [errE ? "a leitura falhou" : u.etmL.length ? "sem leitura hoje" : "sem estação nesta fonte"], "", (errE ? "Não consegui ler a estação agora: " + errE + ". " : "") + (u.etmL.length ? u.etmL.join("; ") + ". " : "") + "Clique para ver")
+      : !e ? cel("etm", "Irradiância agora", "—", "", ["lendo a estação"], "", "A estação desta usina está sendo lida")
+      : cel("etm", "Irradiância agora", agoraW == null ? "—" : nf(agoraW), agoraW == null ? "" : "W/m²", [velhaW || [g(c.modulo, "módulo", " °C"), g(c.ar, "ar", " °C")].filter(Boolean).join(" · "), (velhaW ? "" : [g(c.vento, "vento", " m/s", 1), chuva].filter(Boolean).join(" · ")) || (velhaW ? "" : e.velha ? e.velha === "sem data" ? "sem leitura hoje" : "última leitura " + esc(e.velha) : agoraW == null && e && semPr === "sem POA" ? "sem POA hoje" : ""), semPr && semPr !== "sem POA" && !semPr.startsWith(CEDO) && !lendoE ? esc(semPr) : hj.tot.prAlto ? "abaixo da real hoje" : ""], u.ea ? "ac" : "", "O POA da estação" + (W ? " às " + hm(S.poa.x[W[0]]) : "") + (u.etmL.length ? ". " + u.etmL.join("; ") : "") + ". Clique para a estação do dia"));
+    return `<div class="d-kpis us-kpis">${h.join("")}</div>`;
+  }
+  function grafico(u, dr, inv, sm, S, c, ocs, par) {
+    const cv = c.d || {}, cab = t => `<header><h2>${esc(cv.grandeza && !/ativa/i.test(cv.grandeza) ? cv.grandeza : "Potência")} da usina hoje</h2><small>contra a irradiância da estação</small>${t ? `<small>${t}</small>` : ""}</header>`;
+    if (!sm.y.length) { const m = u.pausa && semHoje(u, dr) ? esc(u.pausa) + ": a usina não foi lida hoje." : c.lendo && !c.d ? "Lendo a curva de hoje…" : c.erro ? "Não consegui ler a curva de hoje: " + esc(c.erro) : esc(cv.motivo || "A leitura de hoje desta usina ainda não começou.") + ` <button class="btnl" data-kpi="pot" style="margin-left:8px">Ver a aba Potência</button>`;
+      return `<div class="d-bl" style="--cor:var(--c-ger)">${cab("")}<div class="us-vz">${m}</div></div>`; }
+    const G = D.ger && D.ger.usina === u.u ? D.ger : {}, kwpT = inv.length && inv.every(i => i.kwp) ? inv.reduce((a, i) => a + i.kwp, 0) : 0, tem = s => s && s.y.some(v => v > 0), dir = [];
+    if (S && tem(S.poa) && !S.poa.ruim) dir.push({nome: "POA", x: S.poa.x, y: S.poa.y, cor: "var(--c-poa)", dash: "6 4"});
+    if (S && tem(S.ghi) && !S.ghi.ruim) dir.push({nome: "GHI", x: S.ghi.x, y: S.ghi.y, cor: "var(--c-ghi)", dash: "2 4"});
+    const mx = Math.max(kwpT * .1 || 1, ...sm.y.filter(v => v != null)), mw = Math.max(1, ...dir.flatMap(s => s.y.filter(v => v != null))), e = etmU(u), q = poaDoGhi(e && e.c5), esc2 = escala(mx, mw, tem(S && S.poa) && !S.poa.ruim && !(q < .5 && q != null) ? kwpT : 0, G.prMeta);
+    // as ocorrências de hoje na hora em que começaram, no alto da curva
+    const marcas = ocs.filter(o => o.dia === HOJE && o.comHora).map(o => ({x: mm(o.t.slice(11)), cor: corOc(o), t: o.t.slice(11, 16) + " · " + ocEquip(o) + " · " + ocOque(o)}))
+      .concat(par.map(p => ({x: INI + p.a * PASSO, cor: "var(--m0)", t: horaB(p.a) + " · " + p.eq + (p.det ? " (" + p.det + ")" : "") + (p.vezes > 1 ? " · " + p.vezes + " paradas em 0 kW" : " · em 0 kW") + (p.volta == null ? "" : ", voltou " + horaB(p.volta))})));
+    const W = Math.max(460, Math.round(($("corpo").clientWidth || 1000) * (innerWidth > 1250 ? .62 : 1) - 34));
+    let h = linhas([{nome: "Potência da usina", x: sm.b.map(b => INI + b * PASSO), y: sm.y, cor: "var(--c-ger)", forte: true, larg: 2.2}], "Potência da usina hoje contra a irradiância", "kW",
+      {x0: INI, x1: 1140, alto: 262, larg: W, fino: false, dir, max: esc2.hi, dirMax: dir.length ? esc2.h2 : 0, marcas});
+    h += `<div class="lin"><span><i style="background:var(--c-ger)"></i>Potência (kW)</span>` + dir.map(s => `<span title="${esc2.casada && s.nome === "POA" ? "As duas escalas estão casadas: 1.000 W/m² ficam na altura da potência que a usina dá na meta de PR (" + nf(G.prMeta * 100, 1) + "%). A azul abaixo da amarela é usina rendendo abaixo da meta; perto do meio-dia o inversor também pode limitar." : ""}"><i class="tr" style="border-color:${s.cor}"></i>${s.nome} (W/m²)${esc2.casada && s.nome === "POA" ? ", na altura da meta de PR de " + nf(G.prMeta * 100, 1) + "%" : ""}</span>`).join("") + (marcas.length ? `<span><i style="width:7px;height:7px;border-radius:50%;background:var(--mudo)"></i>ocorrência de hoje</span>` : "") + "</div>";
+    const nota = [];
+    if (S && S.ghi.ruim) nota.push(`O GHI ${S.ghi.ruim}: ficou fora do gráfico.`);
+    if (S && S.poa.ruim) nota.push(`O POA ${S.poa.ruim}: ficou fora do gráfico e do PR de hoje.`);
+    else if (!dir.length && !nota.length && !etmLendo(u)) nota.push(e ? "A estação não mandou irradiância hoje." : etmS(u).erro ? `Não consegui ler a estação agora: ${esc(etmS(u).erro)}. ${OUTRA}` : "Sem irradiância: esta usina não tem estação na fonte dela.");
+    else { const por = dr && !etmLendo(u) ? semSol(u, dr) : ""; if (por && por !== "sem POA") nota.push(`Sem PR de hoje: ${esc(por)}.`); }
+    const f1 = sm.fora.filter(f => f.ate - f.de + 1 >= ATRASO).sort((a, b) => a.de - b.de);
+    if (f1.length) nota.push(f1.length > 3 ? `${f1.length} trechos sem leitura de inversor: nesses horários a curva soma só os outros.` : f1.map(f => `<b>${esc(f.nome)}</b> sem leitura ${f.ate >= sm.fim ? "desde " + horaB(f.de) : "das " + horaB(f.de) + " às " + horaB(f.ate + 1)}`).join("; ") + ": a curva soma os outros.");
+    if (sm.ini > 48 && S && S.poa.y.some((v, k) => v > 100 && S.poa.x[k] < INI + (sm.ini - 6) * PASSO)) nota.push(`A curva guardada começa às ${horaB(sm.ini)}; o dia inteiro está em <button class="btnl" data-kpi="pot">Potência</button>`);
+    return `<div class="d-bl" style="--cor:var(--c-ger)">${cab(cv.lido ? "lida às " + esc(cv.lido) : "")}<div class="us-g">${h}${nota.map(n => `<div class="us-n">${n}</div>`).join("")}</div></div>`;
+  }
+  // ── o mural da usina: as ocorrências da ficha e as quedas do COS, a última em cima ──
+  const corOc = o => o.sc && o.sc.length ? "var(--violeta)" : o.ts.length ? "var(--m1)" : "var(--m3)";
+  // O DIA GUARDADO (`PROVA.quedas`, 27/12/2026) passa pela MESMA conta das paradas de hoje: quem caiu, quando e se voltou. Os nomes e as
+  // potências são os da leitura de agora. A conta de um dia só se refaz se ele mudar (na Paranaíba são quase todos os dias do mês).
+  const DQ = new WeakMap();
+  function diaGuardado(x, inv) {
+    const sig = inv.map(i => [i.id, i.n, i.kwp].join()).join("|"), m = DQ.get(x); if (m && m.sig === sig) return m.v;
+    const de = i => inv.find(z => String(z.id).replace(/^d/, "") === String(i.id)) || (chaveInv(i.nome) && inv.find(z => chaveInv(z.n) === chaveInv(i.nome)));
+    const cv = noFuso(x).inv.map(i => { const z = de(i); return {id: i.id, nome: i.nome, n: z ? z.n : i.nome, kw: i.kw, kwp: z ? z.kwp : null}; }), S = x.c5 ? sol({c5: x.c5}) : null, f = faixas(cv, solDe(S));
+    const v = {cv, S, cru: paradasDe(cv.filter(i => f.por[i.id]), f), pv: {}}; DQ.set(x, {sig, v}); return v;
+  }
+  // O GRÁFICO DE UMA QUEDA: a potência de quem caiu (a média, se são vários) contra a mediana dos outros inversores; na usina inteira, contra a
+  // irradiância da estação, na altura que a potência tinha antes da queda. `ini` e `fim` em minutos do dia. Quem também estava parado
+  // naquela hora não diz o que o outro deveria fazer (Tupi Paulista, 27/12/2026: os 1.x caíram às 14:20 e os 2.x, às 14:55)
+  const BL = [...Array(168).keys()], tapa = s => { s = s.slice(); let u0 = -1; s.forEach((v, k) => { if (v == null) return; if (u0 >= 0 && k - u0 > 1 && k - u0 <= 4) for (let q = u0 + 1; q < k; q++) s[q] = s[u0] + (v - s[u0]) * (q - u0) / (k - u0); u0 = k; }); return s; };
+  const meio = l => { l = l.filter(v => v != null); return l.length ? mediana(l.sort((a, b) => a - b)) : null; };
+  function provaDe(quem, cv, S, ini, fim) {
+    const ids = new Set(quem.map(i => i.id)), d = cv.filter(i => ids.has(i.id)).map(i => tapa(i.kw)), todos = cv.filter(i => !ids.has(i.id)), a = (ini - INI) / PASSO; if (!d.length) return null;
+    const zero = i => i.kwp ? .01 * i.kwp : 1, ult = Math.max(...BL.filter(b => cv.some(i => i.kw[b] > zero(i))), 0), z = Math.max(a + 1, Math.min(fim == null ? 168 : (fim - INI) / PASSO, ult + 1));
+    const junto = i => { const v = i.kw.slice(a, z).filter(x => x != null); return v.length > 0 && v.filter(x => x <= zero(i)).length * 2 >= v.length; }, firmes = todos.filter(i => !junto(i)), muitos = todos.length >= 2;
+    const soma = BL.map(b => { const v = d.map(s => s[b]).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / (muitos ? v.length : 1) : null; });
+    const nome = muitos && d.length > 1 ? "média dos " + d.length + " inversores" : muitos ? quem[0].n.replace(/^Inversor/i, "o inversor") : todos.length ? "os " + d.length + " inversores" : "a usina";
+    // a mediana de quem gerava em cada momento; onde nenhum gerava, no meio da queda, a referência some em vez de descer a zero junto
+    const outros = l => { const s = l.map(i => tapa(i.kw).map(v => v > zero(i) ? v : null)), r = BL.map(b => meio(s.map(x => x[b]))), furo = BL.some(b => b >= a && b < z && r[b] == null && l.some(i => i.kw[b] != null));
+      return {ys: [soma], r, un: "kW", nome, ref: "mediana dos outros " + l.length + " inversores" + (furo ? ", enquanto geravam" : ""), ini, fim}; };
+    if (firmes.length >= 2) return outros(firmes);
+    const bom = s => s && !s.ruim && s.y.some(v => v > 0), w = S && (bom(S.poa) ? S.poa.y : bom(S.ghi) ? S.ghi.y : null), rz = l => meio(l.filter(b => soma[b] > 0).map(b => soma[b] / w[b]));
+    const c = w && (rz(BL.filter(b => b < a - 1 && b >= a - 24 && w[b] > 30)) || rz(BL.filter(b => w[b] > 200)));
+    if (!c && muitos) return outros(todos);
+    const kwp = !c && w && quem.every(i => i.kwp) ? quem.reduce((a, i) => a + i.kwp, 0) / (muitos ? quem.length : 1) / 1000 : 0, alt = c || kwp;      // quem não gerou nada no dia não diz a altura
+    return {ys: [soma], r: alt ? tapa(BL.map(b => w[b] ?? null)).map(v => v == null ? null : v * alt) : null, un: "kW", nome, ref: "irradiância da estação, na altura da potência" + (c ? "" : " instalada"), ini, fim, sol: true, semAltura: !!w && !alt};
+  }
+  function muralLinhas(u, ocs, hoje, nomes, mes = HOJE.slice(0, 7), todosInv = hoje.cv) {
+    const oq = o => { const e = ocEquip(o), q = ocOque(o); return q.startsWith(e + " ") ? q.slice(e.length + 1) : q; };      // "14 trackers" em cima e "14 trackers sem comunicação" embaixo
+    const l = ocs.map(o => ({t: o.t, k: o.k, cor: corOc(o), dia: o.dia, h: o.comHora ? o.t.slice(11, 16) : "", eq: ocEquip(o), q: oq(o), ab: o.aberta, fim: o.fim, o, kwh: o.kwh, est: o.est}));
+    const d = (MUR[ch(u) + "|" + mes] || {}).d;
+    // a queda está no nome da usina física. Na parte (a Platina 1), o equipamento vem primeiro, e a linha diz de quem é o que não é
+    // dela: com o nome da física na frente, "Santo Antonio do Pla…" cortado não dizia o que caiu
+    const parte = u.fis && u.fis !== u.u, np = parte ? todas().filter(x => x.g === u.g && x.fis === u.fis && x.u !== u.fis).length : 0;
+    const onde = eq => !parte || nomes.includes(eq) ? "" : eq !== "Usina inteira" ? ", em " + d.usina : np > 1 ? ` nas ${np} partes` : " em " + d.usina;
+    const cos = (d && d.desligamentos || []).map(x => ({cru: x.eq, t: x.ini, k: "", cor: "var(--m0)", dia: x.ini.slice(0, 10), h: x.ini.slice(11, 16), eq: x.eq, q: x.oque.replace(/ de usina$/i, "") + onde(x.eq), ab: x.aberta, fim: x.fim, kwh: x.kwh, est: false, os: x.os})), inteira = !u.fis || u.fis === u.u;
+    const dias = PROVA.quedas(u, mes, fonteCurva(u)), G = {}; Object.keys(dias).forEach(dia => { if (dia < HOJE) G[dia] = diaGuardado(dias[dia], todosInv); });      // a de hoje sai da curva de agora
+    if (mes === HOJE.slice(0, 7)) G[HOJE] = hoje;
+    // quem amanheceu parado no dia 1º caiu no mês passado: a cadeia volta até o dia da queda (a do 1.4 em 31/12 saía "01/01, já amanheceu parado")
+    const dia1 = mes + "-01"; if (G[dia1] && G[dia1].cru.some(s => s.nasceu)) { let d = addDia(dia1, -1); PROVA.doMes(u, d.slice(0, 7)); const a = PROVA.quedas(u, d.slice(0, 7), fonteCurva(u));
+      for (; a[d]; d = addDia(d, -1)) { G[d] = diaGuardado(a[d], todosInv); if (!G[d].cru.some(s => s.nasceu)) break; } }
+    return l.concat(cos, quedasDaCurva(G, cos, l, nomes, inteira, dia1)).sort((a, b) => b.t.localeCompare(a.t));
+  }
+  // ── AS QUEDAS QUE A CURVA MOSTRA, a de hoje e a dos dias guardados (27/12/2026) ──
+  // Inversor por inversor, dia a dia: quem parou na véspera e amanheceu parado segue a MESMA parada, e ela só fecha quando ele volta.
+  // Dia que não se guardou interrompe: não se sabe se voltou nele. Só no fim se juntam os que pararam e voltaram juntos: a usina que
+  // caiu inteira e de manhã voltou sem o 1.4 são duas linhas, e não três
+  function quedasDaCurva(G, cos, ocs, nomes, inteira, dia1) {
+    const l = []; let todos = [], ficaram = new Map();
+    Object.keys(G).sort().forEach(dia => { const g = G[dia], ontem = addDia(dia, -1), novo = new Map(), n = {}; g.cru.forEach(s => { n[s.a] = (n[s.a] || 0) + 1; });
+      g.cru.forEach(s => { let e = s.nasceu ? ficaram.get(s.i.n) : null;
+        if (e && e.ate === ontem) { e.manhas.push({dia, a: s.a}); e.ate = dia; }
+        else { const jt = (n[s.a - 1] || 0) + n[s.a] + (n[s.a + 1] || 0); todos.push(e = {i: s.i, n: s.i.n, dia, a: s.a, cedo: s.cedo, nasceu: s.nasceu, ate: dia, manhas: [{dia, a: s.a}], jt, geral: jt >= .8 * g.cv.length}); }
+        e.volta = s.volta == null ? null : 288 * (e.manhas.length - 1) + s.volta; e.viva = e.volta == null && dia === HOJE && !!g.vivos && g.vivos.has(s.i.id); if (s.volta == null) novo.set(s.i.n, e); });
+      ficaram = novo; });
+    todos = todos.filter(e => e.ate >= dia1);                                                                    // a que acabou no mês passado é da lista de lá
+    doCos(todos, cos, [...new Set([...nomes, ...Object.values(G).flatMap(g => g.cv.map(i => i.n))])], nomes, inteira, G);
+    const resta = {}; todos.filter(e => !e.cos).forEach(e => {
+      const x = ocs.find(x => x.o && e.manhas.some((p, k) => mesmaParada(x.o, e.n, [p.dia, INI + p.a * PASSO], k || e.nasceu))); if (!x) { (resta[e.dia] = resta[e.dia] || []).push(e); return; }
+      if (e.ate === HOJE && !x.nota) { x.nota = true; if (x.o.invs.length === 1) x.eq = e.n; x.q = (e.volta == null && !e.viva ? "0 kW hoje, " : "em 0 kW, ") + x.q; } });
+    Object.keys(resta).forEach(dia => { const g = G[dia], h = dia === HOJE; agrupa(resta[dia], g.cv, h ? nomes.length : g.cv.length, h ? g.fim : undefined, h ? g.vivos : null).forEach(p => l.push(linhaCurva(dia, p, h ? null : g))); });
+    return l;
+  }
+  // QUEM O COS JÁ TEM: a parada é a dele se a queda do COS ainda valia quando ela acabou (1 h de folga). Ter havido um desligamento perto
+  // não basta: a usina volta às 09:30 e o 1.4 só às 15:00, e essa é a falha que ele não registrou. A do inversor vale em qualquer hora da
+  // parada (o COS muitas vezes só registra de manhã a que veio da véspera); a da usina inteira, para um inversor sozinho, só se começou
+  // com ele; a da cabine, que não diz quais são os dela, só para quem parou na mesma hora. A que o COS esqueceu em aberto (a
+  // Araçoiaba da Serra 2, 27/12/2026: o 1.4 em aberto desde 22/12, gerando) não leva as paradas novas, só a que está valendo agora.
+  function doCos(todos, cos, tem, nomes, inteira, G) {
+    const abs = (dia, m) => Date.parse(dia) / 6e4 + m, de = t => abs(t.slice(0, 10), t.length > 10 ? mm(t.slice(11, 16)) : 0), blo = p => abs(p.dia, INI + p.a * PASSO), dito = m => { const d = new Date(m * 6e4).toISOString(); return [d.slice(0, 10), d.slice(11, 16)]; };
+    const C = cos.map(x => { const r = foraDoCos(tem, [{eq: x.cru}], tem, inteira);
+      return {x, ini: de(x.t), fim: x.fim ? de(x.fim) : x.ab ? Infinity : de(x.t), usina: /^usina inteira$/i.test(x.cru), dele: new Set(r.por.length ? r.por[0].l : []), grupo: !!r.talvez, p: []}; });
+    const cobre = (c, e, ini, fim) => {
+      if (c.fim < fim - 60 || c.ini > fim) return false;
+      const velha = c.x.ab && c.x.dia < e.dia && !e.nasceu;                                                     // esquecida em aberto: ele gerou depois dela
+      if (c.grupo) return e.nasceu ? !velha && c.ini >= ini - 900 && c.ini <= ini + 120 && e.jt > 1 : Math.abs(c.ini - ini) <= (e.jt > 1 ? 60 : 20);
+      if (!c.dele.has(e.n)) return false;
+      return !c.usina || e.geral ? !velha || fim === Infinity : !velha && e.manhas.some((p, k) => c.ini <= blo(p) + (k || e.nasceu ? 120 : 60)); };
+    const peso = c => c.grupo ? 2 : c.usina ? 1 : 0, ord = C.slice().sort((a, b) => peso(a) - peso(b));
+    todos.forEach(e => { const ini = blo(e), fim = e.volta != null ? abs(e.dia, INI + e.volta * PASSO) : e.ate === HOJE ? Infinity : Math.max(abs(e.ate, 1020), blo(e.manhas[e.manhas.length - 1])), c = ord.find(c => cobre(c, e, ini, fim)); if (c) { e.cos = c.x; c.p.push(e); } });
+    // na linha do COS: desde quando, pela curva, e como está hoje
+    C.forEach(({x, ini, usina, grupo, p}) => { const h = p.filter(e => e.ate === HOJE), zero = h.filter(e => e.volta == null && !e.viva), agora = x.ab && zero.length > 0;
+      const cedo = Math.min(...(agora ? zero : p).filter(e => !e.nasceu && !grupo && (!usina || e.geral)).map(blo)), [d, t] = cedo < ini - 60 || (agora && cedo > ini + 60 && cedo < Infinity) ? dito(cedo) : [];
+      const desde = d ? "0 kW desde " + (d === x.dia ? "" : dm(d) + " ") + t : "";
+      if (x.ab && zero.length) x.q += (usina || grupo) && zero.length < nomes.length ? `, ${zero.length} de ${nomes.length} inversores sem gerar hoje` : ", " + (desde || "0 kW hoje");
+      else if (x.ab && h.length) x.q += h.some(e => e.volta == null) ? ", mas gerou hoje" : ", voltou hoje às " + horaB(Math.max(...h.map(e => e.volta % 288)));
+      else if (desde) x.q += ", " + desde;
+      x.hoje = h.length > 0; });
+    // a em aberto com o inversor gerando hoje, sem ter parado
+    const vivo = G[HOJE] ? G[HOJE].cv : [], gerou = i => i.kw.some(v => v > (i.kwp ? .01 * i.kwp : 1));
+    C.filter(c => c.x.ab && !c.x.hoje && !c.grupo).forEach(c => { const q = vivo.filter(i => c.dele.has(i.n)); if (q.length && q.length === nomes.filter(n => c.dele.has(n)).length && q.every(gerou)) c.x.q += ", mas gerou hoje"; });
+    // a cabine em aberto que não diz quais são os dela: quem nem gerou hoje manda olhar
+    const ver = C.find(c => c.grupo && c.x.ab); if (ver) todos.forEach(e => { if (!e.cos && e.cedo && e.dia === HOJE) e.ver = ver.x.cru; });
+    // o gráfico: o dia em que caiu. A que começou de noite (ou antes do 1º dia guardado) aparece no dia seguinte, já amanhecida. A
+    // cabine leva todos os que pararam com ela; o nome que não casa com nenhum fica sem curva, e não com a de outro inversor
+    C.forEach(({x, ini, dele, grupo, p}) => { const noite = x.t.length > 10 && mm(x.t.slice(11, 16)) >= 1140, m = noite || !G[x.dia] || x.dia >= HOJE ? p.flatMap(e => e.manhas).filter(z => z.dia > x.dia && z.dia < HOJE && G[z.dia]).sort((a, b) => a.dia.localeCompare(b.dia) || a.a - b.a)[0] : null;
+      const dia = m ? m.dia : noite || x.dia >= HOJE ? "" : x.dia, g = G[dia]; if (!g) return;
+      const dela = !grupo ? dele : new Set(p.concat(todos.filter(e => e.dia === dia && Math.abs(blo(e) - ini) <= (e.jt > 1 ? 60 : 20))).map(e => e.n)), quem = g.cv.filter(i => dela.has(i.n)); if (!quem.length) return;
+      Object.assign(x, {g, quem, dg: dia, amanheceu: !!m && p.some(e => e.manhas.indexOf(m) > (e.nasceu ? -1 : 0)), de: m ? INI + m.a * PASSO : x.t.length > 10 ? mm(x.t.slice(11, 16)) : null, ate: x.fim && x.fim.slice(0, 10) === dia ? mm(x.fim.slice(11, 16)) : null}); });
+  }
+  // a linha de uma queda que saiu da curva de potência: `t` é a da última parada, que põe em ordem, e `h` a da primeira, que se lê. Quem
+  // já amanheceu parado não tem hora: a do primeiro sol não é a da falha
+  function linhaCurva(dia, p, g) {
+    const nasceu = p.p.filter(e => Math.abs(e.a - p.a) <= 1).every(e => e.nasceu), hoje = p.p.some(e => e.ate === HOJE), ab = p.volta == null && hoje && !p.viva, ver = (p.p.find(e => e.ver) || {}).ver;
+    return {t: dia + " " + horaB(p.ult || p.a), k: "", cor: "var(--m0)", dia, h: nasceu ? "" : horaB(p.a), eq: p.eq, antes: nasceu,
+      q: (p.cedo && dia === HOJE ? "sem gerar hoje" + (ver ? ` (ver ${ver} em aberto)` : "") : p.vezes > 1 ? p.vezes + " paradas em 0 kW" : "em 0 kW" + (nasceu ? ", já amanheceu parado" : "")) + (p.det ? " · " + p.det : "") + (ab && dia < HOJE ? ", 0 kW hoje" : ""),
+      ab, fim: p.volta == null ? "" : addDia(dia, Math.floor(p.volta / 288)) + " " + horaB(p.volta % 288), curva: true, semVolta: p.volta == null && !hoje, g, quem: p.l, amanheceu: nasceu && !p.ult, de: INI + (p.ult || p.a) * PASSO, ate: p.volta == null || p.volta >= 288 ? null : INI + p.volta * PASSO};
+  }
+  // quando voltou: a hora, quando há; só o dia, quando a régua só sabe o dia
+  const voltou = (fim, dia) => !fim ? "encerrada" : fim.length > 10 ? "voltou " + (fim.slice(0, 10) === dia ? "" : dm(fim.slice(0, 10)) + " ") + fim.slice(11, 16) : "até " + dm(fim);
+  function mural(u, ocs, hoje, todosInv) {
+    const L = muralLinhas(u, ocs, hoje, todosInv.map(i => i.n), mesAtual(), todosInv), ab = L.filter(x => x.ab).length, m = MUR[ch(u) + "|" + HOJE.slice(0, 7)] || {};
+    // "sem OS" só com as fontes de OS lidas: antes disso seria chute (a mesma cautela do `osTag`). A queda de hoje pela curva não diz:
+    // ninguém procurou a OS dela
+    const semOs = x => x.ab && !x.curva && !(x.o && (osLendo(x.o) || osFalta(x.o, D)));
+    // o tracker mudo ou sem notícia sai com as palavras da aba Ocorrências: ninguém sabe se ele voltou, e aqui dizia "encerrada"
+    const fimDe = x => x.semVolta ? "não voltou no dia" : x.curva && !x.fim ? "já voltou" : x.o && !x.fim ? voltaHtml(u, x.o).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : voltou(x.fim, x.dia);
+    const lin = x => { const osL = x.o ? osDaOc(u, x.o) : x.os ? [{os: x.os}] : [], tag = x.k ? "button" : "div";
+      return `<${tag} class="us-oc${x.curva ? " hj" : ""}" ${x.k ? `data-usoc="${esc(x.k)}" title="Abrir esta ocorrência"` : `style="cursor:default"${x.curva ? ` title="Lida na curva de potência ${x.dia === HOJE ? "de hoje" : "do dia"}"` : ""}`}><i style="background:${x.cor}"></i><span class="q"><b>${x.dia === HOJE ? "Hoje" : x.dia === addDia(HOJE, -1) ? "Ontem" : dm(x.dia)}</b>${x.h}</span><span class="t"><b title="${esc(x.eq)}">${esc(x.eq)}</b><small title="${esc(x.q)}">${x.ab ? '<span style="color:var(--critico);font-weight:600">em aberto</span> · ' + esc(x.q) : esc(x.q) + " · " + fimDe(x)}</small></span><span class="o">${osL.length ? "OS " + esc(osL[0].os) + (osL.length > 1 ? " +" + (osL.length - 1) : "") : semOs(x) ? '<span class="sem">sem OS</span>' : ""}<small>${x.kwh >= 1 ? (x.est ? "≈ " : "") + nf(x.kwh) + " kWh" : ""}</small></span></${tag}>`; };
+    // sem o pacote do mês, o vazio é o que ninguém leu, e não "nenhuma"; as quedas lidas seguem à vista
+    const semPac = D.falhas_em ? "" : "Não consegui ler as falhas do mês agora. A tela tenta de novo sozinha, a cada 5 min.";
+    const semCos = m.d && m.d.pronto !== false ? "" : m.d ? "As quedas do COS deste mês ainda não estão prontas." : m.erro ? "Não consegui ler as quedas do COS agora." : "";
+    return `<div class="d-bl" style="--cor:var(--m1)"><header><h2>Mural da usina</h2><small>${L.length ? nf(L.length) + " no mês" + (ab ? " · " + nf(ab) + " em aberto" : "") : "a última ocorrência em cima"}</small></header>` +
+      (L.length ? L.slice(0, MURAL_N).map(lin).join("") + (semPac ? `<div class="us-n">${semPac}</div>` : "") : `<div class="us-vz">${semPac || (semCos ? "Nenhuma string sem corrente nem tracker parado nesta usina neste mês. " + semCos : m.lendo && !m.d ? "Lendo as ocorrências…" : "Nenhuma string sem corrente, tracker parado ou queda registrada nesta usina neste mês.")}</div>`) +
+      `<div class="us-pe"><span>${m.d && m.d.ate ? m.d.ate >= HOJE ? "quedas pelo COS" : "quedas até " + dm(m.d.ate) + " pelo COS; hoje, pela curva" : L.length ? semCos : ""}</span><button class="btnl" data-kpi="oc">Ver todas</button></div></div>`;
+  }
+  // ── inversor por inversor ──
+  function pagina(n, p, mx) { if (mx < 2) return ""; const l = [...new Set([1, p - 1, p, p + 1, mx])].filter(x => x >= 1 && x <= mx).sort((a, b) => a - b); let ant = 0;
+    return `<nav aria-label="Páginas"><button class="s" data-uspag="${p - 1}" ${p === 1 ? "disabled" : ""} aria-label="Anterior">‹</button>${l.map(x => { const r = (ant && x - ant > 1 ? "<i>…</i>" : "") + `<button data-uspag="${x}" ${x === p ? 'aria-current="page"' : ""}>${x}</button>`; ant = x; return r; }).join("")}<button class="s" data-uspag="${p + 1}" ${p === mx ? "disabled" : ""} aria-label="Próxima">›</button></nav>`; }
+  const HORAS = `<span class="hr">${[6, 9, 12, 15, 18].map(x => `<i style="left:${((x * 60 - INI) / 8.4).toFixed(1)}%">${String(x).padStart(2, "0")}h</i>`).join("")}</span>`;
+  function faixaHtml(i, f, dica) {
+    if (!f) return `<span class="zero" title="${esc(dica || "")}">${i && (i.eday != null || i.agora != null) ? "sem a curva" : "sem leitura"} hoje</span>`;
+    const txt = f.pico ? `${i.n}: pico de ${kW(f.pico[1])} kW às ${horaB(f.pico[0])}${f.zero.length ? "; em 0 kW " + f.zero.map(z => "de " + horaB(z[0]) + " a " + horaB(z[0] + z[1])).slice(0, 4).join(", ") : ""}` : i.n;
+    return `<svg class="us-fx" data-usf="${esc(i.id)}" viewBox="0 0 168 1" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="${esc(txt)}">${f.t.map(([a, q, t]) => t === 0 ? "" : `<rect class="${t === "m" ? "m" : t === "z" ? "z" : "n" + t}" x="${a}" width="${q}" ${t === "m" ? 'y=".45" height=".1"' : 'height="1"'}/>`).join("")}</svg>`;
+  }
+  const legenda = est => '<div class="us-lg"><span><svg viewBox="0 0 8 1" preserveAspectRatio="none" class="us-fx" shape-rendering="crispEdges">' + [1, 2, 3, 4, 5, 6, 7, 8].map((t, k) => `<rect class="n${t}" x="${k}" width="1" height="1"/>`).join("") + '</svg>de pouca a muita potência</span><span><i style="width:12px;height:10px;border-radius:2px;background:var(--critico)"></i>0 kW ' + (est ? "com sol" : "de dia") + '</span><span><i style="width:14px;height:2px;background:var(--fraco)"></i>sem leitura</span></div>';
+  // a curva de hoje com a mesma cara de um dia guardado
+  const deHojeNaCurva = (cv0, f, vivos) => { const cv = cv0.filter(i => f.por[i.id]); return {cv, cru: paradasDe(cv, f), fim: f.fim, vivos}; };
+  // quem a leitura da usina mostra gerando, quando ela é mais nova que o último ponto da curva
+  function gerando(dr, inv, f) {
+    const d = dr && dr.em ? new Date(dr.em) : null; if (!d || d.getHours() * 60 + d.getMinutes() < INI + f.fim * PASSO) return new Set();
+    return new Set(inv.filter(i => !i.fc && i.agora > .5).map(i => i.id));
+  }
+  function inversores(u, dr, inv, f, c, vivos) {
+    FX = {u: u.u, f, por: Object.fromEntries(inv.map(i => [i.id, i])), comKwp: f.comKwp};
+    if (!inv.length) return "";
+    const mx = Math.ceil(inv.length / POR_PAG), p = V.pag = Math.min(Math.max(1, V.de === u.u ? V.pag : 1), mx); V.de = u.u;
+    const emZero = i => f.por[i.id] && f.por[i.id].desde != null && !vivos.has(i.id), zer = inv.filter(emZero).length;
+    // com o sol posto todo inversor desliga: fora das 08 às 16 h o "desligado" da fonte não é notícia (o de dia é o vermelho da curva)
+    const lido = new Date((dr && dr.em) || Date.now()), deDia = HORA_DE_SOL(Math.floor((lido.getHours() * 60 + lido.getMinutes() - INI) / PASSO)), desl = deDia ? inv.filter(i => i.desl && !(i.agora > .5)).length : 0;
+    const s = q => inv.reduce((a, i) => a + (i[q] || 0), 0), tem = q => inv.some(i => i[q] != null), yT = deHoje(inv, Object.fromEntries(inv.map(i => [i.n, i.kwp])), null).tot.y;      // a mesma conta do cartão: só quem foi lido
+    const kwAgora = i => { const x = f.por[i.id]; return i.agora != null ? i.agora : !i.fc && x && f.fim - x.ult <= ATRASO && potVale(u, x.ult, i.kw[x.ult]) ? i.kw[x.ult] : null; };
+    const cto = contraOsOutros(inv), noite = u.st !== "sem_comm" && inv.every(i => i.fc);      // com o sol o inversor desliga e se cala: todos calados na usina normal não é falha
+    const lin = i => { const x = f.por[i.id], z = emZero(i), ag = kwAgora(i), dv = cto[i.id], cy = corDesvio(dv);
+      return `<button class="us-in" data-ir="${esc(i.n)}" title="Abrir as strings e a curva do ${esc(i.n)}"><span><b>${esc(i.n)}</b></span><span>${faixaHtml(i, x, c.lendo ? "lendo a curva" : "")}</span><span class="r">${i.fc && !noite ? '<span style="color:var(--violeta)">sem com.</span>' : z ? `<span style="color:var(--critico);font-weight:600" title="Em 0 kW desde ${horaB(x.desde)}, com sol">0 kW</span>` : ag == null ? "—" : kW(ag) + " kW"}</span><span class="r">${i.eday == null ? "—" : nf(i.eday, i.eday < 100 ? 1 : 0) + " kWh"}</span><span class="r"${cy ? ` style="color:${cy};font-weight:600" title="${nf(Math.abs(dv))}% abaixo da mediana dos inversores da usina hoje"` : ""}>${i.eday != null && i.kwp ? (i.eday / i.kwp).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) : "—"}</span><span class="r">${i.esp == null || i.fora == null ? "—" : i.fora ? `<b style="color:var(--severo)">${i.fora}</b> de ${i.esp}` : `0 de ${i.esp}`}</span></button>`; };
+    const ags = inv.map(kwAgora).filter(v => v != null), pot = ags.length ? ags.reduce((a, v) => a + v, 0) : null;
+    return `<div class="d-bl" style="--cor:var(--c-ger)"><header><h2>Inversor por inversor</h2><small>${plu(inv.length, "inversor", "inversores")}${zer ? ` · <span style="color:var(--critico);font-weight:600">${nf(zer)} em 0 kW agora</span>` : ""}${desl && desl !== zer ? " · " + plu(desl, "desligado", "desligados") : ""}</small></header>
+      <div class="us-in cb"><span>Inversor</span>${HORAS}<span class="r">Agora</span><span class="r">Hoje</span><span class="r">kWh/kWp</span><span class="r">Strings fora</span></div>` + inv.slice((p - 1) * POR_PAG, p * POR_PAG).map(lin).join("") +
+      `<div class="us-in tt"><span><b>Usina</b></span><span></span><span class="r"><b>${pot == null ? "—" : kW(pot) + " kW"}</b></span><span class="r"><b>${tem("eday") ? nf(s("eday")) + " kWh" : "—"}</b></span><span class="r"><b>${yT == null ? "—" : yT.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b></span><span class="r"><b>${tem("esp") && tem("fora") ? nf(s("fora")) + " de " + nf(s("esp")) : "—"}</b></span></div>
+      <div class="d-pe" style="padding:8px 14px">${legenda(f.estacao)}${pagina(inv.length, p, mx)}${mx > 1 ? `<small>${(p - 1) * POR_PAG + 1} a ${Math.min(inv.length, p * POR_PAG)} de ${inv.length}</small>` : ""}</div></div>`;
+  }
+  // o medidor, só na usina em que o supervisório tem um (27/12/2026: quatro usinas do SCADA da Grid)
+  // O raio-x (uma vez por página; o servidor o guarda por 10 min) diz quem tem: só essas leem o supervisório, que atende um
+  // pedido por vez. As outras fontes não têm medidor nenhum.
+  const DO_SCADA = ["greenyellow", "apolo", "axis", "salenergia"];
+  // A leitura se renova com a da usina, de 5 em 5 min: era uma por página, e o bloco ficava com o número da hora em que a pessoa
+  // entrou. Falhar não é não ter: o SCADA que não respondeu apagava o bloco sem uma palavra, até recarregar a página.
+  function medidor(u) {
+    if (!DO_SCADA.includes(SKEY[u.g])) return "";
+    const bloco = (t, sub, corpo) => `<div class="d-bl" style="--cor:var(--info)"><header><h2>${t}</h2><small>${sub}</small></header>${corpo}</div>`;
+    const falha = (t, m, k) => bloco("Medidor", "do SCADA da Grid", `<div class="us-vz">${t}: ${esc(m || "sem resposta")}. <button class="btnl" data-denovo2="${k}" style="margin-left:6px">Tentar de novo</button></div>`);
+    if (!RAIOX) { lerRaiox().then(() => { if (RAIOX) repinta(u); }); return ""; }
+    if (RAIOX.erro || !RAIOX.usinas) return falha("Não consegui ver se esta usina tem medidor", RAIOX.erro || RAIOX.motivo, "raiox");
+    const p = String(u.pid), x = RAIOX.usinas.find(r => [p, p.replace(/_\d+$/, "")].some(k => normN(k) === normN(r.id)));   // a Cedro 1 e a 2 são "cedro" lá
+    if (!x || !(x.medidores || (x.tipos || {}).meter)) return "";
+    const s = D.scada[u.u], l = s && s.medidores || [];
+    if (!s || (!s.erro && Date.now() - Math.max(s.em || 0, s.tentou || 0) > 4.5 * 60000)) lerScada(u, !!s);
+    if (!s) return bloco("Medidor", "do SCADA da Grid", '<div class="us-vz">Lendo o medidor…</div>');
+    if (s.erro) return falha("Não consegui ler o medidor", s.erro, "scada");
+    if (!l.length) return "";
+    return `<div class="d-bl" style="--cor:var(--info)"><header><h2>${l.length > 1 ? "Medidores" : "Medidor"}</h2><small>do SCADA da Grid, lido às ${esc(s.quando || "")}${s.duas ? `. O SCADA junta duas usinas em "${esc((s.scada || {}).nome || "")}": a lista é das duas` : ""}</small></header><div class="us-md">${l.map(m => `<div><h3>${esc(m.eq)}${m.ok === false ? '<span class="tag n">sem comunicação</span>' : ""}</h3>${(m.medidas || []).map(x => `<p><span>${esc(x.nome)}</span><b>${nf(x.valor, Math.abs(x.valor) < 2 ? 3 : Math.abs(x.valor) < 100 ? 2 : 0)} ${esc(x.unidade || "")}</b></p>`).join("") || "<p>sem medida nesta leitura</p>"}</div>`).join("")}</div></div>`;
+  }
+  function html(u, dr, ocs) {
+    const c = lerCurva(u); lerMural(u); PROVA.doMes(u, mesAtual(), ocs); lerOsFeed(mesAtual()); releAberta(u, D.drill[u.u]);
+    const inv = junta(u, dr, c.d), cv = inv.filter(i => i.kw.length), sm = somaUsina(cv), S = sol(etmU(u)), f = faixas(cv, solDe(S)), vivos = gerando(dr, cv, f), hoje = deHojeNaCurva(cv, f, vivos), par = agrupa(hoje.cru, hoje.cv, inv.length, f.fim, vivos);
+    const falhou = !D.drill[u.u] && FALHOU[u.u] && !u.pausa ? `<div class="aviso" style="border-left:3px solid var(--alerta)"><b style="color:var(--tinta)">A fonte não respondeu agora.</b> ${esc(FALHOU[u.u])} Abaixo, o que o servidor já tinha desta usina. <button class="btnl" data-denovo="1" style="margin-left:10px">Tentar de novo</button></div>` : "";
+    // a lista soma mais inversores do que a planta aberta traz (a linha "Mandaguaçu": 40, e a leitura 8): dito, e não calado. A Lyon,
+    // que a lista repete ao lado das cinco partes, diz onde está o resto
+    const pt = u.u === u.fis ? todas().filter(x => x.g === u.g && x.fis === u.fis && x.u !== u.u).map(x => esc(x.u)) : [];
+    const li = dr && !dr.cos && !semHoje(u, dr) ? (dr.inv || []).length : 0, so = li && u.inv > li ? `<div class="aviso">A leitura traz ${nf(li)} dos ${nf(u.inv)} inversores desta usina: a potência, a geração, as strings e a curva abaixo são só ${li > 1 ? "deles" : "dele"}.${pt.length ? ` Cada parte tem a sua linha na lista: ${lst(pt)}.` : ""}</div>` : "";
+    return falhou + so + kpis(u, dr, inv, sm, S) + `<div class="us-duo us-bl">${grafico(u, dr, inv, sm, S, c, ocs, par)}${mural(u, ocs, hoje, inv)}</div>` + inversores(u, dr, inv, f, c, vivos) + medidor(u);
+  }
+  // o mapa do dia na aba Potência: as mesmas faixas, para qualquer dia que ela já leu ([minuto, kW] por inversor)
+  const emBlocos = (pts, diaTodo) => { const ini = diaTodo ? 0 : INI, n = diaTodo ? 288 : 168, kw = new Array(n).fill(null);
+    pts.forEach(([m, v]) => { const b = Math.floor((m - ini) / PASSO); if (b >= 0 && b < n && v != null && kw[b] == null) kw[b] = v < 0 ? 0 : v; }); return kw; };
+  function mapa(u, porInv) {
+    const G = D.ger && D.ger.usina === u.u ? D.ger : {kwp: {}}, inv = Object.keys(porInv).sort(natural).map(n => ({id: n, nome: n, n, kw: emBlocos(porInv[n]), kwp: G.kwp[n] || null})), f = faixas(inv);
+    return `<div class="us-in cb" style="grid-template-columns:minmax(104px,150px) minmax(0,1fr) 120px"><span>Inversor</span>${HORAS}<span class="r">Pico</span></div>` + inv.map(i => { const x = f.por[i.id];
+      return `<div class="us-in" style="grid-template-columns:minmax(104px,150px) minmax(0,1fr) 120px"><span><b>${esc(i.n)}</b></span><span>${faixaHtml(i, x).replace('data-usf="', 'data-usf0="')}</span><span class="r">${x && x.pico ? kW(x.pico[1]) + " kW às " + horaB(x.pico[0]) : "—"}</span></div>`; }).join("") + `<div style="margin-top:8px">${legenda(false)}</div>`;
+  }
+  // a dica do mouse na faixa: a hora e a potência daquele bloco (o "mousemove" dos gráficos já apagou a caixa antes)
+  document.addEventListener("mousemove", e => { const s = e.target.closest && e.target.closest("svg[data-usf]"); if (!s || !FX) return;
+    const r = s.getBoundingClientRect(), b = Math.max(0, Math.min(167, Math.floor((e.clientX - r.left) / r.width * 168))), i = FX.por[s.dataset.usf], dc = $("dica"); if (!i) return;
+    let k = b; while (k > 0 && b - k < ATRASO && i.kw[k] == null) k--;
+    const v = i.kw[k], x = FX.f.por[i.id], z = x && x.zero.some(q => b >= q[0] && b < q[0] + q[1]);
+    dc.innerHTML = `<h5>${esc(i.n)} · ${horaB(v == null ? b : k)}</h5><div class="it">${v == null ? (b > FX.f.fim ? "ainda não chegou" : "sem leitura") : `<b style="margin:0;padding:0">${kW(v)} kW</b>${i.kwp ? `<span style="color:var(--mudo)">${nf(v / i.kwp * 100)}% da instalada</span>` : ""}`}</div>${z ? '<div class="it" style="color:var(--critico)">0 kW com sol</div>' : ""}`;
+    dc.hidden = false; const w = dc.offsetWidth, h = dc.offsetHeight; dc.style.left = Math.max(8, Math.min(innerWidth - w - 8, e.clientX + 14)) + "px"; dc.style.top = (e.clientY + h + 22 > innerHeight ? e.clientY - h - 12 : e.clientY + 16) + "px"; });
+  document.addEventListener("click", e => { const q = s => e.target.closest && e.target.closest(s); let x;
+    if ((x = q("[data-uspag]"))) { V.pag = +x.dataset.uspag; desenhar(); }
+    else if ((x = q("[data-usoc]"))) { ABA = "oc"; OC.soAb = false; OC.mes = ""; OC.aberta = x.dataset.usoc; desenhar(); const l = document.querySelector(".oc.on"); if (l) l.scrollIntoView({block: "center"}); } });
+  // As quedas de inversor e de usina do mês com a cara de uma ocorrência, para a aba Ocorrências (27/12/2026)
+  function quedasDe(u, dr, ocs, mes) {
+    const atual = mes === HOJE.slice(0, 7), c = atual ? lerCurva(u) : null; lerMural(u, mes);
+    const inv = junta(u, dr, c && c.d), cv = inv.filter(i => i.kw.length), S = sol(etmU(u)), f = faixas(cv, solDe(S)), hoje = deHojeNaCurva(cv, f, atual ? gerando(dr, cv, f) : null);
+    // quem já amanheceu parado não tem hora no gráfico: a do primeiro sol não é a da falha
+    const faz = (x, cv, S) => { const p = provaDe(x.quem, cv, S, x.de, x.ate); return p && Object.assign(p, x.amanheceu ? {ini: null} : {}, x.g ? {dia: x.dg || x.dia} : {}); };
+    const pv = x => !x.quem ? null : !x.g ? faz(x, cv, S) : (k => k in x.g.pv ? x.g.pv[k] : (x.g.pv[k] = faz(x, x.g.cv, x.g.S)))([x.de, x.ate, !!x.amanheceu, ...x.quem.map(i => i.id)].join());      // o do dia guardado se faz uma vez
+    return muralLinhas(u, ocs, hoje, inv.map(i => i.n), mes, inv).filter(x => !x.k).map(x => ({qd: true, k: ["q", x.t, x.eq, x.os || "", ...(x.curva ? x.quem.map(i => i.id) : [])].join("|"), t: x.t, dia: x.dia, h: x.h, antes: !!x.antes, eq: x.eq, q: x.q, aberta: x.ab, fim: x.fim, curva: !!x.curva, semVolta: !!x.semVolta, kwh: x.kwh || 0, os: x.os || "", pv: pv(x)}));
+  }
+  // o que não deu para ler agora: sem dizer, a lista e o Excel saíam menores, calados (28/12/2026)
+  const faltou = (u, mes) => { const m = MUR[ch(u) + "|" + mes] || {}; return [m.erro && !m.d ? "os desligamentos do COS" : "", PROVA.falhou(u, mes) ? "os gráficos e as quedas guardadas" : ""].filter(Boolean).join(" nem "); };
+  return {html, mapa, contas, emBlocos, semSol, semHoje, deAgora, etmDoPr, OUTRA, quedasDe, faltou, estado: V};
+})();
+// ── A GERAÇÃO E O PR ── Levi, 27/12/2026: "mostrar sempre o mês acumulado. E tem um botão de hoje e escolher período. Tá
+// bom? Tanto em geração quanto em PR". O mês sai da tabela que o servidor monta de noite (os dias fechados); o "Hoje", da
+// leitura que a ficha já tem; o período junta os meses que forem precisos. Um PR só, a mesma conta nos três.
+const GERPR = (() => {
+  const {montaG, juntaG, doPeriodo, deHoje, semPotencia, irradDoMes, corDesvio, prAlto, CEDO} = USINA.contas, P = {de: "", ate: ""}, MES = {}, MESES_ATRAS = 11;
+  const NM = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"], nomeMes = m => NM[+m.slice(5, 7) - 1];
+  const mesMais = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+  const url = (u, m) => "/api/" + SKEY[u.g] + "/inversores/historico/" + encodeURIComponent(u.pid) + "?usina=" + encodeURIComponent(u.u) + "&mes=" + m;
+  const chave = (u, m) => u.g + "|" + u.pid + "|" + u.u + "|" + m;
+  // o mês que não é o corrente (o corrente é o `D.ger`, que o cabeçalho também usa)
+  function lerMes(u, m) { const k = chave(u, m), x = MES[k] || (MES[k] = {d: null, lendo: false, erro: ""});
+    if (x.d || x.lendo || x.erro) return x;
+    x.lendo = true;
+    pega(url(u, m), 300000).then(g => { if (g.erro) throw new Error(g.erro); x.d = montaG(g); }).catch(e => { x.erro = String(e && e.message || e); }).finally(() => { x.lendo = false; if (SEL.u === u.u && ABA === "gp") redesenhar(); });
+    return x; }
+  // {G, idx} do que está escolhido; ou {lendo} / {erro}
+  function escolhido(u) {
+    const mes = HOJE.slice(0, 7), G0 = D.ger && D.ger.usina === u.u ? D.ger : null, dentro = (G, a, b) => G.dias.map((d, k) => k).filter(k => G.dias[k] < HOJE && G.dias[k] >= a && G.dias[k] <= b);
+    if (GPER !== "per") { if (!G0) return GERF[u.u] ? {erro: GERF[u.u], de: "ger"} : (lerGer(u), {lendo: nomeMes(mes)}); return {G: G0, idx: dentro(G0, mes + "-01", mes + "-31"), motivo: G0.motivo}; }
+    if (!P.de) { P.de = mes + "-01"; P.ate = addDia(HOJE, -1); if (P.ate < P.de) P.de = P.ate.slice(0, 7) + "-01"; }
+    const l = []; let falta = "";
+    for (let m = P.de.slice(0, 7); m <= P.ate.slice(0, 7) && l.length < 12; m = mesMais(m, 1)) {
+      if (m === mes) { if (G0) l.push(G0); else if (GERF[u.u]) return {erro: GERF[u.u], de: "ger"}; else { lerGer(u); falta = falta || m; } continue; }
+      const x = lerMes(u, m); if (x.erro) return {erro: nomeMes(m) + ": " + x.erro, de: "mes|" + m}; if (x.d) l.push(x.d); else falta = falta || m; }
+    if (falta) return {lendo: nomeMes(falta)};
+    const G = juntaG(l); return {G, idx: dentro(G, P.de, P.ate), motivo: ""};
+  }
+  const botao = (rot, on, a, v, dica) => `<button class="btnl ${on ? "on" : ""}" data-gp="${a}" data-v="${v}" aria-pressed="${on}"${dica ? ` title="${esc(dica)}"` : ""}>${rot}</button>`;
+  const faixa = (a, b) => a === b ? dm(a) : (a.slice(0, 7) === b.slice(0, 7) ? a.slice(8) : dm(a)) + " a " + dm(b);
+  const SEM = "a usina não tem estação ou ela não manda", abaixo = R => "Abaixo, a geração" + (R.inv.some(x => x.y != null) ? " e o kWh/kWp" : "") + " de cada inversor.";
+  // casas fixas, para a coluna alinhar; e zero sem sinal (saía "−0%" e "+0%")
+  const fx = (v, c) => (Math.abs(v) < .5 / 10 ** c ? 0 : v).toLocaleString("pt-BR", {minimumFractionDigits: c, maximumFractionDigits: c});
+  const lista = (R, meta) => { const pr = GP === "pr" && R.inv.some(x => x.pr != null), val = x => pr ? x.pr : x.y, med = mediana(R.inv.map(val).filter(v => v > 0)), larg = x => pr ? x.pr : x.kwh, ys = R.inv.map(x => x.y).filter(v => v > 0), cedo = GPER === "hoje" && (ys.length < 3 || mediana(ys) < .5), mx = Math.max(...R.inv.map(x => larg(x) || 0), pr && meta ? meta : 0, 1e-9);
+    return `<div class="gp-l cb"><span>Inversor</span><span></span><span class="r">Geração</span><span class="r">kWh/kWp</span><span class="r">PR</span><span class="r" title="Contra a mediana dos inversores da usina${pr ? " em PR" : " em kWh/kWp"}">Contra os outros</span></div>` +
+      R.inv.map(x => { const v = val(x), d = v != null && med && !cedo ? (v / med - 1) * 100 : null, c = corDesvio(d);
+        return `<button class="gp-l ${GI === x.n ? "sel" : ""}" data-gi="${esc(x.n)}" title="Clique para ver o que aconteceu com este inversor"><span><b>${esc(x.n)}</b>${x.mudo ? `<small class="gp-mu">sem leitura desde ${x.mudo}</small>` : ""}</span><span class="tr"><i style="width:${Math.round((larg(x) || 0) / mx * 100)}%${c ? ";background:" + c : ""}"></i>${pr && meta ? `<u style="left:${(meta / mx * 100).toFixed(1)}%" title="Meta de PR: ${nf(meta * 100, 1)}%"></u>` : ""}</span><span class="r">${x.kwh == null ? "—" : nf(x.kwh) + " kWh"}</span><span class="r">${x.y == null ? "—" : fx(x.y, 2)}</span><span class="r">${x.pr == null ? "—" : fx(x.pr * 100, 1) + "%"}</span><span class="r"><b${c ? ` style="color:${c}"` : ""}>${d == null ? "—" : (d >= .05 ? "+" : "") + fx(d, 1) + "%"}</b></span></button>`; }).join(""); };
+  // os dias sem geração no meio do período, em trechos: a Corrego do Sapucaia, sem 12 a 15/12/2026, dizia "dezembro · 01 a 26/12 · 331,7
+  // MWh", e quem lia tomava o mês por baixo
+  function diasSem(G, idx) {
+    const ns = Object.keys(G.inv), com = new Set(idx.filter(k => ns.some(n => G.inv[n][k] != null)).map(k => G.dias[k])), l = []; let n = 0;
+    for (let d = G.dias[idx[0]]; d <= G.dias[idx[idx.length - 1]]; d = addDia(d, 1)) { if (com.has(d)) continue; n++; const x = l[l.length - 1]; if (x && addDia(x[1], 1) === d) x[1] = d; else l.push([d, d]); }
+    return n ? `Falta${n > 1 ? "m" : ""} ${plu(n, "dia", "dias")} na base (${l.length > 5 ? "de " + dm(l[0][0]) + " a " + dm(l[l.length - 1][1]) : lst(l.map(x => faixa(x[0], x[1])))}): a geração e a meta ${n > 1 ? "deles" : "dele"} não estão na soma.` : "";
+  }
+  const num = (rot, v, sub) => `<span><small>${rot}</small><b>${v}</b>${sub ? `<em>${sub}</em>` : ""}</span>`;
+  const en = k => k == null ? "—" : k >= 1e4 ? nf(k / 1e3, 1) + " MWh" : nf(k) + " kWh";
+  function html(u, dr) {
+    const campo = (k, v) => `<input type="date" class="campo" style="background:var(--fundo);padding:4px 8px" data-gpd="${k}" value="${v}" min="${mesMais(HOJE.slice(0, 7), -MESES_ATRAS)}-01" max="${addDia(HOJE, -1)}" aria-label="${k === "de" ? "De" : "Até"}">`;
+    const E = GPER === "hoje" ? null : escolhido(u), G0 = D.ger && D.ger.usina === u.u ? D.ger : null;
+    let h = `<div class="painel"><div class="diasel" style="gap:8px;margin-top:0">${botao("Geração", GP === "ger", "ver", "ger")}${botao("PR", GP === "pr", "ver", "pr")}<span class="gp-sep"></span>${botao("Mês", GPER === "mes", "per", "mes", "O mês acumulado, dias fechados")}${botao("Hoje", GPER === "hoje", "per", "hoje", "O dia em curso, até agora")}${botao("Período", GPER === "per", "per", "per", "Escolher as datas")}${GPER === "per" ? `<span>De</span>${campo("de", P.de)}<span>Até</span>${campo("ate", P.ate)}` : ""}<span style="flex:1"></span><button class="btnl" data-exp="ger">Exportar Excel</button></div>`;
+    let R = null, idx0 = [];
+    if (E && E.erro) return h + `</div><div class="erro"><b>Não consegui ler a geração desta usina.</b> ${esc(E.erro)} <button class="btnl" ${E.de === "ger" ? 'data-denovo2="ger"' : `data-gpnovo="${esc(E.de.slice(4))}"`} style="margin-left:10px">Tentar de novo</button></div>`;
+    if (E && E.lendo) return h + `<div class="carrega" style="padding:18px 0">Lendo a geração de ${esc(E.lendo)} por inversor…</div></div>`;
+    if (GPER === "hoje") {
+      if (SKEY[u.g] !== "sunop") releAberta(u, D.drill[u.u]);                // a Athon segue pela curva e pela estação guardadas: a troca de aba não vai à fonte paga
+      if (!G0 && !GERF[u.u]) lerGer(u);                                     // a falha redesenha: sem a segunda condição pedia sem parar
+      dr = dr || {inv: []};
+      const l = USINA.deAgora(u, dr), e = USINA.etmDoPr(u, l), errE = etmS(u).erro, fora = !dr.inv.length, outra = '<button class="btnl" data-denovo="1" style="margin-left:6px">Tentar de novo</button>', kwp = Object.fromEntries(l.map(i => [i.n, i.kwp]));
+      if (USINA.semHoje(u, dr) && l.every(i => i.eday == null)) return h + `<p style="margin:12px 0 0">${u.pausa ? esc(u.pausa) + ": a" : "A"} usina ainda não foi lida hoje. O acumulado está em Mês.</p></div>`;
+      // sem os inversores, a energia é a da curva que o servidor guarda, como na aba Usina; sem ela, não há de onde tirar
+      if (fora && l.every(i => i.eday == null)) return h + `<div class="carrega" style="padding:18px 0">${FALHOU[u.u] ? "A fonte não respondeu agora: sem a geração de hoje. " + outra : D.drill[u.u] ? "A fonte não mandou nenhum inversor desta usina agora: sem a geração de hoje. " + outra : "Lendo a geração de hoje…"}</div></div>`;
+      const por = USINA.semSol(u, dr, e), semIr = !!por || !(e.ipoa > .5), lendo = etmLendo(u);
+      R = deHoje(l, kwp, por ? null : e.ipoa);
+      h += `<h3 style="margin-top:12px">${GP === "pr" ? "PR" : "Geração"} de hoje${l.ate ? " · até " + l.ate : ""}</h3><div class="gp-tot">${num("Geração", en(R.tot.kwh), R.tot.y != null ? nf(R.tot.y, 2) + " kWh/kWp" : "")}${num("PR", R.tot.pr == null ? "—" : nf(R.tot.pr * 100, 1) + "%", G0 && G0.prMeta ? "meta " + nf(G0.prMeta * 100, 1) + "%" : "")}${num("Irradiação", semIr ? "—" : nf(e.ipoa, 2), semIr ? "" : "kWh/m²" + (e.ipoaAte ? " até " + esc(e.ipoaAte) : ""))}</div>`;
+      if (semIr) h += `<div class="aviso" style="margin:0 0 10px">${lendo ? "Lendo a estação da usina…" : errE && (!e || e.daLista) ? `Não consegui ler a estação agora: ${esc(errE)}. Sem ela não há PR de hoje. ${abaixo(R)} ${USINA.OUTRA}` : por && por !== "sem POA" ? `Sem PR de hoje: ${esc(por)}. ${abaixo(R)}` : `Sem irradiância medida hoje (${SEM}): sem ela não há PR. ${abaixo(R)}`}</div>`;
+      else if (R.tot.prAlto) h += `<div class="aviso" style="margin:0 0 10px">Sem PR de hoje: ${prAlto(R.tot.prAlto)}. ${abaixo(R)}</div>`;
+      // a potência instalada vem com a tabela do mês: enquanto ela não chega, a falta não é do cadastro
+      const sp = G0 || !semPotencia(R.inv) ? semPotencia(R.inv) : GERF[u.u] ? `Sem PR nem kWh/kWp: a potência instalada vem com a geração do mês, que não consegui ler agora: ${esc(GERF[u.u])} <button class="btnl" data-denovo2="ger" style="margin-left:6px">Tentar de novo</button>` : "Lendo a potência instalada dos inversores…";
+      if (sp) h += `<div class="${R.tot.y == null ? "aviso" : "mais"}" style="margin:0 0 10px">${sp}</div>`;
+      const mais = l.some(i => i.daCurva === "mais");
+      if (fora || R.tot.kwh == null || l.some(i => i.daCurva)) h += `<div class="mais" style="margin:0 0 10px">${fora ? (FALHOU[u.u] || D.drill[u.u] ? "A fonte não respondeu agora: a geração é a soma da curva de potência que o servidor guarda. " + outra : "Lendo os inversores: até lá, a geração é a soma da curva de potência.")
+        : mais ? `A leitura dos inversores é das ${horaMs(lidaEm(dr))}: dali em diante, a geração é a da curva de potência.` : "A fonte não mandou a energia do dia por inversor" + (R.tot.kwh == null ? " nem há curva de hoje desde cedo para somar." : ": a de hoje é a soma da curva de potência.")}</div>`;
+    } else {
+      const {G, idx} = E;
+      if (!idx.length || !Object.keys(G.inv).length) return h + `<p style="margin:12px 0 0">${esc((E.motivo || "").replace(/^./, c => c.toUpperCase()) || (GPER === "mes" && HOJE.slice(8) === "01" ? "O primeiro dia do mês ainda não fechou: veja o Hoje." : "Sem geração por inversor desta usina nestes dias."))}</p></div>`;
+      R = doPeriodo(G, idx); const T = R.tot, a = G.dias[idx[0]], b = G.dias[idx[idx.length - 1]], ont = addDia(HOJE, -1), semIr = !T.diasPr;
+      const tit = GPER === "mes" ? nomeMes(HOJE.slice(0, 7)) + " · " + faixa(a, b) : faixa(a, b);
+      h += `<h3 style="margin-top:12px">${GP === "pr" ? "PR" : "Geração"} de ${tit}</h3><div class="gp-tot">${num("Geração", en(T.kwh), T.y != null ? nf(T.y, 1) + " kWh/kWp" : "")}${T.pctMeta != null ? num("Meta de geração", nf(T.pctMeta, 1) + "%", "de " + en(T.meta)) : ""}${num("PR", T.pr == null ? "—" : nf(T.pr * 100, 1) + "%", G.prMeta ? "meta " + nf(G.prMeta * 100, 1) + "%" : "")}${num("Irradiação", semIr ? "—" : nf(T.ipoa, 1), semIr ? "" : `kWh/m² em ${plu(T.diasPr, "dia", "dias")}`)}</div>`;
+      const nota = [];
+      if (semIr) nota.push(`Sem irradiância medida ${GPER === "mes" ? "neste mês" : "nestes dias"} (${SEM}): sem ela não há PR. ${abaixo(R)}`);
+      else if (T.prAlto) nota.push(`Sem PR: ${prAlto(T.prAlto)}. ${abaixo(R)}`);
+      else if (T.diasPr < T.dias) nota.push(`O PR conta os ${T.diasPr} dias com irradiância de ${T.dias} com geração.`);
+      const sp = semPotencia(R.inv); if (sp) nota.push(sp);
+      const ds = diasSem(G, idx); if (ds) nota.push(ds);
+      if (GPER === "mes" && b < ont) nota.push(`A base do mês vai até ${dm(b)}: os dias seguintes ainda não entraram.`);
+      if (nota.length) h += `<div class="${semIr || T.prAlto || sp && T.y == null ? "aviso" : "mais"}" style="margin:0 0 10px">${nota.join(" ")}</div>`;
+      idx0 = G0 ? G0.dias.map((d, k) => k).filter(k => idx.some(q => G.dias[q] === G0.dias[k])) : [];
+    }
+    h += lista(R, (E ? E.G : G0 || {}).prMeta) + "</div>";
+    if (GI && G0 && Object.prototype.hasOwnProperty.call(G0.inv, GI)) { if (!idx0.length && GPER === "hoje") idx0 = G0.dias.map((d, k) => k).filter(k => G0.dias[k] < HOJE).slice(-7);
+      h += idx0.length ? inspecao(u, GI, idx0) : `<div class="painel"><p>O dia a dia do ${esc(GI)} só existe para o mês atual: escolha dias de ${nomeMes(HOJE)}, ou veja em Mês.</p></div>`; }
+    return h;
+  }
+  // a mesma regra na aba ETM: a irradiação acumulada do mês (a que o PR usa) e a de hoje até agora, com o defeito do sensor
+  function daEstacao(u, dr) {
+    const G = D.ger && D.ger.usina === u.u ? D.ger : null, m = G ? irradDoMes(G, HOJE) : null, e = etmU(u), falta = e && e.ipoa > 0 ? USINA.semSol(u, dr) : "", por = falta.startsWith(CEDO) || etmLendo(u) ? "" : falta;      // pouco sol de manhã cedo não é defeito
+    const um = (rot, v, nota, cls, dica) => `<div><small>${rot}</small><b>${v} kWh/m²</b> <span class="tag ${cls}" title="${esc(dica)}">${esc(nota)}</span></div>`;
+    return (m ? um("Irradiação de " + nomeMes(HOJE), nf(m.soma, 1), "em " + plu(m.dias, "dia", "dias"), "n", "A POA dos dias fechados do mês, até " + dm(m.ate) + ": a que o PR usa") : "")
+      + (e && e.ipoa > 0 ? um("Irradiação de hoje", nf(e.ipoa, 2), por || "até " + (e.ipoaAte || "agora"), por ? "a" : "n", por ? "Este número não serve para o PR de hoje" : "A POA da estação, somada até a última leitura dela") : "");
+  }
+  // o Excel do que está na tela: o resumo por inversor, e as datas na 1ª coluna com os inversores pivotados
+  function excel(u) {
+    const br = d => d.slice(8) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4), r = (v, c) => v == null ? null : +(+v).toFixed(c), resumo = R => ({nome: "Resumo", cabecalho: ["Inversor", "kWp", "Geração (kWh)", "kWh por kWp", "PR (%)"], linhas: R.inv.map(x => [x.n, r(x.kwp, 1), r(x.kwh, 1), r(x.y, 3), x.pr == null ? null : r(x.pr * 100, 1)])});
+    if (GPER === "hoje") { const dr = D.drill[u.u] || {inv: []}, l = USINA.deAgora(u, dr); if (l.every(i => i.eday == null)) return null; return {arquivo: "Geração e PR " + u.u + " " + HOJE, abas: [resumo(deHoje(l, Object.fromEntries(l.map(i => [i.n, i.kwp])), USINA.semSol(u, dr, USINA.etmDoPr(u, l)) ? null : USINA.etmDoPr(u, l).ipoa))]}; }
+    const E = escolhido(u); if (!E.G || !E.idx.length) return null;
+    const {G, idx} = E, ns = Object.keys(G.inv).sort(natural), kwp = (n, k) => (G.kd && G.kd[k][n]) || G.kwp[n];
+    const aba = (nome, f) => ({nome, cabecalho: ["Data"].concat(ns), linhas: idx.map(k => [br(G.dias[k])].concat(ns.map(n => G.inv[n][k] == null ? null : f(n, k))))});
+    return {arquivo: "Geração e PR " + u.u + " " + (GPER === "mes" ? HOJE.slice(0, 7) : P.de + " a " + P.ate), abas: [resumo(doPeriodo(G, idx)), aba("Geração (kWh)", (n, k) => G.inv[n][k]), aba("PR (%)", (n, k) => G.ipoa[k] > .5 && kwp(n, k) ? r(G.inv[n][k] / (G.ipoa[k] * kwp(n, k)) * 100, 1) : null),
+      aba("kWh por kWp", (n, k) => kwp(n, k) ? r(G.inv[n][k] / kwp(n, k), 3) : null), {nome: "Irradiação", cabecalho: ["Data", "IPOA (kWh/m²)"], linhas: idx.map(k => [br(G.dias[k]), G.ipoa[k] ?? null])}]};
+  }
+  // A DATA SE DIGITA (27/12/2026). O campo avisa a cada dígito: com o ano ainda em "0002" a tela pedia ao servidor os 1.488 meses de 1903
+  // para cá, e o redesenho tirava o campo de quem ia digitar "15" logo no "1". Fora dos meses que há, nada; digitando, vale ao
+  // sair do campo, no Enter ou depois de 1,5 s parado; pelo calendário, na hora.
+  let PEND = null, ESPD = 0, TECLA = 0;
+  const campoData = e => { const x = e.target; return x && x.dataset && x.dataset.gpd ? x : null; };
+  const poeData = () => { clearTimeout(ESPD); const p = PEND; PEND = null; if (!p) return;
+    P[p.k] = p.v; if (P.de > P.ate) P[p.k === "de" ? "ate" : "de"] = p.v;
+    const a = document.activeElement; if (a && a.dataset && a.dataset.gpd) a.blur(); if (ABA === "gp") desenhar(); };
+  const poeDaqui = ms => { clearTimeout(ESPD); ESPD = setTimeout(poeData, ms); };
+  document.addEventListener("keydown", e => { if (!campoData(e)) return; TECLA = Date.now(); if (e.key === "Enter" && PEND) poeDaqui(0); });
+  document.addEventListener("focusout", e => { if (campoData(e) && PEND) poeDaqui(200); });      // depois do clique que tirou o foco: redesenhar antes comia o clique
+  document.addEventListener("change", e => { const x = campoData(e); if (!x) return;
+    clearTimeout(ESPD); PEND = null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.value) || x.value < mesMais(HOJE.slice(0, 7), -MESES_ATRAS) + "-01" || x.value > addDia(HOJE, -1)) return;
+    PEND = {k: x.dataset.gpd, v: x.value}; if (Date.now() - TECLA < 1500) poeDaqui(1500); else poeData(); });
+  document.addEventListener("click", e => { const x = e.target.closest && e.target.closest("[data-gpnovo]"); if (!x) return; const u = usinas()[0]; if (u) delete MES[chave(u, x.dataset.gpnovo)]; desenhar(); });
+  return {html, excel, url, daEstacao, periodo: P};
+})();
+</script>
+{% endraw %}

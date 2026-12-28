@@ -812,6 +812,8 @@ def montar(app, sol, ini, fim, *, geracao, pv_dev=None, mortas_curva=None, str_s
                 if any(curvas.values()):
                     lst.append((u, usina, _regua.avaliar_dia(curvas, zero=app.STRING_SEM_CORRENTE_A,
                                                              piso_inv=app.STR_EV_INV_MIN_MED)))
+                    # o gráfico pronto da ocorrência (27/12/2026): a 2C não passa pelo registro, que guarda o das outras
+                    getattr(app, "_prova_strings", lambda *a: None)("owen", dia, u, curvas, lst[-1][2]["mortas"])
             ach = (marca, lst)
             if dia < hoje:
                 _CACHE_2C[dia] = ach

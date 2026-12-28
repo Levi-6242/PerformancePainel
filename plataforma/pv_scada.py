@@ -88,12 +88,14 @@ ETM = {
 
 # a chave do day_meteo ← o ponto da estação no supervisório
 _CAMPOS_ETM = (("IrPOA", "irradiance_poa"), ("IrGHI", "irradiance_ghi"), ("IrPOA_RI", "irradiance_poa_rear"),
-               ("TempMod", "module_temperature"), ("TempAmb", "air_temperature"), ("chuTotal", "accumulated_rain"))
+               ("TempMod", "module_temperature"), ("TempAmb", "air_temperature"), ("chuTotal", "accumulated_rain"),
+               ("velVento", "wind_speed"))           # o clima da ficha (27/12/2026): o day_meteo que ela troca tem o vento
 
 
 def registros_meteo(regs: list, com_ok) -> list:
     """Os registros do `day_meteo` a partir das leituras da estação: {"tsleitura_new", "conteudojson"} com IrPOA, IrGHI,
-    IrPOA_RI (W/m², instantâneos, como os da API PV), TempMod, TempAmb e chuTotal. Leitura ruim do gateway é lacuna."""
+    IrPOA_RI (W/m², instantâneos, como os da API PV), TempMod, TempAmb, chuTotal e velVento. Leitura ruim do gateway é
+    lacuna."""
     out, vistos = [], set()
     for r in regs or []:
         if r.get("communication_fault") not in (None, com_ok):

@@ -58,7 +58,7 @@ ROTAS["/api/pg/trackers/"] = () => ({tem_trackers: false});
 const nunca = () => new Promise(() => {}), falha = () => { throw new Error("rede"); };
 const pedidos = p => PEDIDOS.filter(x => x.startsWith(p || LISTA)).length;
 const texto = () => $("corpo").innerHTML.replace(/<svg.*?<\/svg>/gs, "[svg]").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-const estacao = () => texto().replace(/^.*?Prontuário da usina/, "").trim();
+const estacao = () => texto().replace(/^.*?De-para/, "").trim();
 const abre = async nome => { abrirUsina("thopen-db", nome || "Usina A"); ABA = "etm"; desenhar(); await passa(0); };
 const R = [];
 """
@@ -83,9 +83,9 @@ ETM = () => ({rows: [linha("2026-12-26 10:05", 987)]}); await passa(5); R.push([
 ABA = "str"; desenhar(); ETM = () => ({rows: [linha("2026-12-26 10:10", 812, {flags: [{t: "GHI zerado", tipo: "crit", sensor: "GHI"}]})]}); await passa(5);
 desenhar(); R.push([pedidos(), texto()]);""")
     assert antes[0] == 1 and "700 W/m² pico de hoje" in antes[1] and "lido às 10:00" in antes[1]
-    assert cliques == 1                                                                          # trocar de aba e de usina não pede
-    assert depois[0] == 2 and "987 W/m² pico de hoje" in depois[1] and "lido às 10:05" in depois[1] and "700" not in depois[1]
-    assert outra[0] == 3 and "ETM 1" in outra[1]                                                 # a contagem da aba acompanha mesmo com outra aberta
+    assert cliques == 2                                                                          # um por usina aberta: trocar de aba e voltar não pede
+    assert depois[0] == 3 and "987 W/m² pico de hoje" in depois[1] and "lido às 10:05" in depois[1] and "700" not in depois[1]
+    assert outra[0] == 4 and "ETM 1" in outra[1]                                                 # a contagem da aba acompanha mesmo com outra aberta
 
 
 def test_a_releitura_nao_pisca_a_aba_aberta():

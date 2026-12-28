@@ -8,6 +8,7 @@ acompanhamento desses furtos." e "Pode remover as usinas da Sal Energia da sala 
 O furto é uma MARCA do analista (não muda a conta de strings fora nem a trava): fica no estado compartilhado, com quem
 marcou e quando, e a visão geral soma por usina. A Sal Energia sai só da Sala: o Tempo real e a coleta seguem com ela."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -120,7 +121,8 @@ def test_a_borda_tracejada_laranja_e_o_botao_direito_na_string():
     assert botao.index(".st[data-st]") < botao.index(".il[data-inv]")
     assert '<i class="st furto"></i>' in TPL          # a legenda diz o que é
     # o chip marcado ganha a classe, e a conta aparece na linha do inversor e na visão geral (fechada, com o total)
-    assert '${FURTO[furtoChave(u.pid, i.id, s[0])] ? " furto" : ""}" data-st=' in TPL
+    # a chave leva a planta do inversor (`pidInv`): a Ipixuna do Pará junta três plantas da 2C, e o mesmo id se repete nelas
+    assert '${FURTO[furtoChave(pidInv(u, i), i.id, s[0])] ? " furto" : ""}" data-st=' in TPL
     assert 'data-rec="furto"' in TPL and "${furtoSec()}" in TPL
 
 
@@ -134,7 +136,7 @@ const D = {drill: {Altair: {inv: [{n: "Inversor 2.13", id: 195}, {n: "Inversor 9
 const desenhar = () => { N++; }, toast = m => T.push(m), isoDe = () => "2026-12-10";
 const grava = (url, corpo) => { P.push([url, corpo]); return FALHA ? Promise.reject(new Error("recusado")) : Promise.resolve({ok: true}); };
 const furtoChave = (pid, inv, s) => pid + "|" + inv + "|" + s;
-""" + _bloco('document.addEventListener("contextmenu"', "desenhar(); });") + r"""
+""" + re.search(r"const pidInv = .*;", TPL).group(0) + "\n" + _bloco('document.addEventListener("contextmenu"', "desenhar(); });") + r"""
 const ev = (sel, ds) => { const e = {n: 0, target: {closest: s => s === sel ? {dataset: ds} : null}, preventDefault: () => { e.n++; }}; return e; };
 const vez = () => new Promise(r => setTimeout(r, 0));
 (async () => { const o = {};

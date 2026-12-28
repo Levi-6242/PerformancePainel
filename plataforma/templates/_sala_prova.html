@@ -1,0 +1,213 @@
+{% raw %}
+<!-- O GRÁFICO PRONTO EM CADA OCORRÊNCIA (27/12/2026). Levi: "quando a ocorrência fosse registrada, tivesse um motor ali
+     processando esses dados, para que quando a pessoa fosse averiguar, já carregasse como é que ficou o gráfico". O servidor
+     guarda, na hora em que registra a parada, a curva de quem caiu e a referência dela (`prova_ocorrencia.py`); aqui se lê
+     (`/api/sala/provas`), se acha a de cada linha e se desenha. A ocorrência sem gráfico guardado abre como antes, pela fonte. -->
+<style>
+  .pvl .oc,.ocu.pvl .oc{grid-template-columns:104px minmax(0,1fr) 170px 128px 96px 112px;grid-template-rows:auto auto;row-gap:1px;column-gap:14px;padding:7px 12px}
+  .ocu.pvl.soler .oc{grid-template-columns:104px minmax(0,1fr) 170px 128px 96px}
+  .pvl .oc>span:nth-child(1){grid-area:1/1/3/2}.pvl .oc>span:nth-child(2){grid-area:1/2/2/3;align-self:end}.pvl .oc>span:nth-child(3){grid-area:2/2/3/3!important;align-self:start;color:var(--mudo)}
+  .pvl .oc>span:nth-child(4){grid-area:1/4/3/5}.pvl .oc>span:nth-child(5){grid-area:1/5/2/6;text-align:right;align-self:end}.pvl .oc>span:nth-child(6){grid-area:2/5/3/6;text-align:right;align-self:start}
+  .pvl .oc>.pvm{grid-area:1/3/3/4}.ocu.pvl .oc>.fac{grid-area:1/6/3/7!important;display:flex;flex-direction:column;gap:4px;align-items:stretch}
+  .pvl .oc>.fac .btnl{padding:2px 8px;font-size:11.5px;width:100%;text-align:center}
+  .pvl .oc.cab{grid-template-rows:auto;padding:8px 12px}.pvl .oc.cab>span{grid-row:1!important;align-self:center!important;color:var(--fraco)!important}.pvl .oc.cab>span:nth-child(3),.pvl .oc.cab>span:nth-child(6){display:none}
+  .pvl .fd{grid-template-columns:46px minmax(0,1.25fr) 170px 128px 96px 112px;grid-template-rows:auto auto;row-gap:1px;column-gap:14px}
+  .pvl .fd>span:nth-child(1){grid-area:1/1/3/2}.pvl .fd>span:nth-child(2){grid-area:1/2/2/3;align-self:end}.pvl .fd>span:nth-child(3){display:none}
+  .pvl .fd>span:nth-child(4){display:block;grid-area:2/2/3/3;align-self:start;color:var(--mudo)}.pvl .fd>span:nth-child(5){grid-area:1/4/3/5;white-space:normal}
+  .pvl .fd>span:nth-child(6){display:block;grid-area:1/5/2/6;align-self:end}.pvl .fd>span:nth-child(7){grid-area:2/5/3/6;text-align:right;align-self:start}
+  .pvl .fd>.fac{display:flex;flex-direction:column;gap:4px;grid-area:1/6/3/7}.pvl .fd>.fac .btnl{padding:2px 8px;font-size:11.5px;width:100%;text-align:center}.pvl .fd>.pvm{display:block;grid-area:1/3/3/4}
+  .pvl .fcab{grid-template-rows:auto}.pvl .fcab>span{grid-row:1!important;align-self:center!important}.pvl .fcab>span:nth-child(4),.pvl .fcab>span:nth-child(7){display:none}
+  .pvm svg{display:block;width:100%;height:42px}.pvm small{color:var(--fraco);font-size:11px}
+  .pvg{display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:18px;align-items:center;padding:4px 0 8px}.pvg svg{display:block;width:100%}
+  .pvt{font-size:13px;line-height:1.5}.pvt p{margin:0 0 8px}.pvt b{font-weight:600}.pvt .mais{margin:0}
+  .pvleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mudo);margin:0 0 4px}.pvleg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:3px;margin-right:6px}
+  .pvw{display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:12px;margin-top:10px}
+  .pvp{background:var(--sup);border-radius:9px;padding:10px 12px;cursor:pointer;min-width:0;border:1px solid transparent}.pvp:hover{border-color:var(--linha2)}.pvp.on{grid-column:1/-1;border-color:var(--linha2);cursor:default}
+  .pvp:focus-visible{outline:2px solid var(--verde);outline-offset:1px}
+  .pvp h4{margin:0;font-size:13px;font-weight:600;display:flex;justify-content:space-between;gap:8px}.pvp h4 .tag{flex:none;white-space:nowrap}.pvp h4 span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pvp .s{font-size:12px;color:var(--mudo);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:1px 0 4px}.pvp .p{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mudo);margin-top:4px}
+  .pvp .vz{height:104px;display:flex;align-items:center;color:var(--fraco);font-size:12px}
+  .pvw+.fmais{margin-top:10px}
+  .oc.qd{cursor:pointer}
+  @media(max-width:900px){.pvg{grid-template-columns:minmax(0,1fr)}}
+</style>
+<script>
+const PROVA = (() => {
+  const INI = 300, PASSO = 5, N = 168, B0 = 12, B1 = 156, VALE = 270e3, POR_VEZ = 100;
+  const min = t => t && t.length > 10 ? +t.slice(11, 13) * 60 + +t.slice(14, 16) : null, hh = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  const media = l => Array.from({length: N}, (_, b) => { const v = l.map(s => s[b]).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; });
+  // ── o que o servidor guardou ──
+  // G: planta -> dia -> {s, t, q}, cada parte com uma linha por fonte ({f, x}). ATE: até quando cada pedido vale. O de hoje e o de
+  // ontem se releem com a tela (5 min; o dia só fecha de madrugada), o fechado não muda, e o que falhou (ERRO) espera 1 min.
+  const G = {}, ATE = {}, IRMAS = {}, LENDO = new Set(), ERRO = new Set(), MOTOR = "2026-12"; let ver = 0;      // MOTOR = o 1º mês com gráfico guardado
+  const falta = k => !LENDO.has(k) && !(ATE[k] > Date.now()), chM = (pid, mes) => mes + "|" + pid, igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function pede(q, ks, chega) {
+    const fim = (x, ok) => { LENDO.delete(x.k); ERRO[ok ? "delete" : "add"](x.k); ATE[x.k] = !ok ? Date.now() + 60e3 : x.vivo ? Date.now() + VALE : Infinity; };
+    ks.forEach(x => LENDO.add(x.k));
+    pega("/api/sala/provas?" + q, 30000).then(j => { const nao = new Set(j.falhou || []); chega(j.p || {}); ks.forEach(x => fim(x, !nao.has(x.pid))); })
+      .catch(() => ks.forEach(x => fim(x, false))).finally(() => { ver++; ocPinta(); });
+  }
+  // as linhas da resposta por dia; a que não mudou fica a mesma de antes, com a conta que a tela já fez dela
+  const porDia = (pid, ls) => { const d = {}; ls.forEach(l => { const v = (((G[pid] || {})[l.d] || {})[l.p] || []).find(z => z.f === l.f && igual(z.x, l.x)); ((d[l.d] = d[l.d] || {s: [], t: [], q: []})[l.p] || []).push(v || {f: l.f, x: l.x}); }); return d; };
+  // desde quando: a parada que atravessou o mês chega começando no dia 1º, e a data em que o tracker parou vem à parte (`desde`)
+  const iniT = e => (e.r && e.r.desde) || e.t, dia0 = e => iniT(e).slice(0, 10), pidDe = e => String((e.r ? e.r.plant_id : e.pid) ?? "");
+  const plantas = o => [...new Set([...o.ss, ...o.ts].map(pidDe))].filter(Boolean);
+  // o que pedir de cada linha: o dia em que parou; a que passou daquele dia, o 1º guardado dali em diante (a de antes do motor só tem esse)
+  function pedidos(o) { const m = new Map();
+    [...o.ss, ...o.ts].forEach(e => { const pid = pidDe(e), dia = dia0(e), fim = e.aberta ? mesOc() + "-99" : (e.fim || dia).slice(0, 10), k = (fim > dia ? "desde=" : "dia=") + pid + "|" + dia; if (!pid || fim < MOTOR) return;
+      if (!m.has(k)) m.set(k, {k, pid, dia, segue: fim > dia, p: new Set(), vivo: dia >= addDia(HOJE, -1)}); m.get(k).p.add(e.r ? "t" : "s"); });
+    return [...m.values()]; }
+  function dosDias(l) { const ks = [...new Map(l.map(x => [x.k, x])).values()].filter(x => falta(x.k));
+    for (let i = 0; i < ks.length; i += POR_VEZ) { const p = ks.slice(i, i + POR_VEZ);
+      pede(p.map(x => (x.segue ? "desde=" : "dia=") + encodeURIComponent(x.pid + "|" + x.dia)).join("&"), p, r => { const lido = {};
+        p.forEach(x => { if (!r[x.pid]) return; const g = G[x.pid] || (G[x.pid] = {}), novo = lido[x.pid] || (lido[x.pid] = porDia(x.pid, r[x.pid])), vz = () => ({s: [], t: [], q: []});
+          if (!x.segue) { const d = novo[x.dia] || vz(); g[x.dia] = {s: d.s, t: d.t, q: (g[x.dia] || {}).q || []}; return; }
+          const um = q => Object.keys(novo).filter(d => d >= x.dia && novo[d][q].length).sort()[0];
+          ["s", "t"].forEach(q => { const d = um(q); if (d) (g[d] || (g[d] = vz()))[q] = novo[d][q]; });
+          x.vivo = [...x.p].some(q => !(um(q) < addDia(HOJE, -1))); }); }); }      // o 1º dia ainda não chegou, ou é de hoje
+  }
+  // a ficha da usina: tudo o que ela guardou no mês
+  function doMes(u, mes, l) {
+    const pids = [...new Set([String(u.pid), ...(l || []).flatMap(plantas)])], ks = pids.map(pid => ({k: chM(pid, mes), pid, vivo: mes >= addDia(HOJE, -1).slice(0, 7)})).filter(x => falta(x.k));
+    for (let i = 0; i < ks.length; i += 40) { const p = ks.slice(i, i + 40);
+      pede("mes=" + mes + p.map(x => "&pid=" + encodeURIComponent(x.pid)).join(""), p, r => Object.keys(r).forEach(pid => { const novo = porDia(pid, r[pid]), g = G[pid] || (G[pid] = {});
+        // a irmã da usina aberta (a Ipixuna do Pará são três plantas numa linha só), com ou sem ocorrência no mês: as quedas dela são desta
+        if (pid !== String(u.pid)) IRMAS[u.pid] = [...new Set([...(IRMAS[u.pid] || []), pid])];
+        Object.keys(g).forEach(d => { if (d.slice(0, 7) === mes) delete g[d]; }); Object.assign(g, novo); })); }
+    if (mes > MOTOR) dosDias((l || []).flatMap(pedidos).filter(x => x.dia < mes));      // a que vem de antes do mês tem o gráfico no mês de lá
+  }
+  // a lista de todas as usinas: só os dias das linhas à vista, sem as quedas
+  function dasLinhas(l) { dosDias(l.flatMap(o => pedidos(o).filter(x => !(ATE[chM(x.pid, x.dia.slice(0, 7))] > Date.now()) || (x.segue && !de(o))))); }
+  const chaves = o => [...pedidos(o).map(x => x.k), ...plantas(o).flatMap(p => [mesOc(), o.dia.slice(0, 7), addDia(o.dia, -1).slice(0, 7)].map(m => chM(p, m)))];
+  const buscando = o => chaves(o).some(k => LENDO.has(k)), falhou = (u, mes) => ERRO.has(chM(String(u.pid), mes));
+  // os dias guardados com queda de inversor ou de usina: {dia: {inv, c5}}, com as plantas irmãs juntas
+  const JUNTAS = {};
+  function quedas(u, mes, fonte) { const out = {};
+    [String(u.pid), ...(IRMAS[u.pid] || [])].forEach(pid => Object.keys(G[pid] || {}).forEach(d => { const l = d.slice(0, 7) === mes ? G[pid][d].q : []; if (l.length) (out[d] = out[d] || []).push((l.find(z => z.f === fonte) || l[0]).x); }));
+    Object.keys(out).forEach(d => { const l = out[d], k = u.pid + "|" + d, v = JUNTAS[k]; if (l.length === 1) { out[d] = l[0]; return; }
+      out[d] = v && v.l.length === l.length && v.l.every((x, i) => x === l[i]) ? v.x : (JUNTAS[k] = {l, x: Object.assign({}, l[0], {inv: l.flatMap(x => x.inv), c5: (l.find(x => x.c5) || {}).c5 || null})}).x; });
+    return out; }
+  // ── a comparação de uma ocorrência ──
+  const parte = (pid, dia, p, f) => (((G[pid] || {})[dia] || {})[p] || []).slice().sort((a, b) => (b.f === f) - (a.f === f)).map(z => z.x);      // a fonte da ocorrência primeiro
+  // "INVERSOR 1.4", "Inversor 1.4" e "1.4" são o mesmo inversor (a chave do pacote do mês); a string vai pelo nome inteiro: na
+  // RenoGrid a "1.12" e a "11.2" têm os mesmos algarismos
+  const nI = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/^inv(ersor)?[\s._-]*(?=\d)/, "").replace(/(^|\D)0+(?=\d)/g, "$1").trim();
+  const doInv = (x, inv) => { const i = x.inv || {}, l = i[inv] ? [inv] : Object.keys(i).filter(n => nI(n) === nI(inv)); return l.length === 1 ? i[l[0]] : null; };
+  // o dia do gráfico: o da queda. A que vem de antes do motor tem o do 1º dia guardado, enquanto ela dura; a que voltou sem dizer a hora
+  // já estava viva no dia da volta. No mês fechado não se passa dele: "em aberto" ali é o que seguia parado no último dia
+  const dias = (pid, d0) => [d0, ...Object.keys(G[pid] || {}).filter(d => d > d0 && d.slice(0, 7) <= mesOc()).sort()], cedo = l => l.map(dia0).sort()[0];
+  const dura = (e, dia) => dia >= dia0(e) && (dia === dia0(e) || e.aberta || (!!e.fim && (e.fim.length > 10 ? dia <= e.fim.slice(0, 10) : dia < e.fim)));
+  // as horas são as de quem está desenhado, e não as da linha
+  function quando(l, dia) { const a = l.filter(e => dia0(e) === dia).map(e => min(iniT(e))).filter(v => v != null), f = l.map(e => (e.fim || "").slice(0, 10) === dia ? min(e.fim) : null);
+    return {dia, d0: cedo(l), ini: a.length ? Math.min(...a) : null, fim: f.includes(null) ? null : Math.max(...f)}; }
+  function daString(o) {
+    // a linha com vários inversores conta a história de UM, o que segue parado primeiro: a curva de um com a hora da volta do outro
+    // dizia "Depois, 47%. Voltou às 16:15" (Crateús, 09/12/2026)
+    const segue = n => o.ss.some(e => e.inv === n && e.aberta), varios = o.invs.length > 1;
+    for (const inv of o.invs.slice().sort((a, b) => segue(b) - segue(a))) { const es = o.ss.filter(e => e.inv === inv), pid = pidDe(es[0]), d0 = cedo(es);
+      const acha = (dia, l) => { for (const x of parte(pid, dia, "s", es[0].f)) { const i = doInv(x, inv), c = i ? l.filter(e => i.st[String(e.s)]) : [], n = [...new Set(c.map(e => String(e.s)))];
+        if (n.length) return {ys: [media(n.map(s => i.st[s]))], r: i.r, un: x.un || "A", nome: (n.length > 1 ? "média das " + n.length + " strings" : "a string " + ocNum(n[0])) + (varios ? " do " + inv : ""),
+          ref: i.o ? `mediana de ${i.n} strings dos outros inversores` : `mediana das outras ${i.n} strings do inversor`, curto: i.o ? "as strings dos outros inversores" : "as outras strings", mais: o.invs.length - 1, c}; } return null; };
+      for (const dia of dias(pid, d0)) { const x = acha(dia, es.filter(e => dura(e, dia))); if (x) return Object.assign(x, quando(x.c, dia)); }
+      // o dia começou com ela já parada na véspera: o gráfico é o da véspera, e a hora sai da própria curva
+      for (let d = addDia(d0, -1), k = 0; k < 31 && parte(pid, d, "s").some(x => (x.fim || []).some(([i, s]) => nI(i) === nI(inv) && es.some(e => String(e.s) === s))); k++, d = addDia(d, -1)) { const x = acha(d, es); if (!x) continue;
+        let b = N - 1; while (x.r && b >= 0 && !(x.r[b] > 0 && x.ys[0][b] >= .3 * x.r[b])) b--; return Object.assign(x, {dia: d, d0: d, ini: b < 0 ? null : INI + (b + 1) * PASSO, fim: null}); } }
+    return null;
+  }
+  function doTracker(o) {
+    for (const pid of new Set(o.ts.map(pidDe))) { const es = o.ts.filter(e => pidDe(e) === pid);
+      for (const dia of dias(pid, cedo(es))) for (const x of parte(pid, dia, "t")) { const tr = x.tr || {}, l = es.filter(e => dura(e, dia) && tr[String(e.id)]), n = new Set(l.map(e => String(e.id))).size, v = [...new Set(l.map(e => String(e.id)))].slice(0, 12);
+        if (n) return Object.assign({ys: v.map(i => tr[i]), nomes: v.map(trkRot), r: x.r, un: "°", ang: true, nome: n > 1 ? "os " + n + " trackers" : trkRot(v[0]), ref: x.alvo ? "o alvo" : "mediana dos outros trackers", curto: x.alvo ? "o alvo" : "os outros", mais: new Set(o.ts.map(e => String(e.id))).size - v.length}, quando(l.filter(e => v.includes(String(e.id))), dia)); } }
+    return null;
+  }
+  // `ys` o que caiu, `r` a referência e o nome dela; null = não há gráfico guardado. A da queda vem com a linha (`USINA.quedasDe`)
+  function de(o) {
+    if (o.qd) return o.pv || null;
+    if (!o._pv || o._pv.ver !== ver) o._pv = {ver, x: (o.ss.length && daString(o)) || (o.ts.length && doTracker(o)) || null};
+    return o._pv.x;
+  }
+  // antes e depois da hora em que caiu: quanto fazia da referência (ou quantos graus fora dela)
+  const blocos = p => [p.ini == null ? 0 : Math.max(0, Math.floor((p.ini - INI) / PASSO)), p.fim == null ? N : Math.floor((p.fim - INI) / PASSO)];
+  function conta(p) {
+    const y = p.ys[0], [b, z] = blocos(p), q = (y, i, f) => { const v = []; for (let k = Math.max(0, i); k < f; k++) if (y[k] != null && p.r[k] != null) v.push([y[k], p.r[k]]); return v; };
+    if (!p.r) return {};
+    if (p.ang) { const l = p.ys.map(y => q(y, b - 18, b - 1)).filter(v => v.length >= 3).map(v => v.reduce((a, x) => a + Math.abs(x[0] - x[1]), 0) / v.length); return {antes: l.length ? l.reduce((a, x) => a + x, 0) / l.length : null}; }
+    const m = v => { v = v.filter(x => x[1] > 0); const s = v.reduce((a, x) => a + x[1], 0); return v.length >= 3 && s > 0 ? 100 * v.reduce((a, x) => a + x[0], 0) / s : null; };
+    return {antes: m(q(y, b - 14, b - 1)), depois: m(q(y, b + 2, z)), volta: p.fim == null ? null : m(q(y, z + 1, z + 14))};
+  }
+  // cada tracker por si: com um parado em 31° e o outro em 0°, a média dizia "parou em 16°" (Assis 3, 01/12/2026). Da hora da falha (ou das
+  // 07:00: sair da posição da noite não é voltar a andar) até as 17:00, quando todos se recolhem:
+  // - ficou em `a`; ou andou em `solto` (3 leituras seguidas a mais de 12° dali) e seguiu: o TRK76 da Altair 4, 27/12/2026, parou às 09:10,
+  //   andou às 09:23, e a tela dizia que ficou até 22° fora
+  // - andou em `foi` e travou de novo em `de` (Sarandi, no mesmo dia: em 4° até as 13:30 e em 31° dali em diante)
+  // - girou com os outros e só travou em `de`; ou `andou` o dia todo. É o dia que não é o da parada, na ocorrência de antes do motor
+  function cadaUm(p) { if (p.um) return p.um; const [b0, z] = blocos(p), b = p.ini == null ? Math.max(b0, 24) : b0;
+    return p.um = p.ys.map((y, i) => {
+      const v = [], fora = l => l.filter(k => p.r && p.r[k] != null).map(k => Math.abs(y[k] - p.r[k])), mx = (...l) => Math.max(0, ...l.flatMap(fora)), x = {i, nome: p.nomes[i], solto: null};
+      for (let k = b; k < Math.min(z, N); k++) if (y[k] != null) v.push(k);
+      if (!v.length) return null;
+      const a = y[v[0]], s = v.findIndex((k, j) => k < 144 && j + 2 < v.length && [0, 1, 2].every(n => Math.abs(y[v[j + n]] - a) > 12));
+      if (s < 0) return Object.assign(x, {a, fora: mx(v)});
+      // quem às 07:00 já vinha andando, mesmo atrás dos outros, não amanheceu parado
+      const antes = v.slice(0, s), f = fora(antes).sort((m, n) => m - n), junto = (f.length > 0 && f[f.length >> 1] <= 3) || (p.ini == null && antes.filter(k => Math.abs(y[k] - a) <= 3).length < antes.length / 2), dia = v.filter(k => k < 144); let k0 = dia.length - 1; const u = y[dia[k0]];
+      while (k0 > 0 && Math.abs(y[dia[k0 - 1]] - u) <= 3) k0--;
+      const fim = dia.slice(k0), ang = fim.map(k => y[k]).sort((m, n) => m - n)[fim.length >> 1], de = fim.find(k => Math.abs(y[k] - ang) < 1);
+      if (fim[fim.length - 1] - fim[0] >= 12 && mx(fim) > 6) return Object.assign(x, {a: ang, de, fora: junto ? mx(fim) : mx(antes, fim)}, junto ? {} : {de0: a, foi: v[s]});
+      return Object.assign(x, junto ? {andou: true} : {a, solto: v[s], fora: mx(antes)}); }).filter(Boolean); }
+  // o que ficou parado e mais longe; se todos voltaram, o último. null = nenhum parou nesse dia
+  const pior = l => { const q = l.filter(x => !x.andou), f = q.filter(x => x.solto == null); return (f.length ? f.sort((a, b) => b.fora - a.fora) : q.sort((a, b) => b.solto - a.solto))[0] || null; };
+  function svg(p, W, H, eixo) {
+    const L = eixo ? 34 : 1, B = eixo ? 18 : 2, T = eixo ? 16 : 4, R = 2, ok = v => v != null, tudo = p.ys.flat().concat(p.r || []).filter(ok);
+    if (!tudo.length) return "";
+    const lo = p.ang ? -60 : 0, hi = p.ang ? 60 : Math.max(.5, ...tudo) * 1.05, X = b => L + (W - L - R) * (b - B0) / (B1 - B0), Y = v => T + (H - T - B) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+    const via = s => { let o = "", pen = false; for (let b = B0; b <= B1; b++) { const v = s[b]; if (v == null) { pen = false; continue; } o += (pen ? "L" : "M") + X(b).toFixed(1) + " " + Y(v).toFixed(1); pen = true; } return o; };
+    // no tracker, a área é a do que ficou parado mais longe, e só enquanto ele esteve parado
+    const w = p.ang && p.r && pior(cadaUm(p)), solto = w && w.solto != null ? INI + w.solto * PASSO : null, um = p.ys.length < 2, volta = um && solto != null ? solto : p.fim, caiu = p.ini == null && um && w && w.de != null && w.foi == null ? INI + w.de * PASSO : p.ini;
+    const m = w ? p.ys[w.i] : p.ys[0], i = p.ini == null ? B0 : Math.max(B0, (p.ini - INI) / PASSO), f = Math.min(B1, ...[p.fim, solto].filter(v => v != null).map(v => (v - INI) / PASSO));
+    // a área entre as duas: o que deixou de fazer, da hora em que caiu até voltar. Onde uma das duas falta, ela se interrompe
+    let cima = "", baixo = [], ar = ""; const fecha = () => { if (cima) ar += cima + baixo.join("") + "Z"; cima = ""; baixo = []; };
+    if (p.r && (w || !p.ang)) for (let b = Math.ceil(i); b <= f; b++) if (ok(m[b]) && ok(p.r[b])) { cima += (cima ? "L" : "M") + X(b).toFixed(1) + " " + Y(p.r[b]).toFixed(1); baixo.unshift("L" + X(b).toFixed(1) + " " + Y(m[b]).toFixed(1)); } else fecha();
+    fecha(); const area = ar ? `<path d="${ar}" fill="var(--critico)" fill-opacity=".13"/>` : "";
+    const g = eixo ? [0, .5, 1].map(q => { const v = lo + (hi - lo) * q; return `<line x1="${L}" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grade)"/><text x="${L - 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${nf(v, hi < 20 && !p.ang ? 1 : 0)}</text>`; }).join("") + [6, 8, 10, 12, 14, 16, 18].map(h => `<text x="${X((h * 60 - INI) / PASSO).toFixed(1)}" y="${H - 4}" text-anchor="${h === 6 ? "start" : h === 18 ? "end" : "middle"}">${String(h).padStart(2, "0")}h</text>`).join("") : "";
+    const perto = caiu != null && volta != null && X((volta - INI) / PASSO) - X((caiu - INI) / PASSO) < 34;
+    const marca = (min0, cor, t, lado) => { if (min0 == null) return ""; const x = X((min0 - INI) / PASSO); return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${T - 3}" y2="${H - B}" stroke="${cor}" stroke-width="1" opacity=".75" vector-effect="non-scaling-stroke"/>` + (eixo ? `<text x="${x.toFixed(1)}" y="${T - 6}" text-anchor="${x > W - 16 ? "end" : perto ? lado : "middle"}" style="fill:${cor}">${t}</text>` : ""); };
+    return `<svg viewBox="0 0 ${W} ${H}" ${eixo ? "" : 'preserveAspectRatio="none"'} role="img" aria-label="${esc(p.nome + " contra " + (p.ref || ""))}">${g}${area}` +
+      (p.r ? `<path d="${via(p.r)}" fill="none" stroke="var(--mudo)" stroke-width="${eixo ? 1.4 : 1.2}" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : "") +
+      p.ys.map(s => `<path d="${via(s)}" fill="none" stroke="var(--c-ger)" stroke-width="${eixo ? 2 : 1.6}" ${p.ys.length > 3 ? 'stroke-opacity=".8"' : ""} vector-effect="non-scaling-stroke"/>`).join("") + marca(caiu, "var(--critico)", hh(caiu || 0), "end") + marca(volta, "var(--ok)", hh(volta || 0), "start") + (eixo ? `<text x="${L - 5}" y="${T - 6}" text-anchor="end">${p.un}</text>` : "") + "</svg>";
+  }
+  const nada = o => o.qd ? "sem curva guardada" : o.sc.length ? "sem leitura" : buscando(o) ? "…" : chaves(o).some(k => ERRO.has(k)) ? "não consegui ler agora" : "sem curva guardada";
+  const mini = o => { const p = de(o); return p ? svg(p, 170, 42) : `<small>${nada(o)}</small>`; };
+  const leg = p => `<div class="pvleg"><span><i style="border-color:var(--c-ger)"></i>${esc(p.nome)}</span>${p.r ? `<span><i style="border-color:var(--mudo);border-top-style:dashed"></i>${esc(p.ref)}</span>` : ""}</div>`;
+  function frase(o, p) { const c = conta(p), h = p.ini == null ? "" : hh(p.ini), n1 = v => nf(v, v < 10 ? 1 : 0); let t = "";
+    if (!p.r) return `<p>${o.qd ? (p.semAltura ? "Sem a potência instalada no cadastro para comparar com o sol do dia." : "Sem a irradiância desse dia para comparar.") : p.ang ? "Sem o que comparar: mais da metade dos trackers parou, e a fonte não manda o alvo." : "Sem o que comparar: nenhuma outra string da usina gerava."}</p>`;
+    if (p.ang) { const l = cadaUm(p), pl = p.ys.length > 1 ? "m" : "", g = v => nf(v) + "°", as = l.filter(x => !x.andou).map(x => x.a), lo = Math.min(...as), hi = Math.max(...as), v = l.filter(x => x.solto != null).map(x => x.solto).sort((a, b) => a - b), w = pior(l), as_ = k => hh(INI + k * PASSO), eles = l.filter(x => x.andou).map(x => x.nome), com = p.curto === "o alvo" ? "acompanhando o alvo" : "com os outros";
+      if (l.length && !w) return `<p>${h ? `Depois das ${h} ${pl ? "eles seguiram" : "ele seguiu"} andando` : `Neste dia ${pl ? "eles andaram" : "ele andou"}`} ${com}.</p>`;
+      if (!pl && w && w.de != null && w.foi == null) return `<p>Andou ${com} até as <b>${as_(w.de)}</b> e parou em ${g(w.a)}: até <b>${g(w.fora)}</b> fora.</p>`;
+      if (c.antes != null || !l.some(x => x.de != null && x.foi == null)) t += c.antes == null ? `<p>Já ${pl ? "amanheceram parados" : "amanheceu parado"}.</p>` : c.antes < 6 ? `<p>Acompanhava${pl} ${esc(p.curto)} (diferença de <b>${n1(c.antes)}°</b>) até as ${h}.</p>` : `<p>Antes das ${h} já estava${pl} <b>${n1(c.antes)}°</b> fora.</p>`;
+      if (w && !pl && w.foi != null) t += `<p>Parou em ${g(w.de0)}, andou ${w.de - w.foi > 2 ? `das <b>${as_(w.foi)}</b> às <b>${as_(w.de)}</b>` : `às <b>${as_(w.foi)}</b>`} e parou de novo em ${g(w.a)}: até <b>${g(w.fora)}</b> fora.</p>`;
+      else if (w) t += !pl ? `<p>Parou em ${g(w.a)} e ficou ${w.solto == null ? `até <b>${g(w.fora)}</b> fora.` : `assim até as <b>${as_(w.solto)}</b>, quando voltou a andar.`}</p>`
+        : `<p>Pararam ${hi - lo < 2 ? "em " + g(lo) : "entre " + g(lo) + " e " + g(hi)}${w.solto != null ? ` e todos voltaram a andar até as <b>${as_(w.solto)}</b>` : `; o ${esc(w.nome)} ficou até <b>${g(w.fora)}</b> fora`}.${w.solto == null && v.length ? ` ${v.length} deles ${v.length > 1 ? "voltaram" : "voltou"} a andar ${v[0] === v[v.length - 1] ? "às " + as_(v[0]) : "entre " + as_(v[0]) + " e " + as_(v[v.length - 1])}.` : ""}${eles.length ? ` ${eles.length > 1 ? eles.length + " andaram" : `O ${esc(eles[0])} andou`} ${com} neste dia.` : ""}</p>`; }
+    else { const q = p.curto || "os outros inversores", faz = o.qd ? "gerava" : "fazia", como = p.sol ? "do que o sol permitia" : "do que " + q + " faziam";
+      t += c.antes == null ? `<p>Já amanheceu assim${c.depois != null ? `: <b>${nf(Math.max(0, c.depois))}%</b> ${como}` : ""}.</p>` : c.antes < 60 ? `<p>Antes das ${h} já ${faz} só <b>${nf(c.antes)}%</b> ${como}: não começou nessa hora.</p>` : `<p>Até as ${h}, ${faz} <b>${nf(c.antes)}%</b> ${como}.</p>`;
+      if (c.antes != null && c.depois != null) t += `<p>Depois, <b>${nf(Math.max(0, c.depois))}%</b>.</p>`; if (c.volta != null) t += `<p>Voltou às ${hh(p.fim)} com <b>${nf(c.volta)}%</b>.</p>`; }
+    return t; }
+  // sem gráfico guardado, "": quem chama abre pela fonte. Na lista geral só se pediu o dia da linha: antes de desistir, o mês da usina
+  function grande(o, u) { const p = de(o); if (!p && o.qd) return '<div class="us-vz">Sem a curva deste dia guardada.</div>';
+    if (!p) { if (u) [o.dia, addDia(o.dia, -1)].map(d => d.slice(0, 7)).forEach(m => { if (m >= MOTOR) doMes(u, m, [o]); }); return buscando(o) ? '<div class="carrega">Abrindo o gráfico guardado…</div>' : ""; }
+    return `<div class="pvg"><div>${leg(p)}${svg(p, 640, 210, true)}</div><div class="pvt">${p.dia && p.dia !== o.dia ? `<p>O gráfico é de <b>${dm(p.dia)}</b>, ${o.qd ? "quando a falta apareceu na geração" : p.dia > p.d0 ? "o primeiro dia guardado desta ocorrência" : "o dia em que ela parou"}.</p>` : ""}${frase(o, p)}${p.mais ? `<p class="mais">Mais ${p.mais} ${o.ts && o.ts.length ? "tracker" + (p.mais > 1 ? "s" : "") : "inversor" + (p.mais > 1 ? "es" : "")} nesta ocorrência.</p>` : ""}${o.qd ? "" : `<button class="btnl" data-pvdet="1">${V.det ? "Esconder" : "Ver"} ${o.ts.length && !o.ss.length ? "cada tracker" : "cada string"}</button>`}</div></div>`; }
+  const V = {vis: "lista", det: false};
+  // um quadro por ocorrência, para bater o olho em todas
+  function quadro(it, on, pe) { const {o} = it, p = de(o), k = it.fk || o.k;
+    return `<div class="pvp ${on ? "on" : ""}" role="button" tabindex="0" data-pvk="${esc(o.k)}" data-pvfk="${esc(k)}"><h4><span title="${esc(it.t1)}">${esc(it.t1)}</span>${o.aberta ? '<span class="tag c">em aberto</span>' : ""}</h4><div class="s" title="${esc(it.t2)}">${esc(it.t2)}</div>` +
+      (on ? pe(o) : p ? svg(p, 300, 104, true) : `<div class="vz">${nada(o)}</div>`) + `<div class="p"><span>${it.pd}</span><span>${it.os}</span></div></div>`; }
+  document.addEventListener("click", e => { const q = s => e.target.closest && e.target.closest(s); let x;
+    if ((x = q("[data-pvvis]"))) { V.vis = x.dataset.pvvis; desenhar(); }
+    else if (q("[data-pvdet]")) { V.det = !V.det; desenhar(); }
+    else if ((x = q("[data-pvk]")) && !q("button")) { if (SEL.u) OC.aberta = OC.aberta === x.dataset.pvk ? null : x.dataset.pvk; else FEED.aberta = FEED.aberta === x.dataset.pvfk ? null : x.dataset.pvfk; V.det = false; desenhar(); }
+    else if ((x = q("[data-pvq]"))) { OC.aberta = OC.aberta === x.dataset.pvq ? null : x.dataset.pvq; V.det = false; desenhar(); } });
+  const troca = () => `<span class="fseg" role="group">${[["lista", "Lista"], ["quadros", "Gráficos"]].map(([z, r]) => `<button class="btnl ${V.vis === z ? "on" : ""}" data-pvvis="${z}">${r}</button>`).join("")}</span>`;
+  const legenda = '<div class="pvleg" style="margin-top:8px"><span><i style="border-color:var(--c-ger)"></i>o que caiu</span><span><i style="border-color:var(--mudo);border-top-style:dashed"></i>a referência: as outras strings, os outros inversores, os outros trackers ou a irradiância</span></div>';
+  return {doMes, dasLinhas, quedas, de, mini, grande, quadro, troca, legenda, falhou, estado: V};
+})();
+</script>
+{% endraw %}

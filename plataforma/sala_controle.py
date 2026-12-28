@@ -11,6 +11,7 @@ plataforma ainda não dizia. Só regra, sem Flask: quem liga às rotas (`/api/sa
    leitura de agora dela, inversor a inversor (`leituras_para_conferir`).
 """
 import json
+import math
 import os
 import re
 import threading
@@ -236,7 +237,8 @@ def leituras_para_conferir(leituras) -> list:
 # Levi, 16/11/2026: "tem que ter a opção de exportar. Exportar Excel, aí vem a coluna ali das datas e os inversores
 # pivotados [...] E a irradiação pivotada também". A tela manda o que mostra (as datas na 1ª coluna, um inversor por
 # coluna, a irradiação noutra aba) e o servidor só formata: .xlsx de verdade, que o Excel abre sem aviso.
-EXPORT_ABAS_MAX, EXPORT_COLUNAS_MAX, EXPORT_LINHAS_MAX, EXPORT_CORPO_MAX = 4, 400, 6000, 6 * 1024 * 1024
+# cinco: a Geração e PR (27/12/2026) leva o resumo, a geração, o PR, o kWh por kWp e a irradiação
+EXPORT_ABAS_MAX, EXPORT_COLUNAS_MAX, EXPORT_LINHAS_MAX, EXPORT_CORPO_MAX = 5, 400, 6000, 6 * 1024 * 1024
 _RX_ARQUIVO = re.compile(r"[^A-Za-z0-9À-ÿ _.()-]")
 _RX_NUMERO = re.compile(r"-?\d+([.,]\d+)?")
 
@@ -300,14 +302,37 @@ def planilha(corpo):
 # usina que o SCADA tenha, mesmo quando a fonte dela no Tempo real não traz (a 2C pela Owen, a Thopen pelo banco).
 TIPOS_TRACKER = ("tracker", "tracker_ncu", "tcu", "rsu")
 TIPOS_ESTACAO = ("weather",)
+TIPOS_MEDIDOR = ("meter",)
 MEDIDAS_ESTACAO = (("irradiance_poa", "POA", "W/m²"), ("irradiance_ghi", "GHI", "W/m²"), ("irradiance_poa_rear", "POA traseira", "W/m²"),
                    ("ambient_temperature", "Temperatura ambiente", "°C"), ("module_temperature", "Temperatura do módulo", "°C"),
                    ("wind_speed", "Vento", "m/s"), ("accumulated_rain", "Chuva acumulada", "mm"))
+# O medidor (27/12/2026, Levi: "Tem a opção de medidor, que eu não vejo a nossa plataforma tendo, sendo que o nosso SCADA
+# [...] algumas usinas têm"; no raio-x daquele dia, Castelo do Piauí, Cedro e Demerval Lobão com 4 e Iramaia II com 2).
+# Nenhum pacote de medidor tinha sido visto até aqui. Os nomes são os do mesmo fornecedor nos outros equipamentos: o modelo
+# do medidor no banco da Thopen, o relé da Rio do Peixe e os inversores. O que vier com outro nome aparece com o próprio
+# nome e sem unidade, para se completar esta lista com o que o medidor de verdade mandar.
+_FASES, _LINHAS = ("a", "b", "c"), ("ab", "bc", "ca")
+MEDIDAS_MEDIDOR = (
+    ("active_power", "Potência ativa", "kW"), ("power_reactive", "Potência reativa", "kvar"),
+    ("reactive_power", "Potência reativa", "kvar"), ("apparent_power", "Potência aparente", "kVA"),
+    ("power_factor", "Fator de potência", None), ("frequency", "Frequência", "Hz"),
+    *((f"line_voltage_{x}", f"Tensão {x.upper()}", "V") for x in _LINHAS),
+    *((f"voltage_{x}", f"Tensão {x.upper()}", "V") for x in _LINHAS),
+    *((f"phase_voltage_{x}", f"Tensão da fase {x.upper()}", "V") for x in _FASES),
+    *((f"voltage_{x}", f"Tensão da fase {x.upper()}", "V") for x in _FASES),
+    *((f"current_phase_{x}", f"Corrente da fase {x.upper()}", "A") for x in _FASES),
+    *((f"current_{x}", f"Corrente da fase {x.upper()}", "A") for x in _FASES),
+    ("exported_active_energy", "Energia ativa exportada", "kWh"), ("imported_active_energy", "Energia ativa importada", "kWh"),
+    ("exported_reactive_energy", "Energia reativa exportada", "kvarh"),
+    ("imported_reactive_energy", "Energia reativa importada", "kvarh"),
+    ("daily_active_energy", "Energia ativa do dia", "kWh"), ("total_daily_energy", "Energia ativa do dia", "kWh"),
+    ("total_active_energy", "Energia ativa acumulada", "kWh"), ("cumulative_active_energy", "Energia ativa acumulada", "kWh"))
+MEDIDOR_MAX_MEDIDAS = 24
 
 
 def raiox_scada(todas, mq) -> list:
     """`/api/usinas` e `/api/mqtt` (2 chamadas) → uma linha por usina do supervisório: {id, nome, via, inv_total,
-    equipamentos (os inversores, como o `scadagridco.descobrir`), tipos {tipo: quantos}, trackers, estacoes}."""
+    equipamentos (os inversores, como o `scadagridco.descobrir`), tipos {tipo: quantos}, trackers, estacoes, medidores}."""
     por = {u.get("usina"): u for u in ((mq or {}).get("usinas") or []) if u.get("usina")}
     out = []
     for uid, st in sorted((todas or {}).items()):
@@ -321,7 +346,8 @@ def raiox_scada(todas, mq) -> list:
                     "inv_total": (st or {}).get("inv_total"),
                     "equipamentos": [str(e.get("equipamento") or e.get("indice")) for e in eqs if e.get("tipo") == "inverter"],
                     "tipos": tipos, "trackers": sum(v for k, v in tipos.items() if k in TIPOS_TRACKER),
-                    "estacoes": sum(v for k, v in tipos.items() if k in TIPOS_ESTACAO)})
+                    "estacoes": sum(v for k, v in tipos.items() if k in TIPOS_ESTACAO),
+                    "medidores": sum(v for k, v in tipos.items() if k in TIPOS_MEDIDOR)})
     return out
 
 
@@ -357,6 +383,28 @@ def estacoes_de_agora(mq_usina, com_ok=192) -> list:
         ok = e.get("communication_fault") == com_ok and not e.get("stale") and not e.get("falha_comunicacao")
         medidas = [{"nome": nome, "valor": round(_n(m.get(k)), 2), "unidade": un} for k, nome, un in MEDIDAS_ESTACAO if ok and _n(m.get(k)) is not None]
         out.append({"eq": str(e.get("equipamento") or e.get("indice")), "ok": bool(ok), "medidas": medidas, "ts": e.get("ts")})
+    return out
+
+
+def medidores_de_agora(mq_usina, com_ok=192) -> list:
+    """Os equipamentos `meter` do MESMO `/api/mqtt/<usina>` → [{eq, ok, ts, medidas: [{nome, valor, unidade, chave}]}]. As
+    medidas conhecidas na ordem de MEDIDAS_MEDIDOR e depois as outras, na ordem em que vieram, até MEDIDOR_MAX_MEDIDAS; só
+    número finito (o sinalizador do fornecedor vem "0" em texto). O sinal é o da fonte: no relé da Rio do Peixe a potência
+    negativa é a usina exportando. Leitura ruim do gateway não traz valor: lacuna, não zero."""
+    out, nomes = [], {k: (nome, un) for k, nome, un in MEDIDAS_MEDIDOR}
+    for e in (mq_usina or {}).get("equipamentos") or []:
+        if e.get("tipo") not in TIPOS_MEDIDOR:
+            continue
+        m = e.get("measurements") if isinstance(e.get("measurements"), dict) else {}
+        ok = e.get("communication_fault") == com_ok and not e.get("stale") and not e.get("falha_comunicacao")
+        medidas = []
+        for k in [*(k for k in nomes if k in m), *(k for k in m if k not in nomes)] if ok else ():
+            v = _n(m[k])
+            if v is not None and math.isfinite(v):
+                nome, un = nomes.get(k, (str(k), None))
+                medidas.append({"nome": nome, "valor": round(v, 3), "unidade": un, "chave": str(k)})
+        out.append({"eq": str(e.get("equipamento") or e.get("indice")), "ok": bool(ok), "ts": e.get("ts"),
+                    "medidas": medidas[:MEDIDOR_MAX_MEDIDAS]})
     return out
 
 

@@ -373,7 +373,7 @@ console.log(JSON.stringify([...""" + json.dumps(casos) + """.map(p => sai(p, fal
     assert [x[0] for x in r] == [True, True, False, False, False, True]
     assert [x[1] for x in r] == [73974, 129600, 200, 0, 2400, 129600]
     assert [x[2] for x in r] == [1, 1, 0, 0, 0, 0]                         # só a abertura espera a nova; a releitura não arma outra espera
-    assert "(dr.retido && !dr.cos) || deOutroDia(dr) ? `<span" in TPL and ">leitura de ${new Date(dr.em).toLocaleString(" in TPL
+    assert "(dr.retido && !dr.cos) || deOutroDia(dr) ? `<span" in TPL and ">leitura de ${new Date(dr.leu || dr.em).toLocaleString(" in TPL
 
 
 def _segunda(js, hora=8):
@@ -471,7 +471,8 @@ def test_a_estacao_do_sabado_nao_e_o_pico_de_hoje():
             "spark": {"labels": ["12:00"], "poa": [987], "ghi": [900]}}
     r = _outras_abas("const l = " + json.dumps(lida) + """, de = (p, q) => etmDe({sunop_pausa: p}, Object.assign({ultima_leitura: q}, l));
 console.log(JSON.stringify([de('domingo', '2026-12-26 23:55'), de('domingo', null), de('domingo', '2026-12-27 14:50'), de(null, '2026-12-24 09:00')]));""")
-    vazia = {"pausa": True, "flags": [], "sens": {}, "x": [], "ghi": [], "poa": [], "tm": None}
+    # nem a irradiação, nem a curva, nem o clima de sábado (a aba Usina, 27/12/2026)
+    vazia = {"pausa": True, "flags": [], "sens": {}, "x": [], "ghi": [], "poa": [], "tm": None, "c5": None, "ipoa": None, "ipoaAte": "", "clima": None}
     assert r[0] == dict(vazia, velha="26/12 às 23:55") and r[1] == dict(vazia, velha="sem data")
     # a que o supervisório leu hoje segue como sempre; a muda há dias num dia comum também não tem pico de hoje, só não é a pausa
     assert "velha" not in r[2] and r[2]["sens"]["poa"]["pico"] == 987 and len(r[2]["flags"]) == 1 and r[2]["lido"] == "14:50"

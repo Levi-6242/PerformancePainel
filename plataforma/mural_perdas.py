@@ -22,6 +22,7 @@ equipamento que para em REC_DIAS ou mais dias do mês é uma recorrente, com tod
 """
 import math
 import re
+import unicodedata
 from calendar import monthrange
 from collections import Counter, defaultdict
 from statistics import median
@@ -128,6 +129,40 @@ def _nome_do_equipamento(s):
     """"inversor 4.2" (a ocorrência) e "Inversor 4.2" (a string) são o mesmo equipamento na tela."""
     s = re.sub(r"\s+", " ", str(s or "").strip())
     return re.sub(r"^inversor\b", "Inversor", s, flags=re.I)
+
+
+def _chave_do_nome(s):
+    """O mesmo nome com ou sem acento, em qualquer caixa e com o espaço dobrado."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def quedas(pacote):
+    """Os desligamentos do pacote do mês, por usina: {"mes", "ate", "por": {chave: (nome, [queda, …])}}, a mais nova em
+    cima. É o índice da ficha da usina (27/12/2026, Levi: "em vez de alarmes a gente pode colocar as ocorrências [...] ser
+    tipo o mural da usina"): as strings e os trackers a Sala já tem, e a queda de inversor, cabine e usina só está aqui.
+    O pacote inteiro pesa 1,9 MB; as quedas de uma usina, uns 2 KB."""
+    us, sub, kwh = pacote.get("us") or [], pacote.get("sub") or [], Counter()
+    for f in pacote.get("f") or ():
+        kwh[f[0]] += f[2]
+    por = {}
+    for n, o in enumerate(pacote.get("occ") or ()):
+        if o[0] == DESLIGAMENTO:
+            nome = us[o[1]][0]
+            por.setdefault(_chave_do_nome(nome), (nome, []))[1].append(
+                {"eq": o[2], "oque": sub[o[11]][1], "ini": o[3], "fim": o[4], "aberta": bool(o[5]), "os": o[6] or None,
+                 "kwh": round(kwh[n], 1)})
+    for _nome, lst in por.values():
+        lst.sort(key=lambda x: x["ini"], reverse=True)
+    dias = pacote.get("dias") or []
+    return {"mes": pacote.get("mes"), "ate": dias[-1] if dias else "", "por": por}
+
+
+def quedas_da_usina(indice, nomes):
+    """As quedas de uma usina. `nomes`, na ordem: o da usina aberta e o da usina física, porque a parte (a Santo Antônio
+    da Platina 1) não tem linha com o nome dela; `usina` diz de quem são, para a tela não atribuir à parte."""
+    nome, lst = next((indice["por"][k] for k in map(_chave_do_nome, nomes) if k in indice["por"]), ("", []))
+    return {"pronto": True, "mes": indice["mes"], "ate": indice["ate"], "usina": nome, "desligamentos": lst}
 
 
 def montar(pacote, desvios, cos, rend_medido=None):

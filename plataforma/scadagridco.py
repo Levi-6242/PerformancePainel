@@ -669,17 +669,30 @@ def _hora_do_registro(r):
         return None
 
 
+def clima_do_ponto(p) -> dict:
+    """O clima de UMA leitura da estação, no formato do `app._etm_clima`: {"ar", "modulo" (°C), "vento" (m/s), "chove" (o sensor
+    de chuva), "acum" (mm no contador), "pluv" (o número do pluviômetro)}. O supervisório e o banco da Thopen usam os mesmos
+    nomes de ponto. Só número vale: o ponto que a estação não tem vem "-" ou "0" em texto (GreenYellow, 13/10/2026)."""
+    ar, acum = _num(p.get("air_temperature")), _num(p.get("accumulated_rain"))
+    return {"ar": _num(p.get("ambient_temperature")) if ar is None else ar, "modulo": _num(p.get("module_temperature")),
+            "vento": _num(p.get("wind_speed")), "chove": _num(p.get("rain_signal")), "acum": acum,
+            "pluv": _num(p.get("hourly_accumulated_rain")) if acum is None else acum}
+
+
 def serie_estacao(registros) -> dict:
     """{"serie": [(hora, poa, ghi)], "poari": [(hora, poa traseira)], "chuva": bool, "temp_modulo": [(hora, °C)],
-    "temp_ar": [(hora, °C)]}: a série no formato do diagnóstico da ETM das outras fontes (`_diagnostico_etm`). `chuva` =
-    o pluviômetro mandou algum número no dia.
+    "temp_ar": [(hora, °C)], "clima": [(hora, clima_do_ponto)]}: a série no formato do diagnóstico da ETM das outras fontes
+    (`_diagnostico_etm`). `chuva` = o pluviômetro mandou algum número no dia.
 
     As temperaturas entraram para o gêmeo digital (30/11/2026, Levi: "começa com Irecê 2 e CPP100, com o aviso"): sem a
     do módulo o esperado dele usa 25 °C fixos e sai alto ao meio-dia. O `weather` do supervisório pode mandar
     `module_temperature` e a do ar (`air_temperature`; a lista da Sala de controle chama `ambient_temperature`): a etm-01
     da Araputanga manda as duas desde 26/11/2026; a GreenYellow, pela doc de 11/11, só POA, GHI, POA traseira e chuva.
-    Vem o que a estação mandar; sem o ponto, a lista fica vazia (nulo não é zero)."""
-    out = {"serie": [], "poari": [], "chuva": False, "temp_modulo": [], "temp_ar": []}
+    Vem o que a estação mandar; sem o ponto, a lista fica vazia (nulo não é zero).
+
+    `clima` (27/12/2026, a aba "Usina" da ficha) traz também a leitura SEM irradiância: na Cedro o vento, o ar e o módulo são
+    de uma estação só deles (`estacao-temp`), que as outras listas pulam."""
+    out = {"serie": [], "poari": [], "chuva": False, "temp_modulo": [], "temp_ar": [], "clima": []}
     for r in sorted(registros, key=lambda r: r.get("ts") or 0):
         if r.get("communication_fault") not in (None, COM_OK):
             continue                                     # leitura ruim do gateway: lacuna, não zero
@@ -687,6 +700,7 @@ def serie_estacao(registros) -> dict:
         p = r.get("pontos") or r.get("measurements") or {}
         if h is None:
             continue
+        out["clima"].append((h, clima_do_ponto(p)))
         poa, ghi = _num(p.get("irradiance_poa")), _num(p.get("irradiance_ghi"))
         if poa is None and ghi is None:
             continue

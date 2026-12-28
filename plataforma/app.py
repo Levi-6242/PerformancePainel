@@ -1694,20 +1694,29 @@ def _dp_chaves_da_linha(fonte, r, ix, apel, por_id) -> set:
     return set()
 
 
-def _dp_ligacoes(excluir=None) -> dict:
-    """{Usina Supervisório: ["2C · Morada Nova", ...]}: quem já liga a cada usina do cadastro, pelas tabelas em cache.
-    `excluir` = (fonte, plant_id) da usina que está no editor (ela não conta como "já ligada a outra")."""
+def _dp_plantas_das_chaves(excluir=None, tabelas=None) -> dict:
+    """{Usina Supervisório: [{"fonte", "id", "usina"}, ...]}: a que planta de cada fonte cada chave do cadastro está ligada, pelas
+    tabelas em cache. É a regra única da ligação, para o editor do de-para (`_dp_ligacoes`) e para a aba De-para da Sala
+    (27/12/2026: a Santo Antônio da Platina tem duas chaves, uma por planta, e a aba dava como "sem leitura" a que não era a
+    aberta). `excluir` = (fonte, plant_id) da usina que está no editor; `tabelas` = outras no lugar das de `_depara_tabelas`."""
     ix, apel = _dp_indice_cadastro(), _dp_aliases()
     por_id = {p.get("id"): p for p in (_plants_cache.get("data") or [])}
-    rot = _cob.FONTES
     out = {}
-    for f, rows in _depara_tabelas().items():
+    for f, rows in (_depara_tabelas() if tabelas is None else tabelas).items():
         for r in rows or []:
             if excluir and (f, str(r.get("plant_id"))) == (excluir[0], str(excluir[1])):
                 continue
             for k in _dp_chaves_da_linha(f, r, ix, apel, por_id):
-                out.setdefault(k, []).append(f"{rot.get(f, f)} · {r.get('usina') or r.get('plant_id')}")
+                out.setdefault(k, []).append({"fonte": f, "id": r.get("plant_id"), "usina": r.get("usina")})
     return out
+
+
+def _dp_ligacoes(excluir=None) -> dict:
+    """{Usina Supervisório: ["2C · Morada Nova", ...]}: quem já liga a cada usina do cadastro, pelas tabelas em cache.
+    `excluir` = (fonte, plant_id) da usina que está no editor (ela não conta como "já ligada a outra")."""
+    rot = _cob.FONTES
+    return {k: [f"{rot.get(p['fonte'], p['fonte'])} · {p['usina'] or p['id']}" for p in ps]
+            for k, ps in _dp_plantas_das_chaves(excluir).items()}
 
 
 def _dp_cadastro_usinas(excluir=None) -> list:
@@ -2935,9 +2944,26 @@ def _p_cache(nome: str) -> str:
     return os.path.join(_CACHE_DIR, nome)
 
 
+def _p_cache_do_dia(nome: str, windows=os.name == "nt", ambiente=os.environ) -> str:
+    """O cache de um arquivo por usina que se regrava o dia todo (a curva de hoje) ou toda noite (a tabela do PR do mês). No PC a
+    pasta da plataforma está no OneDrive, e ele subiria centenas de arquivos: lá vai para o TEMP, como a cópia do BD. No servidor (e com o
+    GRIDCO_CACHE_DIR da cópia de prova), a pasta de cache de sempre."""
+    if windows and not ambiente.get("GRIDCO_CACHE_DIR"):
+        return os.path.join(tempfile.gettempdir(), "gridco_plataforma", nome)
+    return _p_cache(nome)
+
+
 def _p_dado(nome: str) -> str:
     """Arquivo que, se sumir, sumiu. Backup e volume persistente valem para estes."""
     return os.path.join(_DADOS_DIR, nome)
+
+
+def _p_dado_em_pasta(nome: str, windows=os.name == "nt", ambiente=os.environ) -> str:
+    """O DADO que mora numa pasta, um arquivo por usina (o gráfico das ocorrências): no servidor, a de dado. No PC, o TEMP, pela mesma
+    razão do `_p_cache_do_dia`: o OneDrive subiria cada gravação, e a cópia que vale é a do servidor."""
+    if windows and not ambiente.get("GRIDCO_DADOS_DIR"):
+        return os.path.join(tempfile.gettempdir(), "gridco_plataforma", nome)
+    return _p_dado(nome)
 
 
 def _log_arquivo(nome: str, msg: str) -> None:
@@ -6060,7 +6086,8 @@ def _pv_ultimas_do_inversor(pid, token, timeout):
             lidos += len(p)
             yield p
     try:
-        recs, novo, conta = _pvt.le(_pedacos(), _pv_reg_tem_corrente, antes, datetime.now(), _pv_trecho_vale_s(pid, antes))
+        recs, novo, conta = _pvt.le(_pedacos(), _pv_reg_tem_corrente, antes, datetime.now(), _pv_trecho_vale_s(pid, antes),
+                                    ve=getattr(_pv_rede_local, "curva", None))
     except _pvt.NaoEhLista as e:
         return e.corpo, "API PV"
     finally:
@@ -6087,6 +6114,299 @@ def _pv_ultimas_do_inversor(pid, token, timeout):
     return _pv_sem_desconsiderados(pid, recs), "API PV"
 
 
+# ── A CURVA DE POTÊNCIA DE HOJE, GUARDADA DAS VOLTAS (27/12/2026, ver `curva_dia.py`) ──────────────────────────────────
+# A ficha da usina na Sala abre numa aba com a curva do dia por inversor, e pedir essa curva à fonte custava de 5 a 25 s
+# por usina, e cota paga na SunOp (medido em produção em 27/12/2026). A volta da tabela de cada fonte já lê a potência de
+# cada inversor: os ganchos (`_curva_dia_soma`) guardam esse ponto num arquivo por usina, e a rota `/api/sala/curva-dia` só
+# lê o arquivo. Nenhum pedido a mais à fonte, nenhuma thread nova.
+# - Só quem monta as voltas grava (o worker, ou o processo único): o "Atualizar" da tela refaz a tabela no web.
+# - A falha aqui nunca derruba a linha da usina, e é dita no máximo uma vez por volta e fonte.
+# - CURVA_DIA=0 no ambiente desliga tudo.
+import curva_dia as _cdia
+CURVA_DIA_LIGADA = os.environ.get("CURVA_DIA", "1") == "1"
+CURVA_DIA_DIR = _p_cache_do_dia("cache_curva_dia")
+CURVA_DIA_FAXINA_S = 6 * 3600
+_curva_dia_faxina_ts = 0.0
+_curva_dia_avisou: dict = {}            # fonte → quando saiu o último aviso de falha
+# as fontes com curva, como a Sala as chama; e os apelidos: a aba 2C da Sala ("owen") mostra as linhas da 2capi, e a Axis
+# que chega pelo SCADA da Grid vai na aba da Axis
+_CURVA_DIA_FONTES = ("pv", "semp", "alveslima", "2capi", "pg", "sunop", "axis", "solaredge", "greenyellow", "salenergia", "apolo")
+_CURVA_DIA_APELIDO = {"owen": "2capi", "axisscada": "axis"}
+_CURVA_DIA_ID_NUMERO = {"pv", "semp", "alveslima", "2capi", "pg"}     # o id do inversor no drill destas é número
+
+
+def _curva_dia_avisa(fonte, pid, motivo) -> None:
+    """Uma vez por volta e fonte: com o disco cheio, as 143 usinas da API PV falhariam juntas."""
+    if time.time() - _curva_dia_avisou.get(fonte, 0.0) >= 0.9 * CACHE_TTL:
+        _curva_dia_avisou[fonte] = time.time()
+        if isinstance(motivo, Exception):
+            motivo = f"{type(motivo).__name__}: {str(motivo)[:120]}"
+        print(f"[curva-dia] {fonte}, usina {pid}: {motivo}")
+
+
+def _curva_dia_soma(fonte, pid, monta, *args, relogio_h=0, refaz=False) -> bool:
+    """Guarda a potência que a volta já leu da usina: `monta(*args)` → [(id, nome, hora da leitura, kW)], com o id e o nome
+    do drill da Sala (a tela casa pelo id). True = o arquivo mudou."""
+    global _curva_dia_faxina_ts
+    if _MODO_WEB or not CURVA_DIA_LIGADA:
+        return False
+    try:
+        agora = datetime.now()
+        gravou = _cdia.soma(fonte, pid, monta(*args), agora, pasta=CURVA_DIA_DIR, troca=_replace_atomico, relogio_h=relogio_h, refaz=refaz)
+        if time.time() - _curva_dia_faxina_ts >= CURVA_DIA_FAXINA_S:
+            _curva_dia_faxina_ts = time.time()
+            _cdia.faxina(agora, pasta=CURVA_DIA_DIR)
+        return gravou
+    except Exception as e:                                   # noqa: BLE001 — a curva é um extra: a linha da usina segue
+        _curva_dia_avisa(fonte, pid, e)
+        return False
+
+
+def _curva_dia_coletor(pid):
+    """Quem junta os pontos da API PV enquanto a leitura da usina passa, sabendo o que o arquivo já tem. None no web, com a
+    curva desligada e na falha: a usina é lida como sempre."""
+    if _MODO_WEB or not CURVA_DIA_LIGADA:
+        return None
+    try:
+        dia = datetime.now().strftime("%Y-%m-%d")
+        return _cdia.Coletor(dia, _cdia.le(_pv_fonte_de(pid) or "pv", pid, dia, pasta=CURVA_DIA_DIR))
+    except Exception as e:                                   # noqa: BLE001
+        _curva_dia_avisa("pv", pid, e)
+        return None
+
+
+# ── O GRÁFICO PRONTO DE CADA OCORRÊNCIA (27/12/2026, ver `prova_ocorrencia.py`) ────────────────────────────────────────
+# Levi: "quando a ocorrência fosse registrada, tivesse um motor ali processando esses dados, para que quando a pessoa fosse
+# averiguar, já carregasse como é que ficou o gráfico". Abrir uma ocorrência buscava o dia inteiro na fonte: de 5 a 48 s em
+# produção. As réguas das strings e dos trackers já têm a curva do dia na mão quando registram a parada: os ganchos
+# (`_prova_strings`, `_prova_trackers`) tiram dela o que o gráfico mostra. A queda de inversor e de usina sai do arquivo da
+# curva do dia, de noite, antes de ele virar (`_prova_quedas_em_dia`). A tela lê pronto em `/api/sala/provas`.
+# - Nenhum pedido a mais à fonte e nenhuma thread nova; na memória, só a hora da última gravação de cada usina.
+# - Só o worker grava (ou o processo único). A falha aqui nunca derruba o registro da ocorrência.
+# - PROVA_OCORRENCIA=0 no ambiente desliga tudo.
+import prova_ocorrencia as _prova
+PROVA_LIGADA = os.environ.get("PROVA_OCORRENCIA", "1") == "1"
+PROVA_DIR = _p_dado_em_pasta("provas_ocorrencias")       # DADO: o gráfico de um dia que passou ninguém refaz
+PROVA_A_CADA_S = 900                    # a mesma parada só se regrava depois de três blocos novos na curva
+PROVA_QUEDAS_APOS = 19 * 60 + 10        # a curva do dia acaba às 19:00...
+PROVA_QUEDAS_COS = 4 * 60               # ...e o arquivo dela só vira no 1º ponto depois das 05:00. A 2ª passada já tem o COS
+_prova_visto: dict = {}                 # (parte, fonte, usina) → (dia, quem estava parado, quando gravou)
+_prova_fechado: dict = {}               # a marca da última noite guardada (`fechado.json`) e a espera depois de uma falha
+_prova_avisou: dict = {}                # fonte → quando saiu o último aviso de falha
+
+
+def _prova_avisa(fonte, pid, e) -> None:
+    if time.time() - _prova_avisou.get(fonte, 0.0) >= 0.9 * CACHE_TTL:
+        _prova_avisou[fonte] = time.time()
+        print(f"[prova] {fonte or 'trackers'}, usina {pid}: {type(e).__name__}: {str(e)[:120]}")
+
+
+def _prova_guarda(parte, fonte, pid, dia, parados, monta) -> bool:
+    """Guarda a comparação das paradas do dia. `parados` = quem parou e quando (a mesma lista de antes não se refaz antes de
+    PROVA_A_CADA_S); `monta(ontem)` faz a conta, sabendo quem terminou ontem parado. No dia 1 ninguém sabe: o pacote do mês abre ali a
+    ocorrência que vem do mês passado, e a tela só lê o arquivo do mês dela. True = o arquivo mudou."""
+    if _MODO_WEB or not PROVA_LIGADA:
+        return False
+    k = (parte, str(fonte), str(pid))
+    try:
+        v = _prova_visto.get(k)
+        if v and v[0] == dia and v[1] == parados and (not parados or time.time() - v[2] < PROVA_A_CADA_S):
+            return False
+        x = monta(None if dia.endswith("-01") else _prova.fim_de_ontem(PROVA_DIR, pid, dia, parte, fonte)) if parados else None
+        gravou = _prova.guarda(PROVA_DIR, pid, dia, parte, fonte, x, troca=_replace_atomico)
+        _prova_visto[k] = (dia, parados, time.time())
+        return gravou
+    except Exception as e:                                   # noqa: BLE001 — o gráfico é um extra: a ocorrência segue
+        _prova_avisa(fonte, pid, e)
+        return False
+
+
+def _prova_strings(fonte, dia, pid, curvas, mortas, un="A") -> bool:
+    """As strings que a régua acabou de dar como sem corrente, com a curva em que ela as julgou."""
+    try:
+        so_id = {i: m[1] for i in curvas for m in [re.fullmatch(r"INV-(\d{4,})", str(i))] if m} if fonte == "pv" and mortas and not _MODO_WEB else {}
+        if so_id:                        # o plant_devices falhou na hora: o nome sai da cópia da rotina das Falhas, que faz o mesmo
+            ent = (_falhas_ler(_FALHAS_PV_DEV) or {}).get(str(pid)) or {}
+            eq = EQUIP_NAMES.get(ent.get("nome_api")) or {}
+            nome = {i: eq.get(n, n) for i, n in ((i, (ent.get("names") or {}).get(d)) for i, d in so_id.items()) if n}
+            curvas = {nome.get(i, i): s for i, s in curvas.items()}
+            mortas = [dict(m, inversor=nome.get(m["inversor"], m["inversor"])) for m in mortas]
+        quem = tuple(sorted((str(m["inversor"]), str(m["string"]), str(m.get("saiu")), str(m.get("voltou"))) for m in mortas or ()))
+    except Exception as e:                                   # noqa: BLE001
+        _prova_avisa(fonte, pid, e)
+        return False
+    return _prova_guarda("s", fonte, pid, dia, quem, lambda ontem: _prova.strings(curvas, mortas, ontem, un))
+
+
+def _prova_trackers(pid, data_br, curvas, eventos, classes, mudos, alvo=None) -> bool:
+    """Os trackers que a régua acabou de dar como parados. `alvo()` = as curvas de alvo que a leitura deixou na memória."""
+    if classes is None:                  # ninguém julgou ainda: não é "nada parado"
+        return False
+    parados = {t: [] for t, c in classes.items() if (c or {}).get("status") == "parado" and t not in set(mudos)}
+    for e in eventos:
+        if e["tracker"] in parados:
+            parados[e["tracker"]].append(e["parada"])
+    quem = tuple(sorted((t, *h) for t, h in parados.items()))
+    return _prova_guarda("t", "", pid, "-".join(reversed(data_br.split("/"))), quem,
+                         lambda ontem: _prova.trackers(curvas, parados, alvo() if alvo else None, ontem))
+
+
+_ETM_ANALISES = ("_etm_analise_cache", "_semp_etm_analise_cache", "_alveslima_etm_analise_cache", "_2capi_etm_analise_cache",
+                 "_pg_analise_cache", "_sunop_analise_cache", "_axis_analise_cache", "_gy_etm_cache", "_apo_etm_cache")
+
+
+def _prova_sol(dia) -> dict:
+    """{usina: a irradiância do dia em blocos de 5 min}, das análises das estações que já estão na memória. A linha não diz o dia
+    da curva: vale a da estação que leu nele. A da Axis pelo SCADA da Grid entra só aqui: na `_ETM_ANALISES` ela passaria a dizer
+    "estação no ar e inversores mudos" na Entrada (`_etm_leitura_por_pid`), que é outra decisão."""
+    out = {}
+    for nome in (*_ETM_ANALISES, "_axs_etm_cache"):
+        for r in ((globals().get(nome) or {}).get("payload") or {}).get("rows") or ():
+            for x in (r, *(r.get("irmas") or ())):
+                c = x.get("c5") if str(x.get("ultima_leitura") or "")[:10] == dia else None
+                n = lambda s: sum(1 for v in (s or {}).get("poa") or () if v is not None)      # noqa: E731
+                if c and n(c) >= n(out.get(str(x.get("plant_id")))):
+                    out[str(x.get("plant_id"))] = c
+    return out
+
+
+def _prova_o_cos_viu(fonte, pid, dia) -> bool:
+    """O COS registrou desligamento da usina nesse dia? (o Mural, que fecha o dia de madrugada). O nome é o físico: a tabela diz
+    "Guatambu 1 (127)" e o COS, "Guatambu". A planta da 2C que não tem linha própria se acha pela irmã que tem."""
+    ids = _2c_da_mesma_usina(int(pid)) if str(pid).isdigit() else (pid,)
+    nome = next((r["usina"] for r in (_curva_dia_linha(fonte, str(i))[1] or {} for i in (pid, *ids)) if r.get("usina")), None)
+    q = (_mural_da_usina(dia[:7], [nome, _macro_usina_nome(nome)]) or {}).get("desligamentos") if nome else None
+    return any(str(x.get("ini"))[:10] <= dia <= (str(x.get("fim") or "")[:10] or "9") for x in q or ())
+
+
+def _prova_quedas_em_dia(agora=None):
+    """WORKER, no laço do COS: o dia das usinas que tiveram queda de inversor ou parada, guardado antes de o arquivo da curva virar.
+    Uma vez depois das 19:10 e outra às 04:00, quando o COS já tem os desligamentos do dia. → usinas guardadas; None = não era a
+    hora, ou já foi."""
+    if _MODO_WEB or not (PROVA_LIGADA and CURVA_DIA_LIGADA):
+        return None
+    agora = agora or datetime.now()
+    m = agora.hour * 60 + agora.minute
+    if 300 <= m < PROVA_QUEDAS_APOS or time.time() < _prova_fechado.get("espera", 0.0):
+        return None
+    dia = (agora if m >= 300 else agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    vez, arq = [dia, 2 if PROVA_QUEDAS_COS <= m < 300 else 1], os.path.join(PROVA_DIR, "fechado.json")
+    if "vez" not in _prova_fechado:
+        _prova_fechado["vez"] = (_falhas_ler(arq) or {}).get("vez") or ["", 0]
+    if _prova_fechado["vez"] >= vez:
+        return None
+    _prova_fechado["espera"] = time.time() + 600             # se cair no meio, tenta de novo em 10 min, e não a cada 20 s
+    antes = _falhas_ler(arq) or {}
+    sol = {**_prova_sol(dia), **(antes.get("sol") or {} if (antes.get("vez") or [""])[0] == dia else {})}
+    n = 0
+    for nome in sorted(os.listdir(CURVA_DIA_DIR)) if os.path.isdir(CURVA_DIA_DIR) else ():
+        d = _falhas_ler(os.path.join(CURVA_DIA_DIR, nome)) if nome.endswith(".json") else None
+        if not d or d.get("dia") != dia:
+            continue
+        fonte, pid = d["fonte"], d["pid"]
+        try:
+            x = _prova.quedas(d, sol.get(pid)) or (_prova.quedas(d, sol.get(pid), True) if vez[1] == 2 and _prova_o_cos_viu(fonte, pid, dia) else None)
+            _prova.guarda(PROVA_DIR, pid, dia, "q", fonte, x, troca=_replace_atomico)
+            n += bool(x)
+        except Exception as e:                               # noqa: BLE001 — uma usina torta não segura as outras
+            _prova_avisa(fonte, pid, e)
+    os.makedirs(PROVA_DIR, exist_ok=True)
+    _falhas_gravar(arq, {"vez": vez, "sol": sol, "usinas": n})
+    _prova.poda(PROVA_DIR, dia[:7])
+    _prova_fechado.update(vez=vez, espera=0.0)
+    print(f"[prova] quedas de {dia}: {n} usina(s) guardada(s)" + (" (com o COS)" if vez[1] == 2 else ""))
+    return n
+
+
+def _curva_dia_nomes_pv(pid, linha) -> dict:
+    """{id: nome} dos inversores como o drill da Sala os mostra (`/api/plant/<id>?tabela=1`): o detalhe que a volta monta das
+    mesmas leituras. Sem um que o drill ainda sirva (a usina adiada pelo orçamento, a subida), o resumo da linha."""
+    det = ((_pv_det_cache.get("payload") or {}).get("plantas") or {}).get(str(pid)) or {}
+    nomes = {i["id"]: i["nome"] for i in det.get("inversores") or []}
+    if not nomes or time.time() - float(det.get("ts") or 0) >= PV_DET_TETO_S:
+        for i in linha.get("inv_resumo") or []:
+            nomes.setdefault(i["id"], i["nome"])
+    return nomes
+
+
+def _curva_dia_pontos_pv(pid, col, records, linha) -> list:
+    for r in records:           # o que não passa pelo trecho: a 2C pelo SCADA da Grid e, com PV_TRECHO=0, o dia inteiro
+        col.ve(r, r.get("tsleitura_new"))
+    if col.falhas:
+        _curva_dia_avisa(_pv_fonte_de(pid) or "pv", pid, f"{col.falhas} registro(s) fora do formato")
+    nomes, fora = _curva_dia_nomes_pv(pid, linha), _dp_desc_ids(pid)
+    return [(i, nomes[i], ts, kw) for i, ts, kw in col.pontos() if i in nomes and i not in fora]
+
+
+def _curva_dia_api_pv(pid, col, records, linha) -> bool:
+    """O gancho da API PV (Thopen, SEMP, Alves Lima e 2C), fora do orçamento de processador do detalhe. A hora fica a do
+    registrador, como no drill; onde ele está em outro fuso (Diamantino 1 e 2), o arquivo diz quantas horas somar."""
+    if col is None or not isinstance(records, list):
+        return False
+    try:
+        return _curva_dia_soma(_pv_fonte_de(pid) or "pv", pid, _curva_dia_pontos_pv, pid, col, records, linha,
+                               relogio_h=_pv_relogio_h(pid))
+    except Exception as e:                                   # noqa: BLE001 — a fonte e o relógio, lidos antes da conta
+        _curva_dia_avisa("pv", pid, e)
+        return False
+
+
+def _curva_dia_pontos_sunop(usina, meta, by_path) -> list:
+    """Athon e Axis: a medida P de cada inversor, que o last_values da tabela já traz (o scadaGridco entra nos mesmos
+    caminhos). Ele devolve o último valor, de quando for: o de outro dia fica fora na conta."""
+    lidos = ((inv, by_path.get((meta["inv_other"].get(inv) or {}).get("P"))) for inv in meta["inv_strings"])
+    return [(inv, _sunop_inv_display(usina, inv), v.get("timestamp"), v.get("value")) for inv, v in lidos if v]
+
+
+CURVA_DIA_SE_ESPERA_MIN = 45
+
+
+def _curva_dia_se_relogio(site) -> int:
+    """Horas a somar para pôr a curva desta usina no horário de Brasília: a SolarEdge fala na hora da usina, e a Colíder 1, a 2
+    e a Xavantina 2 (Mato Grosso) ficam 1 h atrás."""
+    utc = datetime.now(timezone.utc)
+    return round((utc.astimezone(_se_tz("America/Sao_Paulo")).utcoffset()
+                  - utc.astimezone(_se_tz(site.get("timezone"))).utcoffset()).total_seconds() / 3600)
+
+
+def _curva_dia_pontos_se(site, strings, invs, series, power) -> list:
+    """RenoGrid: a potência CC do inversor = a soma das strings dele em cada quarto de hora fechado do dia (a SolarEdge não
+    dá a CA do inversor), como na Potência Ativa (`_pa_ler_se`): quarto com string sem leitura é a soma das que leram. O que
+    veio com menos strings que o último que valeu espera a volta seguinte. Passados CURVA_DIA_SE_ESPERA_MIN do começo dele, a
+    string parou. O inversor com string AUSENTE da resposta (`power`) fica para a outra volta: o limite de pedidos da
+    SolarEdge responde 200 vazio a um lote de 50 strings, e a soma das que vieram derrubava a manhã inteira dele."""
+    agora = datetime.now(timezone.utc).astimezone(_se_tz(site.get("timezone")))
+    dia, chegou = agora.strftime("%Y-%m-%d"), (agora - timedelta(minutes=CURVA_DIA_SE_ESPERA_MIN)).strftime("%H:%M")
+    ja = agora.strftime("%H:%M")            # a fonte só diz a hora: a volta que atravessa a meia-noite traz o dia de ontem inteiro
+    nome_api, eq = {d["deviceSerial"]: d.get("deviceName", d["deviceSerial"]) for d in invs}, EQUIP_NAMES.get(site["nome"], {})
+    out = []
+    for ser, sl in _se_por_inversor(strings).items():
+        if any(st["deviceSerial"] not in power for st in sl):
+            continue
+        soma, n, antes = {}, {}, 0
+        for st in sl:
+            for hm, w in series.get(st["deviceSerial"]) or ():
+                soma[hm], n[hm] = soma.get(hm, 0.0) + w, n.get(hm, 0) + 1
+        nome = nome_api.get(ser, ser)
+        for hm in sorted(soma):
+            if hm <= ja and (n[hm] >= antes or hm <= chegou):
+                out.append((ser, eq.get(nome, nome), f"{dia} {hm}", soma[hm] / 1000.0))
+                antes = n[hm]                    # o do último que valeu: dois incompletos seguidos esperam os dois
+    return out
+
+
+def _curva_dia_pontos_sg(invs) -> list:
+    """SCADA da Grid: a leitura de agora, com a hora do gateway. Leitura ruim já vem sem potência (`_sg.leitura_mqtt`)."""
+    return [(i["id"], i["nome"], i["ultima_leitura"], i["pot_kw"]) for i in invs]
+
+
+def _curva_dia_pontos_pg(invs, ana) -> list:
+    """Banco da Thopen: a potência é de outra consulta (o retrato analógico, 3 min na memória), e a hora do ponto é a dela;
+    a das strings só na falta."""
+    hora = {a["device_id"]: a.get("ts") for a in ana or ()}
+    return [(i["id"], i["nome"], hora.get(i["id"]) or i["ultima_leitura"], i["active_power"]) for i in invs]
+
+
 def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
     pid  = plant["id"]
     nome = nome_usina(pid, plant["nome"])
@@ -6095,6 +6415,8 @@ def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
             "temp_media": None, "ultima_leitura": None,
             "sem_dados": True, "falha_comunicacao": False,
             "stringbox": plant["nome"].strip() in STRING_BOX, **_pv_cadastro_da_linha(plant)}
+    col = _curva_dia_coletor(pid)
+    _pv_rede_local.curva = col.ve if col else None    # por thread: a assinatura da leitura não muda (ver _curva_dia_soma)
     try:
         records, via = _pv_ultimas_do_inversor(pid, _pv_token_for(pid), timeout)
     except Exception:
@@ -6103,11 +6425,14 @@ def process_plant(token: str, plant: dict, timeout: int = 45) -> dict:
         # vazia não marca: a API respondeu, a usina é que não mandou nada.
         base["fonte_sem_resposta"] = True
         return base
+    finally:
+        _pv_rede_local.curva = None
     if not records:
         return base
     linha = build_summary(plant, records)
     linha["via"] = via                   # de onde veio a leitura (26/11/2026: a 2C pelo SCADA da Grid)
     _pv_det_guarda(pid, records)         # o detalhe por inversor, das mesmas leituras (ver _pv_det_guarda)
+    _curva_dia_api_pv(pid, col, records, linha)     # depois dele, que traz os nomes do drill
     return linha
 
 
@@ -6563,8 +6888,14 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
             falha  = False
             if ts_rec:
                 try:
-                    diff = (datetime.now() - ler_data(ts_rec, "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
-                    falha = diff > COMM_ALERT_MINUTES
+                    # no horário de Brasília, como a linha da usina: o registrador de Diamantino anda 1 h atrás, e em 27/12/2026
+                    # os inversores dela saíam todos "sem comunicação" no detalhe, com a leitura de 17:09 (18:09) às 18:13. A hora
+                    # que corrigida cairia no futuro já é a daqui: o quadro do logger do COS entra por esta função com a do servidor
+                    crua = ler_data(ts_rec, "%Y-%m-%d %H:%M:%S")
+                    lida = crua + timedelta(hours=_pv_relogio_h(plant_id))
+                    lida = crua if lida > datetime.now() + timedelta(minutes=PV_RELOGIO_FRESCO_MIN) else lida
+                    ts_rec = lida.strftime("%Y-%m-%d %H:%M:%S")
+                    falha = (datetime.now() - lida).total_seconds() / 60 > COMM_ALERT_MINUTES
                 except Exception:
                     pass
             desligado = False
@@ -6584,7 +6915,8 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
 
         # Lookup de strings esperadas usa o nome da API (chave original da planilha).
         # `rampa` também neutraliza a contagem (as strings aparecem, mas não viram "faltando").
-        inv_str_esp   = None if (sem_visao or rampa) else _equip_lookup(ESPERADO_INV.get(plant_nome_api), inv_nome_api)
+        inv_str_cad   = _equip_lookup(ESPERADO_INV.get(plant_nome_api), inv_nome_api)
+        inv_str_esp   = None if (sem_visao or rampa) else inv_str_cad
         inv_diferenca = (strings_ativas - inv_str_esp) \
             if (inv_str_esp is not None and not desligado and isinstance(strings_ativas, (int, float))) else None
 
@@ -6599,6 +6931,7 @@ def _pv_plant_inversores_busca(plant_id, force=False, records=None, so_cache=Fal
             "strings_ativas": strings_ativas,
             "total_strings": len(strings),
             "str_esp": inv_str_esp,
+            "str_cad": inv_str_cad,      # as do cadastro, também fora da conta: o total da aba Usina (27/12/2026)
             "diferenca": inv_diferenca,
             "temp": temp,
             "eday": eday,
@@ -6970,6 +7303,7 @@ def _entrada_partes(u, fonte_id, acomp_de, outros) -> list | None:
         out.append({"plant_id": p.get("plant_id"), "nome": n["nome"], "status": p.get("status"), "causa": p.get("causa") or "",
                     "qtd_inversores": p.get("qtd_inversores"), "inv_off": p.get("inv_off"), "strings_faltando": falt,
                     "strings_acomp": ac, "strings_nao_rec": max(0, falt - ac), "ultima_leitura": p.get("ultima_leitura"),
+                    "str_esp": p.get("str_esp"), "strings_ativas": p.get("strings_ativas"),     # a aba "Usina" (27/12/2026)
                     "fora_da_fonte": bool(p.get("fora_da_fonte")), "trk_parados": 0, "trk_com_os": 0,
                     **_entrada_do_cos(p)})
     return out
@@ -7422,6 +7756,7 @@ def _entrada_tr_strings_ao_vivo(data: dict, epoch) -> dict:
                     if f is not None:
                         p.update(status=f.get("status"), causa=f.get("causa") or "", qtd_inversores=f.get("qtd_inversores"),
                                  inv_off=f.get("inv_off"), strings_faltando=int(f.get("strings_faltando") or 0),
+                                 str_esp=f.get("str_esp"), strings_ativas=f.get("strings_ativas"),
                                  ultima_leitura=f.get("ultima_leitura"))
                         p.pop("via_cos", None)
                         p.pop("fonte_sem_resposta", None)
@@ -8180,7 +8515,7 @@ def api_semp_etm():
 @app.route("/api/semp/etm/analise")
 def api_semp_etm_analise():
     force = flask_request.args.get("force", "0") == "1"
-    return jsonify(_swr(_semp_etm_analise_cache, _build_semp_etm_analise_payload, force))
+    return jsonify(_etm_resposta(_swr(_semp_etm_analise_cache, _build_semp_etm_analise_payload, force)))
 
 
 # ── Fonte ALVES LIMA (mesma credencial OEM da SEMP, outro cliente) ───────────
@@ -8220,7 +8555,7 @@ def api_alveslima_etm():
 @app.route("/api/alveslima/etm/analise")
 def api_alveslima_etm_analise():
     force = flask_request.args.get("force", "0") == "1"
-    return jsonify(_swr(_alveslima_etm_analise_cache, _build_alveslima_etm_analise_payload, force))
+    return jsonify(_etm_resposta(_swr(_alveslima_etm_analise_cache, _build_alveslima_etm_analise_payload, force)))
 
 
 # ── Fonte 2C · API PV (mesma credencial OEM; cliente 2C) ─────────────────────
@@ -8260,7 +8595,7 @@ def api_2capi_etm():
 @app.route("/api/2capi/etm/analise")
 def api_2capi_etm_analise():
     force = flask_request.args.get("force", "0") == "1"
-    return jsonify(_swr(_2capi_etm_analise_cache, _build_2capi_etm_analise_payload, force))
+    return jsonify(_etm_resposta(_swr(_2capi_etm_analise_cache, _build_2capi_etm_analise_payload, force)))
 
 
 @app.route("/api/data")
@@ -8503,6 +8838,266 @@ def _etm_clamp(x):
     return round(max(0.0, x), 1)
 
 
+# ── A IPOA do dia, a curva de 5 em 5 min e o clima da estação (27/12/2026, a aba "Usina" da ficha da Sala) ─────────────
+# Levi: "ter a curva da usina [...] em comparação com a irradiância. Também tem sensor de chuva, sensor de temperatura".
+# Tudo sai da curva que a análise já lê, sem nenhuma chamada a mais às fontes. Prova: tests/test_dados_da_aba_usina_27_12.py.
+#
+# A IPOA é a da conta do PR do dia de cada fonte, senão a ficha e o PR diriam dois números da mesma estação: (o maior trecho
+# sem leitura que entra na conta, em min; o negativo da noite vira 0; a leitura vazia tira os dois trechos vizinhos).
+IPOA_REGUA = {"pv": (30, True, False),        # _ipoa_from_meteo; o supervisório, que não tem PR do dia, segue esta
+              "pg": (60, False, True),        # o `irr` do _pg_pr_build (PG_IRR_GAP_CAP_MIN)
+              "sunop": (60, False, False)}    # _sunop_pr_one
+ETM_C5_INI, ETM_C5_FIM = 300, 1140            # a curva da ficha, em minutos do dia: das 05:00 às 19:00
+
+
+def _irr_boa(v) -> bool:
+    """A irradiância que é leitura e não defeito do sensor (a sentinela -666, o espúrio de 6393 W/m², o NaN): a faixa do
+    `_etm_clamp`."""
+    return v is not None and -50 <= v < 1600
+
+
+def _irr_integra(pts, buraco_min, nulo_corta=False):
+    """[(hora, W/m²)] em ordem → kWh/m² (3 casas) pelo trapézio, sem pintar de sol o trecho maior que `buraco_min`; None sem
+    sol medido. `nulo_corta`: a leitura vazia tira da conta os trechos dela (o LAG do SQL); sem ele, é pulada."""
+    area, ant = 0.0, None
+    for t, v in pts:
+        if v is None:
+            if nulo_corta:
+                ant = None
+            continue
+        if ant is not None:
+            dt = (t - ant[0]).total_seconds() / 3600.0
+            if 0 < dt <= buraco_min / 60.0:
+                area += (ant[1] + v) / 2.0 * dt
+        ant = (t, v)
+    return round(area / 1000.0, 3) if area > 0 else None
+
+
+def _etm_ipoa_dia(pontos, regua="pv") -> tuple:
+    """[(hora, POA)] de um dia → (IPOA em kWh/m², "HH:MM" da última POA boa). O valor de erro do sensor não é sol nem zero:
+    conta como leitura vazia."""
+    buraco, negativo_zera, nulo_corta = IPOA_REGUA[regua]
+    pts = [(t, None if not _irr_boa(v) else 0.0 if negativo_zera and v < 0 else v)
+           for t, v in sorted(pontos, key=lambda p: p[0])]
+    boas = [p for p in pts if p[1] is not None]
+    if not any(_irr_boa(v) and v >= 0 for _t, v in pontos):       # só negativo (o -1 da Ipixuna do Pará): não mede
+        return None, None
+    return (_irr_integra(pts if nulo_corta else sorted(boas), buraco, nulo_corta), boas[-1][0].strftime("%H:%M"))
+
+
+def _etm_c5(series) -> dict:
+    """A POA e o GHI em médias de 5 min das 05:00 às 19:00 (W/m², inteiro), para a ficha pôr ao lado da potência da usina: a
+    `spark` do card tem 48 pontos, rala demais. O bloco `i` começa em `ini` + 5·i minutos; bloco sem leitura é None, nunca 0.
+    None sem leitura nenhuma no período."""
+    n = (ETM_C5_FIM - ETM_C5_INI) // 5
+    series = list(series)
+    mede = {k: any(_irr_boa(s[c]) and s[c] >= 0 for s in series) for k, c in (("poa", 1), ("ghi", 2))}      # -1 o dia todo não é sol nem zero
+    soma, vezes = {"poa": [0.0] * n, "ghi": [0.0] * n}, {"poa": [0] * n, "ghi": [0] * n}
+    for t, p, g in series:
+        i = (t.hour * 60 + t.minute - ETM_C5_INI) // 5
+        if 0 <= i < n:
+            for k, v in (("poa", p), ("ghi", g)):
+                if mede[k] and _irr_boa(v):
+                    soma[k][i] += max(0.0, v)            # o negativo pequeno da noite é zero, como no _etm_clamp
+                    vezes[k][i] += 1
+    if not any(vezes["poa"]) and not any(vezes["ghi"]):
+        return None
+    return {"ini": ETM_C5_INI, **{k: [round(s / q) if q else None for s, q in zip(soma[k], vezes[k])] for k in soma}}
+
+
+# O clima: fora da faixa é leitura podre do sensor (6553,5), e a leitura velha não é a de agora.
+CLIMA_FAIXA = {"ar": (-10.0, 55.0), "modulo": (-10.0, 95.0), "vento": (0.0, 45.0), "umid": (0.0, 100.0)}
+CLIMA_JANELA_MIN = 30
+CLIMA_CODIGO = 600.0                          # daqui para cima é o código de "sem leitura" do gateway (630, 6553,5), não medida
+CLIMA_PARADO_H = 6
+CLIMA_CHUVA_MAX_MM = 150.0                    # num dia: a mesma faixa do coletor (recoleta_apipv.analisa_chuva)
+CLIMA_VAZIO = {"ar": None, "modulo": None, "vento": None, "umid": None, "chuva_mm": None, "chove": None,
+               "pluviometro": None, "ts": None}
+
+
+def _clima_valor(k, v):
+    """O número plausível da medida, ou None. Temperatura e umidade em zero cravado são o ponto que a estação não tem: a
+    `estacao-ghi` da Cedro manda 0 no módulo o dia todo."""
+    v = None if v is None else _num(v)
+    if v is None or not CLIMA_FAIXA[k][0] <= v <= CLIMA_FAIXA[k][1]:
+        return None
+    return v if v or k == "vento" else None
+
+
+def _clima_parado(k, leituras) -> bool:
+    """A medida repete o mesmo número, que não é zero, há CLIMA_PARADO_H horas ou mais."""
+    vs = [(h, v) for h, v in ((h, _num(p.get(k))) for h, p in leituras if p.get(k) is not None) if v is not None]
+    if len(vs) < 3 or not vs[0][1] or any(v != vs[0][1] for _h, v in vs):
+        return False
+    hs = [h for h, _v in vs]
+    return max(hs) - min(hs) >= timedelta(hours=CLIMA_PARADO_H)
+
+
+def _estacao_parada(leituras) -> bool:
+    """Tudo o que a estação mede está parado: o "não choveu" do contador dela também não vale. A Aparecida 3 repetia ar 23,606 e
+    612,0 mm nas 208 leituras de 27/12/2026. A umidade não decide (passa o dia de chuva em 100%), nem o zero (é o que falta)."""
+    mede = [k for k in ("ar", "modulo", "vento") if any(_num(p.get(k)) for _h, p in leituras)]
+    return bool(mede) and all(_clima_parado(k, leituras) for k in mede)
+
+
+def _clima_mente(k, leituras) -> bool:
+    """O sensor não presta HOJE, e o último número dele não vale nem quando cabe na faixa. Banco da Thopen, 27/12/2026: o ar da
+    Ibaté 2 foi de -1,8 a 158 °C e às 18:05 "marcava" 7,6 °C; o vento da Piracicaba I, de -27 a 59 m/s; o ar da Aparecida 3
+    ficou em 23,6 °C o dia inteiro. Três leituras fora do possível, ou o mesmo número por CLIMA_PARADO_H horas (menos a
+    umidade, que passa o dia de chuva em 100%). O código de erro do gateway solto não conta; em mais de uma leitura em cada
+    dez, conta."""
+    vs = [(h, v) for h, v in ((h, _num(p.get(k))) for h, p in leituras if p.get(k) is not None) if v is not None]
+    if len(vs) < 3:
+        return False
+    lo, hi = CLIMA_FAIXA[k]
+    fora = [v for _h, v in vs if not lo <= v <= hi]
+    if sum(1 for v in fora if abs(v) < CLIMA_CODIGO) > 2 or len(fora) > max(2, len(vs) / 10):
+        return True
+    return k != "umid" and _clima_parado(k, leituras)
+
+
+def _chuva_do_dia(pares):
+    """[(hora, mm do contador)] de um dia → os mm de hoje, o quanto o acumulado CRESCEU. Em umas estações o contador é o da vida
+    toda (2.230,2 mm na usina 16 do banco da Thopen), em outras zera por dia e a leitura da virada ainda traz o total de
+    ontem: a queda para menos da metade recomeça a conta, uma vez no dia. None com menos de 2 leituras, com o contador parado
+    no zero (não prova que há pluviômetro) e com a soma fora da faixa.
+
+    O que não se comporta como contador também é None (27/12/2026): a Ibaté 1 alternava 0 e 1,13 mm e a conta dava 60 mm num
+    dia sem chuva, e a Caxambu, ruído, 19,4 mm. A leitura solta, que volta ao nível de antes na seguinte, sai da conta: a
+    Ipixuna 1, em 29,6 mm o dia inteiro, viraria 29,6 mm de chuva com um único 0. Mais de uma em cada 50, a queda que se repete
+    e a volta de uma vez ao nível de antes do zero são sensor com defeito."""
+    vs = [v for _h, v in sorted(((h, v) for h, v in pares if v is not None and v >= 0), key=lambda x: x[0])]
+    soltas = {k for k in range(1, len(vs) - 1) if abs(vs[k] - vs[k - 1]) > 1 >= abs(vs[k + 1] - vs[k - 1])}
+    if len(soltas) > max(1, len(vs) // 50):
+        return None
+    vs = [v for k, v in enumerate(vs) if k not in soltas]
+    if len(vs) < 2 or not max(vs):
+        return None
+    quedas = [k for k in range(1, len(vs)) if vs[k] < vs[k - 1] - 1e-6]
+    zerou = [k for k in quedas if vs[k] < vs[k - 1] - 1 and vs[k] < vs[k - 1] / 2]
+    if len(quedas) > 2 or len(zerou) > 1:
+        return None
+    antes, depois = (vs[:zerou[0]], vs[zerou[0]:]) if zerou else (vs, [0.0])
+    topo = max(antes)
+    if zerou and any(a < topo / 2 and b > topo - 1 for a, b in zip(depois, depois[1:])):
+        return None
+    mm = round(topo - antes[0] + max(depois) - depois[0], 1)
+    return mm if mm <= CLIMA_CHUVA_MAX_MM else None
+
+
+def _etm_clima(*estacoes) -> dict:
+    """O clima de AGORA da usina, no formato do CLIMA_VAZIO: `ar` e `modulo` em °C, `vento` em m/s, `umid` em %, `chuva_mm` de
+    hoje, `chove` pelo sensor de chuva, `pluviometro` = a estação já mandou chuva (só zeros não provam), `ts` da leitura mais nova usada.
+    Cada estação entra com as leituras do dia, [(hora, {"ar", "modulo", "vento", "umid", "chove", "acum", "pluv"})].
+
+    Vale a última leitura plausível de cada medida, a no máximo 30 min da leitura mais nova da usina. Com várias estações (a
+    Cedro tem uma por sensor), a que mede mais coisas vem primeiro e as outras completam: assim o número não pula de uma
+    para a outra a cada leitura. Vento em zero o dia todo é estação sem anemômetro (a GreenYellow, 1.440 zeros num dia)."""
+    ests = [e for e in ([(h, p) for h, p in est if h is not None] for est in estacoes) if e]
+    if not ests:
+        return dict(CLIMA_VAZIO)
+    ests = [e for e in ests if not _estacao_parada(e)]
+    if not ests:
+        return dict(CLIMA_VAZIO, pluviometro=False)
+    corte = max(h for e in ests for h, _p in e) - timedelta(minutes=CLIMA_JANELA_MIN)
+    medidas = []
+    for e in ests:
+        m, anemometro, mente = {}, any(_clima_valor("vento", p.get("vento")) for _h, p in e), {k for k in CLIMA_FAIXA if _clima_mente(k, e)}
+        for h, p in e:
+            if h < corte:
+                continue
+            for k in CLIMA_FAIXA:
+                v = _clima_valor(k, p.get(k))
+                if v is not None and k not in mente and (k != "vento" or anemometro) and (k not in m or h >= m[k][0]):
+                    m[k] = (h, round(v, 1))
+            if p.get("chove") is not None and ("chove" not in m or h >= m["chove"][0]):
+                m["chove"] = (h, p["chove"] > 0)
+        medidas.append(m)
+    out, horas = dict(CLIMA_VAZIO), []
+    for m in sorted(medidas, key=len, reverse=True):
+        for k, (h, v) in m.items():
+            if out[k] is None:
+                out[k] = v
+                horas.append(h)
+    out["pluviometro"] = any(isinstance(p.get("pluv"), (int, float)) and p["pluv"] > 0 for e in ests for _h, p in e)
+    for e in ests:
+        mm = _chuva_do_dia([(h, p.get("acum")) for h, p in e])
+        if mm is not None:
+            out["chuva_mm"] = max(mm, out["chuva_mm"] or 0.0)
+            horas.append(max(h for h, p in e if p.get("acum") is not None))
+    out["ts"] = max(horas).strftime("%Y-%m-%d %H:%M") if horas else None
+    return out
+
+
+def _etm_linhas_da_usina(rows, pid) -> list:
+    """As linhas da análise que são da planta `pid`. A SunOp tem uma por estação. A planta que o card da UFV escondeu (a
+    Platina 1 e a 2 são "(641)": só uma das duas aparece, e qual delas muda) sai com a estação DELA; se a dela não mandou
+    leitura, sai a do card, que traz o `plant_id` da irmã."""
+    out = []
+    for r in rows:
+        if str(r.get("plant_id")) == pid:
+            out.append(r)
+            continue
+        dela = next((x for x in r.get("irmas") or [] if str(x.get("plant_id")) == pid), None)
+        if dela is not None:
+            out.append(r if dela.get("sem_dados") and not dela.get("falhou") else dela)
+    return out
+
+
+# ── A estação que NÃO RESPONDEU não é estação sem leitura (27/12/2026) ────────────────────────────────────────────────
+# Depois do reinício das 21:25 a API PV não respondeu a 124 das 136 estações; a análise gravou as 124 como "sem dados" e a tela
+# dizia "sem leitura hoje" da Canarana 2, que tinha lido o dia inteiro. A linha agora sai marcada (`falhou`), fica no lugar dela a
+# última análise boa DO DIA, e a usina que alguém abre na ficha é lida na hora (uma estação: 1,5 a 2 s).
+ETM_ANALISE_CACHE_DE = {None: "_etm_analise_cache", "semp": "_semp_etm_analise_cache", "alveslima": "_alveslima_etm_analise_cache",
+                        "2capi": "_2capi_etm_analise_cache"}
+ETM_ABERTA_S = 270                            # a volta da tela é de 5 min
+_etm_aberta, _etm_aberta_locks = {}, {}       # plant_id → (quando, linha ou None); um pedido por vez por usina
+
+
+def _etm_segura_falhou(rows: list, fonte=None) -> list:
+    """As linhas com a que falhou trocada pela última boa de hoje, do cache que a análise vai substituir."""
+    hoje, boas = datetime.now().strftime("%Y-%m-%d"), {}
+    for r in ((globals().get(ETM_ANALISE_CACHE_DE.get(fonte) or "") or {}).get("payload") or {}).get("rows") or []:
+        for x in [r] + (r.get("irmas") or []):
+            if not x.get("sem_dados") and str(x.get("ultima_leitura") or "").startswith(hoje):
+                boas[x.get("plant_id")] = {k: v for k, v in x.items() if k not in ("irmas", "skids")}
+    return [dict(boas[r["plant_id"]], usina=r["usina"]) if r.get("falhou") and r["plant_id"] in boas else r for r in rows]
+
+
+def _etm_da_aberta(pid: str):
+    """A análise de UMA estação da API PV lida agora; None se a fonte não respondeu. O Nexus só lê o que está pronto."""
+    if _ln.pedido_do_nexus():
+        return None
+    with _etm_aberta_locks.setdefault(pid, threading.Lock()):
+        antes = _etm_aberta.get(pid)
+        if antes and time.time() - antes[0] < ETM_ABERTA_S:
+            return antes[1]
+        try:
+            planta = next((p for p in get_plants(get_token()) if str(p["id"]) == pid), None)
+            r = _analisa_etm_plant(_pv_token_for(planta["id"]), planta, espera=12) if planta else None      # há alguém esperando
+        except Exception as e:                 # noqa: BLE001 — sem a lista de usinas: a linha segue marcada como falha
+            print(f"[etm] a estação da {pid}, na ficha: {type(e).__name__}: {str(e)[:120]}")
+            r = None
+        _etm_aberta[pid] = (time.time(), None if not r or r.get("falhou") else r)
+        return _etm_aberta[pid][1]
+
+
+def _etm_resposta(d):
+    """A resposta das rotas de análise da ETM, de todas as fontes (27/12/2026). Com `?pid=<plant_id>`, só a usina pedida, com a
+    curva de 5 min (`c5`): a ficha da Sala abre uma usina, e a lista inteira custa perto de 180 KB. Sem `pid`, a de sempre: a
+    curva e as plantas irmãs ficam no cache. Só escolhe o que já está pronto; vai à fonte apenas pela estação que não respondeu à
+    análise, na usina aberta. A linha montada antes deste dia (o snapshot, até o 1º ciclo do worker) sai com os campos novos nulos."""
+    rows = d.get("rows") if isinstance(d, dict) else None
+    if not isinstance(rows, list):
+        return d                              # o pedido do Nexus com o cache frio: "aquecendo", sem linhas
+    pid = (flask_request.args.get("pid") or "").strip()
+    novos = {"ipoa_dia": None, "ipoa_ate": None, "clima": CLIMA_VAZIO, **({"c5": None} if pid else {})}
+    fora = ("irmas",) if pid else ("irmas", "c5")
+    if pid:
+        rows = [(_etm_da_aberta(pid) or r) if r.get("falhou") else r for r in _etm_linhas_da_usina(rows, pid)]
+    return dict(d, rows=[{**novos, **{k: v for k, v in r.items() if k not in fora}} for r in rows])
+
+
 def _etm_sensores(series: list, poari, agora) -> dict:
     """Resumo POR SENSOR para a tela desenhar os três blocos do card (Levi, 10/09/2026): pico da janela
     9–15h e status. `zerado` = mediu e deu ~0 com a manhã já passada; `sem_leitura` = nenhum valor na
@@ -8520,8 +9115,10 @@ def _etm_sensores(series: list, poari, agora) -> dict:
             "poari": _res([v for (t, v) in (poari or []) if 9 <= t.hour < 15])}
 
 
-def _diagnostico_etm(series: list, poari: list = None) -> dict:
-    """series = [(datetime, poa, ghi), ...] ordenada → {flags, severidade, spark, sensores, ultima_leitura}.
+def _diagnostico_etm(series: list, poari: list = None, poa_crua: list = None, regua: str = "pv") -> dict:
+    """series = [(datetime, poa, ghi), ...] ordenada → {flags, severidade, spark, sensores, ultima_leitura, ipoa_dia,
+    ipoa_ate, c5}. `poa_crua` = [(datetime, POA)] como a fonte mandou, para a IPOA bater com a do PR na 3ª casa (a série vem
+    arredondada em 0,1 W/m²); `regua` = a conta do PR da fonte (IPOA_REGUA).
 
     Compartilhado por todas as fontes que tenham curva intradiária (PV, PG).
     `poari` (opcional) = [(datetime, valor)] do POA-RI. Decisão do Levi 27/08: POA-RI **fora da
@@ -8540,7 +9137,8 @@ def _diagnostico_etm(series: list, poari: list = None) -> dict:
             "spark": {"labels": [], "poa": [], "ghi": []}, "ultima_leitura": None,
             "sensores": {"poa": {"pico": None, "status": "sem_leitura"},
                          "ghi": {"pico": None, "status": "sem_leitura"},
-                         "poari": {"pico": None, "status": "sem_leitura"}}}
+                         "poari": {"pico": None, "status": "sem_leitura"}},
+            "ipoa_dia": None, "ipoa_ate": None, "c5": None}
     series = [s for s in series if s[0] is not None]
     if not series:
         return base
@@ -8645,13 +9243,18 @@ def _diagnostico_etm(series: list, poari: list = None) -> dict:
         t, p, g = series[idx]
         labels.append(t.strftime("%H:%M")); sp_poa.append(p); sp_ghi.append(g)
 
+    # logo depois da meia-noite o day_meteo ainda traz o dia de ontem: a IPOA e a curva são do dia da última leitura
+    dia0 = last_t.replace(hour=0, minute=0, second=0, microsecond=0)
+    crua = poa_crua if poa_crua is not None else [(t, p) for (t, p, _) in series]
+    ipoa_dia, ipoa_ate = _etm_ipoa_dia([s for s in crua if s[0] is not None and s[0] >= dia0], regua)
     return {"flags": flags, "severidade": sev,
             "spark": {"labels": labels, "poa": sp_poa, "ghi": sp_ghi},
             "sensores": _etm_sensores(series, poari, agora),
-            "ultima_leitura": last_t.strftime("%Y-%m-%d %H:%M")}
+            "ultima_leitura": last_t.strftime("%Y-%m-%d %H:%M"),
+            "ipoa_dia": ipoa_dia, "ipoa_ate": ipoa_ate, "c5": _etm_c5([s for s in series if s[0] >= dia0])}
 
 
-def _analisa_etm_plant(token: str, plant: dict) -> dict:
+def _analisa_etm_plant(token: str, plant: dict, espera: int = 30) -> dict:
     """Pré-análise de uma usina via API PV (day_meteo)."""
     pid  = plant["id"]
     nome = nome_usina(pid, plant["nome"])
@@ -8659,14 +9262,17 @@ def _analisa_etm_plant(token: str, plant: dict) -> dict:
             "spark": {"labels": [], "poa": [], "ghi": []},
             "ultima_leitura": None, "sem_dados": True}
     try:
-        recs = _pv_meteo_do_dia(pid, token, 30) or []
+        recs = _pv_meteo_do_dia(pid, token, espera) or []
     except Exception:
-        return base
+        return dict(base, falhou=True)
+    if not isinstance(recs, list):                      # o erro da API PV (o limite de pedidos) vem como dict
+        return dict(base, falhou=True)
     if not recs:
         return base
     series = []
     poari_serie = []
     tmod_serie = []
+    poa_crua, clima = [], []                            # a IPOA do dia e o clima, do mesmo registro (27/12/2026)
     for rec in recs:
         ts = rec.get("tsleitura_new", "")
         if not ts:
@@ -8676,18 +9282,27 @@ def _analisa_etm_plant(token: str, plant: dict) -> dict:
         except Exception:
             continue
         cj = parse_cj(rec.get("conteudojson"))
-        series.append((t, _etm_clamp(_pick_irr(cj, "IrPOA", "piraPOA1", "Ir", "Ir1")),
+        poa = _pick_irr(cj, "IrPOA", "piraPOA1", "Ir", "Ir1")
+        series.append((t, _etm_clamp(poa),
                           _etm_clamp(_pick_irr(cj, "IrGHI", "piraGHI1"))))
+        poa_crua.append((t, poa))
         poari_serie.append((t, _etm_clamp(_pick_irr(cj, "IrPOA_RI", "piraPOA_RI1", "RadPoaRI"))))
         tmod_serie.append((t, _etm_temp_mod_cj(cj)))    # a temperatura do módulo (17/12/2026), no mesmo registro
+        # os mm de chuva da API PV não valem (`Chu` constante, `chuTotal` com saltos 0 → 715 → 0, docs/api-pv-operation.md):
+        # do pluviômetro só se diz que existe
+        chuva = cj.get("chuTotal")
+        clima.append((t, {"ar": cj.get("tempAmb", cj.get("TempAmb")), "modulo": tmod_serie[-1][1], "vento": cj.get("velVento"),
+                          "umid": cj.get("Umid"), "pluv": cj.get("Chu") if chuva in (None, "-", "") else chuva}))
     # a estação está no MESMO registrador dos inversores: o relógio aprendido lá vale aqui (a da Diamantino vinha
     # "Sem comunicação · última há 65 min" pelo mesmo motivo, 28/09/2026)
     series, poari_serie = _pv_relogio_serie(pid, series), _pv_relogio_serie(pid, poari_serie)
     tmod_serie = _pv_relogio_serie(pid, tmod_serie)
-    diag = _diagnostico_etm(series, poari=poari_serie)
+    poa_crua, clima = _pv_relogio_serie(pid, poa_crua), _pv_relogio_serie(pid, clima)
+    diag = _diagnostico_etm(series, poari=poari_serie, poa_crua=poa_crua)
     if diag["ultima_leitura"] is None:
         return base
-    return {"usina": nome, "plant_id": pid, "sem_dados": False, **diag, "temp_mod": _temp_mod_do_dia(tmod_serie)}
+    return {"usina": nome, "plant_id": pid, "sem_dados": False, **diag, "temp_mod": _temp_mod_do_dia(tmod_serie),
+            "clima": _etm_clima(clima)}
 
 
 def _agrupar_skids_etm(rows: list) -> list:
@@ -8716,6 +9331,8 @@ def _agrupar_skids_etm(rows: list) -> list:
         melhor["usina"] = re.sub(r"\s*(?:-\s*Skid\s*[\d.]+|[\d.]+)\s*(\(\d+\))$",
                                  r" \1", melhor["usina"]).strip()
         melhor["skids"] = len(lst)   # quantos skids essa UFV tem (info p/ o card)
+        # as outras plantas da UFV, para o `?pid=` de cada uma (`_etm_linhas_da_usina`, 27/12/2026); não vão na lista
+        melhor["irmas"] = [r for r in lst if r.get("plant_id") != melhor.get("plant_id")]
         out.append(melhor)
     return out
 
@@ -8729,7 +9346,7 @@ def _build_etm_analise_payload(fonte: str = None):
         futures = {ex.submit(_analisa_etm_plant, _pv_token_for(p["id"]), p): p for p in plants}
         for f in as_completed(futures):
             rows.append(f.result())
-    rows = _agrupar_skids_etm(rows)   # junta skids da mesma UFV → 1 card por UFV (melhor skid)
+    rows = _agrupar_skids_etm(_etm_segura_falhou(rows, fonte))   # junta skids da mesma UFV → 1 card por UFV (melhor skid)
     # Ordem pedida: Sem comunicação → Grave → Atenção → Normal
     def _ana_rank(r):
         flags = r.get("flags") or []
@@ -8756,7 +9373,7 @@ def _build_etm_analise_payload(fonte: str = None):
 @app.route("/api/etm/analise")
 def api_etm_analise():
     force = flask_request.args.get("force", "0") == "1"
-    return jsonify(_swr(_etm_analise_cache, _build_etm_analise_payload, force))
+    return jsonify(_etm_resposta(_swr(_etm_analise_cache, _build_etm_analise_payload, force)))
 
 
 # ── SunOp: autenticação ───────────────────────────────────────────────────────
@@ -10112,6 +10729,7 @@ def process_plant_sunop(plant_name: str, inst: str = "gridco", _lv=None) -> dict
 
     # Indexa por pathname
     by_path = {v["pathname"]: v for v in all_vals}
+    _curva_dia_soma(_sunop_fonte(inst), plant_name, _curva_dia_pontos_sunop, plant_name, meta, by_path)
 
     # Processa inversores
     temps       = []
@@ -10788,7 +11406,10 @@ def _build_sunop_analise_payload(inst: str = "gridco"):
                          "ultima_leitura": None, "sem_dados": True})
             continue
         series = [(datetime.fromisoformat(ts), poa, ghi) for ts, poa, ghi, _ in merged]
-        diag = _diagnostico_etm(series, poari=[(datetime.fromisoformat(ts), ri) for ts, _, _, ri in merged])
+        # a IPOA pela conta do PR (_sunop_pr_one), da série que já veio: a SunOp é paga, nenhuma tag a mais (27/12/2026)
+        crua = [(datetime.fromisoformat(str(ts)[:19]), v) for ts, v in hist.get(paths.get("poa"), [])]
+        diag = _diagnostico_etm(series, poari=[(datetime.fromisoformat(ts), ri) for ts, _, _, ri in merged],
+                                poa_crua=crua, regua="sunop")
         # enriquece o sparkline com a 3ª curva (POA-RI), alinhada por amostragem
         k = max(1, len(merged) // 48)
         sp = merged[::k]
@@ -10825,7 +11446,7 @@ def api_sunop_etm_analise():
     inst = "axis" if flask_request.path.startswith("/api/axis/") else "gridco"
     force = flask_request.args.get("force", "0") == "1"
     d = _com_sunop_pausa(_swr(_si(inst)["analise_cache"], lambda: _build_sunop_analise_payload(inst), force))
-    return jsonify(_axis_etm_com_scada(d, force) if inst == "axis" else d)
+    return jsonify(_etm_resposta(_axis_etm_com_scada(d, force) if inst == "axis" else d))
 
 
 _axs_etm_cache = {"payload": None, "ts": 0.0, "_ttl": 900}
@@ -12341,6 +12962,7 @@ def _sunop_eventos_calc(inst, date_iso):
         un = USINA_DISPLAY.get(p, p)
         try:
             res = _trk_eventos_do_dia(p, p, data_br, curve=_sunop_curve_for(p, data_br, inst),
+                                      alvo=lambda: ((_si(inst)["trk_hist"].get((p, date_iso)) or {}).get("posal") or {}).values(),
                                       todos=[n.replace("TRK_", "Tracker ")
                                              for n in ((_si(inst)["meta"].get(p) or {}).get("trackers") or {})])
         except Exception:
@@ -13887,9 +14509,7 @@ def _religamentos_abertos_usina() -> dict:
 def _etm_leitura_por_pid() -> dict:
     """{plant_id: leitura mais nova da ESTAÇÃO} das análises de ETM em cache — nenhuma chamada nova."""
     out = {}
-    for nome in ("_etm_analise_cache", "_semp_etm_analise_cache", "_alveslima_etm_analise_cache",
-                 "_2capi_etm_analise_cache", "_pg_analise_cache", "_sunop_analise_cache", "_axis_analise_cache",
-                 "_gy_etm_cache", "_apo_etm_cache"):     # os nomes certos (11/11/2026: eram "_pg_etm_analise_cache"...)
+    for nome in _ETM_ANALISES:                           # os nomes certos (11/11/2026: eram "_pg_etm_analise_cache"...)
         c = globals().get(nome)
         for r in ((c or {}).get("payload") or {}).get("rows") or [] if isinstance(c, dict) else []:
             ul = r.get("ultima_leitura")
@@ -15639,6 +16259,42 @@ def _pv_trk_refina_curva(idusina, lst, date, fetch=False):
     _trk_parado_no_fim(lst, g)  # hoje: congelado longe da frota na última hora = parado, igual ao gráfico (02/12/2026)
 
 
+TRK_BAT_BAIXA = 20          # %: abaixo disso o tracker conta em `bateria.baixas` (27/12/2026, a aba "Usina" da ficha)
+
+
+def _pv_trk_baterias(regs) -> list:
+    """A carga da bateria (%) de cada tracker, do último registro dele na API PV (`crgBat`); None = não informado (27/12/2026,
+    Levi: "mostra a bateria dos trackers").
+
+    É porcentagem: o mesmo registro traz a tensão (`tBat`, 26,5 V) e a corrente (`cBat`) à parte, e o `crgBat` andava entre
+    51 e 81 nas usinas lidas em setembro (Brodowski Skid 2, Araputanga, Santa Cecilia 1). Na Tupi Paulista (12/09/2026) o
+    registrador vem sem escala: 581 com o `tBat` em 26.576 mV, décimos de %. Sem o `tBat`, quem diz a escala é a maioria da
+    usina. Fora de 0 a 100 é lixo (a mesma usina mandou 65343), o tracker sem comunicação (`aComm` 1) não tem a carga de
+    agora, e zero em TODOS é a usina que não informa, não a frota descarregada."""
+    cru = [None if (r or {}).get("aComm") == 1 else _num((r or {}).get("crgBat")) for r in regs]
+    com = [v for v in cru if v]
+    if not com:
+        return [None] * len(cru)
+    maioria_x10 = sum(1 for v in com if 100 < v <= 1000) * 2 > len(com)
+    out = []
+    for r, v in zip(regs, cru):
+        if v is not None:
+            tensao = _num(r.get("tBat"))
+            v = v / 10 if (maioria_x10 if tensao is None else tensao > 1000) else v
+            v = round(v, 1) if 0 <= v <= 100 else None
+        out.append(v)
+    return out
+
+
+def _trk_bateria_resumo(lst) -> dict:
+    """O resumo da usina: {"com": quantos trackers mandam a carga, "min": a menor, "min_id": de quem, "baixas": quantos abaixo
+    de TRK_BAT_BAIXA, "unidade": "%"}. Sem nenhum mandando, `com` 0 e o resto nulo."""
+    com = [(t["bat"], i, t["id"]) for i, t in enumerate(lst) if t.get("bat") is not None]
+    menor = min(com, default=(None, None, None))
+    return {"com": len(com), "min": menor[0], "min_id": menor[2],
+            "baixas": sum(1 for b, _i, _id in com if b < TRK_BAT_BAIXA) if com else None, "unidade": "%"}
+
+
 def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curvas=False) -> dict:
     """Analisa os trackers de UMA usina — fonte: API PV fixa desde 22/09/2026 (ver `_pv_trk_dia`;
     a PV Plataforma ficou como reserva). Instantâneo (overview, rápido): disparidade |posAg-posAl|
@@ -15647,7 +16303,7 @@ def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curva
     base = {"plant_id": idusina, "usina": nome_disp, "total": 0, "severos": 0, "medios": 0, "leves": 0,
             "fora_media": 0, "parados": 0, "desvios": 0, "atrasos": 0, "sem_alvo": False,
             "pior_disparidade": None, "media_angulo": None, "ultima_leitura": None,
-            "trackers": [], "tem_trackers": False}
+            "trackers": [], "tem_trackers": False, "bateria": _trk_bateria_resumo([])}
     try:
         date = date or datetime.now().strftime("%d/%m/%Y")
         # API PV FIXA primeiro (22/09/2026). A mesma busca já alimenta a curva, então no detalhe
@@ -15672,10 +16328,11 @@ def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curva
                         erro=f"API PV: {dia['erro']}" + (f" (reserva PV Plataforma: {erro_res})" if erro_res else ""))
     except Exception as e:                          # noqa: BLE001
         return dict(base, fonte_ok=False, erro=f"API PV: {type(e).__name__}: {str(e)[:160]}")
-    lst, atuais = [], []
+    lst, atuais, regs = [], [], []
     for inv in (j.get("dados") or []):
         for t in (inv.get("trackers") or []):
             ul = t.get("ultimaleitura") or {}
+            regs.append(ul)
             par = t.get("parametros") or {}
             atual = ul.get("posAg"); alvo = ul.get("posAl")
             atual = float(atual) if isinstance(atual, (int, float)) else None
@@ -15692,6 +16349,8 @@ def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curva
                         "disparidade": round(disp, 2) if disp is not None else None,
                         "amplitude": None, "max_disp": round(disp, 2) if disp is not None else None,
                         "status": status})
+    for t, bat in zip(lst, _pv_trk_baterias(regs)):
+        t["bat"] = bat
     lst.sort(key=lambda x: _pv_trk_num(x["id"]))
     # Alimenta o acumulador do dia (disparidade + ângulo) e marca os travados: amplitude
     # ~0 enquanto a usina girou → "parado" sobrepõe o status instantâneo (que perderia um
@@ -15735,7 +16394,7 @@ def _pv_trackers_analise(idusina, nome_disp, date=None, curva=False, fetch_curva
                  "desvio_medio": _trk_accum_desvio(idusina),
                  "media_angulo": round(sum(atuais) / len(atuais), 1) if atuais else None,
                  "ultima_leitura": _ult, "trackers": lst, "refinado": curva,
-                 **tk})
+                 "bateria": _trk_bateria_resumo(lst), **tk})
     _trk_alvo_mediana(base)   # fonte sem alvo → alvo inferido = mediana da frota (in-place)
     return base
 
@@ -16300,14 +16959,16 @@ def _trk_parado_desde_hist(pid, tracker, parado_agora=False):
     return desde
 
 
-def _trk_eventos_do_dia(idusina, nome, data_br, curve=None, todos=None):
+def _trk_eventos_do_dia(idusina, nome, data_br, curve=None, todos=None, alvo=None):
     """Eventos travou→voltou dos trackers de UMA usina num dia (data_br = DD/MM/YYYY).
     Retorna {cobertura, eventos:[{tracker, parada 'HH:MM', retorno 'HH:MM'|None, dur_min, desvio}]}
     (desvio = pico de afastamento do alvo/mediana da frota, em graus, durante o episódio).
     curve = {tracker: [{x,y}]} pronto (outras fontes); se None, busca a curva da API PV (trackerschart).
     todos = os trackers que a fonte lista (o catálogo da SunOp): quem não tem ponto no dia, com a frota lendo, vai para o
     `sem_comunicacao` do registro (`_trk_mudos`) — sem isto o tracker que emudeceu PARADO fechava o episódio como
-    "voltou (hora não registrada)" nas falhas, e não voltou."""
+    "voltou (hora não registrada)" nas falhas, e não voltou.
+    alvo = função que devolve as curvas de alvo que a leitura deixou na memória, para o gráfico pronto dos parados
+    (`_prova_trackers`): com a frota inteira parada, é a única referência."""
     g = curve if curve is not None else _pv_trk_grafico(idusina, data_br, fetch=True)
     if not g:
         return {"cobertura": 0.0, "eventos": []}
@@ -16530,11 +17191,13 @@ def _trk_eventos_do_dia(idusina, nome, data_br, curve=None, todos=None):
     # conta como parado (_trk_promove_semcom) e o registro só guardava "parado": a aba de falhas o punha no relatório
     # (Levi, 01/10/2026: "alguns trackers estão como 'parados' porém ficaram sem comunicação, não quero esses trackers
     # no relatório"). Setembro no PC: 5.597 tracker-dias parados de 559 trackers eram isso (1.065 → 738 MWh na aba).
+    mudos = sorted(_trk_semcom_set(g) | _trk_mudos(g, list(todos or []) + list(g)))
+    _prova_trackers(idusina, data_br, g, eventos, classes, mudos, alvo)
     return {"cobertura": round(cob_usina, 2), "eventos": eventos,
             "disponibilidade": disponibilidade, "disp_tempo": disp_tempo,
             "classes": classes,   # classes: {} = ok/limpo, None = falhou
             "inicio_rastreio": (f"{_w_r // 60:02d}:{_w_r % 60:02d}" if _est_r == "rastreia" else None),
-            "sem_comunicacao": sorted(_trk_semcom_set(g) | _trk_mudos(g, list(todos or []) + list(g)))}
+            "sem_comunicacao": mudos}
 
 
 def _trk_ev_dias(ini_iso, fim_iso):
@@ -18004,6 +18667,9 @@ def process_site_solaredge(site: dict) -> dict:
         _falhas_solaredge(site, devs, series)
     except Exception as e:                           # noqa: BLE001 — a régua da aba nunca derruba a tabela
         print(f"[falhas] RenoGrid {nome}: {e}")
+    # o quarto recém-fechado chega parcial e sobe na volta seguinte (10,5 kW, e 13,3 vinte minutos depois): vale o último
+    _curva_dia_soma("solaredge", sid, _curva_dia_pontos_se, site, strings, invs, series, power, refaz=True,
+                    relogio_h=_curva_dia_se_relogio(site))
     ativas = sum(1 for u in uuids if (power.get(u) is not None and power[u] > SE_STRING_MIN_W))
     total  = len(strings)
     # Esperadas vêm do BD_Performance (ESPERADO_INV); fallback = total físico
@@ -18107,6 +18773,20 @@ def _inv_eday_do_pr(invs: list, pr_invs: list) -> int:
     return n
 
 
+def _se_ultima_potencia(site_id, seriais, tzname):
+    """'AAAA-MM-DD HH:MM' (Brasília) da última potência destas strings hoje, ou None. A SolarEdge repete a última potência do
+    dia: em 27/12/2026 a Colíder 1, parada desde as 10:00, saía "com leitura" na hora em que a página abria. A hora está na
+    série que a mesma resposta deixa em `_se_serie_ultima` (no fuso da usina); sem a série, None: a tela não inventa a hora."""
+    serie = _se_serie_ultima.get(site_id) or {}
+    horas = [h for s in seriais for h, _w in serie.get(s) or ()]
+    if not horas:
+        return None
+    tz = _se_tz(tzname)
+    dia = datetime.now(timezone.utc).astimezone(tz).strftime("%Y-%m-%d")
+    lida = ler_data(f"{dia} {max(horas)}", "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+    return lida.astimezone(timezone(timedelta(hours=-3))).strftime("%Y-%m-%d %H:%M")
+
+
 def _se_plant_inversores(site_id: int) -> list:
     """Inversores + strings de um site SolarEdge (o detalhe que /api/solaredge/plant devolve), já com o eday de hoje."""
     # Busca timezone e nome do site (da lista, em cache curto)
@@ -18168,7 +18848,8 @@ def _se_plant_inversores(site_id: int) -> list:
         _fo = bool(_fora.get(parent))
         inversores.append({
             "id": parent, "nome": nome_disp, "nome_api": nome_inv,
-            "ultima_leitura": None, "falha_comunicacao": _sem_leitura, "desligado": desligado or _fo,
+            "ultima_leitura": _se_ultima_potencia(site_id, [s["deviceSerial"] for s in slist], tzname),
+            "falha_comunicacao": _sem_leitura, "desligado": desligado or _fo,
             "fora_da_conta": _fo,
             "strings_ativas": ativas, "total_strings": total,
             "str_esp": str_esp_inv, "diferenca": None if _fo else ativas - str_esp_inv,
@@ -18484,7 +19165,9 @@ def _sg_build(fonte):
                 aviso = str(e)
             except Exception as e:                   # noqa: BLE001 — uma usina não derruba a tabela
                 print(f"[scadaGridco] {cfg['id']}: {e}")
-        rows.append(_sg_avalia(fonte, cfg, leit)[0])
+        linha, invs = _sg_avalia(fonte, cfg, leit)
+        rows.append(linha)
+        _curva_dia_soma(_CURVA_DIA_APELIDO.get(fonte, fonte), cfg["id"], _curva_dia_pontos_sg, invs)
     rows.sort(key=lambda x: (severidade(x), x["usina"]))
     com = [r for r in rows if not r.get("sem_dados")]
     out = {"rows": rows,
@@ -18589,6 +19272,27 @@ def api_sg_etm_chart():
     return jsonify(payload)
 
 
+def _sg_etm_por_sensor(diag, diags) -> dict:
+    """A IPOA e a curva da ficha na usina com uma estação POR SENSOR (a Cedro: `estacao-poa`, `estacao-ghi`, `estacao-temp`,
+    27/12/2026). A linha é a de uma estação só, a de leitura mais nova, e a estação manda 0 no que não mede: com a
+    `estacao-ghi` na linha, a POA era uma reta no zero. O sensor zerado (pico abaixo de 20 W/m², a régua do
+    `_etm_sensores`) vem da estação que o mede; o resto da linha (pico, alarme, `spark`) não muda."""
+    def _lista(d, k):
+        return (d.get("c5") or {}).get(k) or [None] * ((ETM_C5_FIM - ETM_C5_INI) // 5)
+
+    def _pico(d, k):
+        return max((v for v in _lista(d, k) if v is not None), default=0)
+
+    def _de(k):
+        outra = max(diags, key=lambda d: _pico(d, k))
+        return outra if _pico(diag, k) < 20 <= _pico(outra, k) else diag
+    p, g = _de("poa"), _de("ghi")
+    if p is diag and g is diag:
+        return {}
+    return {"ipoa_dia": p["ipoa_dia"], "ipoa_ate": p["ipoa_ate"],
+            "c5": {"ini": ETM_C5_INI, "poa": _lista(p, "poa"), "ghi": _lista(g, "ghi")}}
+
+
 def _sg_etm_build(fonte: str) -> dict:
     rows, por_scada = [], {}
     for cfg in _sg.usinas(fonte):
@@ -18610,21 +19314,25 @@ def _sg_etm_build(fonte: str) -> dict:
             _gemeo_sg_estacao(fonte, cfg, ests)                  # o gêmeo pelo SCADA da Grid (30/11/2026): o que já veio
         base = {"usina": cfg["usina"], "plant_id": cfg["id"], "flags": [], "severidade": 3,
                 "spark": {"labels": [], "poa": [], "ghi": []}, "ultima_leitura": None, "sem_dados": True}
-        melhor = None
+        # o clima junta todas as estações da usina, também a que não mede irradiância (27/12/2026)
+        clima = _etm_clima(*[est.get("clima") or [] for est in ests or []])
+        melhor, diags = None, []
         for est in ests or []:
             diag = _diagnostico_etm(est["serie"], poari=est["poari"]) if est["serie"] else None
             if not diag or diag.get("ultima_leitura") is None:
                 continue
+            diags.append(diag)
             chave = (diag["ultima_leitura"], len(est["serie"]))
             if melhor is None or chave > melhor[0]:
                 melhor = (chave, diag, est)
         if melhor is None:
-            rows.append(dict(base, estacoes=len(ests or [])))
+            rows.append(dict(base, estacoes=len(ests or []), clima=clima))
             continue
         _ch, diag, est = melhor
         rows.append({"usina": cfg["usina"], "plant_id": cfg["id"], "sem_dados": False, **diag,
+                     **_sg_etm_por_sensor(diag, diags),
                      "estacao": est["estacao"], "estacoes": len(ests), "pluviometro": bool(est["chuva"]),
-                     "temp_mod": _temp_mod_do_dia(est.get("temp_modulo"))})
+                     "temp_mod": _temp_mod_do_dia(est.get("temp_modulo")), "clima": clima})
     rows.sort(key=lambda r: (0 if r.get("sem_dados") else 1 if r.get("severidade") == 0 else
                              2 if r.get("severidade") == 1 else 3, r["usina"]))
     return {"rows": rows, "fonte": fonte,
@@ -18638,7 +19346,7 @@ def _sg_etm_build(fonte: str) -> dict:
 def api_sg_etm_analise(fonte):
     force = flask_request.args.get("force", "0") == "1"
     try:
-        return jsonify(_swr(_SG_ETM_CACHE[fonte], lambda: _sg_etm_build(fonte), force))
+        return jsonify(_etm_resposta(_swr(_SG_ETM_CACHE[fonte], lambda: _sg_etm_build(fonte), force)))
     except _sg.SemAcesso as e:
         return jsonify({"rows": [], "aviso": str(e), "summary": {"total": 0}}), 200
 
@@ -18859,7 +19567,7 @@ def _sg_trk_registra(fonte, cfg, dia, trks):
     pid = str(cfg["id"])
     nome = _macro_usina_nome(cfg["usina"]) or cfg["usina"]
     data_br = ler_data(dia, "%Y-%m-%d").strftime("%d/%m/%Y")
-    res = _trk_eventos_do_dia(pid, nome, data_br, curve=curva, todos=sorted(trks))
+    res = _trk_eventos_do_dia(pid, nome, data_br, curve=curva, todos=sorted(trks), alvo=lambda: [t.get("alvo") for t in trks.values()])
     if res.get("eventos") is None:
         return None
     with _trk_eventos_lock:
@@ -19426,7 +20134,7 @@ def _pg_build_snapshot():
         _pow = {(pid, a["device_id"]): a.get("active_power")
                 for pid, lst in _ana.items() for a in lst}
     except Exception:
-        _pow = {}
+        _ana, _pow = {}, {}
 
     plants = {}
     for pid, pname, dev_id, dev_name, snum, curr, ts in recs:
@@ -19529,6 +20237,8 @@ def _pg_build_snapshot():
             "falha_comunicacao": bool(p["ts"] and
                                       (datetime.now() - p["ts"]).total_seconds() / 60 > COMM_ALERT_MINUTES),
         })
+    for pid, invs in detail.items():
+        _curva_dia_soma("pg", pid, _curva_dia_pontos_pg, invs, _ana.get(pid))
     summary.sort(key=lambda x: (severidade(x), x["usina"]))
     return summary, detail
 
@@ -20413,6 +21123,7 @@ def _somar_partes_da_usina(item, irmas):
     item["partes"] = [{"plant_id": x.get("plant_id"), "usina": x.get("usina_fonte") or x.get("usina"),
                        "status": x.get("status"), "qtd_inversores": x.get("qtd_inversores"),
                        "strings_faltando": x.get("strings_faltando"), "inv_off": x.get("inv_off"),
+                       "str_esp": x.get("str_esp"), "strings_ativas": x.get("strings_ativas"),
                        "causa": x.get("causa"), "ultima_leitura": x.get("ultima_leitura"),
                        "fora_da_fonte": bool(x.get("fora_da_fonte")),
                        # o logger do COS e o erro da API PV de cada planta (18/12/2026), só quando há
@@ -21295,40 +22006,127 @@ def _bdperf_pr_inv(usina, ano=None, mes=None):
     return out
 
 
+# ── O BD_Performance aberto UMA vez (27/12/2026) ───────────────────────────────────────────────────────────────────────
+# Cada pedido do histórico por inversor abria o Excel inteiro duas vezes: aqui, pela aba da usina, e no `_g_build`, por todas
+# as abas do cliente dela (na RenoGrid, a maior parte dos 27 s medidos em produção). E abria também só para descobrir que a
+# usina não tem aba: ~89 da Thopen não têm. Agora a lista de abas fica guardada por versão do BD, o mês lido de uma aba vale
+# 2 min (as duas contas da mesma resposta, e as partes da mesma usina) e a passada do worker (`_pr_mes_passada`) lê o livro de
+# uma vez para todas as usinas: o que ela leu fica no `_BDPERF_TL`, que só a thread dela enxerga, e sai no fim.
+import pr_do_mes as _pmes  # noqa: E402
+_BDPERF_TL = threading.local()                         # .livro = {"versao", "nomes", "meses": {(aba, ano, mês): ...}}
+_BDPERF_ABAS = {"lidas": (None, ())}                   # (versão, os nomes das abas)
+_BDPERF_MEMO = collections.OrderedDict()               # (versão, aba, ano, mês) → (quando, {"dias", "pontos"})
+_BDPERF_MEMO_S, _BDPERF_MEMO_N = 120, 12
+_bdperf_memo_lock = threading.Lock()
+
+
+def _bdperf_versao():
+    """A versão do BD_Performance que o `_bd_readable()` entrega agora: a hora do banco; sem ele, a data do arquivo; None
+    quando não se sabe (aí nada se guarda)."""
+    v = _bd_api_versao() if _BD_MEM else None
+    if v:
+        return v
+    try:
+        return "arquivo %s" % os.path.getmtime(_bd_readable_path())
+    except Exception:                                                         # noqa: BLE001
+        return None
+
+
+def _bdperf_livro() -> tuple:
+    """(o BD_Performance legível, a versão dele). A versão é a de ANTES de ler, quando já havia uma em memória: se outra thread
+    carregar o BD novo no meio, o que se leu conta como o mais velho e se relê; com a versão nova, valeria até o BD mudar
+    outra vez."""
+    antes = _bdperf_versao()
+    rd = _bd_readable()
+    return rd, _bdperf_versao() if antes is None or antes.startswith("arquivo") else antes
+
+
+def _bdperf_abas() -> tuple:
+    """Os nomes das abas do BD_Performance: uma abertura do Excel por versão."""
+    livro = getattr(_BDPERF_TL, "livro", None)
+    if livro:
+        return livro["nomes"]
+    rd, versao = _bdperf_livro()
+    v, nomes = _BDPERF_ABAS["lidas"]
+    if versao is not None and v == versao:
+        return nomes
+    import openpyxl
+    wb = openpyxl.load_workbook(rd, read_only=True, data_only=True)
+    try:
+        nomes = tuple(wb.sheetnames)
+    finally:
+        wb.close()
+    _BDPERF_ABAS["lidas"] = (versao, nomes)
+    return nomes
+
+
+def _bdperf_aba(usina):
+    """A aba da usina no BD_Performance, ou None. Pela grafia do cadastro e, sem ela, pela chave tolerante: a Demerval Lobao
+    do cadastro é "Demerval Lobão" na aba e ficava sem histórico (27/12/2026)."""
+    k, f = _nrm(usina or ""), _ger_fold(usina)
+    if not k:
+        return None
+    abas = _bdperf_abas()
+    return next((s for s in abas if _nrm(s) == k), None) or next((s for s in abas if f and _ger_fold(s) == f), None)
+
+
+def _bdperf_aba_mes(aba: str, ano: int, mes: int) -> dict:
+    """{"dias", "pontos"} do mês de uma aba (`pr_do_mes.mes_da_aba`): do que a passada já leu, do que se leu há pouco ou do
+    Excel. Quem recebe não altera: o objeto é o guardado."""
+    livro = getattr(_BDPERF_TL, "livro", None)
+    if livro and (aba, ano, mes) in livro["meses"]:
+        return livro["meses"][(aba, ano, mes)]
+    rd, versao = _bdperf_livro()
+    k = (versao, aba, ano, mes)
+    with _bdperf_memo_lock:
+        ent = _BDPERF_MEMO.get(k)
+    if ent and k[0] is not None and time.time() - ent[0] < _BDPERF_MEMO_S:
+        return ent[1]
+    import openpyxl
+    wb = openpyxl.load_workbook(rd, read_only=True, data_only=True)
+    try:
+        lido = _pmes.mes_da_aba(wb[aba].iter_rows(values_only=True), [(ano, mes)])[(ano, mes)]
+    finally:
+        wb.close()
+    with _bdperf_memo_lock:
+        _BDPERF_MEMO[k] = (time.time(), lido)
+        _BDPERF_MEMO.move_to_end(k)
+        while len(_BDPERF_MEMO) > _BDPERF_MEMO_N:
+            _BDPERF_MEMO.popitem(last=False)
+    return lido
+
+
+def _bdperf_le_livro(meses, quais) -> dict:
+    """Uma abertura do Excel para os `meses` [(ano, mês)] das abas que `quais()` diz (chamado já com a lista de abas à mão).
+    Fica no `_BDPERF_TL` da thread que chamou, e é ela que solta (`_BDPERF_TL.livro = None`)."""
+    import openpyxl
+    rd, versao = _bdperf_livro()
+    wb = openpyxl.load_workbook(rd, read_only=True, data_only=True)
+    try:
+        livro = _BDPERF_TL.livro = {"versao": versao, "nomes": tuple(wb.sheetnames), "meses": {}}
+        for aba in quais():
+            if aba in livro["nomes"] and (aba, *meses[0]) not in livro["meses"]:
+                for (a, m), lido in _pmes.mes_da_aba(wb[aba].iter_rows(values_only=True), meses).items():
+                    livro["meses"][(aba, a, m)] = lido
+    finally:
+        wb.close()
+    return livro
+
+
 def _bdperf_inv_dias(usina: str, ano: int, mes: int) -> dict:
     """{dia ISO: {"ipoa": kWh/m² ou None, "inv": {nome: kWh}}} da aba da usina no BD_Performance — só dias FECHADOS.
     Mesmas colunas do _bdperf_pr_inv ("Inversor ..."), mas SEM pular o dia sem IPOA: no histórico a geração
     interessa mesmo quando o analista rejeitou a DEF (o PR daquele dia fica vazio; a energia, não)."""
-    k = _nrm(usina)
-    out = {}
     try:
-        import openpyxl
-        hoje_d = datetime.now().date()
-        wb = openpyxl.load_workbook(_bd_readable(), read_only=True, data_only=True)
-        nome = next((s for s in wb.sheetnames if _nrm(s) == k), None)
-        if not nome:
-            wb.close(); return out
-        it = wb[nome].iter_rows(values_only=True)
-        hdr = next(it, None) or ()
-        invc = [(i, str(h).strip()) for i, h in enumerate(hdr) if h and str(h).startswith("Inversor")]
-        ii = next((i for i, h in enumerate(hdr) if h and "IPOA" in str(h) and "DEF" in str(h)), None)
-        etmc = [i for i, h in enumerate(hdr) if h and "IPOA" in str(h).upper() and "ETM" in str(h).upper()]
-        for r in it:
-            d = r[1] if len(r) > 1 else None
-            if not (isinstance(d, datetime) and d.year == ano and d.month == mes and d.date() < hoje_d):
-                continue
-            ipd = r[ii] if (ii is not None and ii < len(r)) else None
-            ip = ipd if (isinstance(ipd, (int, float)) and ipd > 0.5) else None
-            if ip is None:                # DEF em branco/rejeitada → melhor IPOA medida (ETM) do dia
-                cand = [r[i] for i in etmc if i < len(r) and isinstance(r[i], (int, float)) and r[i] > 0.5]
-                ip = max(cand) if cand else None
-            inv = {nm: round(float(r[i]), 1) for i, nm in invc if i < len(r) and isinstance(r[i], (int, float))}
-            if inv or ip is not None:
-                out[d.strftime("%Y-%m-%d")] = {"ipoa": round(float(ip), 2) if ip is not None else None, "inv": inv}
-        wb.close()
+        aba = _bdperf_aba(usina)
+        if not aba:
+            return {}
+        hoje = datetime.now().date().isoformat()
+        return {d: {"ipoa": e["ipoa"], "inv": dict(e["inv"])}
+                for d, e in _bdperf_aba_mes(aba, ano, mes)["dias"].items() if d < hoje}
     except Exception as e:                                                    # noqa: BLE001 — planilha travada/ausente: fica sem essa fonte
-        print(f"[inv-hist] BD_Performance {usina}: {e}")
-    return out
+        _inv_leitura_falhou("BD_Performance", e, usina)
+        return {}
 
 
 @app.route("/api/inv/pr-mes")
@@ -21994,6 +22792,32 @@ def api_g_mensal():
                     "motivo": None if out else "sem dia no BD_Performance para esta usina (sem aba diária)"})
 
 
+def _g_metas_do_mes(disp, u, ano, mes) -> dict:
+    """A potência e as metas de uma usina do BD_Performance no mês, como o /api/g/diario as dá: o PR previsto, os MWp e, por
+    dia, a geração (P50) e a IPOA previstas."""
+    dias_mes = calendar.monthrange(ano, mes)[1]
+    rec = pr_previsto(disp, ano, mes)
+    mger = (rec.get("p50_mwh") / dias_mes) if (rec and rec.get("p50_mwh")) else None
+    mpoa = (rec.get("ipoa_previsto") / dias_mes) if (rec and rec.get("ipoa_previsto")) else None
+    return {"meta": (rec or {}).get("pr_previsto"),
+            # potência da UFV (MWp) — base da perda estimada das corretivas; cai no
+            # cadastro Equipamentos (linha "UFV") quando o Info Geral não tem
+            "pot": (info_geral(disp) or {}).get("potencia_mwp")
+                   or (round((_pot_ufv(disp) or _pot_ufv(u) or 0) / 1000.0, 4) or None),
+            "meta_ger": round(mger, 2) if mger else None, "meta_poa": round(mpoa, 2) if mpoa else None}
+
+
+def _g_diario_da_aba(cli, u, ano, mes) -> dict:
+    """O /api/g/diario de UMA usina do BD_Performance lendo só a aba dela, para o histórico por inversor (27/12/2026): a rota
+    monta com o pandas todas as abas do cliente, dia a dia desde o começo, e na RenoGrid isso levava quase todos os 27 s da
+    ficha. Os campos e os números são os da rota (tests/test_pr_do_mes_27_12.py compara os dois); dos pontos só saem o dia e
+    a IPOA, que é o que o histórico usa."""
+    disp = (INFO_GERAL.get(_nrm(u), {}) or {}).get("usina", u)
+    reg = _g_registry()[0].get(disp) or {}
+    pts = _bdperf_aba_mes(reg["sheet"], ano, mes)["pontos"] if reg.get("cliente") == cli else []
+    return {"usina": disp, **_g_metas_do_mes(disp, u, ano, mes), "pontos": pts}
+
+
 @app.route("/api/g/diario")
 def api_g_diario():
     cli = flask_request.args.get("cliente", "")
@@ -22019,9 +22843,7 @@ def api_g_diario():
                         "meta_poa": round(mpoa, 2) if mpoa else None, "pontos": pts})
     _, dia = _g_get(cli)
     disp = (INFO_GERAL.get(_nrm(u), {}) or {}).get("usina", u)
-    g = info_geral(disp)
-    pot_mwp = (g or {}).get("potencia_mwp")
-    rec = pr_previsto(disp, ano, mes)
+    pot_mwp = (info_geral(disp) or {}).get("potencia_mwp")
     pts = []
     if not dia.empty:
         sub = dia[(dia["usina"] == disp) & (dia["ano"] == ano) & (dia["mes"] == mes)]
@@ -22033,14 +22855,7 @@ def api_g_diario():
             pts.append({"dia": int(r["data"].day), "realizado": pr,
                         "geracao": round(float(ger) / 1000.0, 2) if pd.notna(ger) else None,
                         "poa": round(float(poa), 2) if pd.notna(poa) else None})
-    mger = (rec.get("p50_mwh") / dias_mes) if (rec and rec.get("p50_mwh")) else None
-    mpoa = (rec.get("ipoa_previsto") / dias_mes) if (rec and rec.get("ipoa_previsto")) else None
-    return jsonify({"usina": disp, "meta": (rec or {}).get("pr_previsto"),
-                    # potência da UFV (MWp) — base da perda estimada das corretivas; cai no
-                    # cadastro Equipamentos (linha "UFV") quando o Info Geral não tem
-                    "pot": pot_mwp or (round((_pot_ufv(disp) or _pot_ufv(u) or 0) / 1000.0, 4) or None),
-                    "meta_ger": round(mger, 2) if mger else None,
-                    "meta_poa": round(mpoa, 2) if mpoa else None, "pontos": pts})
+    return jsonify({"usina": disp, **_g_metas_do_mes(disp, u, ano, mes), "pontos": pts})
 
 
 @app.route("/api/g/inversores")
@@ -23605,10 +24420,14 @@ _pg_analise_cache = {"payload": None, "ts": 0.0}
 
 def _build_pg_analise_payload():
     # dbt congelado → curva do dia vem da tabela CRUA public.raw_weather_station (hoje LOCAL)
+    # o clima (27/12/2026) vem das MESMAS linhas, sem o ::float: o que a estação não tem é "-" (o `rain_signal` das usinas
+    # 16 e 27), e a conversão de um texto derruba a consulta inteira, com a aba da Thopen junto
     sql = """
       SELECT w.power_plant_id, p.name, (w.timestamp AT TIME ZONE 'America/Sao_Paulo') AS ts,
              (w.json_data->>'irradiance_poa')::float, (w.json_data->>'irradiance_ghi')::float,
-             (w.json_data->>'module_temperature')::float
+             (w.json_data->>'module_temperature')::float,
+             w.json_data->'air_temperature', w.json_data->'wind_speed', w.json_data->'rain_signal', w.json_data->'accumulated_rain',
+             w.device_id
       FROM public.raw_weather_station w
       LEFT JOIN public.tb_power_plants p ON p.id = w.power_plant_id
       WHERE w.timestamp >= ((now() AT TIME ZONE 'America/Sao_Paulo')::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'
@@ -23619,23 +24438,29 @@ def _build_pg_analise_payload():
     recs = cur.fetchall(); conn.close()
 
     plants = {}
-    for pid, nome, ts, poa, ghi, tmod in recs:
+    for pid, nome, ts, poa, ghi, tmod, ar, vento, chove, acum, dev in recs:
         if not _cob_entra("pg", pid):                    # tirada na tela (Fontes do tempo real)
             continue
-        p = plants.setdefault(pid, {"sup": (nome or f"Usina {pid}").strip(), "serie": [], "tm": []})
+        p = plants.setdefault(pid, {"sup": (nome or f"Usina {pid}").strip(), "serie": [], "tm": [], "poa": [], "cl": {}})
         p["serie"].append((ts, _etm_clamp(float(poa) if poa is not None else None),
                                _etm_clamp(float(ghi) if ghi is not None else None)))
         p["tm"].append((ts, tmod))                        # a temperatura do módulo (17/12/2026)
+        p["poa"].append((ts, poa))                        # como o PR do dia a lê (_pg_pr_build), para a IPOA ser a mesma
+        # uma lista por equipamento. A Santo Inácio XII manda duas séries no MESMO equipamento, uma delas com o módulo em 10 °C
+        # ao meio-dia: ali quem barra o número é o `_clima_mente`
+        p["cl"].setdefault(dev, []).append((ts, _sg.clima_do_ponto({
+            "module_temperature": tmod, "air_temperature": ar, "wind_speed": vento, "rain_signal": chove, "accumulated_rain": acum})))
     rows = []
     for pid, p in plants.items():
-        diag = _diagnostico_etm(p["serie"])
+        diag = _diagnostico_etm(p["serie"], poa_crua=p["poa"], regua="pg")
         usina = USINA_DISPLAY.get(p["sup"], p["sup"])
         if diag["ultima_leitura"] is None:
             rows.append({"usina": usina, "plant_id": pid, "flags": [], "severidade": 3,
                          "spark": {"labels": [], "poa": [], "ghi": []},
                          "ultima_leitura": None, "sem_dados": True})
         else:
-            rows.append({"usina": usina, "plant_id": pid, "sem_dados": False, **diag, "temp_mod": _temp_mod_do_dia(p["tm"])})
+            rows.append({"usina": usina, "plant_id": pid, "sem_dados": False, **diag, "temp_mod": _temp_mod_do_dia(p["tm"]),
+                         "clima": _etm_clima(*p["cl"].values())})
     rows.sort(key=lambda x: (x["severidade"], x["usina"]))
     return {
         "rows": rows,
@@ -23651,7 +24476,7 @@ def _build_pg_analise_payload():
 def api_pg_etm_analise():
     force = flask_request.args.get("force", "0") == "1"
     try:
-        return jsonify(_swr(_pg_analise_cache, _build_pg_analise_payload, force))
+        return jsonify(_etm_resposta(_swr(_pg_analise_cache, _build_pg_analise_payload, force)))
     except Exception as e:
         return jsonify({"error": str(e), "rows": [], "summary": {}}), 500
 
@@ -24829,12 +25654,12 @@ def api_owen_etm_analise():
            if flask_request.args.get("force") == "1" else _2capi_etm_analise_cache.get("payload"))
     rows = _2c_linhas_api((_pl or {}).get("rows"))
     rows.sort(key=lambda x: (x.get("severidade", 3), x["usina"]))
-    return jsonify({"rows": rows, "summary": {
+    return jsonify(_etm_resposta({"rows": rows, "summary": {
         "total": len(rows),
         "criticos": sum(1 for r in rows if r["severidade"] == 0),
         "atencao":  sum(1 for r in rows if r["severidade"] == 1),
         "sem_dados": sum(1 for r in rows if r.get("sem_dados"))},
-        "cache_ts": datetime.now().strftime("%H:%M:%S")})
+        "cache_ts": datetime.now().strftime("%H:%M:%S")}))
 
 
 # ══ Strings SEM CORRENTE (agora) — espelho de "Trackers parados (agora)" ═════════════════════════
@@ -25994,16 +26819,31 @@ def api_owen_strings_data():
         "stale": bool(_pl) and _venceu}, _sem_geracao_api_pv))
 
 
+def _2c_da_mesma_usina(plant_id) -> tuple:
+    """As plantas da API PV que uma linha da 2C junta: a Ipixuna do Pará são três, uma por UG, e o Tempo real soma as três na linha
+    da primeira. A usina de uma planta só devolve ela mesma."""
+    return next((ids for ids in _2C_STR_PLANTAS.values() if plant_id in ids), (plant_id,))
+
+
 @app.route("/api/owen/strings/plant/<plant_id>")
 def api_owen_strings_plant(plant_id):
     # Usina da 2C que a API PV enxerga (id numérico da conta oem@): o drill é o da API PV — mesmo formato de
     # inversor/strings que o do e-mail, então a tela não muda (11/09/2026, "tudo junto").
     if str(plant_id).isdigit() and int(plant_id) in PV_FONTES.get("2capi", set()):
+        pid, force = int(plant_id), flask_request.args.get("force") == "1"
+        # `inteira=1` (a ficha da Sala, 27/12/2026): todas as plantas da usina, cada inversor com a dele. Faltando uma, a falha é da
+        # leitura inteira: 14 dos 20 inversores sem uma palavra seria o mesmo engano de mostrar 8.
+        ids = _2c_da_mesma_usina(pid) if flask_request.args.get("inteira") == "1" else (pid,)
         try:
-            invs = _pv_plant_inversores(int(plant_id), force=flask_request.args.get("force") == "1")
+            if len(ids) == 1:
+                invs = _pv_plant_inversores(pid, force=force)
+            else:
+                with ThreadPoolExecutor(max_workers=len(ids)) as ex:
+                    lidas = list(ex.map(lambda p: _pv_plant_inversores(p, force=force), ids))
+                invs = [dict(i, plant_id=p) for p, l in zip(ids, lidas) for i in l]
         except Exception as e:                                                # noqa: BLE001
             return jsonify({"error": "falha", "detalhe": f"{type(e).__name__}: {e}"}), 504
-        return jsonify({"plant_id": int(plant_id), "inversores": invs, "sub_fonte": "api"})
+        return jsonify({"plant_id": pid, "inversores": invs, "sub_fonte": "api", **({"plantas": list(ids)} if len(ids) > 1 else {})})
     # o código do e-mail (ARA, IPX…) não tem mais drill: a 2C inteira vem da API PV pelo id (03/10/2026)
     return jsonify({"plant_id": plant_id, "inversores": [], "error": "usina da 2C sem id da API PV"}), 404
 
@@ -26397,7 +27237,8 @@ def _owen_eventos_calc(date_iso):
     for code in _2c_codigos():
         un = _owen_nome(code)
         try:
-            res = _trk_eventos_do_dia(code, un, data_br, curve=_owen_curve_for(code, data_br))
+            res = _trk_eventos_do_dia(code, un, data_br, curve=_owen_curve_for(code, data_br),
+                                      alvo=lambda: [t.get("alvo") for t in ((_2c_trk_api_memo.get(date_iso) or (0, {}))[1].get(code) or {}).values()])
         except Exception:
             continue
         if res.get("eventos") is not None:            # PERSISTE no histórico global → "parado desde" do 2C (_trk_parado_desde_hist)
@@ -26901,7 +27742,9 @@ def _pg_eventos_calc(date_iso, ov_rows=None):
         pid, nome = r["plant_id"], r["usina"]
         un = _macro_usina_nome(nome) or nome
         try:
-            res = _trk_eventos_do_dia(pid, nome, data_br, curve=_pg_curve_for(pid, data_br))
+            res = _trk_eventos_do_dia(pid, nome, data_br, curve=_pg_curve_for(pid, data_br),
+                                      alvo=lambda: [t.get("alvo") for t in (compacto.abre((_pg_trk_curva_cache.get((str(pid), date_iso, date_iso)) or {})
+                                                                                         .get("dados")) or {}).values()])
         except Exception:
             return un, str(pid), None, []
         if res.get("eventos") is not None:            # PERSISTE no histórico global → "parado desde" do PG
@@ -26984,13 +27827,7 @@ def _ipoa_from_meteo(recs: list):
             continue
         pts.append((t, max(0.0, float(poa))))
     pts.sort()
-    area = 0.0
-    for (t0, p0), (t1, p1) in zip(pts, pts[1:]):
-        dt = (t1 - t0).total_seconds() / 3600.0
-        if dt <= 0 or dt > 0.5:          # descarta gaps > 30 min
-            continue
-        area += (p0 + p1) / 2.0 * dt
-    return round(area / 1000.0, 3) if area > 0 else None
+    return _irr_integra(pts, IPOA_REGUA["pv"][0])      # descarta gaps > 30 min
 
 
 def _pv_pr_collect(token: str, plant: dict) -> dict:
@@ -28902,6 +29739,7 @@ def _prewarm_loop():
             ("Apolo trackers", _apo_trk_cache,       _build_apo_trk_payload),   # os 96 da Rio do Peixe (03/11/2026)
             ("GreenYellow ETM", _gy_etm_cache,       lambda: _sg_etm_build("greenyellow")),   # a estação (11/11/2026)
             ("Apolo ETM",      _apo_etm_cache,       lambda: _sg_etm_build("apolo")),
+            ("Axis ETM scadaGridco", _axs_etm_cache, lambda: _sg_etm_build("axisscada")),     # só o 1º pedido do web a montava (27/12/2026)
             ("PG ETM",         _pg_etm_cache,        _build_pg_etm_payload),
             ("PG ETM análise", _pg_analise_cache,    _build_pg_analise_payload),
             ("PG trackers",    _pg_trk_cache,        _pg_trackers_overview),
@@ -29053,12 +29891,14 @@ def _persist_registry():
         "gy_trk":        _gy_trk_cache,
         "gy_etm":        _gy_etm_cache,
         "apo_etm":       _apo_etm_cache,
+        "axs_etm":       _axs_etm_cache,
         "pg_etm":        _pg_etm_cache,
         "pg_analise":    _pg_analise_cache,
         "pg_trk":        _pg_trk_cache,
         "pv_pr":         _pv_pr_cache,
         "semp":          _semp_cache,
         "alveslima":     _alveslima_cache,
+        "alveslima_analise": _alveslima_etm_analise_cache,   # o worker já montava, e o web servia a do 1º pedido (27/12/2026)
         "2capi":         _2capi_cache,
         "2capi_etm":     _2capi_etm_cache,
         "2capi_analise": _2capi_etm_analise_cache,
@@ -29823,7 +30663,8 @@ def _iniciar_loops_de_fundo():
                  _falhas_backfill_sunop_loop,   # curva de strings da SunOp dos dias passados → registro da aba
                  _falhas_backfill_pv_loop,      # idem da API PV, pela corrente (só no servidor: a cota é da conta)
                  _tranc_watch_loop,         # strings trancadas: o web grava, o worker tem de reler
-                 _ai_prepara_loop,          # a Análise de inversores: o livro dos BDs lido de noite, em disco (16/12/2026)
+                 _ai_prepara_loop,          # a Análise de inversores: o livro dos BDs lido de noite, em disco (16/12/2026);
+                                            # e a tabela do PR do mês por inversor da ficha da usina (27/12/2026)
                  _janitor_loop):            # impede o processo de dias inchar sem teto
         # o túnel só funciona no PC Windows (cloudflared): no servidor era uma thread à toa (02/11/2026, auditoria do
         # worker, achado 16). Saíram do worker em 02/12/2026 (Levi: "o WhatsApp morreu"; as telas foram para a Sala de
@@ -31928,6 +32769,8 @@ def _falhas_registra(fonte, dia, pid, usina, curvas, zero=None, piso=None, ids=N
                     _FALHAS_MORTAS.pop(k, None)
     except Exception as e:
         print(f"[falhas] régua nova em {fonte}/{pid} {dia}: {e}")
+        return
+    _prova_strings(fonte, dia, pid, curvas, ent["mortas"], "W" if fonte == "solaredge" else "A")      # o gráfico pronto dela
 
 
 _falhas_comb_reg = {}                  # plant_id → ts da leitura da combiner já registrada
@@ -32726,6 +33569,7 @@ def _falhas_backfill_sunop(inst, hoje=None):
             if ent:
                 ent["origem"] = "backfill"
                 novos[p] = ent
+                _prova_strings(fonte, iso, p, curvas, ent["mortas"])
         if novos:
             with _falhas_mortas_lock:
                 _FALHAS_MORTAS.setdefault((fonte, iso), {}).update(novos)
@@ -32864,6 +33708,7 @@ def _falhas_backfill_pv(hoje=None, maximo=None):
             ent["origem"] = "backfill"
             with _falhas_mortas_lock:
                 _FALHAS_MORTAS.setdefault(("pv", iso), {})[pid] = ent
+            _prova_strings("pv", iso, pid, curvas, ent["mortas"])
             _falhas_persistir_mortas()             # já no arquivo: a memória tem teto e o live apara o dia antigo
             n += 1
         est.setdefault(iso, {})[pid] = round(time.time())   # sem leitura na API: não volta a pedir
@@ -33428,6 +34273,19 @@ def _mural_bytes(mes):
     return (ent or {}).get("bytes")
 
 
+def _mural_da_usina(mes, nomes):
+    """WEB: as quedas de uma usina no mês, para a ficha dela. O índice por usina é montado uma vez por versão do pacote (o
+    pacote inteiro em objetos Python não fica na memória, só as quedas)."""
+    b = _mural_bytes(mes)
+    if not b:
+        return None
+    import mural_perdas as _mural
+    ent = _mural_mem.get(mes) or {}
+    if "quedas" not in ent:
+        ent["quedas"] = _mural.quedas(json.loads(b))
+    return _mural.quedas_da_usina(ent["quedas"], nomes)
+
+
 def _falhas_publicar(mes, pacote, meses=None):
     """Grava o pacote do mês JÁ no formato da resposta da API (quente, mês, meses): o web serve os bytes.
     Os desvios do gráfico de trackers (`trackers.desvios`, milhares de linhas no mês) saem do pacote e vão para um arquivo
@@ -33790,6 +34648,10 @@ def _falhas_cos_loop():
             _mural_em_dia()
         except Exception as e:                          # noqa: BLE001 — a tela segue com o Mural de antes
             print(f"[mural] não refeito (tenta em {MURAL_MIN_S // 60} min): {type(e).__name__}: {e}")
+        try:
+            _prova_quedas_em_dia()
+        except Exception as e:                          # noqa: BLE001 — a tela fica sem o gráfico das quedas do dia
+            print(f"[prova] quedas do dia (tenta em 10 min): {type(e).__name__}: {e}")
 
 
 _falhas_cos_visto = {"em": None}
@@ -34695,14 +35557,18 @@ def _ai_prepara_passada(hora):
 
 
 def _ai_prepara_loop(intervalo=900):
-    """Roda no WORKER, de 15 em 15 min (o BD do fechamento das 23:30 fica pronto de noite)."""
-    from zoneinfo import ZoneInfo
+    """Roda no WORKER, de 15 em 15 min (o BD do fechamento das 23:30 fica pronto de noite). Depois do livro da Análise de
+    inversores, a tabela do PR do mês da ficha da usina (`_pr_mes_passada`, 27/12/2026): a falha de uma não cala a outra."""
     time.sleep(180)
     while True:
         try:
-            _ai_prepara_passada(datetime.now(ZoneInfo("America/Sao_Paulo")).hour)
+            _ai_prepara_passada(_pr_mes_agora().hour)
         except Exception as e:                                   # noqa: BLE001
             print(f"[analise-inv] preparar falhou: {e}")
+        try:
+            _pr_mes_passada(_pr_mes_agora())
+        except Exception as e:                                   # noqa: BLE001
+            print(f"[pr-mes] a passada falhou: {type(e).__name__}: {e}")
         time.sleep(intervalo)
 
 
@@ -36339,17 +37205,42 @@ def api_sala_cos_strings():
                     "fora": fora})
 
 
+def _sala_dp_tabelas() -> dict:
+    """As tabelas da aba De-para da Sala: as de `_depara_tabelas`, só as que têm linha, com a Axis do scadaGridco junto. As cinco
+    usinas da Axis saem desse outro cache (`_axs_cache`), que o editor não lê: sem ele, a PEIII e a Ponto Belo, ligadas e
+    lendo, sairiam com "falta ligar" (27/12/2026). Fonte sem tabela, ou com a tabela vazia, fica de fora: sem ela não dá para
+    afirmar que falta ligar."""
+    t = dict(_depara_tabelas())
+    t["axis"] = list(t.get("axis") or []) + list((_axs_cache.get("payload") or {}).get("rows") or [])
+    return {f: rows for f, rows in t.items() if rows}
+
+
+def _sala_dp_conferido_em():
+    """Quando o cadastro foi conferido com o do Nexus pela última vez ("27/12 16:33:50"), ou None (o da aba, ou sem leitura). O
+    `carregado_em` é a hora da última RECARGA, que só anda quando o cadastro muda: de manhã, com tudo em dia, parecia velho."""
+    lido = getattr(_EN_ESTADO.get("leitor_total"), "lido_em", None) if _EN_ESTADO.get("fonte") == "nexus" else None
+    try:
+        return ler_data(lido[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).astimezone(_BRT).strftime("%d/%m %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+
+
 @app.route("/api/sala/depara")
 def api_sala_depara():
     """O de-para REAL de uma usina (Levi, 16/11/2026: "Tem que vir o de-para real!"): o que o cadastro desta plataforma
     diz de cada inversor dela. ?usina=<nome de exibição> → {chaves: [{chave, exibicao, inversores: [{esup (o nome que a
     fonte manda), nome (o da plataforma), cod_fracttal, nome_fracttal, cabine, esp (strings esperadas), kwp, ug}]}]}.
     Sai do que já está na memória (a mesma carga do `/api/admin/de-para/cadastro`), só leitura, para quem abre a Sala; o
-    editor continua sendo administração. Uma usina pode ter mais de uma chave (a "Coração 1 (111)" e a "Coração 2 (112)")."""
+    editor continua sendo administração. Uma usina pode ter mais de uma chave (a "Coração 1 (111)" e a "Coração 2 (112)").
+    Cada chave leva as `plantas` a que está ligada ([{fonte, id, usina}], 27/12/2026): com duas chaves, só assim a tela sabe
+    qual delas é a planta aberta. `fontes_lidas` = as fontes com a tabela na memória agora: chave sem planta só é "falta
+    ligar" se a fonte dela estiver ali. `conferido_em` = a última conferência do cadastro com o do Nexus."""
     usina = " ".join((flask_request.args.get("usina") or "").split())
     if not usina:
         return jsonify({"ok": False, "motivo": "diga a usina"}), 400
     alvo, apelidos, out = _nrm(usina), set(_dp_aliases()), []
+    tabelas = _sala_dp_tabelas()
+    plantas = _dp_plantas_das_chaves(tabelas=tabelas)
     num = lambda x: x if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) != float("inf") else None
     for chave in sorted(set(ESPERADO_INV) | set(EQUIP_NAMES)):
         if chave in apelidos or alvo not in {_nrm(chave), _nrm(USINA_DISPLAY.get(chave) or ""), _nrm(USINA_GRUPO.get(chave) or "")}:
@@ -36369,7 +37260,8 @@ def api_sala_depara():
             invs.append({"esup": esup, "nome": nome, "esp": num(esp.get(esup)), "kwp": num(k), "ug": par.get(esup) or None,
                          "cod_fracttal": next((cods[_nrm(n)] for n in (esup, nome) if n and _nrm(n) in cods), None),
                          "nome_fracttal": rot.get("nome_fracttal"), "cabine": rot.get("cabine")})
-        out.append({"chave": chave, "exibicao": USINA_GRUPO.get(chave) or USINA_DISPLAY.get(chave) or None, "inversores": invs})
+        out.append({"chave": chave, "exibicao": USINA_GRUPO.get(chave) or USINA_DISPLAY.get(chave) or None, "inversores": invs,
+                    "plantas": plantas.get(chave, [])})
     # A usina que o cadastro guarda só pelo nome de EXIBIÇÃO (a GreenYellow e a Sal Energia não têm "Equipamento
     # Supervisório": ver `_sg_cadastro`): em 17/11/2026 a Castelo do Piauí vinha "sem chave", com as esperadas no Tempo
     # real. O que há é o nome da plataforma, as esperadas, o kWp e o código do Fracttal; o nome na fonte não está no cadastro.
@@ -36384,8 +37276,12 @@ def api_sala_depara():
                 nf_ = None
             invs.append({"esup": None, "nome": nome, "esp": num(e), "kwp": num(pot.get(_nrm(nome))), "ug": None,
                          "cod_fracttal": cod, "nome_fracttal": nf_, "cabine": None})
-        out.append({"chave": usina, "exibicao": usina, "por_exibicao": True, "inversores": invs})
-    return jsonify({"ok": True, "usina": usina, "chaves": out, "carregado_em": _EN_ESTADO.get("carregado_em")})
+        # sem chave do supervisório, a ligação é o próprio nome: a planta é a linha da tabela com ele
+        minhas = [{"fonte": f, "id": r.get("plant_id"), "usina": r.get("usina")} for f, rows in tabelas.items() for r in rows
+                  if alvo in {_nrm(r.get("usina") or ""), _nrm(_macro_usina_nome(r.get("usina")))}]
+        out.append({"chave": usina, "exibicao": usina, "por_exibicao": True, "inversores": invs, "plantas": minhas})
+    return jsonify({"ok": True, "usina": usina, "chaves": out, "fontes_lidas": sorted(tabelas),
+                    "carregado_em": _EN_ESTADO.get("carregado_em"), "conferido_em": _sala_dp_conferido_em()})
 
 
 _sala_pacote_mem = {"marca": None, "dado": None}
@@ -36809,6 +37705,115 @@ def api_sala_idade():
     return jsonify(dado)
 
 
+_RX_CURVA_DIA_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}")
+
+
+def _curva_dia_linha(fonte, pid):
+    """(a fonte tem linhas em memória, a linha da usina) na tabela que o Tempo real mostra. Nada é montado aqui."""
+    linhas = _pa_linhas_tempo_real(fonte)
+    if fonte == "axis":                                      # a aba junta a Axis da SunOp e a do SCADA da Grid
+        linhas = [r for c in (_axis_cache, _axs_cache) for r in (c.get("payload") or {}).get("rows") or []]
+    return bool(linhas), next((r for r in linhas if str(r.get("plant_id")) == pid), None)
+
+
+def _curva_dia_motivo(fonte, linha, hoje) -> str:
+    """Por que a usina não tem curva hoje, na língua de quem lê a tela."""
+    if not CURVA_DIA_LIGADA:
+        return "a curva do dia está desligada nesta máquina"
+    if fonte == "sunop" and SUNOP_COLETA == "ronda":
+        return "nesta máquina a Athon vem pronta do servidor, sem a potência por inversor"
+    if linha is None:
+        return "a tabela do Tempo real ainda está carregando"
+    ult = str(linha.get("ultima_leitura") or "")
+    if linha.get("sem_dados") or ult[:10] != hoje or ult[11:16] < "05:00":
+        pausa = _sunop_pausa_rotulo(_sunop_pausa()) if fonte == "sunop" else ""     # no domingo ela não vai começar
+        return pausa + ": a usina não foi lida hoje" if pausa else "a leitura de hoje desta usina ainda não começou"
+    # a mediana por inversor (na SunOp o `pot_med` é o total, ou um sinal de que produz); a RenoGrid não a traz na linha
+    if fonte == "solaredge" or isinstance(linha.get("pot_inv_med", linha.get("pot_med")), (int, float)):
+        return "a curva de hoje desta usina entra na próxima leitura dela"
+    return "a fonte não manda a potência por inversor"
+
+
+@app.route("/api/sala/curva-dia")
+def api_sala_curva_dia():
+    """A curva de potência de HOJE de cada inversor da usina, em blocos de 5 min das 05h às 19h: o que as voltas do tempo
+    real já leram (`curva_dia.py`). ?fonte=<a chave da fonte na Sala>&id=<o plant_id da linha>. Nunca vai à fonte: só lê o
+    arquivo do dia. Sem ele, `vazia` com o motivo. `kw` nulo = sem leitura naquele bloco, não 0. `relogio_h` (só quando há)
+    = horas a somar para pôr a curva no horário de Brasília."""
+    fonte = (flask_request.args.get("fonte") or "").strip()
+    fonte, pid = _CURVA_DIA_APELIDO.get(fonte, fonte), (flask_request.args.get("id") or "").strip()
+    if fonte not in _CURVA_DIA_FONTES:
+        return jsonify({"ok": False, "motivo": "fonte: uma das fontes do Tempo real"}), 400
+    tem, linha = _curva_dia_linha(fonte, pid)
+    if linha is None and (tem or not _RX_CURVA_DIA_ID.fullmatch(pid)):
+        return jsonify({"ok": False, "motivo": "id: a usina como o Tempo real desta fonte a chama"}), 400
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    # o arquivo é por planta, e a linha da Ipixuna do Pará (2C) são três: a curva da usina era a de 8 dos 20 inversores
+    plantas = [str(p) for p in _2c_da_mesma_usina(int(pid))] if fonte == "2capi" and pid.isdecimal() else [pid]
+    try:
+        cs = [(p, c) for p, c in ((p, _cdia.le(fonte, p, hoje, pasta=CURVA_DIA_DIR)) for p in plantas) if c]
+    except OSError as e:
+        _curva_dia_avisa(fonte, pid, e)
+        return jsonify({"ok": True, "vazia": True, "motivo": "a curva de hoje desta usina não abriu agora: a tela tenta de novo"})
+    if not cs:
+        return jsonify({"ok": True, "vazia": True, "motivo": _curva_dia_motivo(fonte, linha, hoje)})
+    c, inv = dict(cs[0][1], lido=max(str(x.get("lido") or "") for _p, x in cs)), []
+    for p, x in cs:
+        # o desconsiderado no de-para durante o dia: o arquivo ainda o traz, e a tabela já não
+        fora = _dp_desc_ids(p) if fonte in _CURVA_DIA_ID_NUMERO and fonte != "pg" else ()
+        dela = [{"id": int(i) if fonte in _CURVA_DIA_ID_NUMERO and i.isdecimal() else i, "nome": e["nome"], "kw": e["kw"]} for i, e in x["inv"].items()]
+        inv += [i for i in dela if i["id"] not in fora]
+    inv.sort(key=lambda i: (_pa.chave_natural(i["nome"]), str(i["id"])))
+    return jsonify({"ok": True, **{k: c[k] for k in ("dia", "ini", "passo", "n", "lido", "relogio_h") if k in c},
+                    "grandeza": _pa.grandeza(next((f for f in _pa.FONTES if f["fonte"] == fonte), {})), "inv": inv})
+
+
+PROVA_MAX_USINAS, PROVA_MAX_DIAS = 40, 120       # uma usina tem poucas plantas; a lista geral mostra 50 linhas por página
+
+
+@app.route("/api/sala/provas")
+def api_sala_provas():
+    """O gráfico pronto das ocorrências (`prova_ocorrencia.py`). ?mes=AAAA-MM&pid=<usina>[&pid=…] = tudo o que a usina guardou no
+    mês; ?dia=<usina>|<AAAA-MM-DD>[&dia=…] = só as strings e os trackers desses dias (a lista de todas as usinas), e ?desde= no
+    lugar de dia, o 1º dia guardado a partir dele (a que segue parada). Só lê arquivo. → {"ok", "p": {usina: [linhas]},
+    "falhou": [a que não abriu agora]}."""
+    a, pedido, depois = flask_request.args, {}, {}
+    dias = [(q, False) for q in a.getlist("dia")] + [(q, True) for q in a.getlist("desde")]
+    if dias:
+        for q, segue in dias:
+            pid, _, dia = q.rpartition("|")
+            if not pid or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])-\d{2}", dia):
+                return jsonify({"ok": False, "motivo": "dia e desde: <usina>|<AAAA-MM-DD>"}), 400
+            meses = pedido.setdefault(pid, {})
+            if segue:
+                depois.setdefault(pid, set()).add(dia)
+            else:
+                meses.setdefault(dia[:7], set()).add(dia)
+        if len(dias) > PROVA_MAX_DIAS:
+            return jsonify({"ok": False, "motivo": f"dia e desde: até {PROVA_MAX_DIAS} por vez"}), 400
+        partes = "st"
+    else:
+        mes, partes = a.get("mes") or "", None
+        pids = [pid for pid in dict.fromkeys(a.getlist("pid")) if pid]
+        if not pids or len(pids) > PROVA_MAX_USINAS or not _prova.MES.match(mes):
+            return jsonify({"ok": False, "motivo": f"mes=AAAA-MM e pid (até {PROVA_MAX_USINAS})"}), 400
+        # a linha da Ipixuna do Pará (2C) são três plantas, e a queda de cada uma está no arquivo dela
+        irmas = [str(p) for pid in pids if pid.isdecimal() and len(pid) < 12 for p in _2c_da_mesma_usina(int(pid))]
+        pedido = {pid: {mes: None} for pid in pids + irmas}
+    out, falhou = [], []
+    for pid, meses in pedido.items():
+        try:                                                 # as linhas já são JSON: vão como estão, sem abrir e fechar de novo
+            ls = [x for mes in sorted(meses) for x in _prova.linhas(PROVA_DIR, pid, mes, meses[mes], partes)]
+            hoje = datetime.now().strftime("%Y-%m-%d")
+            ls = sorted({*ls, *(x for d in depois[pid] for x in _prova.desde(PROVA_DIR, pid, d, hoje))}) if pid in depois else ls
+            out.append(json.dumps(pid, ensure_ascii=False) + ":[" + ",".join(ls) + "]")
+        except OSError as e:
+            _prova_avisa("leitura", pid, e)
+            falhou.append(pid)
+    return app.response_class('{"ok":true,"p":{' + ",".join(out) + "}" + (',"falhou":' + json.dumps(falhou, ensure_ascii=False) if falhou else "")
+                              + "}", mimetype="application/json")
+
+
 def _sala_scada_lista():
     agora = time.time()
     if _sala_scada_mem["lista"] is None or agora - _sala_scada_mem["ts"] > SALA_SCADA_TTL:
@@ -36818,8 +37823,8 @@ def _sala_scada_lista():
 
 @app.route("/api/sala/scada/raiox")
 def api_sala_scada_raiox():
-    """O raio-x do SCADA da Grid: o que cada usina do supervisório tem (inversores, trackers, estações), pela lista de
-    10 min (2 chamadas). A tela cruza com as usinas do Tempo real e mostra o que a fonte de cada uma não traz."""
+    """O raio-x do SCADA da Grid: o que cada usina do supervisório tem (inversores, trackers, estações, medidores), pela lista
+    de 10 min (2 chamadas). A tela cruza com as usinas do Tempo real e mostra o que a fonte de cada uma não traz."""
     if not _sg.configurado():
         return jsonify({"ok": False, "motivo": "sem a chave do SCADA da Grid nesta máquina"}), 503
     try:
@@ -36827,14 +37832,15 @@ def api_sala_scada_raiox():
     except Exception as e:                                       # noqa: BLE001
         return jsonify({"ok": False, "motivo": f"o SCADA da Grid não respondeu ({type(e).__name__}: {str(e)[:120]})"}), 502
     return jsonify({"ok": True, "lido_em": datetime.fromtimestamp(_sala_scada_mem["ts"]).strftime("%H:%M"),
-                    "usinas": [{k: x[k] for k in ("id", "nome", "via", "inv_total", "tipos", "trackers", "estacoes")} for x in lista]})
+                    "usinas": [{k: x[k] for k in ("id", "nome", "via", "inv_total", "tipos", "trackers", "estacoes", "medidores")}
+                               for x in lista]})
 
 
 @app.route("/api/sala/scada")
 def api_sala_scada():
-    """Os trackers e a estação de AGORA de uma usina no SCADA da Grid (?usina=<nome no Tempo real>), para a Sala de
-    controle mostrar o que a fonte da usina não traz. 1 chamada para os trackers e 1 para a estação, só do que a usina
-    tem (o raio-x diz), em série com o resto da plataforma. Sem histórico: é a leitura da hora."""
+    """Os trackers, a estação e o medidor de AGORA de uma usina no SCADA da Grid (?usina=<nome no Tempo real>), para a Sala
+    de controle mostrar o que a fonte da usina não traz. 1 chamada para os trackers e 1 para a estação e o medidor, só do
+    que a usina tem (o raio-x diz), em série com o resto da plataforma. Sem histórico: é a leitura da hora."""
     usina = " ".join((flask_request.args.get("usina") or "").split())
     if not usina:
         return jsonify({"ok": False, "motivo": "informe a usina"}), 400
@@ -36855,11 +37861,13 @@ def api_sala_scada():
         if not x:
             return jsonify({"ok": True, "situacao": "fora_do_scada"})
         out = {"ok": True, "situacao": "tem", "scada": {"id": x["id"], "nome": x.get("nome")}, "duas": x["duas"],
-               "quando": datetime.now().strftime("%H:%M"), "trackers": None, "estacoes": []}
+               "quando": datetime.now().strftime("%H:%M"), "trackers": None, "estacoes": [], "medidores": []}
         if x.get("trackers"):
             out["trackers"] = _sala.trackers_de_agora(_sg.get(f"/api/trackers/{x['id']}"))
-        if x.get("estacoes"):
-            out["estacoes"] = _sala.estacoes_de_agora(_sg.get(f"/api/mqtt/{x['id']}"), _sg.COM_OK)
+        if x.get("estacoes") or x.get("medidores"):
+            mq = _sg.get(f"/api/mqtt/{x['id']}")                 # a estação e o medidor vêm na mesma resposta (27/12/2026)
+            out["estacoes"] = _sala.estacoes_de_agora(mq, _sg.COM_OK)
+            out["medidores"] = _sala.medidores_de_agora(mq, _sg.COM_OK)
     except Exception as e:                                       # noqa: BLE001 — o SCADA fora é dito, não vira "sem tracker"
         return jsonify({"ok": False, "motivo": f"o SCADA da Grid não respondeu ({type(e).__name__}: {str(e)[:120]})"}), 502
     return jsonify(out)
@@ -37032,10 +38040,14 @@ def api_painel_falhas_desvios():
 @app.route("/api/painel/falhas/mural")
 def api_painel_falhas_mural():
     """O Mural da Sala no mês (?mes=AAAA-MM): as perdas de todos os tipos, em kWh, por ocorrência e por dia, prontas
-    para a tela somar (22/12/2026). Antes da 1ª conta do worker, ou no mês sem o livro do COS: pronto:false."""
+    para a tela somar (22/12/2026). Antes da 1ª conta do worker, ou no mês sem o livro do COS: pronto:false.
+    Com ?usina= (repetível: o nome da usina aberta e o da física), só as quedas dela, para a aba Usina da ficha."""
     mes = flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")
     if not re.fullmatch(r"\d{4}-\d{2}", mes):
         return jsonify({"pronto": False, "erro": "mês inválido"}), 400
+    nomes = [n for n in flask_request.args.getlist("usina") if n.strip()]
+    if nomes:
+        return jsonify(_mural_da_usina(mes, nomes) or {"pronto": False, "mes": mes})
     b = _mural_bytes(mes)
     if not b:
         return jsonify({"pronto": False, "mes": mes, "meses": [m for m in _falhas_meses() if _mtime(_mural_arquivo(m))]})
@@ -38336,6 +39348,38 @@ def _fecha_dia_anterior(dia=None):
 # a lacuna ser resolvida na base (aquele JSON ficou órfão e pode ser apagado).
 
 
+_INV_FALHA = threading.local()                                # .bases: o que não se leu na conta em curso desta thread
+
+
+def _inv_leitura_falhou(base: str, erro, usina: str = "") -> None:
+    """Uma base não respondeu. Vai para o log e para a lista da conta em curso: a resposta diz ISSO, em vez de dizer que a
+    usina não tem aba, e não vira tabela guardada (`_pr_mes_monta`, 27/12/2026)."""
+    print(f"[inv-hist] {base} {usina}: {type(erro).__name__}: {erro}")
+    bases = getattr(_INV_FALHA, "bases", None)
+    if isinstance(bases, list) and base not in bases:
+        bases.append(base)
+
+
+class _DiasDaAba(dict):
+    """{dia ISO: {"ipoa", "inv"}} de uma aba, sabendo de onde veio: `aba` é o nome dela; `outra`, a usina dona quando não é a
+    que se pediu (a física); `cortou`, se saíram inversores que não eram da usina pedida."""
+    aba, outra, cortou = "", "", False
+
+
+def _bdthopen_aba(usina):
+    """O nome com que o BD_Thopen guarda a usina (a coluna Usina da aba diária), ou None. Igual ao da plataforma; ou o nome de
+    hoje de quem mudou (a Areia Branca é Pacaembu desde 09/12/2026, `fonte_api.NOMES_NOVOS`); ou pela chave tolerante:
+    'Piracicaba I' na plataforma é 'Piracicaba 1' na aba."""
+    import dashboard_thopen as _dth
+    _dth._wb()                                                # garante o índice das abas diárias (cache do 5080)
+    chaves = list(_dth._state.get("daily") or {})
+    for n in (usina, _dth.fonte_api.nome_novo(usina)):
+        if n in chaves:
+            return n
+    alvo = _ger_fold(usina)
+    return next((k for k in chaves if _ger_fold(k) == alvo), None) if alvo else None
+
+
 def _bdthopen_inv_dias(usina: str, ano: int, mes: int) -> dict:
     """{dia ISO: {"ipoa", "inv": {nome da coluna: kWh}, "validacao"}} da aba diária da usina no BD_Thopen — só dias
     FECHADOS (data < hoje).
@@ -38343,16 +39387,14 @@ def _bdthopen_inv_dias(usina: str, ano: int, mes: int) -> dict:
     "Para usinas Thopen as informações de histórico do diagnóstico tem que pegar do BD_Thopen" (Levi, 08/09/2026): é
     a base consolidada (fechamento das 23:30, correções), lida pelo PostgreSQL via bd_api — nunca o Excel, e não
     mais o banco cru do supervisório (raw_inverter, que carrega a sobra da meia-noite). A aba é achada pelo nome de
-    exibição com a chave tolerante: 'Piracicaba I' na plataforma é 'Piracicaba 1' na coluna Usina da aba."""
+    exibição (`_bdthopen_aba`), e o nome dela vai no `.aba` do que se devolve."""
     import dashboard_thopen as _dth
-    out = {}
+    out = _DiasDaAba()
     try:
-        _dth._wb()                                            # garante o índice das abas diárias (cache do 5080)
-        chaves = list(_dth._state.get("daily") or {})
-        alvo = _ger_fold(usina)
-        nome = usina if usina in chaves else next((k for k in chaves if _ger_fold(k) == alvo), None)
+        nome = _bdthopen_aba(usina)
         if not nome:
             return out
+        out.aba = nome
         hoje_d = datetime.now().date()
         for r in _dth._daily_inversores(nome):
             d = r.get("data")
@@ -38364,19 +39406,26 @@ def _bdthopen_inv_dias(usina: str, ano: int, mes: int) -> dict:
                 out[d.strftime("%Y-%m-%d")] = {"ipoa": round(ip, 2) if ip and ip > 0 else None, "inv": inv,
                                                 "validacao": r.get("validacao")}
     except Exception as e:                                                    # noqa: BLE001 — API fora: fica sem essa fonte
-        print(f"[inv-hist] BD_Thopen {usina}: {e}")
+        _inv_leitura_falhou("BD_Thopen", e, usina)
+        return _DiasDaAba()                                                   # meia aba não é a aba
     return out
 
 
-def _inv_nome_de(fonte: str, pid):
-    """Tradutor nome da FONTE → nome de EXIBIÇÃO pelo cache de PR de hoje (id, nome_api). A aba do BD_Thopen da
-    Ibaté 1 chama 'inversor 10' o que a plataforma mostra como 'Inversor 1.10'; sem PR, fica o nome da fonte."""
+def _inv_tradutor(det):
+    """Tradutor nome da FONTE → nome de EXIBIÇÃO de uma lista de inversores (id, nome_api, nome)."""
     api2nome = {}
-    for x in _inv_hist_pr_detail(fonte, pid):
+    for x in det:
         for k in (x.get("nome_api"), x.get("id")):
             if k is not None:
                 api2nome[_nrm(str(k))] = x.get("nome") or str(k)
     return lambda k: api2nome.get(_nrm(str(k)), str(k))
+
+
+def _inv_nome_de(fonte: str, pid, usina: str = ""):
+    """O tradutor dos inversores de uma usina, pelo cadastro: a aba do BD_Thopen da Ibaté 1 chama 'inversor 10' o que a
+    plataforma mostra como 'Inversor 1.10'; quem não está no cadastro fica com o nome da fonte. `usina` = o nome, para quando
+    a lista de usinas da fonte ainda não está neste processo (o web que acabou de subir)."""
+    return _inv_tradutor(_inv_hist_pr_detail(fonte, pid) or _inv_det_da_usina(fonte, usina))
 
 
 def _inv_energia_soma(dias: dict) -> tuple:
@@ -38432,7 +39481,7 @@ def api_inv_energia_mes(fonte, pid):
                 origem = org
                 break
         if origem == "bd_thopen":
-            nome_de = _inv_nome_de(fonte, pid)
+            nome_de = _inv_nome_de(fonte, pid, usina)
             inv = {nome_de(k): v for k, v in inv.items()}
         return jsonify({"dia": _dia, "usina": usina, "inversores": inv,
                         "origem": origem or ("bd_thopen" if _inv_usina_thopen(fonte, usina) else "bd_performance"),
@@ -38448,7 +39497,7 @@ def api_inv_energia_mes(fonte, pid):
             if not e.get("inv") or d in dias_m:
                 continue
             if org == "bd_thopen":
-                nome_de = nome_de or _inv_nome_de(fonte, pid)
+                nome_de = nome_de or _inv_nome_de(fonte, pid, usina)
                 dias_m[d] = {"inv": {nome_de(k): v for k, v in e["inv"].items()}}
             else:
                 dias_m[d] = {"inv": e["inv"]}
@@ -38473,7 +39522,12 @@ def api_inv_energia_mes(fonte, pid):
 #     (régua do /api/inv/pr-mes).
 #   • PR do dia = ger ÷ (IPOA × pot); meta do dia = P50/dia × fatia; meta pelo IPOA = pot × IPOA × PR meta — é a
 #     "Meta ger. IPOA" da cascata, por inversor: o que o sol que veio permitia.
+#   • a PARTE de uma usina física (27/12/2026, "Santo Antônio da Platina 2"): a conta é a da física e a resposta leva só os
+#     inversores da parte (`_inv_parte`), com a fatia deles na potência e nas metas. Cada inversor sai com os números que a
+#     física dá, e a soma das partes fecha com ela.
+#   • nome e kWp do inversor: do cadastro em memória (`_inv_hist_pr_detail`). Abrir o histórico não pede nada a fonte.
 #   O dia em curso só entra depois das 19h: antes disso é geração parcial.
+#   A resposta pronta fica em disco, uma por usina e mês: "A tabela pronta do PR do mês", mais abaixo.
 _inv_hist_cache: dict = {}
 _inv_hist_lock = threading.Lock()
 _INV_HIST_TTL = 600
@@ -38547,21 +39601,102 @@ def _inv_bloco_da_sub_usina(dias: dict, usina: str) -> dict:
     return out if achou else dias
 
 
+def _inv_chave(usina):
+    """A chave do cadastro (a "Usina Supervisório") de uma usina pelo nome de exibição, ou None."""
+    u = (usina or "").strip()
+    if u in POWER_INV:
+        return u
+    k = _nrm(u)
+    return next((s for s, d in USINA_DISPLAY.items() if _nrm(d) == k and s in POWER_INV), None) if k else None
+
+
+def _inv_parte(pid, usina: str):
+    """A PARTE de uma usina física que a fonte separa em plantas (a "Santo Antônio da Platina 2", da "Santo Antonio do
+    Platina"), ou None quando o nome é o de uma usina inteira.
+
+    A Sala abre a ficha pela parte desde 22/11/2026, e as bases são da FÍSICA. Levi, 27/12/2026: "Eu tentei no caso de Santo
+    Antônio da Platina e não carregou PR, é porque não tem ETM". A estação existe: pela parte vinham 10 dias, sem PR e sem
+    meta; pela física, 26 dias e PR 69,2%. As 33 usinas que o cadastro separa estavam assim.
+    Quem diz que é a parte é o NOME, e não o id: o id que vem com o nome da física é o de uma das plantas dela (a pior do
+    momento), e quem pede a física quer a usina inteira. Só quando a Sala teve de pôr " · <id>" no nome (repetido, ou igual ao
+    de outra usina; `sala_controle.plantas_da_usina`) vale o id, pela lista de usinas que o processo já tem em memória.
+    → {"nome", "fisica", "chave" (a do cadastro, ou None), "invs" (os inversores dela, de exibição), "por_id"}"""
+    nome = re.sub(r"\s*\(\d+\)\s*$", "", str(usina or "")).strip()
+    sufixo = f" · {pid}"
+    por_id = pid not in (None, "") and nome.endswith(sufixo)
+    if por_id:
+        nome = nome[:-len(sufixo)].strip()
+        chave = next((str(p.get("nome") or "").strip() for p in (_plants_cache.get("data") or []) if str(p.get("id")) == str(pid)), None)
+        chave = chave if chave in USINA_GRUPO else None
+        fisica = USINA_GRUPO.get(chave) or _macro_usina_nome(nome)
+    else:
+        fisica = _macro_usina_nome(nome)
+        irmas = [c for c, f in list(USINA_GRUPO.items()) if f == fisica] if nome else []
+        # a física que o cadastro escreve também como chave não conta como parte dela ("Tucano 1" e o código da Tucano 1)
+        if sum(1 for c in irmas if _nome_base(c) != _nrm(fisica)) < 2 or _ger_fold(nome) == _ger_fold(fisica):
+            return None
+        chave = (next((c for c in irmas if _nome_base(c) == _nrm(nome)), None)
+                 or next((c for c in irmas if _ger_fold(c) == _ger_fold(nome)), None))
+    return {"nome": nome, "fisica": fisica, "chave": chave, "por_id": por_id,
+            "invs": list(dict.fromkeys((EQUIP_NAMES.get(chave) or {}).values()))}
+
+
+def _inv_da_parte(parte: dict, nomes) -> list:
+    """Dos inversores da aba da física, os da parte: os do cadastro dela e, sem nenhum igual, os do bloco do nome ("Barretos
+    2" → 2.x). O cadastro vem primeiro porque o bloco erra: a Ceilandia 1.2 tem os 2.x e os 3.x. Nenhum = lista vazia: a
+    parte nunca vira a usina inteira."""
+    cad = {_nrm(n) for n in parte["invs"]}
+    so = [n for n in nomes if _nrm(n) in cad]
+    bloco = None if (so or parte["por_id"]) else re.search(r"(\d+)\s*$", parte["nome"])
+    return so or [n for n in nomes if bloco and (re.findall(r"\d+", str(n)) or [None])[0] == bloco.group(1)]
+
+
+def _inv_corta(dias: dict, usina: str, outra: str) -> dict:
+    """Da aba de `outra` (a usina física), só os inversores da `usina`. A parte leva os dela (`_inv_da_parte`) ou nada, como no
+    histórico: a Pacaembu 1.2 não tem nenhum na aba, e receberia os 6 da usina inteira. A que só divide a aba com a irmã (Nova
+    Londrina 1 e 2) leva os do cadastro dela e, sem nenhum igual, os do bloco do nome (`_inv_bloco_da_sub_usina`, que devolve
+    tudo quando nada casa)."""
+    if not dias:
+        return dias
+    nomes, parte = {k for e in dias.values() for k in (e.get("inv") or {})}, _inv_parte(None, usina)
+    if parte:
+        so = set(_inv_da_parte(parte, nomes))
+    else:
+        cad = {_nrm(n) for n in (EQUIP_NAMES.get(_inv_chave(usina)) or {}).values()}
+        so = {n for n in nomes if _nrm(n) in cad}
+    if so:
+        out = {d: dict(e, inv={k: v for k, v in (e.get("inv") or {}).items() if k in so}) for d, e in dias.items()}
+    else:
+        out = {} if parte else _inv_bloco_da_sub_usina(dias, usina)
+    r = _DiasDaAba(out)
+    r.aba, r.outra, r.cortou = getattr(dias, "aba", "") or outra, outra, {k for e in out.values() for k in (e.get("inv") or {})} != nomes
+    return r
+
+
 def _inv_dias_por_base(fonte: str, usina: str, ano: int, mes: int) -> list:
     """[(origem, {dia ISO: {"ipoa", "inv": {...}}})] na ordem de confiança, só das bases que cabem à usina:
-    Thopen → BD_Thopen (aba da usina; sem ela, a da usina física filtrada pelo bloco) e BD_Performance de reserva;
-    demais → só BD_Performance. Quem consome pega, por dia, a primeira base com dado — e diz a `origem`."""
+    Thopen → BD_Thopen (aba da usina; sem ela, a da usina física, só com os inversores desta) e BD_Performance de reserva;
+    demais → só BD_Performance. Quem consome pega, por dia, a primeira base com dado — e diz a `origem`.
+    A aba da física vale também no BD_Performance (27/12/2026): a Santo Antônio da Platina 1 parava no dia 10, onde a aba do
+    BD_Thopen acabava, com os dias 11 a 26 na aba da física de lá."""
     if not (usina or "").strip():
         return []
-    bases = []
+    fisica, bases = _macro_usina_nome(usina), []
+    outras = [fisica] if fisica and _nrm(fisica) != _nrm(usina) else []
     if _inv_usina_thopen(fonte, usina):
         bdt = _bdthopen_inv_dias(usina, ano, mes)
         for alt in ([] if bdt else _inv_usina_fisica_cands(usina)):
-            bdt = _inv_bloco_da_sub_usina(_bdthopen_inv_dias(alt, ano, mes), usina)
+            bdt = _inv_corta(_bdthopen_inv_dias(alt, ano, mes), usina, alt)
             if bdt:
+                outras.append(alt)
                 break
         bases.append(("bd_thopen", bdt or {}))
-    bases.append(("bd_performance", _bdperf_inv_dias(usina, ano, mes)))
+    bdp = _bdperf_inv_dias(usina, ano, mes)
+    for alt in ([] if bdp else dict.fromkeys(outras)):       # só a física: "Linhares 1" (Axis) não é parte da "Linhares"
+        bdp = _inv_corta(_bdperf_inv_dias(alt, ano, mes), usina, alt)
+        if bdp:
+            break
+    bases.append(("bd_performance", bdp or {}))
     return bases
 
 
@@ -38573,25 +39708,120 @@ def _inv_sem_base(fonte: str, usina: str) -> str:
         return f"a usina '{usina}' não tem aba diária com geração por inversor no BD_Thopen neste mês"
     if not usina:
         return "sem o nome da usina não dá para achar a aba no BD_Performance"
-    return f"a usina '{usina}' não tem aba com colunas de inversor no BD_Performance — a coleta precisa criá-las"
+    return f"a usina '{usina}' não tem aba com colunas de inversor no BD_Performance: a coleta precisa criá-las"
+
+
+def _inv_abas_da_usina(fonte: str, usina: str) -> list:
+    """[(base, nome da aba)] das bases que cabem à usina em que ela tem aba PRÓPRIA, tenha ou não geração no mês."""
+    out = []
+    for base, acha in ([("BD_Thopen", _bdthopen_aba)] if _inv_usina_thopen(fonte, usina) else []) + [("BD_Performance", _bdperf_aba)]:
+        try:
+            aba = acha(usina)
+        except Exception as e:                                                # noqa: BLE001 — sem a lista de abas não dá para dizer
+            _inv_leitura_falhou(base, e, usina)
+            continue
+        if aba:
+            out.append((base, aba))
+    return out
+
+
+def _inv_lista(nomes) -> str:
+    ns = sorted(nomes, key=_inv_hist_ord)
+    return ", ".join(ns) if len(ns) < 3 else f"{ns[0]} a {ns[-1]} ({len(ns)})"
+
+
+def _inv_motivo(fonte: str, usina: str, base_de: str, ano: int, mes: int, agora: datetime, falhas: list, parte=None, vieram=()) -> str:
+    """Por que não veio dia nenhum, o de verdade (27/12/2026): as 5 da Sal Energia têm a aba, com o mês criado e os inversores
+    vazios, e a tela dizia "não tem aba com colunas de inversor"; e o BD fora do ar dava o mesmo texto da usina sem aba.
+    `parte` e `vieram`: a parte de uma usina física e os inversores que a aba da física trouxe, quando nenhum é dela."""
+    if not (usina or "").strip():
+        return _inv_sem_base(fonte, "")
+    abas = _inv_abas_da_usina(fonte, base_de)
+    if falhas:
+        return f"não deu para ler o {' e o '.join(falhas)} agora; tente de novo em alguns minutos"
+    pedido, corrente, no_mes = (ano, mes), (agora.year, agora.month), f"em {mes:02d}/{ano}"
+    if pedido > corrente:
+        return f"{mes:02d}/{ano} ainda não começou"
+    if pedido == corrente and agora.day == 1:
+        return "o mês começou hoje: o primeiro dia só entra depois de fechado"
+    if parte and vieram:
+        if not parte["invs"]:
+            return f"o cadastro não diz quais inversores da usina '{parte['fisica']}' são da '{usina}'"
+        return (f"a aba da usina '{parte['fisica']}' não tem geração dos inversores da '{usina}' {no_mes}: "
+                f"o cadastro diz {_inv_lista(parte['invs'])} e vieram {_inv_lista(vieram)}")
+    if abas:
+        return f"a aba '{abas[0][1]}' do {abas[0][0]} {'ainda ' if pedido == corrente else ''}não tem geração por inversor {no_mes}"
+    return _inv_sem_base(fonte, base_de)
+
+
+def _inv_det_do_cadastro(chave) -> list:
+    """Os inversores de uma chave do cadastro: {id, nome_api (os da fonte), nome (o de exibição), pot_kwp}."""
+    return [{"id": sup, "nome_api": sup, "nome": nome, "pot_kwp": _pot_inv(chave, sup, nome)}
+            for sup, nome in (EQUIP_NAMES.get(chave) or {}).items()]
 
 
 def _inv_hist_pr_detail(fonte: str, pid) -> list:
-    """Inversores do cache de PR de HOJE da fonte ({nome, nome_api, id, pot_kwp}) — a mesma potência que o PR usa."""
-    hoje = datetime.now().date().isoformat()
+    """Os inversores da planta pelo CADASTRO em memória, com a potência que o PR usa.
+
+    Até 27/12/2026 vinham do PR de HOJE da fonte: só para saber o nome e o kWp, abrir o histórico de uma usina montava o PR da
+    frota inteira (na Athon pela SunOp, que é paga; na Thopen, uma consulta ao banco de todas; na RenoGrid, a SolarEdge). Nas
+    outras fontes a aba já traz o nome de exibição, e a potência sai da etapa 4 do `_inv_historico`."""
+    if fonte in ("sunop", "axis"):
+        return _inv_det_do_cadastro(str(pid))
+    return _inv_det_do_cadastro(_inv_chave(_nome_da_planta(fonte, pid))) if fonte in ("pg", "solaredge") else []
+
+
+def _inv_det_da_usina(fonte: str, usina: str) -> list:
+    """O mesmo pelo NOME, para quando o id não diz (a lista de usinas da fonte ainda não está neste processo; o id da Axis não
+    é a chave do cadastro)."""
+    return _inv_det_do_cadastro(_inv_chave(usina)) if fonte in ("pg", "solaredge", "sunop", "axis") else []
+
+
+def _inv_base_do_mes(fonte: str, usina: str, ano: int, mes: int) -> dict:
+    """A base diária da usina (a IPOA do dia, os MWp e as metas), a MESMA da cascata (/api/g/diario). A do BD_Performance lê só a
+    aba da usina (`_g_diario_da_aba`), e não as de todo o cliente dela. A usina da Thopen sem linha na Info Geral (Diamantino,
+    Paranaíba) ia com o cliente vazio e perdia as metas do BD_Thopen: quem diz que é da Thopen é a régua do histórico."""
+    if not (usina or "").strip():
+        return {}
+    thopen = _inv_usina_thopen(fonte, usina)
+    cli = ((INFO_GERAL.get(_nrm(usina)) or {}).get("cliente") or "").strip() or ("Thopen" if thopen else "")
     try:
-        if fonte == "pg":
-            return _pg_pr_get(hoje)[1].get(int(pid), [])
-        if fonte == "solaredge":
-            return _se_pr_get(hoje)[1].get(int(pid), [])
-        if fonte in ("sunop", "axis"):
-            det = _sunop_pr_get(hoje, False, "axis" if fonte == "axis" else "gridco")[1]
-            return det.get(str(pid)) or det.get(pid) or []
-        if fonte in ("pv", "semp", "alveslima", "2capi"):
-            return ((_pv_pr_cache.get("detail") or {}).get(int(pid)) or {}).get("inversores") or []
-    except Exception as e:                                                    # noqa: BLE001 — sem PR só perde a potência por inversor
-        print(f"[inv-hist] PR {fonte} {pid}: {e}")
-    return []
+        if cli and cli not in _g_th_carteiras():
+            return _g_diario_da_aba(cli, usina, ano, mes)
+        with app.test_request_context("/api/g/diario", query_string={"cliente": cli, "usina": usina, "ano": ano, "mes": mes}):
+            return api_g_diario().get_json() or {}
+    except Exception as e:                                                    # noqa: BLE001 — sem base: energia sim, IPOA/meta não
+        _inv_leitura_falhou("BD_Thopen" if thopen else "BD_Performance", e, usina)
+        return {}
+
+
+def _inv_base_completa(base: dict, outra: dict, fatia) -> dict:
+    """A `base` com o que falta nela vindo da `outra`; a potência e a geração prevista entram pela `fatia` da usina na outra
+    (None = não se sabe, e então as duas ficam sem número)."""
+    out = dict(base)
+    for k in ("meta", "pot", "meta_ger", "meta_poa"):
+        v = _fin(outra.get(k))
+        if _fin(out.get(k)) is None and v is not None and (fatia is not None or k in ("meta", "meta_poa")):
+            out[k] = v * fatia if k in ("pot", "meta_ger") else v
+    out["pontos"] = out.get("pontos") or outra.get("pontos") or []
+    return out
+
+
+def _inv_renumera(colunas, invs) -> dict:
+    """{coluna da aba: inversor do cadastro} quando a aba da parte numera de 1.1 em diante e o cadastro, pelo número dela (a aba
+    "Ouro Branco II" tem 1.1 a 1.4; o cadastro da Ouro Branco 2, 2.1 a 2.4): a ordem é a mesma. Só quando nenhuma coluna está
+    no cadastro e cada uma acha um inversor, um só; senão, {}: não se adivinha quem é quem."""
+    cad = {_nrm(n) for n in invs}
+    if any(_nrm(c) in cad for c in colunas):
+        return {}
+
+    def ultimo(s):
+        return (re.findall(r"\d+", str(s)) or [None])[-1]
+    por = {}
+    for n in invs:
+        por.setdefault(ultimo(n), []).append(n)
+    out = {c: por[ultimo(c)][0] for c in colunas if ultimo(c) and len(por.get(ultimo(c)) or ()) == 1}
+    return out if len(out) == len(set(out.values())) == len(set(colunas)) else {}
 
 
 def _fin(x):
@@ -38608,24 +39838,72 @@ def _inv_hist_ord(nome: str):
     return tuple(int(x) for x in ns) or (9999,)
 
 
-def _inv_historico(fonte: str, pid, usina: str, ano: int, mes: int, agora: datetime = None) -> dict:
-    agora = agora or datetime.now()
+def _inv_pot_do_cadastro(base_de: str, chave=None) -> dict:
+    """{inversor: kWp} de TODOS os inversores que o cadastro dá à usina, com ou sem leitura no mês: os da `chave`; sem ela, os da
+    chave do nome e, na usina que o cadastro separa em plantas, os de todas as plantas dela."""
+    chaves = [chave] if chave else dict.fromkeys([_inv_chave(base_de)] + [c for c, f in list(USINA_GRUPO.items()) if f == base_de])
+    return {x["nome"]: _fin(x["pot_kwp"]) for c in chaves if c for x in _inv_det_do_cadastro(c)}
+
+
+def _inv_kwp_da_fisica(nomes, cad: dict) -> dict:
+    """{inversor: kWp} da usina que o cadastro separa em plantas: os `nomes` da aba e os do cadastro que não vieram no mês. A soma
+    é sempre a do cadastro inteiro. Quem a aba chama por outro nome divide o que sobra, quando são tantos quantos faltam (a
+    aba da Areia Branca tem 1.1 a 1.6 e o cadastro, 1.1, 1.2 e 2.1 a 2.4). Sem isso, {}: não se adivinha quem é quem."""
+    if not cad or not all(cad.values()):
+        return {}
+    por, out = {_nrm(n): v for n, v in cad.items()}, {}
+    out = {n: por[_nrm(n)] for n in nomes if _nrm(n) in por}
+    fora, vieram = [n for n in nomes if n not in out], {_nrm(n) for n in out}
+    sobra = {n: v for n, v in cad.items() if _nrm(n) not in vieram}
+    if not fora:
+        return {**out, **sobra}
+    return {**out, **{n: sum(sobra.values()) / len(fora) for n in fora}} if len(fora) == len(sobra) else {}
+
+
+def _inv_historico(fonte: str, pid, usina: str, ano: int, mes: int, agora: datetime = None, anterior: bool = True) -> dict:
+    agora = agora or _pr_mes_agora()
     fonte = _INV_HIST_FONTE.get(fonte, fonte)
     ym = f"{ano:04d}-{mes:02d}"
     hoje = agora.strftime("%Y-%m-%d")
+    falhas = _INV_FALHA.bases = []                   # os leitores anotam aqui o que não conseguiram ler
+    tempos, t_ini = {}, time.perf_counter()
+
+    def etapa(nome, desde):
+        tempos[nome] = round(time.perf_counter() - desde, 2)
+        return time.perf_counter()
 
     def fechado(d):                                  # dia inteiro: passado, ou hoje depois das 19h
         return d < hoje or (d == hoje and agora.hour >= 19)
 
-    # 1) base diária da usina — a mesma da cascata
-    base = {}
-    if usina:
-        try:
-            cli = ((INFO_GERAL.get(_nrm(usina)) or {}).get("cliente") or "").strip()
-            with app.test_request_context(f"/api/g/diario?cliente={cli}&usina={usina}&ano={ano}&mes={mes}"):
-                base = api_g_diario().get_json() or {}
-        except Exception as e:                                                # noqa: BLE001 — sem base: energia sim, IPOA/meta não
-            print(f"[inv-hist] base diária {usina}: {e}")
+    # 0) a PARTE de uma usina física: tudo sai da física (a base, as abas, a fatia de cada inversor) e no fim ficam só os
+    #    inversores dela; a que tem aba própria (Ouro Branco 1 a 5) usa a dela
+    parte = _inv_parte(pid, usina)
+    propria = bool(parte) and not parte["por_id"] and bool(_inv_abas_da_usina(fonte, parte["nome"]))
+    base_de = usina if not parte else parte["nome"] if propria else parte["fisica"]
+
+    # 1) as abas e a base diária da usina (a mesma da cascata)
+    por_base = _inv_dias_por_base(fonte, base_de, ano, mes)
+    t_et = etapa("abas", t_ini)
+    base = _inv_base_do_mes(fonte, base_de, ano, mes)
+    usina_base, dividida = (parte["fisica"] if parte and not propria else None), False
+    for origem, m_ in por_base:
+        aba, outra = getattr(m_, "aba", ""), getattr(m_, "outra", "")
+        if outra:
+            # Nova Londrina 1 e 2, Primavera 1 e 2: duas usinas no cadastro, uma aba e uma meta só no BD_Thopen. O PR já saía;
+            # a meta, não (27/12/2026). A fatia é o kWp dela no da usina da aba: com a meta toda, cada uma pareceria ir a metade
+            dona = _inv_base_do_mes("pg" if origem == "bd_thopen" else fonte, aba if origem == "bd_thopen" else outra, ano, mes)
+            meu, todo = _fin(base.get("pot")), _fin(dona.get("pot"))
+            # dividida é a que tem menos potência que a dona da aba: só pelos inversores que vieram, no mês em que a irmã não
+            # tivesse leitura nada seria cortado, e a usina levaria a meta das duas
+            divide = m_.cortou or bool(meu and todo and meu < 0.9 * todo)
+            base = _inv_base_completa(base, dona, 1.0 if not divide else meu / todo if meu and todo else None)
+            usina_base, dividida = usina_base or aba, dividida or divide
+            break
+        if origem == "bd_thopen" and aba and aba != base_de:
+            # a mesma usina com outra grafia no BD_Thopen (Piracicaba I = "Piracicaba 1"): as metas e a potência de lá são
+            # pelo nome da aba, e a Piracicaba I, a Marajoara I e a Corrego do Sapucaia ficavam sem meta
+            base = _inv_base_completa(base, _inv_base_do_mes("pg", aba, ano, mes), 1.0)
+    t_et = etapa("base", t_et)
     ipoa_dia = {}
     for p in (base.get("pontos") or []):
         try:
@@ -38643,17 +39921,19 @@ def _inv_historico(fonte: str, pid, usina: str, ano: int, mes: int, agora: datet
 
     # 2) geração por inversor por dia, na ordem de confiança; nomes = os de exibição da plataforma
     pot_inv = {}
-    for x in _inv_hist_pr_detail(fonte, pid):
+    det = _inv_hist_pr_detail(fonte, pid) or _inv_det_da_usina(fonte, base_de)
+    for x in det:
         if x.get("nome") and _fin(x.get("pot_kwp")):                       # NaN do cadastro é truthy: passaria no all() e sujava a fatia
             pot_inv[x["nome"]] = _fin(x["pot_kwp"])
-    nome_de = _inv_nome_de(fonte, pid)
+    nome_de = _inv_tradutor(det)
+    da_aba = _inv_renumera({k for _o, m_ in por_base for e in m_.values() for k in (e.get("inv") or {})}, parte["invs"]) if propria else {}
 
     fontes = []                                      # [(origem, {dia: {nome: kwh}})]
     # usina Thopen (por CLIENTE, não por fonte — Levi, 11/09/2026): aba diária do BD_Thopen primeiro, BD_Performance
     # de reserva; as demais só BD_Performance. Ver _inv_dias_por_base. A aba do BD_Thopen usa o nome da fonte → nome_de.
-    for origem, m_ in _inv_dias_por_base(fonte, usina, ano, mes):
+    for origem, m_ in por_base:
         tr = nome_de if origem == "bd_thopen" else (lambda k: k)
-        fontes.append((origem, {d: {tr(k): v for k, v in e["inv"].items()} for d, e in m_.items() if e.get("inv")}))
+        fontes.append((origem, {d: {da_aba.get(k) or tr(k): v for k, v in e["inv"].items()} for d, e in m_.items() if e.get("inv")}))
         for d, e in m_.items():
             if e.get("ipoa"):
                 ipoa_dia.setdefault(d, e["ipoa"])
@@ -38672,22 +39952,47 @@ def _inv_historico(fonte: str, pid, usina: str, ano: int, mes: int, agora: datet
     if nomes and any(not pot_inv.get(n) for n in nomes):
         # o Equipamentos é chaveado pelo nome do SUPERVISÓRIO ("(308) Ipixuna 1", "UFV Xavantina 1"); aqui só temos o
         # de exibição, então o de-para do USINA_DISPLAY faz a ponte (uma vez, não por inversor)
-        _sup = usina if usina in POWER_INV else next(
-            (s for s, d in USINA_DISPLAY.items() if _nrm(d) == _nrm(usina) and s in POWER_INV), usina)
+        _sup = (parte["chave"] if propria else _inv_chave(base_de)) or base_de
         for n in nomes:
             if not pot_inv.get(n):
                 _p = _fin(_pot_inv(_sup, n, n))
                 if _p:
                     pot_inv[n] = _p
     rateio_pot = bool(nomes) and all(pot_inv.get(n) for n in nomes)
-    if rateio_pot:
+    # 4a) A USINA QUE O CADASTRO SEPARA EM PLANTAS (27/12/2026). O nome dela não é chave do cadastro, a conta não achava o kWp de
+    #     ninguém e dividia a usina em partes iguais entre os que tinham leitura no mês. A Guatambu 1.3, com metade da potência das
+    #     irmãs, saía 49% abaixo delas; a Embu Guaçu 3 dava PR 80% e tem 96%; e com três das cinco plantas da Segredo fora das
+    #     abas desde 21/12, as outras duas levariam a potência e a meta delas. Agora cada um tem a proporção que o cadastro
+    #     lhe dá na usina INTEIRA, com leitura ou sem; a soma continua a ser a potência da usina, a mesma da cascata.
+    cad = _inv_pot_do_cadastro(base_de, parte["chave"] if propria else None)
+    separada = not propria and (parte is not None or _inv_chave(base_de) is None)
+    kwp = _inv_kwp_da_fisica(nomes, cad) if separada else {}
+    n_inv, na_usina = max(len(nomes), len(cad)) if separada else len(nomes), {}
+    if kwp:
+        soma = sum(cad.values())
+        na_usina, share = ({n: v / soma for n, v in m_.items()} for m_ in (cad, kwp))
+        cad, pot_inv = ({n: round(pot_ufv * v / soma, 1) if pot_ufv else v for n, v in m_.items()} for m_ in (cad, kwp))
+        rateio_pot = True
+    elif rateio_pot:
         soma = sum(pot_inv[n] for n in nomes)
         share = {n: pot_inv[n] / soma for n in nomes}
     else:
-        share = {n: 1.0 / len(nomes) for n in nomes} if nomes else {}
-        if nomes and pot_ufv and not any(pot_inv.get(n) for n in nomes):
+        share = {n: 1.0 / n_inv for n in nomes}
+        if pot_ufv and not any(pot_inv.get(n) for n in nomes):
             for n in nomes:
-                pot_inv[n] = round(pot_ufv / len(nomes), 1)
+                pot_inv[n] = round(pot_ufv / n_inv, 1)
+
+    # 4b) da física para a PARTE: ficam os inversores dela, com a fatia que cada um tem na usina inteira. A fatia entre os que
+    #     sobram daria a eles a meta da usina toda: com metade dos inversores, a parte pareceria ir a metade da meta.
+    #     A potência e a meta dela são as de todos os que o cadastro lhe dá: o mudo do mês não a encolhe.
+    vieram, pot_out, mger_out = nomes, pot_ufv, mger
+    if parte and not propria:
+        nomes = _inv_da_parte(parte, nomes)
+        dela = set(nomes)
+        fatia = sum(na_usina[n] for n in parte["invs"]) if na_usina and parte["invs"] else sum(share[n] for n in nomes)
+        dias = {d: dict(e, inv={n: g for n, g in e["inv"].items() if n in dela}) for d, e in dias.items()}
+        dias = {d: e for d, e in dias.items() if e["inv"]}
+        pot_out, mger_out = (round(v * fatia, 1) if v and fatia else None for v in (pot_ufv, mger))
 
     # 5) números por dia e totais por inversor (só nos dias em que o inversor tem dado)
     def _pr(g, ip, pt):
@@ -38728,38 +40033,479 @@ def _inv_historico(fonte: str, pid, usina: str, ano: int, mes: int, agora: datet
     _g_ip = sum(t["g_ip"] for t in tot.values())
     _den = sum(t["ipoa"] * pot_inv[n] for n, t in tot.items() if pot_inv.get(n))
     _meta, _g_meta = sum(t["meta"] for t in tot.values()), sum(t["g_meta"] for t in tot.values())
+    # Parada o mês inteiro com sol medido é PR 0, e não "sem PR": a Segredo 1.3, a 1.4 e a 1.5 (27/12/2026) saíam sem ele e sem motivo
     da_usina = {"ger": round(sum(t["ger"] for t in tot.values()), 1), "dias": len(out_dias),
-                "pr": round(_g_ip / _den, 3) if (_g_ip and _den) else None,
+                "pr": round(_g_ip / _den, 3) if _den else None,
                 "meta": round(_meta, 1) if _meta else None,
                 "pct_meta": round(_g_meta / _meta * 100, 1) if _meta else None}
+    motivo = None if out_dias else _inv_motivo(fonte, usina, base_de, ano, mes, agora, falhas,
+                                               parte if parte and not propria else None, vieram)
+    # A POTÊNCIA DE CADA INVERSOR, com ou sem dia fechado (27/12/2026). No dia 1 de cada mês nenhum dia fechou, e sem os nomes a
+    # ficha ficava sem a potência instalada, e com ela sem o PR de hoje, em toda usina. Valem os do cadastro; a usina que não tem
+    # o kWp deles lá usa os inversores do mês anterior, pela mesma conta.
+    pot_inversores = {n: v for n, v in {**cad, **pot_inv}.items() if v and (not parte or propria or n in dela or n in parte["invs"])}
+    if not pot_inversores and anterior:
+        ant = datetime(ano, mes, 1) - timedelta(days=1)
+        pot_inversores = _inv_historico(fonte, pid, usina, ant.year, ant.month, agora, anterior=False)["pot_inversores"]
+        _INV_FALHA.bases = falhas                                            # o que não se leu do mês anterior não é falha deste
+    # sem_ipoa: nenhum dia fechado do mês com IPOA que dê PR (> 0,5). Não vale para o mês sem dia fechado nem para a leitura que
+    # falhou: aí não se sabe. fechado_ate: o último dia com geração, ou parado com sol medido (a usina de fato não gerou)
+    sem_ipoa = bool(fechado(f"{ym}-01") and not falhas and not any(v > 0.5 and fechado(d) for d, v in ipoa_dia.items()))
+    fechado_ate = max((d for d, e in dias.items()
+                       if any(g > 0 for g in e["inv"].values()) or (ipoa_dia.get(d) or 0) > 0.5), default=None)
+    etapa("conta", t_et)
+    etapa("total", t_ini)
     return {"fonte": fonte, "plant_id": pid, "usina": usina, "mes": ym, "dias": out_dias, "inversores": inversores,
-            "da_usina": da_usina,
-            "motivo": None if out_dias else _inv_sem_base(fonte, usina),
-            "pot_kwp": pot_ufv, "pr_meta": prm, "meta_dia_kwh": mger, "ipoa_meta_dia": mpoa,
+            "pot_inversores": pot_inversores, "da_usina": da_usina, "motivo": motivo,
+            "pot_kwp": pot_out, "pr_meta": prm, "meta_dia_kwh": mger_out, "ipoa_meta_dia": mpoa,
             "rateio": "potencia" if rateio_pot else "igual", "n_dias": len(out_dias),
-            "origens": sorted({e["origem"] for e in out_dias}), "tem_base": bool(base.get("pontos"))}
+            "origens": sorted({e["origem"] for e in out_dias}), "tem_base": bool(base.get("pontos")),
+            # 27/12/2026, para a tela dizer logo o que falta (Levi: "Se não tiver, aí já avisa logo")
+            "usina_base": usina_base, "parte": bool(parte) or dividida, "sem_ipoa": sem_ipoa, "fechado_ate": fechado_ate,
+            "montado_em": agora.strftime("%d/%m %H:%M"), "tempos": tempos}
+
+
+# ── A tabela pronta do PR do mês (27/12/2026) ─────────────────────────────────────────────────────────────────────────
+# Levi, 27/12/2026: "Esse PR está demorando muito para calcular. Ele está calculando em tempo real, é isso? Poderia ter uma
+# tabela que reiniciasse todo dia, já calculando esse PR, os dados que chegam." Eram 3 a 30 s por usina, e 212 s depois de um
+# reinício (o web sem o BD_Thopen em memória). Agora cada resposta calculada fica em disco, um arquivo por usina e mês
+# (`cache_pr_dia/AAAA-MM/<fonte>_<pid>_<nome>.json.gz`, pr_do_mes.py), e a rota lê a memória, depois o disco, e só então
+# calcula. O disco é o canal entre o worker, que prepara tudo de noite (`_pr_mes_passada`), e o web.
+#   • A FICHA de cada tabela diz de que versão dos BDs e do cadastro ela saiu, em que dia e com que regra de conta. A que
+#     ficou para trás responde NA HORA mesmo assim, com o `montado_em` dela, e se refaz por trás, uma vez só e em fila.
+#   • Sem saber a versão de agora (o web que acabou de subir), a tabela vale: esperar o BD para poder comparar eram os 212 s.
+#     Quem descobre que o BD mudou é uma pergunta pequena ao banco, por trás, de 10 em 10 min (`_pr_mes_confere_versoes`).
+#   • Não é uma base nova (decisão de 08/09/2026, em "Energia por INVERSOR"): sai dos BDs e se refaz deles. Nada se soma a ela
+#     e o dia em curso não entra: a tela junta o de hoje à parte.
+#   • Leitura que falhou não vira tabela, e a vazia que ficou para trás não se serve: no dia 2 ninguém lê "o mês começou hoje".
+_PR_MES_DIR = _p_cache_do_dia("cache_pr_dia")                 # no PC, fora do OneDrive
+_PR_MES_REGRA = 1                                             # mudou a conta do `_inv_historico`? some 1: as tabelas se refazem
+_PR_MES_FALHA_TTL = 60                                        # a resposta sem leitura do BD: 1 min e tenta de novo
+_PR_MES_MEM_N = 60
+_PR_MES_MESES = 13                                            # quantos meses ficam em disco, além do corrente
+_PR_MES_ESPERA_S = 600                                        # entre duas tentativas de refazer a mesma tabela
+_PR_MES_TRAVAS = [threading.Lock() for _ in range(16)]        # dois pedidos juntos da mesma usina = uma conta
+_PR_MES_FILA = collections.OrderedDict()                      # as tabelas a refazer por trás: chave → (fonte, pid, usina, mês)
+_PR_MES_TENTADA: dict = {}                                    # chave → quando se tentou refazer
+_PR_MES_FIO = {"fio": None}
+_PR_MES_BANCO = {"ts": 0.0, "perf": None, "thopen": None}     # o que o banco disse da versão dos dois BDs, e quando
+
+
+def _pr_mes_agora() -> datetime:
+    """A hora de Brasília, sem o fuso no objeto (é a do dia dos BDs)."""
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).replace(tzinfo=None)
+
+
+def _pr_mes_lidas() -> tuple:
+    """(BD_Performance, BD_Thopen): a versão que ESTE processo tem em memória, sem carregar nada nem esperar trava nenhuma.
+    None = não está carregado; "" = está, e não se sabe a versão (o BD_Thopen subiu do cache em disco, ou está recarregando)."""
+    livro = getattr(_BDPERF_TL, "livro", None)
+    if livro:
+        perf = livro["versao"] or ""
+    else:
+        api = _sys.modules.get("bd_api")
+        perf = api.versao_sem_espera("bd_performance") if api and _BD_MEM else None
+    mem = getattr(getattr(_sys.modules.get("dashboard_thopen"), "fonte_api", None), "_cache", None) or {}
+    if mem.get("wb") is None:
+        return perf, None
+    certa = mem.get("marca") and mem.get("origem") == "api" and not mem.get("recarregando") and not mem.get("erro")
+    return perf, (mem["marca"][0] if certa else "")
+
+
+def _pr_mes_versoes() -> tuple:
+    """A versão mais nova de que se tem notícia dos dois BDs: a da memória ou a que o banco disse."""
+    perf, thopen = _pr_mes_lidas()
+    return _pmes.versao_mais_nova(perf, _PR_MES_BANCO["perf"]), _pmes.versao_mais_nova(thopen, _PR_MES_BANCO["thopen"])
+
+
+def _pr_mes_pergunta_versoes() -> None:
+    """A hora dos dois BDs no banco: um pedido pequeno (/api/workbooks), sem baixar linha nenhuma."""
+    try:
+        import bd_api
+        livros = {w.get("key"): w.get("updated_at") for w in bd_api.workbooks()}
+        if livros.get("bd_performance"):
+            _PR_MES_BANCO["perf"] = f"{livros['bd_performance']}|g{bd_api._GERADOR_VER}"        # escrita como o bd_api a guarda
+        if livros.get("bd_thopen"):
+            _PR_MES_BANCO["thopen"] = livros["bd_thopen"]
+    except Exception as e:                                                    # noqa: BLE001 — sem a resposta, vale a memória
+        print(f"[pr-mes] versões dos BDs: {type(e).__name__}: {e}")
+
+
+def _pr_mes_confere_versoes() -> None:
+    """Pergunta por trás, no máximo de 10 em 10 min. Só a memória não basta: o web só relê o BD de 30 em 30 min, e só quando
+    alguém o lê; com a resposta vindo do disco, ninguém lê, e a tabela de antes valeria o dia todo."""
+    if time.time() - _PR_MES_BANCO["ts"] >= 600:
+        _PR_MES_BANCO["ts"] = time.time()
+        threading.Thread(target=_pr_mes_pergunta_versoes, name="pr_mes_versoes", daemon=True).start()
+
+
+_PR_MES_CADASTRO = {"de": None, "ass": "", "em": 0.0}
+
+
+def _pr_mes_cadastro() -> dict:
+    """{"em", "ass"} do cadastro em memória: os nomes, os kWp, as metas e as partes entram na conta tanto quanto os BDs. `em` é
+    quando ESTE processo passou a ter este cadastro; a data do espelho do BD_Performance não serve, porque o Nexus muda a
+    estrutura das usinas sem mexer nele. Sem as metas (as do BD_Thopen só se leem na subida, e em 02/09/2026 ela passou sem
+    elas), `em` é zero: a conta deste processo vale para o dado novo, e não envelhece nem cobre a tabela de quem as tem. `ass`
+    vazia = o cadastro não carregou (já aconteceu, em 25 e 26/08/2026): com ele assim, nenhuma tabela se guarda nem envelhece."""
+    livros = (INFO_GERAL, PR_PREVISTO, THOPEN_META, EQUIP_NAMES, POWER_INV, POWER_UFV, USINA_GRUPO, USINA_DISPLAY)
+    c = _PR_MES_CADASTRO
+    if c["de"] is None or any(a is not b for a, b in zip(c["de"], livros)):   # cada recarga troca os objetos
+        def em_ordem(x):
+            return sorted((repr(k), em_ordem(v)) for k, v in x.items()) if isinstance(x, dict) else repr(x)
+        ass = hashlib.sha1(repr([em_ordem(x) for x in livros]).encode("utf-8")).hexdigest()[:16] if EQUIP_NAMES and INFO_GERAL else ""
+        if ass != c["ass"]:
+            c["em"] = time.time() if PR_PREVISTO and THOPEN_META else 0.0
+        c.update(ass=ass, de=livros)
+    return {"em": c["em"], "ass": c["ass"]}
+
+
+_pr_mes_cadastro()                                            # o cadastro da subida tem a hora da subida
+
+
+def _pr_mes_alvo(fonte, pid, usina, mes) -> tuple:
+    """(a chave em memória, o arquivo) da tabela. O NOME entra na chave: a física e as partes dela dividem o plant_id, e sem ele
+    a resposta de uma saía para a outra."""
+    arq = _pmes.caminho(_PR_MES_DIR, mes, _INV_HIST_FONTE.get(fonte, fonte), pid, usina)
+    return (mes, os.path.basename(arq)), arq
+
+
+def _pr_mes_velha(ficha, mes) -> bool:
+    perf, thopen = _pr_mes_versoes()
+    return _pmes.velha(ficha, mes, _pr_mes_agora().strftime("%Y-%m-%d"), perf,
+                       thopen if ficha.get("thopen") is not None else None, _pr_mes_cadastro(), _PR_MES_REGRA)
+
+
+def _pr_mes_guarda(k, ficha, texto, ttl=_INV_HIST_TTL) -> dict:
+    ent = {"ts": time.time(), "ttl": ttl, "ficha": ficha, "texto": texto}
+    with _inv_hist_lock:
+        _inv_hist_cache[k] = ent
+        while len(_inv_hist_cache) > _PR_MES_MEM_N:
+            _inv_hist_cache.pop(min(_inv_hist_cache, key=lambda x: _inv_hist_cache[x]["ts"]))
+    return ent
+
+
+def _pr_mes_pronta(fonte, pid, usina, mes):
+    """A resposta que já existe, da memória ou do disco; None = tem de calcular."""
+    k, arq = _pr_mes_alvo(fonte, pid, usina, mes)
+    with _inv_hist_lock:
+        ent = _inv_hist_cache.get(k)
+    if ent and time.time() - ent["ts"] >= ent["ttl"]:
+        ent = None
+    atras = bool(ent) and not ent["ficha"].get("falhou") and _pr_mes_velha(ent["ficha"], mes)
+    if usina and (ent is None or atras):
+        lida = _pmes.ler(arq)                                                 # o worker pode ter gravado a nova
+        if lida and (ent is None or _pmes.mais_nova(lida[0], ent["ficha"])):
+            ent = _pr_mes_guarda(k, *lida)
+            atras = _pr_mes_velha(ent["ficha"], mes)
+    if ent is None or (atras and not ent["ficha"].get("n_dias")):
+        return None
+    return dict(json.loads(ent["texto"]), refazendo=atras and _pr_mes_refaz_por_tras(k, (fonte, pid, usina, mes)))
+
+
+def _pr_mes_monta(fonte, pid, usina, mes, em_memoria=True) -> dict:
+    """Calcula a resposta e a guarda, em memória e em disco. A versão que vai na ficha é a de ANTES da leitura: se o BD trocar no
+    meio, a tabela conta como a mais velha das duas e se refaz."""
+    k, arq = _pr_mes_alvo(fonte, pid, usina, mes)
+    antes, cad, agora = _pr_mes_lidas(), _pr_mes_cadastro(), _pr_mes_agora()
+    _INV_FALHA.bases = []
+    d = _inv_historico(fonte, pid, usina, int(mes[:4]), int(mes[5:7]))
+    falhou = bool(getattr(_INV_FALHA, "bases", None)) or not cad["ass"]
+    perf, thopen = (b if a is None else a for a, b in zip(antes, _pr_mes_lidas()))
+    ficha = {"perf": perf or "", "thopen": (thopen or "") if _inv_usina_thopen(fonte, usina) else None,
+             "dia": agora.strftime("%Y-%m-%d"), "montado_em": d.get("montado_em"), "fechado_ate": d.get("fechado_ate"),
+             "n_dias": len(d.get("dias") or ()), "tempos": d.get("tempos"), "cad": cad, "regra": _PR_MES_REGRA,
+             **({"falhou": True} if falhou else {})}
+    # os segundos são de quem calculou: quem lê a pronta recebe null
+    texto = json.dumps(dict(d, tempos=None), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if falhou:
+        lida = _pmes.ler(arq) if usina else None                              # a última boa vale mais que o vazio
+        if lida and lida[0].get("n_dias"):
+            return dict(json.loads(lida[1]), refazendo=False)
+    elif usina and _pmes.mes_menos(agora.strftime("%Y-%m"), _PR_MES_MESES) <= mes <= agora.strftime("%Y-%m"):
+        try:
+            em_memoria = _pmes.gravar(arq, ficha, texto, _replace_atomico) and em_memoria
+        except Exception as e:                                                # noqa: BLE001 — sem disco, segue da memória
+            print(f"[pr-mes] não gravou {arq}: {type(e).__name__}: {e}")
+    if em_memoria:                                                            # a mais velha que a do disco não fica
+        _pr_mes_guarda(k, ficha, texto, _PR_MES_FALHA_TTL if falhou else _INV_HIST_TTL)
+    return dict(json.loads(texto), tempos=d.get("tempos"), refazendo=False)
+
+
+def _pr_mes_resposta(fonte, pid, usina, mes, force=False) -> dict:
+    """A resposta da rota: a pronta, ou a conta. Quem chega com a mesma usina sendo calculada espera e leva o resultado dela."""
+    _pr_mes_confere_versoes()
+    pronta = None if force else _pr_mes_pronta(fonte, pid, usina, mes)
+    if pronta is not None:
+        return pronta
+    with _PR_MES_TRAVAS[hash(_pr_mes_alvo(fonte, pid, usina, mes)[0]) % len(_PR_MES_TRAVAS)]:
+        pronta = None if force else _pr_mes_pronta(fonte, pid, usina, mes)
+        return pronta if pronta is not None else _pr_mes_monta(fonte, pid, usina, mes)
+
+
+def _pr_mes_carrega_bds(thopen=True, espera_s=240.0) -> tuple:
+    """Põe em memória os BDs de agora e devolve a versão deles (`_pr_mes_lidas`). O BD_Thopen se recarrega por trás de quem o
+    lê (`fonte_api`): aqui se espera a recarga acabar, para não calcular com o de antes."""
+    if _BD_MEM:
+        try:
+            import bd_api
+            bd_api.carregar("bd_performance", revalidar=True)                 # um pedido; só baixa se o BD mudou
+        except Exception as e:                                                # noqa: BLE001
+            print(f"[pr-mes] BD_Performance: {type(e).__name__}: {e}")
+    if thopen:
+        try:
+            import dashboard_thopen as _dth
+            tem, do_banco = _pr_mes_lidas()[1], _PR_MES_BANCO["thopen"]
+            if tem is not None and do_banco and _pmes.versao_mais_nova(tem, do_banco) != tem:
+                _dth.fonte_api.invalidar()                                    # não espera os 10 min da leitura de antes
+            _dth._wb()
+            fim = time.time() + espera_s
+            while _dth.fonte_api._cache.get("recarregando") and time.time() < fim:
+                time.sleep(0.5)
+            _dth._wb()                                                        # e o índice das abas do que chegou
+        except Exception as e:                                                # noqa: BLE001
+            print(f"[pr-mes] BD_Thopen: {type(e).__name__}: {e}")
+    return _pr_mes_lidas()
+
+
+def _pr_mes_refaz_por_tras(k, alvo) -> bool:
+    """Põe a tabela na fila, uma vez só; True = está na fila ou sendo refeita. A que se tentou há pouco e continuou para trás (o
+    BD que não carrega) espera 10 min: a tela não fica perguntando à toa."""
+    with _inv_hist_lock:
+        if k in _PR_MES_FILA:
+            return True
+        agora = time.time()
+        if agora - _PR_MES_TENTADA.get(k, 0.0) < _PR_MES_ESPERA_S:
+            return False
+        for x in [x for x, quando in _PR_MES_TENTADA.items() if agora - quando >= _PR_MES_ESPERA_S]:
+            _PR_MES_TENTADA.pop(x, None)
+        _PR_MES_FILA[k] = alvo
+    _pr_mes_fio()
+    return True
+
+
+def _pr_mes_fio() -> None:
+    """O fio que esvazia a fila, um só por processo."""
+    with _inv_hist_lock:
+        if _PR_MES_FIO["fio"] is None:
+            _PR_MES_FIO["fio"] = threading.Thread(target=_pr_mes_fila_roda, name="pr_mes_refaz", daemon=True)
+            _PR_MES_FIO["fio"].start()
+
+
+def _pr_mes_fila_roda() -> None:
+    """Refaz uma tabela de cada vez até a fila acabar. A que está sendo refeita segue na fila: é o que diz a quem pergunta."""
+    while True:
+        with _inv_hist_lock:
+            k, alvo = next(iter(_PR_MES_FILA.items()), (None, None))
+            if k is None:
+                _PR_MES_FIO["fio"] = None                                     # debaixo da trava: quem entra agora abre outro
+                return
+        def atras():
+            ficha = _pmes.ler_ficha(_pr_mes_alvo(*alvo)[1])
+            return ficha is None or _pr_mes_velha(ficha, alvo[3])
+        em_dia = False
+        try:
+            _pr_mes_carrega_bds(_inv_usina_thopen(alvo[0], alvo[2]))
+            if atras():                                                       # o worker não a refez enquanto isso
+                _pr_mes_monta(*alvo)
+            em_dia = not atras()
+        except Exception as e:                                                # noqa: BLE001 — a de antes segue valendo
+            print(f"[pr-mes] refazer {alvo}: {type(e).__name__}: {e}")
+        finally:
+            with _inv_hist_lock:
+                _PR_MES_FILA.pop(k, None)
+                if not em_dia:
+                    _PR_MES_TENTADA[k] = time.time()
 
 
 @app.route("/api/<fonte>/inversores/historico/<pid>")
 def api_inv_historico(fonte, pid):
-    """Histórico do mês por inversor (?usina=<nome>&mes=YYYY-MM; padrão o corrente). Ver _inv_historico."""
+    """Histórico do mês por inversor (?usina=<nome>&mes=YYYY-MM; padrão o corrente; &force=1 recalcula). A conta está no
+    `_inv_historico`; de onde a resposta sai, em "A tabela pronta do PR do mês". Além dos campos da conta: `montado_em` (quando
+    ela foi feita), `tempos` (só de quem calculou agora) e `refazendo` (é a de antes, e a nova está sendo feita por trás)."""
     usina = (flask_request.args.get("usina") or "").strip()
-    m = (flask_request.args.get("mes") or datetime.now().strftime("%Y-%m")).strip()
-    if not re.match(r"^\d{4}-\d{2}$", m):
+    m = (flask_request.args.get("mes") or _pr_mes_agora().strftime("%Y-%m")).strip()
+    # o campo de data da ficha com o ano pela metade pediu os meses desde 0002-12 (27/12/2026): mês que não existe não vira tabela
+    if not _pmes.MES.match(m) or not "2020-01" <= m <= (_pr_mes_agora() + timedelta(days=31)).strftime("%Y-%m"):
         return jsonify({"erro": "mes invalido (YYYY-MM)"}), 400
-    k = (fonte, str(pid), m)
-    if flask_request.args.get("force") != "1":
-        with _inv_hist_lock:
-            ent = _inv_hist_cache.get(k)
-        if ent and (time.time() - ent["ts"]) < _INV_HIST_TTL:
-            return jsonify(ent["d"])
     try:
-        d = _inv_historico(fonte, pid, usina, int(m[:4]), int(m[5:7]))
+        return jsonify(_pr_mes_resposta(fonte, pid, usina, m, flask_request.args.get("force") == "1"))
     except Exception as e:                                                    # noqa: BLE001
         return jsonify({"erro": str(e), "dias": [], "inversores": {}}), 500
-    with _inv_hist_lock:
-        _inv_hist_cache[k] = {"ts": time.time(), "d": d}
-    return jsonify(d)
+
+
+# A passada do worker. Roda no laço da Análise de inversores (`_ai_prepara_loop`, de 15 em 15 min) e prepara a tabela de todas as
+# usinas da Sala, com as partes: a do mês corrente e, se faltar, a do anterior. Só fora das 06 às 18 h: de dia o worker é das
+# coletas. O que falta se vê na ficha de cada tabela, sem marcador de "já rodei": nada mudou = nada a fazer e nenhum BD aberto; o
+# worker que reiniciou no meio (06:30, 20:00, memória) continua de onde parou. De dia, uma exceção: o fechamento das 23:30 leva
+# até 6 h, e se às 06 h o dia anterior ainda não entrou na tabela e o BD já o tem, uma passada só com ele, uma vez por versão.
+_PR_MES_FONTE = {                                             # o card da Sala → a rota (o SKEY da sala_controle.html)
+    "thopen-pv": "pv", "thopen-db": "pg", "cgc": "pv", "athon": "sunop", "axis": "axis", "renogrid": "solaredge", "2c": "owen",
+    "semp": "semp", "alveslima": "alveslima", "2capi": "2capi", "greenyellow": "greenyellow", "salenergia": "salenergia",
+    "apolo": "apolo"}
+_PR_MES_ERROS: dict = {}                                      # (alvo, mês) → [as versões, quantas vezes falhou com elas]
+_PR_MES_TENTATIVAS = 3
+
+
+def _pr_mes_alvos() -> list:
+    """As usinas da Sala em grupos [(fonte da rota, plant_id, nome), ...]: a física e, na API PV, as plantas dela, com o nome que a
+    tela manda na rota (o mesmo `_entrada_partes` da Entrada). Um grupo se faz junto: as partes leem as abas da física."""
+    rows = [dict(u) for u in ((_macro_cache.get("data") or {}).get("usinas") or [])]
+    _trk_geo_annotate(rows)
+    nomes, grupos, vistos = {u.get("usina") for u in rows if u.get("usina")}, [], set()
+    for u in rows:
+        fid, nome = _ENTRADA_FONTE_ID.get((u.get("cliente"), u.get("fonte"))), u.get("usina")
+        if not nome or fid not in _PR_MES_FONTE:
+            continue
+        plantas = [(u.get("plant_id"), nome)] + [(p["plant_id"], p["nome"]) for p in _entrada_partes(u, fid, {}, nomes - {nome}) or []]
+        grupo = [(_PR_MES_FONTE[fid], str(pid), n) for pid, n in plantas if pid not in (None, "")]
+        grupo = [a for a in dict.fromkeys(grupo) if a not in vistos]
+        vistos.update(grupo)
+        if grupo:
+            grupos.append(grupo)
+    return grupos
+
+
+def _pr_mes_falta(ficha, m, hoje, perf, thopen, cad) -> bool:
+    """A passada tem de fazer esta tabela? A do mês corrente, quando não há ou ficou para trás. A do mês fechado, quando não há,
+    quando foi montada antes de ele acabar ou com outra regra, ou quando não chegou ao último dia e o BD mudou (o fechamento do
+    dia 31 chega de madrugada). A do mês fechado completo não se refaz aqui: com BD novo, quem a abrir a refaz."""
+    if ficha is None or (ficha.get("regra") or 0) < _PR_MES_REGRA:
+        return True
+    velha = _pmes.velha(ficha, m, hoje, perf, thopen if ficha.get("thopen") is not None else None, cad, _PR_MES_REGRA)
+    if m == hoje[:7] or not velha or (ficha.get("dia") or "")[:7] <= m:
+        return velha
+    ultimo = f"{m}-{calendar.monthrange(int(m[:4]), int(m[5:7]))[1]:02d}"
+    return (ficha.get("fechado_ate") or "") < ultimo
+
+
+def _pr_mes_estado(muda=None) -> dict:
+    """O que a última passada fez (`passada.json`, na pasta da tabela), para quem for olhar; e a versão que já se viu de dia."""
+    arq = os.path.join(_PR_MES_DIR, "passada.json")
+    try:
+        with open(arq, encoding="utf-8") as fh:
+            est = json.load(fh)
+    except (OSError, ValueError):
+        est = {}
+    if muda:
+        est.update(muda)
+        try:
+            os.makedirs(_PR_MES_DIR, exist_ok=True)
+            with open(arq + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump(est, fh, ensure_ascii=False, indent=1)
+            _replace_atomico(arq + ".tmp", arq)
+        except OSError as e:
+            print(f"[pr-mes] não gravou {arq}: {e}")
+    return est
+
+
+def _pr_mes_bd_tem(grupo, dia) -> bool:
+    """Algum dos BDs já tem a geração por inversor deste dia para esta usina (a física ou uma parte com aba própria)?"""
+    return any((e.get(dia) or {}).get("inv") for fonte, _pid, nome in grupo
+               for _origem, e in _inv_dias_por_base(fonte, nome, int(dia[:4]), int(dia[5:7])))
+
+
+def _pr_mes_solta(antes) -> None:
+    """Tira do dashboard_thopen a história por inversor que a conta pôs lá (o ano inteiro da usina): ninguém mais a lê no worker."""
+    import dashboard_thopen as _dth
+    df = _dth._state.get("df") or {}
+    for k in [k for k in list(df) if isinstance(k, tuple) and k and k[0] == "recs_inv" and k not in antes]:
+        df.pop(k, None)
+
+
+def _pr_mes_passada(agora, pausa_s=0.1, teto_s=300.0) -> dict:
+    """Uma volta: faz as tabelas que faltam, a do mês corrente primeiro, até o teto de tempo; o que sobrar fica para a volta
+    seguinte. Uma leitura de cada BD, seja qual for o número de usinas. → {"feitas", "falhas", "faltam"}"""
+    t0, nada = time.time(), {"feitas": 0, "falhas": 0, "faltam": 0}
+    noite = not 6 <= agora.hour < 18
+    hoje, ontem = (d.strftime("%Y-%m-%d") for d in (agora, agora - timedelta(days=1)))
+    grupos = _pr_mes_alvos()
+    if not grupos:
+        return nada                                           # o rollup ainda não montou (o worker acabou de subir)
+    perf, thopen = _pr_mes_carrega_bds() if noite else _pr_mes_lidas()
+    if not perf or not thopen:
+        return nada                                           # sem saber a versão, a tabela nasceria velha: na volta seguinte
+    if not noite and _pr_mes_estado().get("vista_de_dia") == [perf, thopen]:
+        return nada
+    cad, pend, fichas = _pr_mes_cadastro(), [], {}
+    if not cad["ass"]:
+        return nada                                           # sem o cadastro não há parte, kWp nem meta
+    for m in (hoje[:7], _pmes.mes_menos(hoje, 1)) if noite else (ontem[:7],):
+        for g in grupos:
+            itens = []
+            for alvo in g:
+                ficha = _pmes.ler_ficha(_pr_mes_alvo(*alvo, m)[1])
+                fichas[alvo] = ficha or {}
+                erro = _PR_MES_ERROS.get((alvo, m)) or [None, 0]
+                if _pr_mes_falta(ficha, m, hoje, perf, thopen, cad) and not (erro[0] == (perf, thopen, hoje) and erro[1] >= _PR_MES_TENTATIVAS):
+                    itens.append(alvo)
+            if itens:
+                pend.append((m, g, itens))
+    if not noite:
+        # O dia anterior já entrou? Pergunta-se por BD: 195 das 240 saem do BD_Thopen, e com ele em dia as outras 45 (Athon,
+        # RenoGrid, GreenYellow…) ficavam um dia atrás até a noite quando o BD_Performance subia depois das 6 h.
+        semana, tem = (agora - timedelta(days=8)).strftime("%Y-%m-%d"), {}
+        for f in fichas.values():
+            if (f.get("fechado_ate") or "") >= semana:
+                tem.setdefault(f.get("thopen") is not None, []).append(f["fechado_ate"] >= ontem)
+        em_dia = {bd for bd, v in tem.items() if 2 * sum(v) >= len(v)}
+        pend = [(m, g, [a for a in itens if not fichas[a] or (fichas[a].get("thopen") is not None) not in em_dia]) for m, g, itens in pend]
+        pend = [x for x in pend if x[2]] if len(em_dia) < max(1, len(tem)) else []        # tudo em dia: o resto fica para a noite
+    if not pend:
+        return nada
+    import dashboard_thopen as _dth
+    feitas = falhas = faltam = 0
+    lido_s = 0.0
+    antes = set(_dth._state.get("df") or ())
+    memoria = [_pulso_memoria()]
+    try:
+        def quais():
+            nomes = dict.fromkeys(x for _m, g, _i in pend for _f, _p, n in g for x in (n, _macro_usina_nome(n), *_inv_usina_fisica_cands(n)))
+            registro = _g_registry()[0]
+            return dict.fromkeys(a for n in nomes for a in (_bdperf_aba(n), (registro.get(n) or {}).get("sheet")) if a)
+        _bdperf_le_livro([(int(m[:4]), int(m[5:7])) for m in dict.fromkeys(m for m, _g, _i in pend)], quais)
+        lido_s = time.time() - t0
+        if not noite:
+            pend = [x for x in pend if _pr_mes_bd_tem(x[1], ontem)]
+            _pr_mes_solta(antes)
+        for i, (m, _g, itens) in enumerate(pend):
+            if i and time.time() - t0 > teto_s:
+                faltam = sum(len(x[2]) for x in pend[i:])
+                break
+            for alvo in itens:
+                try:
+                    _pr_mes_monta(*alvo, m, em_memoria=False)
+                    erro = ", ".join(getattr(_INV_FALHA, "bases", None) or ())
+                except Exception as e:                        # noqa: BLE001 — uma usina não derruba as outras
+                    erro = f"{type(e).__name__}: {e}"
+                if erro:
+                    falhas += 1
+                    de_antes = _PR_MES_ERROS.get((alvo, m)) or [None, 0]
+                    _PR_MES_ERROS[(alvo, m)] = [(perf, thopen, hoje), de_antes[1] + 1 if de_antes[0] == (perf, thopen, hoje) else 1]
+                    _log_arquivo("pr_do_mes.log", f"{alvo} {m}: {erro}")
+                else:
+                    feitas += 1
+                    _PR_MES_ERROS.pop((alvo, m), None)
+            _pr_mes_solta(antes)
+            time.sleep(pausa_s)
+    finally:
+        memoria.append(_pulso_memoria())
+        _BDPERF_TL.livro = None
+        _pr_mes_solta(antes)
+        _devolve_memoria()
+    memoria.append(_pulso_memoria())
+    if noite and not faltam:
+        _pmes.poda(_PR_MES_DIR, hoje[:7], _PR_MES_MESES)
+    seg = round(time.time() - t0, 1)
+    if feitas or falhas:
+        mem = " → ".join(str(x.get("rss_mb")) for x in memoria if x)
+        _log_arquivo("pr_do_mes.log", f"{feitas} tabelas em {seg} s ({'noite' if noite else 'dia'}; BD_Performance lido em "
+                                      f"{lido_s:.1f} s); falhas {falhas}; faltam {faltam}" + (f"; memória {mem} MB" if mem else ""))
+    _pr_mes_estado({**({} if noite or faltam else {"vista_de_dia": [perf, thopen]}), "quando": agora.strftime("%Y-%m-%d %H:%M"),
+                    "noite": noite, "feitas": feitas, "falhas": falhas, "faltam": faltam, "seg": seg, "bd_performance_s": round(lido_s, 1),
+                    "perf": perf, "thopen": thopen, "memoria": memoria})
+    return {"feitas": feitas, "falhas": falhas, "faltam": faltam}
 
 
 def _fecha_dia_loop():
@@ -40076,6 +41822,18 @@ def api_relatorio_potencia_ativa_usinas():
                     "passo_min": _pa.PASSO_MIN, "lacuna_max_min": _pa.LACUNA_MAX_MIN, "fontes": fontes})
 
 
+def _pa_junta(dias) -> dict:
+    """O mesmo dia de várias plantas da usina, num só. A planta que falhou faz o dia falhar, com o motivo dela: metade dos inversores
+    sem uma palavra passaria pela usina inteira."""
+    if len(dias) == 1:
+        return dias[0]
+    ruim = next((d for d in dias if d.get("situacao") == "falhou"), None)
+    if ruim:
+        return ruim
+    base = next((d for d in dias if d.get("situacao") == "ok"), dias[0])
+    return dict(base, **{k: [x for d in dias for x in d.get(k) or []] for k in ("inversores", "sem_leitura", "faltaram")})
+
+
 @app.route("/api/relatorio/potencia-ativa")
 def api_relatorio_potencia_ativa():
     """?fonte=<fonte do Tempo real>&usina=<id na fonte>&ini=AAAA-MM-DD&fim=AAAA-MM-DD (até MAX_DIAS seguidos) → um
@@ -40116,8 +41874,10 @@ def api_relatorio_potencia_ativa():
             "ini": dias[0].isoformat(), "fim": dias[-1].isoformat()}
     if not f["familia"]:
         return jsonify({**base, "sem_historico": True, "motivo": f["motivo"], "dias": []})
+    # `inteira=1` (a ficha da Sala): as plantas todas da linha da 2C; a tela do relatório escolhe a planta e segue sem isto
+    ids = _2c_da_mesma_usina(pid) if f["fonte"] == "2capi" and a.get("inteira") == "1" else (pid,)
     try:
-        out = [_pa_dia(f["familia"], f["fonte"], pid, d, agora) for d in dias]
+        out = [_pa_junta([_pa_dia(f["familia"], f["fonte"], p, d, agora) for p in ids]) for d in dias]
     except _pa.Recusado as e:
         return jsonify({"ok": False, "motivo": str(e)}), 400
     return jsonify({**base, "sem_historico": False, "origem": f["origem"], "dias": out})

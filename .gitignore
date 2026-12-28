@@ -41,6 +41,9 @@ cache_snapshot.json.tmp
 # a última leitura boa da estrutura do Nexus no lugar da aba Equipamentos (estrutura_nexus.py, 13/10/2026)
 estrutura_nexus.json
 estrutura_nexus.json.tmp
+# a mesma estrutura, a inteira (`_EN_ESTADO["leitor_total"]`, app.py): estado de runtime que nasce ao importar o app
+estrutura_nexus_total.json
+estrutura_nexus_total.json.tmp
 # a Zeladoria do Nexus que a Análise das usinas lê (cópia de 10 min do livro nexus_zeladoria, 26/11/2026)
 analise_zeladoria.json
 # a última lista boa de usinas da recoleta da API PV (app._recoleta_plantas, 18/11/2026)
@@ -133,6 +136,12 @@ sg_usinas_descobertas.json
 sg_usinas_descobertas.json.tmp
 # o que o worker guarda do SCADA da Grid para o gêmeo digital (30/11/2026): gemeo_sg/<pid>/<dia>.json
 gemeo_sg/
+# a curva de potência de hoje de cada usina, guardada das voltas do tempo real (27/12/2026, curva_dia.py)
+cache_curva_dia/
+# a tabela pronta do PR do mês por inversor (27/12/2026): um arquivo por usina e mês, refeito dos BDs
+cache_pr_dia/
+# o gráfico pronto de cada ocorrência (27/12/2026, prova_ocorrencia.py)
+provas_ocorrencias/
 ger_publicado.json
 ger_publicado.json.tmp
 ger_publicado_dia.json

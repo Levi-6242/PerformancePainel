@@ -79,6 +79,8 @@ def test_no_drill_a_corrente_unica_sem_combiner_fica_sem_visao(usina, monkeypatc
     monkeypatch.setattr(app, "get_plants", lambda token, force=False: [{"id": PID, "nome": NOME}])
     invs = app._pv_plant_inversores(PID, force=True)
     assert all(i["sem_visao"] and i["strings"] == [] and i["diferenca"] is None for i in invs), invs[0]
+    # fora da conta ele segue com as esperadas do cadastro à parte: a aba Usina diz "de 22 esperadas" também sem visão (27/12/2026)
+    assert [i["str_esp"] for i in invs] == [None, None] and [i["str_cad"] for i in invs] == [11, 11]
 
 
 # ── a cota ────────────────────────────────────────────────────────────────────

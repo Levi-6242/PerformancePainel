@@ -122,6 +122,17 @@ def test_estacao_do_mesmo_registrador_tambem_e_corrigida(relogio):
     assert app._pv_relogio_serie(99, serie) == serie, "sem relógio aprendido, a série passa intacta"
 
 
+def test_o_inversor_sai_na_hora_de_brasilia_e_nunca_no_futuro(usina, relogio, freeze_now, monkeypatch):
+    """Diamantino, 27/12/2026: no detalhe os inversores saíam "sem comunicação" com a leitura de 17:09 (18:09) às 18:13. O quadro pelo
+    logger do COS usa a mesma função com a hora do servidor: somar o relógio de novo punha a leitura 1 h no futuro."""
+    monkeypatch.setitem(relogio, str(PID), {"h": 1, "cand": 1, "n": 2, "ts": None})
+    monkeypatch.setattr(app, "get_plants", lambda token, force=False: [{"id": PID, "nome": NOME}])
+    freeze_now("2026-12-27 18:13:00")
+    le = lambda ts: [(i["ultima_leitura"], i["falha_comunicacao"]) for i in app._pv_plant_inversores_busca(PID, records=[_rec(1, ts)], memo=False, combiner=False)]  # noqa: E731
+    assert le("2026-12-27 17:09:00") == [("2026-12-27 18:09:00", False)]          # o registrador, 1 h atrás
+    assert le("2026-12-27 18:13:00") == [("2026-12-27 18:13:00", False)]          # o logger, já na hora daqui
+
+
 # ── usina calada: desligada ou sem comunicação ──────────────────────────────
 def _calada(**kw):
     base = {"usina": "Ceilandia 1.1 (89)", "plant_id": 53241, "sem_dados": False, "falha_comunicacao": True,

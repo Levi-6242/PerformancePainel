@@ -49,7 +49,7 @@ def test_o_dado_nao_vem_embutido_nem_com_a_data_do_mockup():
     # ocorrências "de hoje" onde eram 15; a `ligar` o acerta a cada volta
     assert 'let HOJE = isoDe(new Date());' in html and '  HOJE = isoDe(new Date());' in html
     assert "Date.UTC(2026" not in html and '"2026-11-16"' not in html
-    assert len(html) < 700_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências, a 597 KB em 22/12, com o Mural de perdas, e a 656 KB em 25/12, com o Resumo do dia e o cartão da OS)
+    assert len(html) < 860_000                     # o mockup, com o dado dentro, passava de 1 MB (a tela foi a 311 KB em 19/11/2026, a 352 KB em 05/12, com a troca de dia no fim das curvas, a 415 KB em 09/12, com o feed de Ocorrências e a ligação do tracker ao chamado, a 455 KB em 10/12, com os cards das Ocorrências e as strings em furto, a 505 KB em 14/12, com o tracker sem comunicação, o desconsiderar e o ligar OS nas Ocorrências, a 597 KB em 22/12, com o Mural de perdas, a 656 KB em 25/12, com o Resumo do dia e o cartão da OS, a 760 KB em 27/12, com a aba Usina, a Geração e PR do mês e as Ocorrências completas da ficha, e a 840 KB em 28/12, com o gráfico guardado de cada ocorrência e os trackers lidos à parte das strings)
 
 
 def test_quem_grava_e_quem_a_plataforma_diz_e_o_gestor_so_le():
@@ -82,7 +82,7 @@ def test_trancar_escolhe_varias_e_pergunta_uma_vez_so():
     assert "/api/state/string-trancada" not in barra                           # a barra só pergunta
     botao = html[html.index('if ((x = q("[data-tranca]")))'):]
     botao = botao[:botao.index('if ((x = q("[data-delc]")))')]
-    assert 'grava("/api/state/string-trancada", {plant_id: String(u.pid), inv_id: String(iv.id), strings: ss, trancada: !era' in botao
+    assert 'grava("/api/state/string-trancada", {plant_id: String(pidInv(u, iv)), inv_id: String(iv.id), strings: ss, trancada: !era' in botao
     assert "for (const [n, ss] of Object.entries(por))" in botao               # um POST por inversor, com todas as strings dele
     assert "lerUsina(u, true)" in botao                                        # relê a usina depois de gravar
     assert "SELS.clear();" in html[html.index("const abrirUsina ="):html.index("function desenhar() {")]   # trocar de usina limpa a escolha
@@ -98,7 +98,7 @@ def test_as_strings_nao_esperam_os_trackers_nem_a_estacao():
     # as strings chegam, antes de esperar o resto, e os trackers, quando chegam, redesenham só a aba deles
     assert ler.index("D.drill[u.u] = dr;") < ler.index("    pinta();") < ler.index("await Promise.all(extras);")
     trk = html[html.index("async function lerTrks(u, denovo) {"):html.index("const AOVIVO = {};")]
-    assert 'if (SEL.u === u.u && SEL.g === u.g && ABA === "trk") redesenhar();' in trk and trk.count("redesenhar()") == 1
+    assert 'if (SEL.u === u.u && SEL.g === u.g && (ABA === "trk" || ABA === "us")) redesenhar();' in trk and trk.count("redesenhar()") == 1
     assert "Lendo os trackers desta usina…" in html and "Lendo a estação desta usina…" in html
 
 
@@ -125,8 +125,8 @@ def test_o_que_o_scada_tem_aparece_quando_a_fonte_nao_traz():
     html = _html()
     assert 'pega("/api/sala/scada?usina=" + encodeURIComponent(fisU(u)) + "&fonte="' in html
     assert 'scadaBloco(u, "trk")' in html and 'scadaBloco(u, "etm")' in html
-    ler = html[html.index("async function lerScada(u) {"):html.index("function scadaBloco(u, qual) {")]
-    assert "if (u.u in D.scada || SCL[u.u]) return;" in ler and "D.scada[u.u] = {erro:" in ler      # sem laço de pedidos
+    ler = html[html.index("async function lerScada(u, volta) {"):html.index("function scadaBloco(u, qual) {")]
+    assert "if ((u.u in D.scada && !volta) || SCL[u.u]) return;" in ler and "D.scada[u.u] = {erro:" in ler      # sem laço de pedidos
     assert 'pega("/api/sala/scada/raiox", 60000)' in html and "Raio-x do SCADA da Grid" in html
     assert "O histórico de hoje dos trackers não respondeu no supervisório" in html              # a usina que só tem o agora
 
@@ -233,7 +233,8 @@ def test_geracao_potencia_e_disponibilidade_leem_as_rotas_que_ja_existem():
     assert 'pega("/api/gerencial/disponibilidade?mes=" + HOJE.slice(0, 7), 120000)' in html   # o cálculo OFICIAL
     insp = html[html.index("function inspecao(u, n, idx) {"):html.index("function kpis(us, bx) {")]
     assert "pelo cálculo oficial da Disponibilidade por OS" in insp and "(dp.U.inversores || []).find(x => x.inversor === n)" in insp
-    assert "if (!G.pr) lerPr(u);" in html                    # o PR de hoje só quando a pessoa pede (na API PV custa)
+    # o PR de hoje sai da leitura da usina e da irradiação da estação, sem pedir a tabela da frota (27/12/2026)
+    assert "lerPr(" not in html and '"/api/pv/pr/"' not in html
     # a falha de cada leitura fica marcada e só o clique tenta de novo (nada de pedir sem parar dentro do desenho)
     for marca in ("GERF[u.u]", "POTF[u.u]", "DISP_ERRO", 'D.conf.usinas[u.u] = o'):
         assert marca in html, marca
@@ -985,8 +986,8 @@ def test_a_usina_le_strings_trackers_e_estacao_ao_mesmo_tempo():
     juntos e as abas Trackers e ETM desenham com o que já chegou."""
     html = _html()
     ler = html[html.index("async function lerUsina(u, calada) {"):html.index("// (g) O que o SCADA da Grid tem desta usina AGORA")]
-    assert "  lerEtms(SKEY[u.g]); lerTrks(u);\n  if (!dr && !FALHOU[u.u]) lerUsina(u);" in html                                    # os três saem juntos
-    assert "    D.drill[u.u] = dr;\n" in ler and "dr.inv = inv; delete dr.cos; dr.em = Date.now()" in ler
+    assert "  lerEtms(SKEY[u.g], u); lerTrks(u);\n  if (!dr && !FALHOU[u.u]) lerUsina(u);" in html                                    # os três saem juntos
+    assert "    marcaCalados(dr, sk);\n    D.drill[u.u] = dr;\n" in ler and "dr.inv = inv; delete dr.cos; dr.em = Date.now()" in ler
     assert "EPT[sk]" not in ler and ".trk" not in ler and '&& ABA !== "trk" && ABA !== "etm") desenhar(); }' in ler                # e nenhum mora na leitura do outro (27/12/2026)
     assert 'const dr = D.drill[u.u], cp = $("corpo");' in html
     # os cartões de string: valores no centro e 20% mais estreitos (62 → 50 px)
@@ -1322,16 +1323,17 @@ def test_o_historico_da_etm_de_ate_4_dias(monkeypatch):
 
 def test_as_falhas_do_mes_dentro_da_sala():
     """Levi, 18/11/2026: "sobre aquele assunto de trazer os trackers e strings para a parte de 'todas as fontes' da sala
-    de controle, deu certo?". A aba "Falhas do mês" (em Todas as fontes, numa fonte e numa usina) embute a tela de Strings
-    e trackers, que segue o recorte da lateral da Sala sem recarregar."""
+    de controle, deu certo?". A aba "Falhas do mês" (em Todas as fontes e numa fonte) embute a tela de Strings e trackers,
+    que segue o recorte da lateral da Sala sem recarregar. Na usina ela saiu em 27/12/2026 (Levi: "é basicamente a mesma
+    coisa de ocorrências"): ver test_sala_ficha_ocorrencias_27_12."""
     html = _html()
     assert '<div id="falmes" hidden><iframe id="falmesq"' in html                                # fora do #corpo, que é refeito a cada desenho
-    assert 'data-vg="fal"' in html and '${aba("fal", "Falhas do mês")}' in html                   # na visão geral e na usina
-    assert 'const mostra = SEL.u ? ABA === "fal" : VG === "fal"' in html
+    assert 'data-vg="fal"' in html and 'aba("fal"' not in html                                    # na visão geral, e não na usina
+    assert 'const mostra = !SEL.u && VG === "fal"' in html
     assert 'f.src = "/painel/falhas?embed=1&" + new URLSearchParams(Object.assign({g, pid}, c ? {c, ps: ps.join(",")} : {}))' in html   # a carteira vai junto (25/12)
     assert 'f.contentWindow.postMessage({gc: "st-recorte", g, pid, c, ps}, location.origin)' in html     # trocar o recorte não recarrega o quadro
     assert 'if (ev.source !== f.contentWindow) return;' in html                                   # só o quadro das falhas manda na altura, no aviso e na OS
-    assert 'if (d.gc === "st-criar-os") abreJanela(' in html and '!["gp", "dp", "fal", "trk", "etm"].includes(ABA)' in html
+    assert 'if (d.gc === "st-criar-os") abreJanela(' in html and '!["us", "trk", "etm", "gp", "dp", "oc"].includes(ABA)' in html
 
 
 def test_a_usina_com_logger_no_cos_mostra_as_strings_sem_esperar_a_api_pv():
@@ -1508,7 +1510,7 @@ def test_a_leitura_guardada_da_api_pv_diz_quando_e_velha():
     15 min, em cor de alerta, e segue oferecendo o "Ler agora"."""
     html = _html()
     assert 'const min = Math.max(0, Math.round((Date.now() - dr.em) / 60000)), velha = min > 15;' in html
-    assert 'leitura das ${esc(dr.tabela)}${velha ? ", há " + min + " min" : ""}</span><button class="btnl" data-aovivo="1"' in html
+    assert 'leitura das ${esc(dr.tabela)}${velha ? ", há " + min + " min" : ""}' in html and '</span><button class="btnl" data-aovivo="1"' in html
     assert 'color:var(--${velha ? "alerta" : "mudo"})' in html
     assert "dr.em = Date.now() - (pl.idade_s || 0) * 1000;" in html       # a idade vem do servidor (a SunOp também a manda desde 27/12/2026)
 
@@ -1533,7 +1535,10 @@ def test_o_criar_os_fica_no_alto_ao_lado_do_prontuario_e_age_pela_aba():
     import shutil
     import subprocess
     html = _html()
-    assert '${aba("fal", "Falhas do mês")}${PODE ? botaoCriarOS() : ""}<a class="btnl" style="margin-left:${PODE ? "8px" : "auto"};' in html
+    # desde 27/12/2026 os dois ficam à direita do título, não na barra das abas ("tem que ficar em cima, em paralelo com o título")
+    cab = html[html.index("function cabecalho() {"):html.index("function prDoMes() {")]
+    assert '${PODE ? botaoCriarOS() : ""}<a class="btnl" style="text-decoration:none" target="_blank"' in cab and "Prontuário da usina</a>" in cab
+    assert '<div id="acoesU"></div>' in html and '$("acoesU")' in cab and '${aba("dp", "De-para")}</div>`;' in html
     assert 'data-criaros="1"' not in html                                     # o botão de antes, na barra do dia, saiu
     assert 'document.addEventListener("contextmenu", e => {' in html and 'data-trkm="${esc(x.id)}"' in html and 'data-bxm="${esc(b.i)}"' in html
     assert '${MARC.has(i.n) ? "marc" : ""}' in html and ".il.marc{" in html and "tr.marc>td{" in html and ".tc.marc{" in html

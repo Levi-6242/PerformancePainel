@@ -114,10 +114,11 @@ class Guardado:
             return ""
 
 
-def le(pedacos, com_corrente, antes, agora, vale_s=INTEIRA_S):
+def le(pedacos, com_corrente, antes, agora, vale_s=INTEIRA_S, ve=None):
     """Lê o corpo do day_inverter. `antes` = o Guardado da usina (ou None). Devolve (registros, Guardado, conta), com
     conta = {"inteira", "conferida", "diferentes"}; `registros` = None quando a lista traz algo que não é registro (o
-    chamador recebe a lista crua em `conta["crua"]`)."""
+    chamador recebe a lista crua em `conta["crua"]`). `ve(registro, hora)` vê passar cada registro lido, também os que a
+    tabela não usa: é de onde a curva de potência do dia se completa (`curva_dia.Coletor`, 27/12/2026)."""
     dia = agora.strftime("%Y-%m-%d")
     # na 1ª hora do dia a API PV ainda devolve o dia de ontem: o guardado dele não vale depois que ela vira
     mesmo_dia = antes is not None and antes.dia == dia and agora.hour > 0
@@ -138,6 +139,8 @@ def le(pedacos, com_corrente, antes, agora, vale_s=INTEIRA_S):
             if para and em_ordem:
                 parou = True
                 break
+        if ve is not None:
+            ve(rec, ts)
         if no_trecho:
             trecho.poe(rec, ts)
         tudo.poe(rec, ts)

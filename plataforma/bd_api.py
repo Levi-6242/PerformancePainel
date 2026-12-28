@@ -265,6 +265,16 @@ def versao_em_memoria(workbook_key: str):
         return ent["versao"] if ent else None
 
 
+def versao_sem_espera(workbook_key: str):
+    """A versão da carga em memória, sem a trava: para quem só quer saber se o que calculou antes ainda vale.
+
+    A trava é a do `carregar`, que a segura durante a rebaixada inteira (o BD todo pela API, 5 a 30 s): a rota do PR do mês
+    (27/12/2026), que tem a resposta pronta em disco, esperava por ela só para comparar versões. A carga nova entra por uma
+    atribuição só (`_mem[chave] = {...}`): sem a trava se lê a de antes ou a nova, nunca uma pela metade."""
+    ent = _mem.get(workbook_key)
+    return ent["versao"] if ent else None
+
+
 def carregar(workbook_key: str, forcar: bool = False, revalidar: bool = False):
     """Bytes do .xlsx do workbook, de um cache em memória. None se a API não responder e não
     houver carga anterior.

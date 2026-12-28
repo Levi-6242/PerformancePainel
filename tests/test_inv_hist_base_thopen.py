@@ -59,10 +59,12 @@ def test_thopen_le_bd_thopen_primeiro_e_bd_performance_como_reserva(cadastro, mo
 
 
 def test_sub_usina_cai_na_aba_da_usina_fisica(cadastro, monkeypatch):
-    """'Barretos 2' não tem aba própria; a aba 'Barretos' (usina física) tem os inversores 1.x e 2.x."""
-    ch = _leitores(monkeypatch, {"Barretos": DIA}, {})
+    """'Barretos 2' não tem aba própria; a aba 'Barretos' (usina física) tem os inversores 1.x e 2.x. Desde 27/12/2026 a aba
+    sem nenhum inversor da parte não vale por ela (a Pacaembu 1.2 receberia a usina inteira): aqui os dela são os 2.x."""
+    da_2 = {"2026-09-09": {"ipoa": 5.1, "inv": {"Inversor 2.1": 900.0, "Inversor 2.2": 880.0}}}
+    ch = _leitores(monkeypatch, {"Barretos": da_2}, {})
     bases = app._inv_dias_por_base("pv", "Barretos 2", 2026, 9)
-    assert bases[0] == ("bd_thopen", DIA)
+    assert bases[0] == ("bd_thopen", da_2)
     assert [c for c in ch if c[0] == "bd_thopen"] == [("bd_thopen", "Barretos 2"), ("bd_thopen", "Barretos")]
 
 
@@ -79,7 +81,7 @@ def test_motivo_do_vazio_aponta_o_bd_thopen_para_usina_thopen(cadastro):
 
 
 def test_aba_fisica_filtra_o_bloco_da_sub_usina(cadastro, monkeypatch):
-    """A aba 'Barretos' traz 1.x e 2.x juntos; o Diagnóstico da Barretos 2 só quer os 2.x. Sem inversor do bloco, fica tudo."""
+    """A aba 'Barretos' traz 1.x e 2.x juntos; o Diagnóstico da Barretos 2 só quer os 2.x."""
     aba = {"2026-09-09": {"ipoa": 5.1, "inv": {"Inversor 1.1": 900.0, "Inversor 2.1": 870.0, "Inversor 2.2": 860.0}}}
     _leitores(monkeypatch, {"Barretos": aba}, {})
     bases = app._inv_dias_por_base("pv", "Barretos 2", 2026, 9)

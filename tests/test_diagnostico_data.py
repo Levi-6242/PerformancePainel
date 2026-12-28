@@ -38,14 +38,16 @@ def test_energia_de_um_dia_pela_aba_do_bd_performance(cliente, monkeypatch):
 
 
 def test_energia_de_um_dia_no_thopen_vem_do_bd_thopen(cliente, monkeypatch):
-    """Usina Thopen: a aba diária do BD_Thopen (Levi, 08/09), com os nomes da aba traduzidos pelo PR de hoje."""
+    """Usina Thopen: a aba diária do BD_Thopen (Levi, 08/09), com os nomes da aba traduzidos pelo cadastro (até 27/12/2026,
+    pelo PR de hoje da frota)."""
     chamadas = []
 
     def _dias(usina, ano, mes):
         chamadas.append((usina, ano, mes))
         return {"2026-09-06": {"ipoa": 4.2, "inv": {"inversor 10": 402.5}}} if usina == "Ibaté 1" else {}
     monkeypatch.setattr(app, "_bdthopen_inv_dias", _dias)
-    monkeypatch.setattr(app, "_pg_pr_get", lambda dia, force=False: ([], {27: [{"id": 10, "nome": "Inversor 1.10", "nome_api": "inversor 10", "pot_kwp": 250.0}]}))
+    monkeypatch.setattr(app, "EQUIP_NAMES", {"Ibaté 1": {"inversor 10": "Inversor 1.10"}})
+    monkeypatch.setattr(app, "POWER_INV", {"Ibaté 1": {"inversor10": 250.0}})
     d = cliente.get("/api/pg/inversores/energia-mes/27?usina=Ibat%C3%A9%201&dia=2026-09-06").get_json()
     assert chamadas == [("Ibaté 1", 2026, 9)]
     assert d["origem"] == "bd_thopen" and d["inversores"] == {"Inversor 1.10": 402.5} and d["tem_dado"] is True

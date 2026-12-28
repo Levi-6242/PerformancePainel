@@ -100,6 +100,23 @@ def test_drill_de_usina_da_api_delega_ao_motor_da_api_pv(cli, monkeypatch):
     assert d["plant_id"] == SC1 and d["inversores"][0]["nome"] == "Inversor 1.1" and d["sub_fonte"] == "api"
 
 
+def test_drill_inteira_traz_as_tres_plantas_da_ipixuna(cli, monkeypatch):
+    """A Ipixuna do Pará é uma linha só na Sala (20 inversores, 348 strings), e a ficha abria os 8 da planta que a representa:
+    1.790 dos 4.826 kW às 12:55 de 27/12/2026. Quem não pede `inteira` (o Monitoramento, planta por planta) segue igual."""
+    tem = {SC1: [{"id": 400840, "nome": "Inversor 1.1"}], 18771929: [{"id": 400882, "nome": "Inversor 2.1"}], 18771930: [{"id": 400888, "nome": "Inversor 3.1"}]}
+    monkeypatch.setattr(app, "_pv_plant_inversores", lambda pid, force=False: tem[pid])
+    d = cli.get(f"/api/owen/strings/plant/{SC1}?inteira=1").get_json()
+    assert d["plant_id"] == SC1 and d["plantas"] == [SC1, 18771929, 18771930]
+    assert [(i["nome"], i["plant_id"]) for i in d["inversores"]] == [("Inversor 1.1", SC1), ("Inversor 2.1", 18771929), ("Inversor 3.1", 18771930)]
+    assert cli.get(f"/api/owen/strings/plant/{SC1}").get_json() == {"plant_id": SC1, "inversores": tem[SC1], "sub_fonte": "api"}
+    assert "plant_id" not in tem[SC1][0]                                          # a leitura guardada não é mexida
+    tem[18771898] = [{"id": 1, "nome": "Inversor 1.1"}]                            # a usina de uma planta só
+    assert cli.get("/api/owen/strings/plant/18771898?inteira=1").get_json() == {"plant_id": 18771898, "inversores": tem[18771898], "sub_fonte": "api"}
+    del tem[18771930]                                                             # faltou uma: não se mostra a usina pela metade
+    r = cli.get(f"/api/owen/strings/plant/{SC1}?inteira=1")
+    assert r.status_code == 504 and "inversores" not in r.get_json()
+
+
 def test_etm_so_da_estacao_da_api(cli, monkeypatch):
     linha = lambda u, pid, sev: {"usina": u, "plant_id": pid, "severidade": sev, "flags": [], "sensores": {},
                                  "spark": {"labels": [], "poa": [], "ghi": []}, "sem_dados": False, "sem_curva": False}
