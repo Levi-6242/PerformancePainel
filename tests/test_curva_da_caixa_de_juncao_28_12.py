@@ -196,6 +196,14 @@ def test_a_leitura_de_ontem_guardada_nao_vira_a_curva_de_hoje(usina):
     assert {x["caixa"] for x in d["faltando"]} == {"fora"}
 
 
+def test_a_curva_aberta_na_tela_traz_o_dia_ate_agora(usina):
+    """A lista relê a caixa de hora em hora; quem abre a curva quer o dia até agora, com no máximo 5 min."""
+    usina(_Fonte(TODOS, _da_caixa("A2350000021", S21, ate=11)))
+    app._pv_comb_cache[PLATINA]["ts"] -= 600
+    app._spv_cache.clear()
+    assert _inv(usina(_Fonte(TODOS, CAIXAS)), "Inversor 2.1")["curva"]["ST 01"]["x"][-1] == "12:00"
+
+
 def test_a_caixa_que_nao_respondeu_nao_fica_guardada_e_volta_na_proxima(usina, monkeypatch):
     d = usina(_Fonte(TODOS, ConnectionError("sem resposta")))
     assert d["inversores"] == [] and {x["caixa"] for x in d["faltando"]} == {"fora"}
@@ -270,6 +278,22 @@ def test_dia_passado_sem_caixa_na_fonte_segue_como_era(usina, monkeypatch):
     fonte = _Fonte(_do_inversor(I21, dia=ONTEM, ate=18, ipvs=S21), [])
     d = usina(fonte, ONTEM)
     assert _inv(d, "Inversor 2.1") and d["historico"] == "api_pv"
+
+
+def test_dia_passado_com_a_cota_na_reserva_nao_gasta_consulta(usina, monkeypatch):
+    monkeypatch.setattr(app, "_pv_cota_permite", lambda: False)
+    fonte = _Fonte(_do_inversor(I21, dia=ONTEM, ate=18), CAIXAS)
+    d = usina(fonte, ONTEM)
+    assert fonte.tipos() == [] and d["inversores"] == [] and d["motivo_api"] == "cota_api"
+
+
+def test_dia_passado_com_a_caixa_fora_nao_fica_guardado(usina):
+    """Dia fechado fica guardado para sempre: com a caixa fora, a curva que saiu só do inversor não pode virar a do dia."""
+    fonte = _Fonte(_do_inversor(I21, dia=ONTEM, ate=18, ipvs=S21), _Resp(503))
+    d = usina(fonte, ONTEM)
+    assert [i["nome"] for i in d["inversores"]] == ["Inversor 2.1"] and not app._spv_cache
+    fonte.caixas = _da_caixa("A2350000022", S22, dia=ONTEM, ate=18, idc=791)
+    assert _inv(usina(fonte, ONTEM), "Inversor 2.2"), "a caixa voltou, e a tela segue sem o 2.2"
 
 
 def test_o_inversor_cadastrado_duas_vezes_sai_uma_vez_so(usina, monkeypatch):
