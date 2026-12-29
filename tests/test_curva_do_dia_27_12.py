@@ -1070,10 +1070,12 @@ def test_rota_no_pc_em_modo_ronda_e_com_a_curva_desligada_diz_por_que(rota, monk
 
 
 def test_rota_segue_o_acesso_das_outras_da_sala(cli, monkeypatch):
-    """Sem sessão, o mesmo portão; o gestor pelo Nexus lê (a rota não vai à fonte); a chave da ponte não alcança."""
+    """Sem sessão, o mesmo portão; o gestor pelo Nexus lê (a rota não vai à fonte). A chave da ponte alcança a curva
+    desde 29/12/2026, para a tela da usina do técnico no Nexus: só o GET do caminho exato; o resto da Sala segue fora."""
     monkeypatch.setattr(app, "DASH_PASSWORD", "senha-de-teste")
     with app.app.test_client() as sem_sessao:
         curva, idade = (sem_sessao.get(c) for c in ("/api/sala/curva-dia?fonte=pv&id=1", "/api/sala/idade"))
     assert curva.status_code == idade.status_code and curva.status_code in (302, 401)
     assert L.permitido_gestor("GET", "/api/sala/curva-dia") and not L.permitido_gestor("POST", "/api/sala/curva-dia")
-    assert not L.permitido("GET", "/api/sala/curva-dia") and not L.permitido("GET", "/api/sala/idade")
+    assert L.permitido("GET", "/api/sala/curva-dia") and not L.permitido("POST", "/api/sala/curva-dia")
+    assert not L.permitido("GET", "/api/sala/idade")
