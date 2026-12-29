@@ -252,3 +252,14 @@ def test_a_cascata_da_analise_passa_so_pelo_caminho_exato():
     assert not ln.permitido("GET", "/api/cascata/x")
     assert not ln.permitido("GET", "/api/cascata", ["usina", "force"])
     assert not ln.permitido("POST", "/api/cascata")
+
+
+def test_a_usina_da_sala_passa_so_pelo_caminho_exato():
+    # a tela da usina do técnico no Nexus (29/12/2026): a curva de hoje e as quedas do mês, só leitura. O resto das Ocorrências
+    # (régua, tratativas, conta) segue fora da ponte
+    assert ln.permitido("GET", "/api/sala/curva-dia", ["fonte", "id"])
+    assert ln.permitido("GET", "/api/painel/falhas/mural", ["usina"])
+    for c in ("/api/sala/curva-dia", "/api/painel/falhas/mural"):
+        assert not ln.permitido("POST", c) and not ln.permitido("GET", c, ["force"]) and not ln.permitido("GET", c + "/x")
+    for c in ("/api/painel/falhas", "/api/painel/falhas/regua", "/api/sala/provas"):
+        assert not ln.permitido("GET", c), c
