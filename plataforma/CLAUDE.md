@@ -3676,7 +3676,8 @@ fonte nenhuma (SunOp, API PV) e sem Fracttal na hora (`_au_diagnostico` no `app.
   **só dos dias que o PR conta** (com POA): na Colider 1 (POA em 4 dias, 9 OS de religamento abertas o mês todo) a queda
   do mês inteiro sobre a geração de 4 dias dava 105%.
   O sol abaixo não entra (o PR já tira o sol); a limitação imposta (o cadastro de Performance › Limitações do Nexus) ainda
-  não, porque a plataforma não lê esse cadastro. `ger.pr_exp` = {pr, delta, mwh, quedas}.
+  não (a plataforma lê esse cadastro desde 01/01/2027, só para a linha do limite nas curvas: ver "A linha do limite de
+  potência"). `ger.pr_exp` = {pr, delta, mwh, quedas}.
 - **Uma usina, uma aba** (`_g_registry`, 17/12/2026, Levi: "os dias são duplicados [...] na IRAMAIA 2, tem 2 dias 1 para
   dezembro"): duas abas do BD_Performance do servidor casavam com a Iramaia II (o casamento aceita o começo do nome), a
   usina entrava duas vezes na Apolo e o `_g_build` lia a mesma aba duas vezes: o `/api/g/diario` vinha com 62 pontos
@@ -5724,6 +5725,78 @@ dos trackers." Nenhum pedido novo às fontes: tudo já chegava nas respostas e e
   Platina 1, a contagem de pedidos a cada fonte e a resposta sem `pid` contra o retrato
   `tests/fixtures/etm_analise_antes_27_12.json`). Mudou a análise da estação de propósito? Regrave o retrato com
   `ETM_GRAVA_RETRATO=1`.
+
+## A linha do limite de potência na Sala e na Análise (01/01/2027, `limite_potencia.py`)
+
+**Para que serve.** A equipe de Performance, no Nexus (16/12/2026): "Adicionar uma linha tracejada por exemplo com a potência
+de clipping, tivemos alguns casos de ultrapassagem de limitação e é um pouco difícil de monitorar como está agora [...] só com
+o de maior potência já ia ajudar bastante!". Levi, 01/01/2027: "faça essa parte tanto na parte de usinas quanto análise das
+usinas". Uma linha tracejada e **neutra** nos gráficos de potência: na Sala, a curva da aba **Usina** e a **Potência** (por
+usina e por inversor); na Análise, a curva do dia, a curva do gêmeo e o **Comparar inversores** em potência. Não é alarme: nada
+muda de cor nem entra em ocorrência quando a curva passa dela.
+
+**De onde vem: do cadastro das usinas do Nexus** (`cadastro_nexus · usinas`, pelos leitores em fundo do `depara_fracttal`),
+nunca do que a usina mede. O patamar medido subiria junto com quem passa do limite, e a linha nunca mostraria a ultrapassagem.
+- **Inversor** = `potencia_inversores` (kW CA, texto livre). Com mais de uma ("75 e 100kW"), a maior, e o nome diz "do maior
+  inversor".
+- **Usina** = a menor entre `capacidade_instalada` (MW) e a soma dos inversores. A Araçoiaba tem 8 de 330 kW e 2,4 MW: para em
+  2.400. A Colorado 1 tem no campo os 3,37 MWp dos módulos, que 10 de 250 kW não alcançam: vale a soma. Potências diferentes
+  e sem a capacidade = sem a linha da usina (o cadastro não diz quantos de cada). A capacidade é a da usina inteira: a planta com
+  **irmã** no Tempo real (outra linha da mesma usina do cadastro) usa sempre a soma dos inversores dela (Rodrigues 2.1). A curva
+  que já junta as plantas (a Ipixuna do Pará, na 2C: três em uma linha) é a da usina inteira, e as três não são irmãs entre si.
+- **A linha da usina é a dos inversores que a curva soma**, e não a dos que a usina tem: a SolarEdge mandou 16 dos 50 da Crateús
+  (1.493 kW somados), e uma linha em 5.000 dizia que sobrava limite. Curva incompleta = o nome diz "limite dos 16 inversores da
+  curva" e a dica, quantos a usina tem. A curva do gêmeo é a da usina inteira (a quantidade da linha do Tempo real ou do cadastro).
+  Quantos ela tem = o maior entre `inv_esp` e `qtd_inversores`: na API PV o segundo só conta quem mandou leitura, e a Colorado 2
+  sem um dos 4 inversores apareceria como uma usina de 3.
+- **A limitação registrada no Nexus** (Performance › Limitações de potência, `nexus_limitacao_inversor ·
+  fato_versao_limitacao`, só as colunas em claro) baixa a linha nos dias dela: todos os inversores = a linha desce; alguns = uma
+  segunda linha com quem está limitado. `limite_pct` é de 0 a 100, sobre a nominal do registro. Livro que ainda não existe =
+  nenhuma limitação (em 01/01/2027 ninguém tinha registrado). Duas limitações no mesmo inversor = vale a menor, uma vez só. A
+  que começa ou termina no meio do dia (`inicio`, `fim`) só baixa a linha no trecho dela: descer o dia inteiro faria da manhã
+  uma ultrapassagem que não houve.
+- **De quem é a limitação de alguns: pelo CÓDIGO do Fracttal** (`lim.daqui`). O registro grava `THPN-STR100-INVR2.3`, e a curva
+  só tem o nome da fonte. O código gravado no cadastro (`_frac_cod_gravado`) manda, e sem ele vale o número do nome: a Barretos
+  chama de 2.1 o INVR1.21. Só se filtra quando a usina do cadastro tem **planta irmã** (outra linha do Tempo real com a mesma
+  usina, ou a quantidade do cadastro maior que a da planta): a limitação da Santarém 2 não entra na Santarém 1. Planta única nunca
+  esconde limitação por numeração (a Nova Londrina 2 tem 2.1 a 2.10 na fonte e INVR1.1 a 1.10 no Fracttal). Prova de 02/01/2027:
+  cada um dos 2.862 inversores limitado, um por vez, contra as 187 curvas: nenhum em planta de outro número, e os 96 que não
+  aparecem são inversores que nenhuma curva daquele dia trouxe. **A exceção é a Coração 2:** a fonte a numera de 1.1 a 1.4, que no
+  Fracttal são da Coração 1 (os dela devem ser os INVR2.1 a 2.4). Até o código ser gravado no de-para dos inversores, a limitação
+  de alguns das duas sai trocada.
+- **Os livros se renovam quando alguém abre a lista** (`_lim_aquece`, na Sala e na Análise): lidos só pela curva, a limitação
+  registrada de noite não estaria na primeira usina aberta de manhã.
+- **Sem a potência no cadastro não há linha, e a tela diz por quê** ("Sem a linha do limite: falta a potência dos inversores
+  desta usina no cadastro do Nexus"); planta sem ligação com o cadastro, o mesmo. Nada de potência deduzida: quem corrige o
+  número é o cadastro do Nexus, e a linha vai atrás em até 10 min.
+- **A planta casa primeiro pelo `plant_id`** (o de-para `Plataforma · plant_id`) e só depois pelo nome. Há duas "Linhares 1", a
+  da Thopen e a da Axis: nome que serve a duas usinas fica sem linha, nunca se chuta. A planta que é **parte** de uma usina
+  ("Inhapi 1 (576)", "Rodrigues 2.1 (233)", "Sol Maior GD I (184)") e não casou por nada disso vai pelo nome da usina inteira
+  (`_macro_usina_nome`, a coluna Usina do BD_Performance); a parte com cadastro próprio fica sempre com o dela.
+- **Curva CC** (RenoGrid, `solaredge`): o rótulo diz "limite CA", porque a linha é da saída do inversor e a curva é da entrada.
+
+**Como chega à tela.** `limite` = `{inv: [{kw, rotulo, dica}], usina: {...} | null, motivo, motivo_usina}`
+(mais `usina_mais`, as linhas da usina que só valem num trecho, e `de`/`ate` em minutos na linha que não vale o dia todo) em
+`/api/sala/curva-dia`, em cada dia de `/api/relatorio/potencia-ativa` (fora da cópia do dia: o cadastro muda depois dela),
+`/api/analise/curvas` e `/api/analise/gemeo`. `null` = ainda não há o que dizer (o cadastro não foi lido): o gráfico é o de
+antes, sem recado. `_limite_potencia` lê só o que já está em memória, não espera o banco e nunca derruba a curva; nenhum pedido
+novo à API PV, à SunOp ou à PV Operation. Na Sala quem desenha é a opção `lim` do `linhas()` (a dica mostra o limite na ordem
+dos valores: quem está acima dele passou); na Análise, `linhasLimite()`. O nome da linha fica **atrás** das curvas e curto
+("limite: 1.000 kW"): por cima, esconderia parte da ultrapassagem (dois picos da Santa Bárbara I no Comparar de 3 dias). As
+linhas vêm da mais alta para a mais baixa, porque o nome de cada uma é empurrado para baixo do anterior. Na aba Usina, o recado
+da estação muda e o "Tentar de novo" dela vêm antes do recado do limite. No Comparar inversores de um dia as escalas dos inversores e da
+usina se casam no limite, para uma linha só valer para as duas.
+
+**Coluna nova em `CAB_USINAS` entra no fim:** a cópia do disco guarda a linha pela posição. Enquanto só houver a cópia de antes
+destas colunas, `indice` devolve None e a tela não afirma nada.
+
+**Onde não entra:** o Mapa por inversor (não há eixo de potência), o Relatório de potência ativa (`/painel/potencia-ativa`), os
+gráficos prontos das ocorrências e a conta do PR expurgado.
+
+**Como provar.** `tests/test_limite_potencia_01_01.py` (a regra e as rotas) e `tests/test_limite_potencia_telas_01_01.py` (as
+telas inteiras no node, 7 s com `--noconftest`). Com a curva real de 01/01/2027: em cerca de 90 das 112 usinas com potência no
+cadastro, o patamar em que os inversores param é o da linha; das 182 linhas do Tempo real (API PV, PG, SEMP, 2C, Alves Lima e
+RenoGrid) só 3 não têm ligação com o cadastro: Caroá 1.1, Caroá 1.2 e Sol Maior 2 - TO.
 
 ## Resumo do dia, carteiras da Thopen e a OS criada na linha (25/12/2026)
 

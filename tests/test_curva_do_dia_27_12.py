@@ -968,7 +968,8 @@ def test_rota_devolve_a_curva_guardada_em_ordem_de_gente(rota):
     r = rota("pv", 297410)
     d = r.get_json()
     assert r.status_code == 200 and {k: v for k, v in d.items() if k != "inv"} == {
-        "ok": True, "dia": HOJE, "ini": 300, "passo": 5, "n": 168, "lido": "10:07", "grandeza": "Potência ativa"}
+        "ok": True, "dia": HOJE, "ini": 300, "passo": 5, "n": 168, "lido": "10:07", "grandeza": "Potência ativa",
+        "limite": None}
     assert [(i["id"], i["nome"]) for i in d["inv"]] == [(11, "Inversor 1.2"), (12, "Inversor 1.10")]     # o id do drill é número
     assert [len(i["kw"]) for i in d["inv"]] == [168, 168] and d["inv"][0]["kw"][_bloco("10:00")] == 118.2
     assert set(d["inv"][0]) == {"id", "nome", "kw"}

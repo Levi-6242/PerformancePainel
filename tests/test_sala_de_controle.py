@@ -821,7 +821,7 @@ def test_a_potencia_por_dia_com_ate_cinco_dias_as_cores_e_a_correlacao():
     assert "--c-ger:#5aa9f5;--c-poa:#e6c84f;--c-ghi:#6f8cff" in html and "--c-ger:#1f6fd0;--c-poa:#a8860a;--c-ghi:#2f4fd8" in html
     # e as linhas finas nos gráficos de strings, trackers e ETM ("bota ponto 1"); a Potência segue com as larguras dela
     assert "const LARG_FINA = 1;" in html and 'stroke-width="${o.fino === false ? (s.larg || (s.forte ? 2.4 : 1.1)) : LARG_FINA}"' in html
-    assert 'Object.assign({dir, fino: false}, opt)' in pot
+    assert 'Object.assign({dir, fino: false, lim: limDe(Pd).l}, opt)' in pot                                       # e a linha do limite (01/01/2027)
     etm = html[html.index("function etmGrafico(u, e) {"):html.index("// a curva dos trackers de um dia")] if "// a curva dos trackers de um dia" in html[html.index("function etmGrafico(u, e) {"):] else html[html.index("function etmGrafico(u, e) {"):]      # o gráfico da ETM mora no etmGrafico desde 18/11 (o histórico de até 4 dias)
     assert 'cor: "var(--c-poa)", forte: true}' in etm and 'cor: "var(--c-ghi)", forte: true}' in etm and 'data-solar="1"' in etm
     assert "POT_FORA[u.g] ||" in html and "pega(\"/api/pg/etm/chart?plant_id=\"" in html

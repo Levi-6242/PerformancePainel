@@ -1627,13 +1627,35 @@ function faixaDia() {
     ${meio}
     ${osL ? `<div><div class="tit">Ocorrências do COS no dia · o que a usina geraria sem elas (MWh)</div><div class="rola"><table class="osd"><thead><tr><th>OS</th><th>Tipo</th><th>Equipamento</th><th>Janela</th><th>Horas equiv.</th><th>Proteção</th><th>Geraria</th><th>Gerou</th><th>Perda</th><th>Como</th></tr></thead><tbody>${osL}</tbody></table></div></div>` : ""}</div>`;
 }
+/* a linha do limite de potência nas curvas (01/01/2027, pedido da Performance no Nexus: "uma linha tracejada por exemplo com a
+   potência de clipping"): tracejada e neutra, do cadastro das usinas do Nexus; o valor vem pronto do servidor (`limite_potencia.py`).
+   `limNome` = o nome curto, onde o gráfico já diz se a curva é a da usina ou a dos inversores. */
+const limKw = (l, nome) => `${nome || l.rotulo}: ${n1(l.kw, l.kw % 1 ? 1 : 0)} kW`;
+const limNome = l => l.rotulo.replace(/^(limite(?: CA)?) d[ao] (?:usina|inversor)(?! da curva),?/, "$1");
+/* devolve [o que vai ATRÁS das curvas, o que vai NA FRENTE]. Atrás, e sem contorno, só o nome da 1ª linha: por cima, cobria justo quem
+   passou do limite. Na frente, as linhas e o nome das outras, que caem no meio das curvas. `X` = minuto do dia → x (o eixo vai das
+   05:30 às 18:30); `de` e `ate` = os minutos da limitação que começou ou terminou no meio do dia. */
+function linhasLimite(ls, X, Y, txt) {
+  let atras = "", frente = "", ny = -99;
+  ls.forEach((l, k) => {
+    const y = Y(l.kw), xa = X(Math.max(330, l.de ?? 330)), xz = X(Math.min(1110, l.ate ?? 1110)), fim = xa > (X(330) + X(1110)) / 2, tt = `<title>${esc(l.dica)}</title>`;
+    if (xz <= xa) return;
+    if (k) ny = Math.max(y + 12, ny + 12);
+    const nome = `<text class="limn" x="${(fim ? xz - 6 : xa + 6).toFixed(1)}" y="${(k ? ny : y - 4).toFixed(1)}"${fim ? ' text-anchor="end"' : ""} font-size="10.5" fill="var(--mudo)"${k ? ' stroke="var(--sup)" stroke-width="4" paint-order="stroke"' : ""}>${esc(txt(l, k))}${tt}</text>`;
+    frente += `<line class="lim" x1="${xa.toFixed(1)}" x2="${xz.toFixed(1)}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--mudo)" stroke-width="1.5" stroke-dasharray="10 5">${tt}</line>` + (k ? nome : "");
+    if (!k) atras = nome;
+  });
+  return [atras, frente];
+}
 function curvaGemeo(d) {
   const g = GEMEO[diaIso(d.d)];
   if (!g) { setTimeout(() => lerGemeo(d.d), 0); return `<div style="color:var(--mudo);padding:24px 0">Lendo o gêmeo…</div>`; }
   if (g.lendo) return `<div style="color:var(--mudo);padding:24px 0">Lendo o gêmeo…</div>`;
   if (g.erro || g.sem_gemeo || !(g.curva || []).length) return `<div style="color:var(--mudo);padding:24px 0">${esc(g.erro || g.motivo || "O gêmeo não tem a curva deste dia.")}</div>`;
   const cv = g.curva.filter(c => c[1] != null || c[2] != null), W = 640, Hc = 190, l = 34, b = 20, t = 8, hh = c => +c[0].slice(0, 2) + c[0].slice(3, 5) / 60;
-  const max = Math.max(1, ...cv.map(c => Math.max(c[1] || 0, c[2] || 0))) * 1.08, x = h => l + (W - l - 4) * (h - 5.5) / 13, y = v => t + (Hc - t - b) * (1 - v / max);
+  // a faixa do inversor parado ocupa o alto do gráfico: com ela, a escala abre para a linha do limite e o nome ficarem embaixo
+  const gl = g.limite || {}, lus = [gl.usina, ...(gl.usina_mais || [])].filter(Boolean), lu = lus[0], par = (g.paradas || []).filter(p => p.ini && p.fim);
+  const max = Math.max(Math.max(1, ...cv.map(c => Math.max(c[1] || 0, c[2] || 0))) * 1.08, lu ? lu.kw * (par.length ? 1.24 : 1.08) : 0), x = h => l + (W - l - 4) * (h - 5.5) / 13, y = v => t + (Hc - t - b) * (1 - v / max);
   let s = "";
   [6, 9, 12, 15, 18].forEach(h => { s += `<line x1="${x(h)}" x2="${x(h)}" y1="${t}" y2="${Hc - b}" stroke="var(--linha)"/><text x="${x(h)}" y="${Hc - 5}" text-anchor="middle" font-size="10.5" fill="var(--fraco)">${h}h</text>`; });
   U.ocorr.filter(o => o.d === d.d && ehQueda(o)).forEach(o => String(o.trechos).split(/[;,]/).forEach(tr => { const [a, z] = tr.trim().split("-"); if (!z) return;
@@ -1641,17 +1663,20 @@ function curvaGemeo(d) {
     s += `<rect x="${x(ha) - 2}" y="${t}" width="${Math.max(4, x(hz) - x(ha) + 4)}" height="${Hc - b - t}" fill="color-mix(in srgb,var(--severo) 35%,transparent)"><title>OS ${esc(o.os)}: ${esc(tr)}</title></rect>`; }));
   const pts = k => cv.filter(c => c[k] != null).map(c => `${x(hh(c))},${y(c[k])}`).join(" ");
   const med = cv.filter(c => c[2] != null);
+  const [limA, limF] = linhasLimite(lus, m => x(m / 60), y, l => `${limNome(l)}: ${(l.kw / 1000).toLocaleString("pt-BR", {maximumFractionDigits: 3})} MW`);
+  s += limA;
   if (med.length) s += `<polygon points="${x(hh(med[0]))},${y(0)} ${pts(2)} ${x(hh(med[med.length - 1]))},${y(0)}" fill="color-mix(in srgb,var(--c-ger) 35%,transparent)" stroke="var(--c-ger)" stroke-width="1.4"/>`;
   s += `<polyline points="${pts(1)}" fill="none" stroke="var(--tinta)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+  s += limF;
   s += `<text x="${l - 5}" y="${t + 9}" text-anchor="end" font-size="10.5" fill="var(--fraco)">${n1(max / 1000, 1)}</text><text x="${l - 5}" y="${Hc - b}" text-anchor="end" font-size="10.5" fill="var(--fraco)">0</text>`;
   // o inversor parado (30/11/2026): cada janela do gêmeo vira uma faixa no alto, com quantos de quantos e quais
-  const hm = v => +String(v).slice(0, 2) + String(v).slice(3, 5) / 60, par = (g.paradas || []).filter(p => p.ini && p.fim);
+  const hm = v => +String(v).slice(0, 2) + String(v).slice(3, 5) / 60;
   par.forEach(p => { const xa = x(Math.max(5.5, hm(p.ini))), xz = x(Math.min(18.5, hm(p.fim)));
     s += `<rect x="${xa}" y="${t}" width="${Math.max(3, xz - xa)}" height="16" fill="color-mix(in srgb,var(--critico) 30%,transparent)"><title>${p.n} de ${p.de} inversores parados das ${esc(p.ini)} às ${esc(p.fim)}: ${esc((p.eq || []).join(", "))}</title></rect>`; });
   if (par.length) { const p = par.reduce((a, b2) => (b2.n > a.n ? b2 : a), par[0]);
     s += `<text x="${Math.max(l + 6, Math.min(W - 330, x(Math.max(5.5, hm(p.ini))) + 6))}" y="${t + 12}" font-size="11" fill="var(--critico)" font-weight="600">${p.n} de ${p.de} inversores parado${p.n > 1 ? "s" : ""}${par.length > 1 ? ` (a maior de ${par.length} janelas)` : ` das ${esc(p.ini)} às ${esc(p.fim)}`}: ${esc((p.eq || []).slice(0, 4).join(", "))}${(p.eq || []).length > 4 ? "…" : ""}</text>`; }
   return `${g.sensor ? `<p class="gem-aviso">Sensor da estação com problema neste dia (${esc(g.sensor)}): o que o sol pedia não é confiável.</p>` : ""}<svg viewBox="0 0 ${W} ${Hc}" width="100%" role="img" aria-label="Curva do dia">${s}</svg>
-    <div class="legenda"><span><i style="background:var(--c-ger)"></i>medido (MW)</span><span><i style="border-top:1.5px dashed var(--tinta);height:0;border-radius:0"></i>o que o sol pedia</span><span><i style="background:color-mix(in srgb,var(--severo) 45%,transparent)"></i>janela da queda</span>${(g.paradas || []).length ? `<span><i style="background:color-mix(in srgb,var(--critico) 30%,transparent)"></i>inversor parado</span>` : ""}${g.esperado_kwh ? `<span>o sol pedia ${n1(g.esperado_kwh / 1000, 1)} MWh; mediu ${n1((g.medido_kwh || 0) / 1000, 1)}</span>` : ""}</div>`;
+    <div class="legenda"><span><i style="background:var(--c-ger)"></i>medido (MW)</span><span><i style="border-top:1.5px dashed var(--tinta);height:0;border-radius:0"></i>o que o sol pedia</span>${lu ? `<span title="${esc(lu.dica)}"><i style="border-top:2px dashed var(--mudo);height:0;border-radius:0"></i>limite de potência</span>` : ""}<span><i style="background:color-mix(in srgb,var(--severo) 45%,transparent)"></i>janela da queda</span>${(g.paradas || []).length ? `<span><i style="background:color-mix(in srgb,var(--critico) 30%,transparent)"></i>inversor parado</span>` : ""}${g.esperado_kwh ? `<span>o sol pedia ${n1(g.esperado_kwh / 1000, 1)} MWh; mediu ${n1((g.medido_kwh || 0) / 1000, 1)}</span>` : ""}</div>${(g.limite || {}).motivo_usina ? `<div class="sub" style="color:var(--mudo)">${esc(g.limite.motivo_usina)}</div>` : ""}`;
 }
 // a OS que já cobre a sugestão do gêmeo (a mesma regra dos ofensores): o desligamento pela ocorrência do COS aberta, a
 // string pela OS de string do inversor (o que os ofensores já leram) e o tracker pelo chamado da usina
@@ -1685,7 +1710,9 @@ function curvaInversores(d) {
   const nomes = Object.keys(c.pot).sort((a, b2) => a.localeCompare(b2, "pt-BR", {numeric: true}));
   const tot = {}; nomes.forEach(n => c.pot[n].forEach(([m, v]) => { if (v != null) tot[m] = (tot[m] || 0) + v; }));
   const totL = Object.entries(tot).map(([m, v]) => [+m, v]).sort((a, b2) => a[0] - b2[0]);
-  const imax = Math.max(1, ...nomes.flatMap(n => c.pot[n].map(q => q[1] || 0))) * 1.1, tmax = Math.max(1, ...totL.map(q => q[1])) * 1.1;
+  // as duas escalas (a dos inversores e a da usina) se casam no limite de potência: uma linha só vale para as duas curvas
+  const lim = c.limite || {}, li = lim.inv || [], lu = lim.usina, maiorI = Math.max(1, ...nomes.flatMap(n => c.pot[n].map(q => q[1] || 0))), maiorT = Math.max(1, ...totL.map(q => q[1]));
+  const fl = li.length ? Math.max(1, maiorI / li[0].kw, lu ? maiorT / lu.kw : 0) * 1.1 : 0, imax = fl ? li[0].kw * fl : maiorI * 1.1, tmax = fl && lu ? lu.kw * fl : maiorT * 1.1;
   const pmax = Math.max(1000, ...c.poa.map(p => p[1] || 0)), yI = v => top + (H - top - b) * (1 - v / pmax);
   const yA = v => top + (H - top - b) * (1 - v / imax), yT = v => top + (H - top - b) * (1 - v / tmax);
   const cam = (pts, y) => { let s2 = "", ab = false; pts.forEach(([m, v]) => { if (v == null) { ab = false; return; } s2 += `${ab ? "L" : "M"}${X(m).toFixed(1)} ${y(v).toFixed(1)} `; ab = true; }); return s2; };
@@ -1696,14 +1723,16 @@ function curvaInversores(d) {
   [0, .5, 1].forEach(f => { s += `<text x="${x0 - 6}" y="${yA(imax / 1.1 * f) + 4}" text-anchor="end" font-size="10.5" fill="var(--fraco)">${n1(imax / 1.1 * f, 0)}</text>`; });
   s += `<text x="${x0 - 6}" y="${top - 2}" text-anchor="end" font-size="10" fill="var(--fraco)">kW</text><text x="${W - xr + 6}" y="${top - 2}" font-size="10" fill="var(--c-poa)">W/m²</text>`;
   [0, 500, 1000].forEach(t => { if (t <= pmax) s += `<text x="${W - xr + 6}" y="${yI(t) + 4}" font-size="10.5" fill="var(--c-poa)">${t}</text>`; });
-  s += `<path d="${cam(c.poa, yI)}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  const [limA, limF] = linhasLimite(li.map((l, k) => k || !lu ? l : {...l, dica: l.dica + ". " + lu.dica}), X, yA, (l, k) => k || !lu ? limKw(l) : limKw(l) + " · " + limKw(lu));
+  s += limA + `<path d="${cam(c.poa, yI)}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4"/>`;
   s += `<path d="${cam(totL, yT)}" fill="none" stroke="var(--tinta)" stroke-width="2.6" opacity=".85"><title>usina (soma dos inversores)</title></path>`;
   nomes.forEach(n => { const baixo = medE && meds[n] < medE * .93;
     s += `<path d="${cam(c.pot[n], yA)}" fill="none" stroke="${baixo ? "var(--critico)" : "rgba(124,183,255,.55)"}" stroke-width="${baixo ? 2.2 : 1.2}"><title>${esc(n)}: ${n1(meds[n] / 1000, 2)} MWh${medE ? " · " + n1(meds[n] / medE * 100, 0) + "% da mediana" : ""}</title></path>`; });
+  s += limF;
   const baixos = nomes.filter(n => medE && meds[n] < medE * .93);
   return `<div class="rola"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:720px" role="img" aria-label="Curva da usina e dos inversores">${s}</svg></div>
     ${c.poa.length ? "" : `<div class="sub" style="color:var(--mudo)">Esta fonte não traz a POA: só as curvas dos inversores.</div>`}
-    <div class="legenda" style="margin-top:4px"><span><i style="background:var(--tinta)"></i>usina (soma dos inversores, escala própria)</span><span><i style="background:rgba(124,183,255,.7)"></i>cada inversor (kW, à esquerda)</span><span><i style="background:var(--critico)"></i>inversor mais de 7% abaixo da mediana no dia</span><span><i style="border-top:2px dashed var(--c-poa);height:0;border-radius:0"></i>POA (W/m², à direita)</span></div>
+    <div class="legenda" style="margin-top:4px"><span><i style="background:var(--tinta)"></i>usina (soma dos inversores, escala própria)</span><span><i style="background:rgba(124,183,255,.7)"></i>cada inversor (kW, à esquerda)</span><span><i style="background:var(--critico)"></i>inversor mais de 7% abaixo da mediana no dia</span><span><i style="border-top:2px dashed var(--c-poa);height:0;border-radius:0"></i>POA (W/m², à direita)</span>${li.length ? `<span title="${esc(li[0].dica)}"><i style="border-top:2px dashed var(--mudo);height:0;border-radius:0"></i>limite de potência</span>` : ""}</div>${lim.motivo || lim.motivo_usina ? `<div class="sub" style="color:var(--mudo)">${esc(lim.motivo || lim.motivo_usina)}</div>` : ""}
     <div style="color:var(--mudo);font-size:12.5px;margin-top:6px">${baixos.length ? `Abaixo dos outros no dia: <b style="color:var(--critico)">${baixos.map(n => `${esc(n)} (${n1(meds[n] / medE * 100, 0)}%)`).join(", ")}</b>. Passe o mouse na linha para o nome.` : "Nenhum inversor mais de 7% abaixo dos outros: a queda é da usina inteira (sol, sujeira, sombra, rede ou o sensor de POA)."}</div>`;
 }
 
@@ -1727,7 +1756,8 @@ function compararInversores() {
   const X = (j, m) => x0 + j * segW + segW * (m - 330) / 780;
   const poaMax = Math.max(1000, ...dias.flatMap(d => C_(d).poa.map(p => p[1] || 0))) * 1.05, yI = v => top + (H - top - b) * (1 - v / poaMax);
   let vmax = 1;
-  if (CMP_G === "pot") dias.forEach(d => CMP.forEach(n => (C_(d).pot[n] || []).forEach(q => { vmax = Math.max(vmax, q[1] || 0); })));
+  const lim = d => CMP_G === "pot" && C_(d).limite || {}, limL = d => lim(d).inv || [], faltaLim = dias.map(d => lim(d).motivo).find(Boolean), comLim = dias.map(d => limL(d)[0]).find(Boolean);
+  if (CMP_G === "pot") dias.forEach(d => { limL(d).forEach(l => { vmax = Math.max(vmax, l.kw); }); CMP.forEach(n => (C_(d).pot[n] || []).forEach(q => { vmax = Math.max(vmax, q[1] || 0); })); });
   else dias.forEach(d => CMP.forEach(n => Object.values(((C_(d).str || {})[n] || {}).s || {}).forEach(l => l.forEach(v => { vmax = Math.max(vmax, v || 0); }))));
   vmax *= 1.08;
   const y = v => top + (H - top - b) * (1 - v / vmax);
@@ -1742,22 +1772,25 @@ function compararInversores() {
     if (j) s += `<line x1="${x0 + j * segW}" x2="${x0 + j * segW}" y1="${top - 18}" y2="${H - b}" stroke="var(--linha2)" stroke-width="1.5"/>`;
     s += `<text x="${x0 + j * segW + segW / 2}" y="${top - 14}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--tinta)">${nomeDia(d)}</text>`;
     [6, 9, 12, 15, 18].forEach(h => { s += `<text x="${X(j, h * 60)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--fraco)">${h}h</text>`; });
-    s += `<path d="${cam(dd.poa, j, yI)}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4"/>`;
+    const [limA, limF] = linhasLimite(limL(d), m => X(j, m), y, l => limKw(l, limNome(l)));
+    s += limA + `<path d="${cam(dd.poa, j, yI)}" fill="none" stroke="var(--c-poa)" stroke-width="2" stroke-dasharray="6 4"/>`;
     CMP.forEach((n, i) => {
       if (CMP_G === "pot") s += `<path d="${cam(dd.pot[n] || [], j, y)}" fill="none" stroke="${CORES_INV[i]}" stroke-width="2.2"/>`;
       else { const c = (dd.str || {})[n]; if (!c) { semStr = true; return; }
         Object.entries(c.s).forEach(([nome, ys]) => { const inf = c.info[nome] || [], ruim = inf[1] === false || (inf[0] != null && inf[0] < 90);
           s += `<path d="${cam(c.x.map((m, q) => [m, ys[q]]), j, y)}" fill="none" stroke="${CORES_INV[i]}" stroke-opacity="${ruim ? 1 : .4}" stroke-width="${ruim ? 2.4 : 1.1}"/>`; }); }
     });
+    s += limF;
   });
   s += `<line id="cmp-guia" x1="0" x2="0" y1="${top - 4}" y2="${H - b}" stroke="var(--tinta)" stroke-opacity=".5" visibility="hidden"/>`;
   CMP_GEO = {W, x0, segW, dias};
   const leg = CMP.map((n, i) => `<span><i style="background:${CORES_INV[i]}"></i>${esc(n)}</span>`).join("") + `<span><i style="border-top:2px dashed var(--c-poa);height:0;border-radius:0"></i>POA (W/m², à direita)</span>`
+    + (comLim ? `<span title="${esc(comLim.dica)}"><i style="border-top:2px dashed var(--mudo);height:0;border-radius:0"></i>limite de potência</span>` : "")
     + (CMP_G === "str" ? `<span>cada linha é uma string; mais forte = abaixo de 90% da mediana</span>` : "");
   return ctl + `<div class="rola" style="margin-top:12px"><svg id="svg-cmp" viewBox="0 0 ${W} ${H}" width="100%" style="min-width:760px" role="img" aria-label="Inversores sobrepostos">${s}</svg></div>
     <div class="legenda" style="margin-top:4px">${leg}<span>passe o mouse para os valores do instante</span></div>
     ${!dias.some(d => C_(d).poa.length) ? `<div class="sub" style="color:var(--mudo)">Esta fonte não traz a POA: só as curvas dos inversores.</div>` : ""}
-    ${CMP_G === "str" && semStr ? `<div class="sub" style="color:var(--mudo)">Sem a curva por string desta fonte neste dia; use a Potência.</div>` : ""}${sem ? `<div class="sub" style="color:var(--mudo)">${esc(sem.motivo || sem.erro || "")}</div>` : ""}`;
+    ${CMP_G === "str" && semStr ? `<div class="sub" style="color:var(--mudo)">Sem a curva por string desta fonte neste dia; use a Potência.</div>` : ""}${sem ? `<div class="sub" style="color:var(--mudo)">${esc(sem.motivo || sem.erro || "")}</div>` : ""}${faltaLim ? `<div class="sub" style="color:var(--mudo)">${esc(faltaLim)}</div>` : ""}`;
 }
 function tipComparar(e) {
   const g = CMP_GEO, svg = $("#svg-cmp"); if (!g || !svg) return null;
@@ -1776,6 +1809,7 @@ function tipComparar(e) {
       const med = vs.length ? vs[Math.floor(vs.length / 2)][1] : null;
       h += `<div class="l"><span><i class="ponto" style="background:${CORES_INV[i]};margin-right:6px"></i>${esc(n)}</span><span class="num">mediana <b>${med == null ? "—" : n1(med, 1) + " A"}</b></span></div>${vs.length ? `<div class="d" style="margin:0 0 4px 14px">menor ${esc(vs[0][0])} ${n1(vs[0][1], 1)} A · maior ${esc(vs[vs.length - 1][0])} ${n1(vs[vs.length - 1][1], 1)} A</div>` : ""}`; }
   });
+  if (CMP_G === "pot") ((dd.limite || {}).inv || []).filter(l => m >= (l.de ?? 0) && m <= (l.ate ?? 1440)).forEach(l => { h += `<div class="l"><span>${esc(l.rotulo)}</span><span class="num">${n1(l.kw, l.kw % 1 ? 1 : 0)} kW</span></div>`; });
   return h;
 }
 

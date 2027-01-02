@@ -43,7 +43,8 @@ def _tela(caminho):
 
 def test_a_troca_de_dia_fica_no_fim_da_potencia_e_da_corrente_das_strings():
     h = _tela("/painel/sala-de-controle")
-    assert '${dias.map(umDia).join("")}${navDia("pot", POT.ini, POT.fim, addDia(HOJE, -45))}</div>' in h, "depois do último dia da Potência"
+    # entre o último dia e a troca de dia, só o recado de quem está sem a linha do limite de potência (01/01/2027)
+    assert '${dias.map(umDia).join("")}${semLim ? `<div class="mais">${esc(semLim)}</div>` : ""}${navDia("pot", POT.ini, POT.fim, addDia(HOJE, -45))}</div>' in h, "depois do último dia da Potência"
     assert '.map(um).join("")}${navDia("str", dia, dia, "")}</div>' in h, "depois do último inversor da Corrente das strings"
     nav = h[h.index("function navDia("):h.index("function moverDia(")]
     assert "‹ ${rot[0]}" in nav and "${rot[1]} ›" in nav and 'data-navpick="1">Escolher o dia' in nav
@@ -166,7 +167,7 @@ def test_a_linha_costurada_entre_dois_meses_termina_com_o_estado_do_mes_que_a_co
 @pytest.mark.skipif(not NODE, reason="node não instalado")
 def test_a_situacao_da_ocorrencia_sem_volta_no_mes_e_no_periodo():
     js = ST[ST.index("const dh = "):ST.index("\n", ST.index("const dh = "))] + "\n" + ST[ST.index("// no período livre (D.per)"):ST.index("\nasync function pega(")]
-    script = ("let D = {mes: '2026-12', per: null};\n" + js + "\nconst hm = hojeIso().slice(0, 7), o = [];\n"
+    script = ("let D = {mes: null, per: null};\n" + js + "\nconst hm = hojeIso().slice(0, 7), o = []; D.mes = hm;\n"
               "o.push(aberta({mf: hm}, 'Parada agora', 'Em aberto no fim do mês'));\n"
               "D = {mes: '2026-10', per: null}; o.push(aberta({mf: '2026-10'}, 'Parada agora', 'Em aberto no fim do mês'));\n"
               "D = {mes: hm, per: {ini: '2026-10-15', fim: '2026-10-31'}}; o.push(aberta({mf: '2026-10'}, 'Parada agora', 'Em aberto no fim do mês'));\n"

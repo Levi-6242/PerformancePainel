@@ -457,14 +457,16 @@ const USINA = (() => {
     const G = D.ger && D.ger.usina === u.u ? D.ger : {}, kwpT = inv.length && inv.every(i => i.kwp) ? inv.reduce((a, i) => a + i.kwp, 0) : 0, tem = s => s && s.y.some(v => v > 0), dir = [];
     if (S && tem(S.poa) && !S.poa.ruim) dir.push({nome: "POA", x: S.poa.x, y: S.poa.y, cor: "var(--c-poa)", dash: "6 4"});
     if (S && tem(S.ghi) && !S.ghi.ruim) dir.push({nome: "GHI", x: S.ghi.x, y: S.ghi.y, cor: "var(--c-ghi)", dash: "2 4"});
-    const mx = Math.max(kwpT * .1 || 1, ...sm.y.filter(v => v != null)), mw = Math.max(1, ...dir.flatMap(s => s.y.filter(v => v != null))), e = etmU(u), q = poaDoGhi(e && e.c5), esc2 = escala(mx, mw, tem(S && S.poa) && !S.poa.ruim && !(q < .5 && q != null) ? kwpT : 0, G.prMeta);
+    // a linha do limite da usina (01/01/2027): a escala abre até ele mesmo no dia de pouco sol
+    const lm = cv.limite || {}, lim = [lm.usina, ...(lm.usina_mais || [])].filter(Boolean);
+    const mx = Math.max(kwpT * .1 || 1, ...sm.y.filter(v => v != null), ...lim.map(l => l.kw * 1.02)), mw = Math.max(1, ...dir.flatMap(s => s.y.filter(v => v != null))), e = etmU(u), q = poaDoGhi(e && e.c5), esc2 = escala(mx, mw, tem(S && S.poa) && !S.poa.ruim && !(q < .5 && q != null) ? kwpT : 0, G.prMeta);
     // as ocorrências de hoje na hora em que começaram, no alto da curva
     const marcas = ocs.filter(o => o.dia === HOJE && o.comHora).map(o => ({x: mm(o.t.slice(11)), cor: corOc(o), t: o.t.slice(11, 16) + " · " + ocEquip(o) + " · " + ocOque(o)}))
       .concat(par.map(p => ({x: INI + p.a * PASSO, cor: "var(--m0)", t: horaB(p.a) + " · " + p.eq + (p.det ? " (" + p.det + ")" : "") + (p.vezes > 1 ? " · " + p.vezes + " paradas em 0 kW" : " · em 0 kW") + (p.volta == null ? "" : ", voltou " + horaB(p.volta))})));
     const W = Math.max(460, Math.round(($("corpo").clientWidth || 1000) * (innerWidth > 1250 ? .62 : 1) - 34));
     let h = linhas([{nome: "Potência da usina", x: sm.b.map(b => INI + b * PASSO), y: sm.y, cor: "var(--c-ger)", forte: true, larg: 2.2}], "Potência da usina hoje contra a irradiância", "kW",
-      {x0: INI, x1: 1140, alto: 262, larg: W, fino: false, dir, max: esc2.hi, dirMax: dir.length ? esc2.h2 : 0, marcas});
-    h += `<div class="lin"><span><i style="background:var(--c-ger)"></i>Potência (kW)</span>` + dir.map(s => `<span title="${esc2.casada && s.nome === "POA" ? "As duas escalas estão casadas: 1.000 W/m² ficam na altura da potência que a usina dá na meta de PR (" + nf(G.prMeta * 100, 1) + "%). A azul abaixo da amarela é usina rendendo abaixo da meta; perto do meio-dia o inversor também pode limitar." : ""}"><i class="tr" style="border-color:${s.cor}"></i>${s.nome} (W/m²)${esc2.casada && s.nome === "POA" ? ", na altura da meta de PR de " + nf(G.prMeta * 100, 1) + "%" : ""}</span>`).join("") + (marcas.length ? `<span><i style="width:7px;height:7px;border-radius:50%;background:var(--mudo)"></i>ocorrência de hoje</span>` : "") + "</div>";
+      {x0: INI, x1: 1140, alto: 262, larg: W, fino: false, dir, max: esc2.hi, dirMax: dir.length ? esc2.h2 : 0, marcas, lim});
+    h += `<div class="lin"><span><i style="background:var(--c-ger)"></i>Potência (kW)</span>` + dir.map(s => `<span title="${esc2.casada && s.nome === "POA" ? "As duas escalas estão casadas: 1.000 W/m² ficam na altura da potência que a usina dá na meta de PR (" + nf(G.prMeta * 100, 1) + "%). A azul abaixo da amarela é usina rendendo abaixo da meta; perto do meio-dia o inversor também pode limitar." : ""}"><i class="tr" style="border-color:${s.cor}"></i>${s.nome} (W/m²)${esc2.casada && s.nome === "POA" ? ", na altura da meta de PR de " + nf(G.prMeta * 100, 1) + "%" : ""}</span>`).join("") + lim.slice(0, 1).map(l => `<span title="${esc(l.dica)}"><i class="tr" style="border-color:var(--mudo)"></i>Limite de potência</span>`).join("") + (marcas.length ? `<span><i style="width:7px;height:7px;border-radius:50%;background:var(--mudo)"></i>ocorrência de hoje</span>` : "") + "</div>";
     const nota = [];
     if (S && S.ghi.ruim) nota.push(`O GHI ${S.ghi.ruim}: ficou fora do gráfico.`);
     if (S && S.poa.ruim) nota.push(`O POA ${S.poa.ruim}: ficou fora do gráfico e do PR de hoje.`);
@@ -473,6 +475,7 @@ const USINA = (() => {
     const f1 = sm.fora.filter(f => f.ate - f.de + 1 >= ATRASO).sort((a, b) => a.de - b.de);
     if (f1.length) nota.push(f1.length > 3 ? `${f1.length} trechos sem leitura de inversor: nesses horários a curva soma só os outros.` : f1.map(f => `<b>${esc(f.nome)}</b> sem leitura ${f.ate >= sm.fim ? "desde " + horaB(f.de) : "das " + horaB(f.de) + " às " + horaB(f.ate + 1)}`).join("; ") + ": a curva soma os outros.");
     if (sm.ini > 48 && S && S.poa.y.some((v, k) => v > 100 && S.poa.x[k] < INI + (sm.ini - 6) * PASSO)) nota.push(`A curva guardada começa às ${horaB(sm.ini)}; o dia inteiro está em <button class="btnl" data-kpi="pot">Potência</button>`);
+    if (lm.motivo_usina) nota.push(esc(lm.motivo_usina));    // por último: o recado da estação só sai com a lista vazia
     return `<div class="d-bl" style="--cor:var(--c-ger)">${cab(cv.lido ? "lida às " + esc(cv.lido) : "")}<div class="us-g">${h}${nota.map(n => `<div class="us-n">${n}</div>`).join("")}</div></div>`;
   }
   // ── o mural da usina: as ocorrências da ficha e as quedas do COS, a última em cima ──

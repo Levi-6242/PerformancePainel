@@ -2021,7 +2021,7 @@ async function lerPotDia(u, dia) {
     if (r.sem_historico) { Pp.sem = r.motivo || "Esta fonte não guarda o histórico de potência por inversor."; delete Pp.dias[dia]; }
     else { const d = (r.dias || [])[0] || {}, inv = {};
       (d.inversores || []).forEach(i => { inv[i.nome] = (i.pontos || []).filter(p => p[1] != null).map(p => [p[0], p[1]]); });
-      Pp.dias[dia] = {inv, situacao: d.situacao || "", motivo: d.motivo || "", lido: agora(), grandeza: r.grandeza || ""};
+      Pp.dias[dia] = {inv, situacao: d.situacao || "", motivo: d.motivo || "", lido: agora(), grandeza: r.grandeza || "", limite: d.limite || null};
       if (dia === POT.fim) D.pot = {usina: u.u, dia, lido: agora(), inv, situacao: d.situacao || "", motivo: d.motivo || "", grandeza: r.grandeza || ""}; } }
   catch (e) { Pp.dias[dia] = {inv: {}, erro: String(e && e.message || e)}; }
   if (D.potd === Pp && SEL.u === u.u) redesenhar();
@@ -3527,17 +3527,21 @@ const CH = [];
 const LARG_FINA = 1;
 // O gráfico de ângulo tem escala fixa (27/12/2026, a mesma do Nexus Pocket): ±60°, ou ±90° quando um ponto passa dos 60. A
 // leitura fora de ±90° não é ângulo e some, como a nula: a Castelo do Piauí mandou −1,9e43 e as 128 curvas viraram uma reta.
+// o nome curto do limite de potência: o gráfico já diz se a curva é a da usina ou a dos inversores
+const limNome = l => l.rotulo.replace(/^(limite(?: CA)?) d[ao] (?:usina|inversor)(?! da curva),?/, "$1");
 function linhas(series, rot, un, o) {
   o = o || {};
   const ang = un === "Ângulo (°)";
   if (ang) series = series.map(s => Object.assign({}, s, {y: s.y.map(v => v != null && Math.abs(v) <= 90 ? v : null)}));
   // `larg`: a largura do lugar em pontos de tela, para a letra não encolher; `max` e `dirMax`: o alto de cada escala,
-  // quando quem chama as quer casadas; `marcas`: [{x, cor, t}], um ponto no alto da curva na hora de cada ocorrência
-  const W = o.larg || 900, H = o.alto || 250, L = o.max ? 46 : 38, B = 22, T = 22, R = o.dirMax ? 40 : 22;
+  // quando quem chama as quer casadas; `marcas`: [{x, cor, t}], um ponto no alto da curva na hora de cada ocorrência;
+  // `lim`: [{kw, rotulo, dica}], o limite de potência (01/01/2027): uma linha tracejada, neutra, sempre dentro da escala; com `de` e
+  // `ate` (minutos), só nesse trecho: a limitação que começou ou terminou no meio do dia
+  const W = o.larg || 900, H = o.alto || 250, L = o.max ? 46 : 38, B = 22, T = 22, R = o.dirMax ? 40 : 22, LM = o.lim || [];
   const pts = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]]).filter(p => p[1] != null && (o.x0 == null || (p[0] >= o.x0 && p[0] <= o.x1))));
   if (!pts.length) return '<div class="zero" style="padding:20px 0">Sem leitura neste dia.</div>';
   const x0 = o.x0 != null ? o.x0 : Math.min(...pts.map(p => p[0])), x1 = o.x1 != null ? o.x1 : Math.max(...pts.map(p => p[0]), x0 + 1);
-  const lim = pts.some(p => Math.abs(p[1]) > 60) ? 90 : 60, lo = ang ? -lim : Math.min(0, ...pts.map(p => p[1])), hi = ang ? lim : o.max || Math.max(1, ...pts.map(p => p[1]));
+  const lim = pts.some(p => Math.abs(p[1]) > 60) ? 90 : 60, lo = ang ? -lim : Math.min(0, ...pts.map(p => p[1])), hi = ang ? lim : o.max || Math.max(1, ...pts.map(p => p[1]), ...LM.map(l => l.kw * 1.04));
   const X = x => L + (W - L - R) * (x - x0) / (x1 - x0), Y = v => T + (H - B - T) * (1 - (v - lo) / (hi - lo));
   const gr = [0, .25, .5, .75, 1].map(f => { const v = lo + (hi - lo) * f; return `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grade)"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${nf(v, o.max && hi >= 40 ? 0 : 1)}</text>`; }).join("");
   let eixo = "";
@@ -3546,6 +3550,16 @@ function linhas(series, rot, un, o) {
   else for (let h = Math.ceil(x0 / 120) * 120; h <= x1; h += 120) eixo += `<text x="${X(h)}" y="${H - 6}" text-anchor="middle">${String(h / 60).padStart(2, "0")}h</text>`;
   const ps = series.slice().sort((a, b) => (a.forte ? 1 : 0) - (b.forte ? 1 : 0)).map(s => { let d = "", pen = false; s.y.forEach((v, i) => { const x = s.x[i]; if (v == null || (o.x0 != null && (x < o.x0 || x > o.x1))) { pen = false; return; } d += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y(v).toFixed(1); pen = true; });
     return `<path data-sn="${esc(s.sn ?? s.nome)}" d="${d}" fill="none" stroke="${s.cor}" stroke-width="${o.fino === false ? (s.larg || (s.forte ? 2.4 : 1.1)) : LARG_FINA}" opacity="${s.op || (s.forte ? 1 : .7)}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}><title>${esc(s.nome)}</title></path>`; }).join("");
+  // o limite: a linha passa na frente das curvas, e o nome da 1ª vai atrás delas, sem contorno. Por cima e com contorno, cobria um
+  // pedaço de quem passou do limite (Santa Bárbara I, 01/01/2027: dois picos sumiam no Comparar inversores da Análise). O das outras, a
+  // limitação de alguns inversores, cai no meio das curvas: leva o contorno e vem por cima
+  let lmA = "", lmF = "", ny = -99;
+  LM.forEach((l, k) => { const y = Y(l.kw), xa = X(Math.max(x0, l.de ?? x0)), xz = X(Math.min(x1, l.ate ?? x1)), fim = xa > W / 2, tt = `<title>${esc(l.dica)}</title>`;
+    if (xz <= xa) return;
+    if (k) ny = Math.max(y + 11, ny + 12);
+    const nome = `<text class="limn" x="${(fim ? xz - 6 : xa + 6).toFixed(1)}" y="${(k ? ny : y - 4).toFixed(1)}"${fim ? ' text-anchor="end"' : ""} style="fill:var(--mudo)${k ? ";stroke:var(--sup);stroke-width:4;paint-order:stroke" : ""}">${esc(limNome(l))}: ${nf(l.kw, 1)} kW${tt}</text>`;
+    lmF += `<line class="lim" x1="${xa.toFixed(1)}" x2="${xz.toFixed(1)}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--mudo)" stroke-width="1.4" stroke-dasharray="10 5">${tt}</line>` + (k ? nome : "");
+    if (!k) lmA = nome; });
   let d2 = "";
   if (o.dir && o.dir.length) { const p2 = o.dir.flatMap(s => s.y.filter((v, i) => v != null && s.x[i] >= x0 && s.x[i] <= x1)), h2 = o.dirMax || Math.max(1, ...p2), Y2 = v => T + (H - B - T) * (1 - v / h2);
     d2 = (o.dirMax ? [0, 250, 500, 750, 1000, 1250, 1500].filter(v => v <= h2 * 1.001 && (h2 > 700 ? v % 500 === 0 : true)) : [0, h2 * .5, h2]).map(v => `<text x="${W - 2}" y="${Y2(v) + (o.dirMax ? 3 : -3)}" text-anchor="end">${nf(v)}</text>`).join("") + o.dir.map(s => { let dd = "", pen = false; s.y.forEach((v, i) => { const x = s.x[i]; if (v == null || x < x0 || x > x1) { pen = false; return; } dd += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y2(v).toFixed(1); pen = true; });
@@ -3553,8 +3567,8 @@ function linhas(series, rot, un, o) {
   // na mesma hora, um ponto só, com a lista na dica
   const mk = {}; (o.marcas || []).forEach(m => { if (m.x < x0 || m.x > x1) return; const k = Math.round(X(m.x) / 9); (mk[k] = mk[k] || {x: X(m.x), cor: m.cor, t: []}).t.push(m.t); });
   const mks = Object.values(mk).map(m => `<g><line x1="${m.x.toFixed(1)}" x2="${m.x.toFixed(1)}" y1="${T - 4}" y2="${H - B}" stroke="${m.cor}" stroke-width="1" opacity=".35"/><circle cx="${m.x.toFixed(1)}" cy="${T - 7}" r="4" fill="${m.cor}"><title>${esc(m.t.join("\n"))}</title></circle></g>`).join("");
-  CH.push({series, dir: (o.dir || []), x0, x1, L, W, H, B, R, un: o.un || un, dias: o.dias || null});
-  return `<svg data-ch="${CH.length - 1}" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(rot)}">${gr}${eixo}${ps}${d2}${mks}<line class="cur" y1="${T}" y2="${H - B}" stroke="#94a3b8" stroke-dasharray="3 3" visibility="hidden"/><text x="${L}" y="12">${esc(un)}</text></svg>`;
+  CH.push({series, dir: (o.dir || []), lim: LM, x0, x1, L, W, H, B, R, un: o.un || un, dias: o.dias || null});
+  return `<svg data-ch="${CH.length - 1}" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(rot)}">${gr}${eixo}${lmA}${ps}${d2}${lmF}${mks}<line class="cur" y1="${T}" y2="${H - B}" stroke="#94a3b8" stroke-dasharray="3 3" visibility="hidden"/><text x="${L}" y="12">${esc(un)}</text></svg>`;
 }
 // O destaque no mouse (Levi, 16/11/2026: "quando eu passo o mouse na string destaca em azul no gráfico"; "Nos trackers
 // também tem que destacar em branco"): quem tem `data-hl` acende a linha de mesmo `data-sn` (azul nas strings, a cor do
@@ -3577,7 +3591,9 @@ document.addEventListener("mousemove", e => {
   const c = CH[+sv.dataset.ch], r = sv.getBoundingClientRect(); if (!c) return;
   const vx = (e.clientX - r.left) / r.width * c.W, m = Math.max(c.x0, Math.min(c.x1, c.x0 + (vx - c.L) / (c.W - c.L - c.R) * (c.x1 - c.x0)));
   const perto = s => { let bi = -1, bd = 21; s.x.forEach((x, i) => { const dx = Math.abs(x - m); if (dx < bd && s.y[i] != null) { bd = dx; bi = i; } }); return bi < 0 ? null : s.y[bi]; };
-  const its = c.series.map(s => ({n: s.nome, c: s.cor, v: perto(s), u: c.un})).filter(x => x.v != null).sort((a, b) => b.v - a.v).concat(c.dir.map(s => ({n: s.nome, c: s.cor, v: perto(s), u: "W/m²"})).filter(x => x.v != null));
+  // o limite entra na ordem dos valores: quem está acima dele na lista passou. Sem curva na hora, não há o que comparar
+  const vals = c.series.map(s => ({n: s.nome, c: s.cor, v: perto(s), u: c.un})).filter(x => x.v != null);
+  const its = vals.concat(vals.length ? c.lim.filter(l => m >= (l.de ?? 0) && m <= (l.ate ?? 1440)).map(l => ({n: limNome(l).replace(/ (desde|até|das) \d.*|:.*/, ""), c: "var(--mudo)", v: l.kw, u: c.un})) : []).sort((a, b) => b.v - a.v).concat(c.dir.map(s => ({n: s.nome, c: s.cor, v: perto(s), u: "W/m²"})).filter(x => x.v != null));
   const cur = sv.querySelector(".cur"), px = c.L + (c.W - c.L - c.R) * (m - c.x0) / (c.x1 - c.x0); cur.setAttribute("x1", px); cur.setAttribute("x2", px); cur.setAttribute("visibility", "visible");
   dc.innerHTML = `<h5>${c.dias ? dm(c.dias[Math.min(c.dias.length - 1, Math.floor(m / 1440))]) + " " + hm(Math.round(m % 1440)) : hm(Math.round(m))}${its.length ? "" : " · sem leitura"}</h5><div class="cols ${its.length > 60 ? "c4" : its.length > 24 ? "c3" : its.length > 10 ? "c2" : ""}">${its.map(x => `<div class="it"><i style="background:${x.c}"></i>${esc(x.n)}<b>${nf(x.v, x.u === "A" ? 2 : 1)} ${esc(x.u === "Ângulo (°)" ? "°" : x.u)}</b></div>`).join("")}</div>`;
   dc.hidden = false; const w = dc.offsetWidth, h = dc.offsetHeight;
@@ -4501,6 +4517,8 @@ function detalhe(u, bx) {
       // em 26/11/2026: "POA eu quero amarelo, GHI eu quero azul" — o GHI num azul-violeta, para não se confundir com a geração):
       // a potência é sempre azul (por inversor, as linhas em azul fino e o mouse no nome destaca a dele), a irradiância
       // tracejada, na escala da direita.
+      // a linha do limite de potência de cada dia (01/01/2027): a da usina ou a dos inversores, conforme o que o gráfico mostra
+      const limDe = Pd => { const l = PV !== "mapa" && Pd && Object.keys(Pd.inv).length && Pd.limite || {}; return PV === "usina" ? {l: [l.usina, ...(l.usina_mais || [])].filter(Boolean), m: l.motivo_usina} : {l: l.inv || [], m: l.motivo}; };
       const umDia = dia => { const Pd = Pp.dias[dia], tit = `<div class="lt" style="margin:14px 0 4px">${dm(dia)}${dia === HOJE ? " (hoje)" : ""}${Pd && Pd.lido ? ` <small style="text-transform:none;letter-spacing:0;color:var(--fraco)">lido às ${esc(Pd.lido)}</small>` : ""}</div>`;
         if (!Pd) return tit + '<div class="carrega" style="padding:14px 0">Lendo a potência deste dia…</div>';
         if (Pd.erro) return tit + `<div class="aviso">Não consegui ler a potência deste dia: ${esc(Pd.erro)} <button class="btnl" data-potdenovo="${dia}" style="margin-left:10px">Tentar de novo</button></div>`;
@@ -4521,16 +4539,16 @@ function detalhe(u, bx) {
           else { const st = Object.entries(c.t).map(([id, v]) => { const b = RUIM(v.st); return {nome: id, x: v.p.map(q => q[0]), y: v.p.map(q => q[1]), cor: COR_T[v.st] || COR_T.normal, larg: b ? 1.7 : 0.9, op: b ? .95 : .45, forte: b}; });
             st.push({nome: "Alvo", x: c.alvo.map(q => q[0]), y: c.alvo.map(q => q[1]), cor: "var(--tinta)", larg: 1.8, dash: "7 5", op: .9, forte: true});
             trk = `<div class="mais" style="margin:8px 0 0">Ângulo dos trackers no mesmo dia e no mesmo eixo de horas (o alvo tracejado; em cor, quem está parado ou fora do alvo)</div>` + linhas(st, "Ângulo dos trackers em " + dm(dia), "Ângulo (°)", Object.assign({alto: 200}, opt)); } }
-        return `<div data-hlbox="1">${tit}${linhas(ser, "Potência ativa em " + dm(dia), "kW", Object.assign({dir, fino: false}, opt))}
+        return `<div data-hlbox="1">${tit}${linhas(ser, "Potência ativa em " + dm(dia), "kW", Object.assign({dir, fino: false, lim: limDe(Pd).l}, opt))}
           ${PV === "inv" ? `<div class="lin">${ser.map(s => `<span data-hl="${esc(s.nome)}" data-hlc="var(--tinta)" style="cursor:default"><i style="background:var(--c-ger)"></i>${esc(s.nome)}</span>`).join("")}</div>` : ""}${trk}</div>`; };
-      const g1 = Object.values(Pp.dias).find(x => x && x.grandeza);
+      const g1 = Object.values(Pp.dias).find(x => x && x.grandeza), lims = dias.map(d => limDe(Pp.dias[d])), lim1 = (lims.find(x => x.l.length) || {l: []}).l[0], semLim = (lims.find(x => x.m) || {}).m;
       h += `<div class="painel"><h3>${esc(g1 ? g1.grandeza : "Potência ativa")} ${PV === "usina" ? "da usina" : "dos inversores"}${PV === "mapa" ? "" : " + POA e GHI"} · ${POT.ini === POT.fim ? dm(POT.ini) : dm(POT.ini) + " – " + dm(POT.fim)}</h3>
         <div class="diasel" style="gap:8px"><span>De</span>${campo("ini", POT.ini)}<span>Até</span>${campo("fim", POT.fim)}<span>até 5 dias</span>
           <button class="btnl ${PV === "usina" ? "on" : ""}" data-pv="usina">Por usina</button><button class="btnl ${PV === "inv" ? "on" : ""}" data-pv="inv">Por inversor</button><button class="btnl ${PV === "mapa" ? "on" : ""}" data-pv="mapa" title="O dia de cada inversor numa faixa: mais azul é mais potência, vermelho é 0 kW de dia">Mapa por inversor</button><button class="btnl" data-pv="str" title="A corrente de cada string, de todos os inversores, um gráfico embaixo do outro">Corrente das strings</button>
           <button class="btnl ${SOLAR ? "on" : ""}" data-solar="1" title="${SOLAR ? "Mostrando só de 06 às 18h: clique para ver o dia inteiro" : "Mostrando o dia inteiro: clique para ver só de 06 às 18h"}">Período solar (06–18h)</button>
           <span style="flex:1"></span>${temTrk ? `<button class="btnl ${POT.corr ? "on" : ""}" data-potcorr="1" title="Abre, embaixo de cada dia, o ângulo dos trackers no mesmo período">Correlação com trackers</button>` : ""}<button class="btnl" data-exp="pot" title="O dia final do período">Exportar Excel</button></div>
-        <div class="lin" style="margin-top:8px${PV === "mapa" ? ";display:none" : ""}"><span><i style="background:var(--c-ger)"></i>${PV === "usina" ? "Potência da usina" : "Potência de cada inversor (o mouse no nome destaca)"} (kW, à esquerda)</span><span><i style="background:var(--c-poa)"></i>POA</span><span><i style="background:var(--c-ghi)"></i>GHI (W/m², à direita)</span></div>
-        ${dias.map(umDia).join("")}${navDia("pot", POT.ini, POT.fim, addDia(HOJE, -45))}</div>`;
+        <div class="lin" style="margin-top:8px${PV === "mapa" ? ";display:none" : ""}"><span><i style="background:var(--c-ger)"></i>${PV === "usina" ? "Potência da usina" : "Potência de cada inversor (o mouse no nome destaca)"} (kW, à esquerda)</span><span><i style="background:var(--c-poa)"></i>POA</span><span><i style="background:var(--c-ghi)"></i>GHI (W/m², à direita)</span>${lim1 ? `<span title="${esc(lim1.dica)}"><i style="height:0;border-top:2px dashed var(--mudo);background:none;border-radius:0"></i>Limite de potência</span>` : ""}</div>
+        ${dias.map(umDia).join("")}${semLim ? `<div class="mais">${esc(semLim)}</div>` : ""}${navDia("pot", POT.ini, POT.fim, addDia(HOJE, -45))}</div>`;
     }
     }
   } else if (ABA === "oc") {

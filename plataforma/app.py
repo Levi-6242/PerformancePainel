@@ -4410,25 +4410,28 @@ def _dp_sg_inversores(cfg) -> dict:
 # próprio Fracttal em fundo para a usina que a foto não tem) e o Registro mestre. Nenhuma chamada à API PV nem à SunOp.
 # A regra pura e os leitores em fundo: depara_fracttal.py.
 import depara_fracttal as _dpf  # noqa: E402
+import limite_potencia as _lim  # noqa: E402
 
 _DPF_FOTO_PATH = _p_cache("depara_dim_equipamento.json")       # a última leitura boa da dimensão de equipamento
 _DPF_REGISTRO_PATH = _p_cache("depara_registro_usinas.json")    # do Registro mestre (só as colunas não sensíveis)
 _DPF_CLIENTES_PATH = _p_cache("depara_registro_clientes.json")
 _DPF_DE_PARA_PATH = _p_cache("depara_registro_de_para.json")    # o de-para do Nexus (a reserva da potência, 22/10/2026)
+_DPF_LIMITACOES_PATH = _p_cache("depara_limitacoes_potencia.json")    # as limitações de potência registradas no Nexus (01/01/2027)
 _DPF_ARVORES_PATH = _p_cache("depara_fracttal_arvores.json")    # as árvores lidas no Fracttal (7 dias)
 # a dimensão é regerada pela carga do Nexus de hora em hora, mas a foto por trás dela só muda quando o Levi a renova:
 # 3 h de cópia; o Registro muda num Publicar do cadastro: 10 min
 _DPF_LIVROS = {"foto": (_dpf.LIVRO_EQUIP, _dpf.ABA_EQUIP, _dpf.CAB_EQUIP, 3 * 3600),
                "usinas": (_dpf.LIVRO_CADASTRO, _dpf.ABA_USINAS, _dpf.CAB_USINAS, 600),
                "clientes": (_dpf.LIVRO_CADASTRO, _dpf.ABA_CLIENTES, _dpf.CAB_CLIENTES, 3600),
-               "de_para": (_dpf.LIVRO_CADASTRO, _dpf.ABA_DE_PARA, _dpf.CAB_DE_PARA, 3600)}
+               "de_para": (_dpf.LIVRO_CADASTRO, _dpf.ABA_DE_PARA, _dpf.CAB_DE_PARA, 3600),
+               "limitacoes": (_lim.LIVRO, _lim.ABA, _lim.CAB, 600)}
 _DPF = {"leitores": {}, "foto": (None, None), "codigos": (None, None), "busca": {}}
 
 
 def _dpf_livro(nome) -> "_dpf.LivroEmFundo":
     """O leitor em fundo de um livro do banco (um por caminho: os testes trocam o caminho e ganham um leitor só deles)."""
     caminho = {"foto": _DPF_FOTO_PATH, "usinas": _DPF_REGISTRO_PATH, "clientes": _DPF_CLIENTES_PATH,
-               "de_para": _DPF_DE_PARA_PATH}[nome]
+               "de_para": _DPF_DE_PARA_PATH, "limitacoes": _DPF_LIMITACOES_PATH}[nome]
     chave = (nome, caminho)
     if chave not in _DPF["leitores"]:
         livro, aba, cab, ttl = _DPF_LIVROS[nome]
@@ -8157,6 +8160,7 @@ def api_entrada_tempo_real():
     """Serve o cache na hora e reconstroi em fundo quando venceu: as rotas de trackers parados custam de 5 a 25 s
     frias e a entrada nao pode esperar por fonte nenhuma. Na 1a chamada de um processo responde `aquecendo`."""
     _entrada_tr_disparar()
+    _lim_aquece()
     # a frase da cor de cada usina e planta (16/12/2026): o passar o mouse na bolinha da Sala diz o que decidiu a cor
     return jsonify(_sala.com_cor_porque(_entrada_tr_payload(), MACRO_STR_CRITICO))
 
@@ -36376,6 +36380,7 @@ def api_analise_usinas():
     am = _au.mes_valido(mes)
     if not am:
         return jsonify({"erro": "mes: AAAA-MM"}), 400
+    _lim_aquece()
     try:
         g = _gerencial_payload(ano=None if mes == agora else am[0], mes=None if mes == agora else am[1])
     except Exception as e:                                       # noqa: BLE001 — o Gerencial fora não é "sem usinas"
@@ -37056,7 +37061,8 @@ def api_analise_curvas():
                   "disso, só na SunOp, que tem cota)" if fonte == ATHON_SG_FONTE else
                   "o SCADA da Grid não tem leitura desta usina neste dia" if fam == "scadagridco" else
                   "o banco não tem a curva desta usina neste dia")
-    return jsonify({"dia": dia, "fonte": fonte, "pot": pot, "poa": poa, "str": strs, "sem_curva": not pot, "motivo": motivo})
+    return jsonify({"dia": dia, "fonte": fonte, "pot": pot, "poa": poa, "str": strs, "sem_curva": not pot, "motivo": motivo,
+                    "limite": _limite_potencia(dia, fonte, pid, (usina,), curva=list(pot)) if pot else None})
 
 
 @app.route("/api/analise/gemeo")
@@ -37085,7 +37091,7 @@ def api_analise_gemeo():
                 "eq": p.get("equipamentos") or [], "kwh": p.get("kwh")} for p in g.get("paradas") or [] if p.get("hora_ini")]
     return jsonify({"dia": dia, "curva": curva, "acoes": acoes, "paradas": paradas, "sensor": _au.sensor_do_dia(g),
                     "esperado_kwh": cas.get("e_esperado"), "medido_kwh": cas.get("e_medido"),
-                    "modelo": (g.get("cabecalho") or {}).get("modelo_versao")})
+                    "modelo": (g.get("cabecalho") or {}).get("modelo_versao"), "limite": _limite_potencia(dia, nomes=(usina,))})
 
 
 _AU_GEMEO_DIAS: dict = {}                                        # (id do gêmeo, AAAA-MM-DD) -> (ts, resposta)
@@ -38359,11 +38365,16 @@ def api_sala_idade():
 _RX_CURVA_DIA_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}")
 
 
-def _curva_dia_linha(fonte, pid):
-    """(a fonte tem linhas em memória, a linha da usina) na tabela que o Tempo real mostra. Nada é montado aqui."""
-    linhas = _pa_linhas_tempo_real(fonte)
+def _curva_dia_linhas(fonte) -> list:
+    """As linhas da fonte na tabela que o Tempo real mostra. Nada é montado aqui."""
     if fonte == "axis":                                      # a aba junta a Axis da SunOp e a do SCADA da Grid
-        linhas = [r for c in (_axis_cache, _axs_cache) for r in (c.get("payload") or {}).get("rows") or []]
+        return [r for c in (_axis_cache, _axs_cache) for r in (c.get("payload") or {}).get("rows") or []]
+    return _pa_linhas_tempo_real(fonte)
+
+
+def _curva_dia_linha(fonte, pid):
+    """(a fonte tem linhas em memória, a linha da usina)."""
+    linhas = _curva_dia_linhas(fonte)
     return bool(linhas), next((r for r in linhas if str(r.get("plant_id")) == pid), None)
 
 
@@ -38385,12 +38396,75 @@ def _curva_dia_motivo(fonte, linha, hoje) -> str:
     return "a fonte não manda a potência por inversor"
 
 
+_LIM_INDICE: dict = {"marca": None, "ix": None}
+
+
+def _lim_aquece():
+    """Quem abre a lista está para abrir uma curva: os livros da linha do limite se renovam em fundo (10 min de cópia). Lidos só
+    pela curva, a limitação registrada de noite não estaria na primeira usina aberta de manhã. Não espera, e não derruba a lista."""
+    try:
+        for n in ("usinas", "de_para", "limitacoes"):
+            _dpf_livro(n).linhas(esperar=False)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[limite] os livros: {type(e).__name__}: {str(e)[:120]}")
+
+
+def _limite_potencia(dia, fonte=None, pid=None, nomes=(), curva=None):
+    """O limite de potência da usina no dia, para a linha tracejada dos gráficos (01/01/2027, `limite_potencia.py`): vai junto
+    de cada curva que a Sala e a Análise das usinas leem. `fonte` e `pid` = a linha do Tempo real (ou as linhas, quando a curva
+    junta as plantas da usina, como na Ipixuna do Pará); sem eles, o nome. `curva` = os nomes dos inversores que ela trouxe (sem
+    eles, a curva é a da usina inteira). None = ainda não há o que dizer (o cadastro
+    do Nexus não foi lido, ou o nome serve a duas usinas): a tela não desenha nem afirma nada. É um extra da curva: não espera o
+    banco e não a derruba. A planta que é parte de uma usina ("Inhapi 1 (576)") acha o cadastro pelo nome da usina inteira."""
+    try:
+        (us, _c, lido), (dp, _c, lido_dp) = (_dpf_livro(n).linhas(esperar=False) for n in ("usinas", "de_para"))
+        if not us:
+            return None
+        marca = (lido, len(us), lido_dp, len(dp or ()))
+        if _LIM_INDICE["marca"] != marca:
+            _LIM_INDICE.update(ix=_lim.indice(us, dp), marca=marca)
+        ix = _LIM_INDICE["ix"]
+        if ix is None:
+            return None
+        if fonte:
+            linhas = [_curva_dia_linha(fonte, str(p))[1] or {"plant_id": p} for p in (pid if isinstance(pid, (list, tuple)) else [pid])]
+        else:                                                # a curva do gêmeo só tem o nome: as linhas que o Tempo real dá a ele
+            linhas = [r for f in _CURVA_DIA_FONTES for r in _curva_dia_linhas(f) if any(_au_mesma(r.get("usina"), n) for n in nomes)]
+        acha = lambda r, mais=(): _lim.acha(ix, [r.get("plant_id")], [*mais, r.get("usina_sup"), r.get("usina")],      # noqa: E731
+                                            [_macro_usina_nome(r.get("usina_sup") or r.get("usina"))])
+        uids = [acha(r, nomes) for r in linhas or [{}]]
+        if fonte:                                            # das plantas que a curva junta, vale a que tem ligação
+            uids = [u for u in uids if u is not None] or [None]
+        if set(uids) == {None}:
+            return {"inv": [], "usina": None, "motivo": _lim.SEM_LIGACAO, "motivo_usina": _lim.SEM_LIGACAO} if fonte and dp else None
+        if len(set(uids)) > 1:
+            return None
+        # quantos a usina tem: na API PV, `qtd_inversores` conta só quem mandou leitura (3 dos 4 da Colorado 2), e o do cadastro
+        # da linha é o `inv_esp`; há linha em que ele falta ou é menor
+        tem = [max(_dpf._int(r.get(k)) or 0 for k in ("inv_esp", "qtd_inversores")) for r in linhas] or [0]
+        tem = sum(tem) if fonte else max(tem)                # pelo nome, são as linhas da mesma usina em fontes diferentes
+        # outra planta da mesma usina do cadastro: a capacidade e a limitação são das duas. O nome que o Tempo real não conhece não diz
+        # isso: a Ipixuna do Pará aparece lá como Santa Cecilia 1, e é ela mesma
+        sao = {r.get("plant_id") for r in linhas}
+        irmas = bool(linhas) and any(acha(r) == uids[0] for f in ([fonte] if fonte else _CURVA_DIA_FONTES)
+                                     for r in _curva_dia_linhas(f) if r.get("plant_id") not in sao)
+        vale, daqui = _lim.valem(_dpf_livro("limitacoes").linhas(esperar=False)[0], uids[0], dia), None
+        if vale:                                             # quais inversores são os desta curva (a do gêmeo: os da usina no cadastro)
+            us_nomes = [u for r in linhas for u in (r.get("usina_sup"), r.get("usina")) if u] + list(nomes)
+            daqui = _lim.daqui(curva or [i for u in us_nomes for i in POWER_INV_DISP.get(_nrm(u)) or ()],
+                               lambda i: next(filter(None, (_frac_cod_gravado(u, i) for u in us_nomes)), None))
+        return _lim.limite(ix["usina"][uids[0]], len(curva or ()), vale, cc=fonte == "solaredge", total=tem, daqui=daqui, irmas=irmas)
+    except Exception as e:                                   # noqa: BLE001 — a curva segue sem a linha
+        print(f"[limite] {fonte or ''} {pid or ''} {dia}: {type(e).__name__}: {str(e)[:120]}")
+        return None
+
+
 @app.route("/api/sala/curva-dia")
 def api_sala_curva_dia():
     """A curva de potência de HOJE de cada inversor da usina, em blocos de 5 min das 05h às 19h: o que as voltas do tempo
     real já leram (`curva_dia.py`). ?fonte=<a chave da fonte na Sala>&id=<o plant_id da linha>. Nunca vai à fonte: só lê o
     arquivo do dia. Sem ele, `vazia` com o motivo. `kw` nulo = sem leitura naquele bloco, não 0. `relogio_h` (só quando há)
-    = horas a somar para pôr a curva no horário de Brasília."""
+    = horas a somar para pôr a curva no horário de Brasília. `limite` = a linha do limite de potência (`_limite_potencia`)."""
     fonte = (flask_request.args.get("fonte") or "").strip()
     fonte, pid = _CURVA_DIA_APELIDO.get(fonte, fonte), (flask_request.args.get("id") or "").strip()
     if fonte not in _CURVA_DIA_FONTES:
@@ -38416,7 +38490,8 @@ def api_sala_curva_dia():
         inv += [i for i in dela if i["id"] not in fora]
     inv.sort(key=lambda i: (_pa.chave_natural(i["nome"]), str(i["id"])))
     return jsonify({"ok": True, **{k: c[k] for k in ("dia", "ini", "passo", "n", "lido", "relogio_h") if k in c},
-                    "grandeza": _pa.grandeza(next((f for f in _pa.FONTES if f["fonte"] == fonte), {})), "inv": inv})
+                    "grandeza": _pa.grandeza(next((f for f in _pa.FONTES if f["fonte"] == fonte), {})), "inv": inv,
+                    "limite": _limite_potencia(hoje, fonte, plantas, curva=[i["nome"] for i in inv])})
 
 
 PROVA_MAX_USINAS, PROVA_MAX_DIAS = 40, 120       # uma usina tem poucas plantas; a lista geral mostra 50 linhas por página
@@ -42531,6 +42606,9 @@ def api_relatorio_potencia_ativa():
         out = [_pa_junta([_pa_dia(f["familia"], f["fonte"], p, d, agora) for p in ids]) for d in dias]
     except _pa.Recusado as e:
         return jsonify({"ok": False, "motivo": str(e)}), 400
+    # o limite de cada dia vai por fora da cópia do dia: o cadastro e a limitação registrada mudam depois dela
+    out = [dict(d, limite=_limite_potencia(q.isoformat(), f["fonte"], ids, curva=[i.get("nome") for i in d.get("inversores") or ()]))
+           for d, q in zip(out, dias)]
     return jsonify({**base, "sem_historico": False, "origem": f["origem"], "dias": out})
 
 

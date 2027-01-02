@@ -41,7 +41,10 @@ CAB_EQUIP = ("equipamento_id", "codigo", "descricao", "usina_id", "familia", "pa
              "equipamento_atual_id")
 LIVRO_CADASTRO = "cadastro_nexus"
 ABA_USINAS = "usinas"
-CAB_USINAS = ("usina_id", "codigo", "nome", "status", "cliente_id", "potencia_real", "potencia_contratual", "excluido")
+# as três últimas são da linha do limite de potência (01/01/2027, `limite_potencia.py`). Coluna nova entra no FIM: a cópia do
+# disco guarda a linha pela posição, e a de antes tem só as primeiras
+CAB_USINAS = ("usina_id", "codigo", "nome", "status", "cliente_id", "potencia_real", "potencia_contratual", "excluido",
+              "potencia_inversores", "capacidade_instalada", "n_inversores")
 ABA_CLIENTES = "clientes"
 CAB_CLIENTES = ("cliente_id", "nome", "excluido")
 
